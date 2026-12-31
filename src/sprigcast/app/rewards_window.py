@@ -823,6 +823,7 @@ class RewardsWindow(CardDialog):
         self.note.setWordWrap(False)
         self.button_row.insertWidget(0, self.note, 1)
         self.save_button.setDefault(True)  # Enter in a box saves
+        self.save_button.setProperty("enterPresses", True)  # (card.EnterRule: Enter presses it)
         self.show_place("twitch")
 
     # Building ---------------------------------------------------------------------------------------------

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Callable
 
-from PySide6.QtCore import QRectF, QSize, Qt
+from PySide6.QtCore import QRect, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QFrame, QPushButton, QScrollArea, QSizePolicy, QWidget
 
@@ -120,6 +120,38 @@ class SoundTile(QPushButton):
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         self._place_meter()
+
+    GEAR_HIT = 32  # (Petal, build 16) the gear looks 20 px; a click that just missed it muted the sound while live
+
+    def gear_zone(self) -> QRect:
+        """Where a click opens the gear: 32 wide from the cell's right edge, from the cell's top down to the fader
+        (never over the fader, the level number or a strip beside the gear that would mute)."""
+        top, line = self._top()
+        number_right = int(self._number_rect().right()) + 1
+        left = max(number_right, self.width() - self.GEAR_HIT)
+        return QRect(left, 0, self.width() - left, max(1, top + line))
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton and self.gear.isVisible() \
+                and self.gear_zone().contains(event.position().toPoint()):
+            self._gear_down = True
+            event.accept()
+            return
+        self._gear_down = False
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        if getattr(self, "_gear_down", False):
+            self._gear_down = False
+            event.accept()
+            if self.gear_zone().contains(event.position().toPoint()):
+                if not self.gear.geometry().contains(event.position().toPoint()):
+                    import logging  # (log rule, user 12-31) how often the wider area saves a missed gear
+
+                    logging.getLogger(__name__).info("sound: a click beside %s's gear opened its settings", self.name)
+                self.gear.click()
+            return
+        super().mouseReleaseEvent(event)
 
     def _top(self) -> tuple[int, int]:
         """The top line's y and height. (Petal 12-27) the fader's level bar always CELL_FOOT clear of the cell's

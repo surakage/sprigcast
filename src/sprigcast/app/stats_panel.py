@@ -445,7 +445,7 @@ class StatsPanel(QWidget):
                                 else "")
         else:
             for name in ("Render", "Late Render Ticks", "Previews"):
-                pic[name].say("—", theme.MUTED, tip=tr("Waiting for the renderer…"))
+                pic[name].say("—", theme.MUTED, tip=tr("Starting Preview…"))
         encodes = []
         for entry in outputs:
             try:

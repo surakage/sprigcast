@@ -88,6 +88,9 @@ def _head_row(*columns) -> QFrame:
     return bar
 
 
+WORDS_LEAST = 140  # a message's words box gives way to a narrow row down to this
+
+
 class MessageRow(QFrame):
     """One message (Petal seven-messages): its name, its words with a pencil (or "Written by your AI"), and one
     Sent By pick, Chat Bot / AI / Off. A row that won't go as picked is gray, and says why in its tooltip (Fir)."""
@@ -113,7 +116,7 @@ class MessageRow(QFrame):
         self.words = QLineEdit()
         self.words.setObjectName("msgWords")
         self.words.setAccessibleName(tr("Words for {name}", name=tt(data["name"])))
-        self.words.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        self.words.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.words.editingFinished.connect(self._reworded)
         self.words.textChanged.connect(lambda _t: self._fit_words())
         pair = QHBoxLayout()  # the pencil sits right after the words (Petal)
@@ -134,8 +137,9 @@ class MessageRow(QFrame):
         self.ai_words = QLabel(tr("Written by your AI"))
         self.ai_words.setObjectName("msgAi")
         self.ai_words.setIndent(9)
-        row.addWidget(self.ai_words)
-        row.addStretch(1)
+        pair.addWidget(self.ai_words)
+        pair.addStretch(1)
+        row.setStretchFactor(pair, 1)
         self.by = Segmented([("bot", "Chat Bot"), ("ai", "AI"), ("off", "Off")], data["sent_by"])
         same_width(list(self.by.buttons.values()))
         self.by.setAccessibleName(tr("Who sends {name}", name=tt(data["name"])))
@@ -148,6 +152,7 @@ class MessageRow(QFrame):
         sent_by = data.get("sent_by") or ("off" if not data["on"] else data["by"])
         self.words.blockSignals(True)
         self.words.setText(data["words"])
+        self.words.setCursorPosition(0)  # a box narrower than its words shows their start, not their end
         self.words.blockSignals(False)
         self._fit_words()
         self.by.blockSignals(True)
@@ -178,7 +183,11 @@ class MessageRow(QFrame):
     def _fit_words(self) -> None:
         """The words read as a line of text, the pencil right after them (Petal); never wider than the room."""
         metrics = self.words.fontMetrics()
-        self.words.setFixedWidth(min(metrics.horizontalAdvance(self.words.text() or " ") + 22, WORDS_MAX))
+        want = min(metrics.horizontalAdvance(self.words.text() or " ") + 22, WORDS_MAX)
+        # (Petal, build 16) at most as wide as its words, and narrower when the row has less room (beside Chat's slim
+        # rail at 1024 the rows ran 130 px past the page's edge): the box then scrolls its words
+        self.words.setMaximumWidth(want)
+        self.words.setMinimumWidth(min(want, WORDS_LEAST))
 
     def _edit(self) -> None:
         self.words.setFocus()

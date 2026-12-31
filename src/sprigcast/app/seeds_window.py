@@ -176,6 +176,7 @@ class SeedsWindow(CardDialog):
         done.setStyleSheet(PRIMARY_PILL + theme.CANCEL_COLORS)
         done.setCursor(Qt.CursorShape.PointingHandCursor)
         done.setDefault(True)
+        done.setProperty("enterPresses", True)  # (card.EnterRule: Enter presses it)
         done.clicked.connect(self.accept)
         row.addWidget(done)
         self.body.addLayout(row)

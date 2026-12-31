@@ -55,6 +55,11 @@ ROLE_UNUSED = Qt.ItemDataRole.UserRole + 38  # a sprig no bloom uses yet: drawn 
 ROLE_TAG = Qt.ItemDataRole.UserRole + 32  # on the right: "on Live" (an icon), "⇄"
 ROLE_COLOUR = Qt.ItemDataRole.UserRole + 33  # folder dot, or a bloom's swatch before it has a picture
 ROLE_ON_AIR = Qt.ItemDataRole.UserRole + 34  # a bloom on air gets a pink dot
+LIVE_NOW = [False]  # (Petal, build 16) pink LIVE only while live: offline the bloom shown on Live gets a quiet grey tag
+
+
+def set_live_now(on: bool) -> None:
+    LIVE_NOW[0] = bool(on)
 ROLE_SOURCE_KIND = Qt.ItemDataRole.UserRole + 37  # sound rows: the source's kind; sprigs: what they show
 ROLE_NOTE = Qt.ItemDataRole.UserRole + 36  # headings: the quiet words after the title
 # (Petal left-column-final) the open bloom's own rows: "item" (a sprig in it), "inner" (a thing in a group), "add"
@@ -350,6 +355,17 @@ class LibraryDelegate(QStyledItemDelegate):
             depth, parent = depth + 1, parent.parent()
         return depth
 
+    def helpEvent(self, event, view, option, index) -> bool:  # noqa: N802
+        """(Petal, build 16) the bloom's ON / LIVE tag says what it means."""
+        if event is not None and index.isValid() and index.data(ROLE_ON_AIR):
+            spot = self.geometry(option, index).get("live")
+            if spot is not None and spot.contains(QPointF(event.pos())):
+                from PySide6.QtWidgets import QToolTip
+
+                QToolTip.showText(event.globalPos(), tr("This is the bloom viewers see when you go live"), view)
+                return True
+        return super().helpEvent(event, view, option, index)
+
     def paint(self, p: QPainter, option, index) -> None:
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -449,7 +465,7 @@ class LibraryDelegate(QStyledItemDelegate):
         right = r.right() - 10
         if index.data(ROLE_ON_AIR):
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(theme.LIVE))
+            p.setBrush(QColor(theme.LIVE if LIVE_NOW[0] else theme.MUTED))
             p.drawEllipse(QRectF(right - 8, mid - 4, 8, 8))
             right -= 16
         if tag == "on Live":  # a folder shown on Live: its mark, not words
@@ -520,7 +536,8 @@ class LibraryDelegate(QStyledItemDelegate):
                 f = QFont(option.font)
                 f.setPixelSize(10)
                 f.setWeight(QFont.Weight.Black)
-                pill = max(38, QFontMetrics(f).horizontalAdvance(tr("LIVE")) + 14)  # (fr "EN DIRECT": its words whole)
+                word = tr("LIVE") if LIVE_NOW[0] else tr("ON")
+                pill = max(38, QFontMetrics(f).horizontalAdvance(word) + 14)  # (fr "EN DIRECT": its words whole)
                 if right - name_at - pill - 6 >= NAME_ROOM:
                     out["live"] = QRectF(right - pill, mid - 8, pill, 16)
                     right -= pill + (4 if narrow else 6)
@@ -688,20 +705,25 @@ class LibraryDelegate(QStyledItemDelegate):
             if "trash" in g:
                 bin_ = icons.pixmap("trash", theme.PICK_TEXT if lit else theme.BAD, 15)  # (on the bright row: its ink)
                 p.drawPixmap(QRectF(g["trash"].center().x() - 7.5, g["trash"].center().y() - 7.5, 15, 15).toRect(), bin_)
+        live = LIVE_NOW[0]
         if "live" in g:
             pill = g["live"]
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(theme.LIVE))
-            p.drawRoundedRect(pill, 8, 8)
+            if live:
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(theme.LIVE))
+            else:  # (Petal) offline or only recording: "ON", the bloom viewers see once you go live, in grey
+                p.setPen(QPen(QColor(theme.MUTED), 1))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(pill.adjusted(0.5, 0.5, -0.5, -0.5) if not live else pill, 8, 8)
             small = QFont(font)
             small.setPixelSize(10)
             small.setWeight(QFont.Weight.Black)
             p.setFont(small)
-            p.setPen(QColor("#ffffff"))
-            p.drawText(pill, Qt.AlignmentFlag.AlignCenter, tr("LIVE"))
+            p.setPen(QColor("#ffffff" if live else theme.LABEL))
+            p.drawText(pill, Qt.AlignmentFlag.AlignCenter, tr("LIVE") if live else tr("ON"))
         if "dot" in g:
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(theme.LIVE))
+            p.setBrush(QColor(theme.LIVE if live else theme.MUTED))
             p.drawEllipse(g["dot"])
         if "menu" in g:
             icons.paint_icon(p, g["menu"].adjusted(3, 3, -3, -3), "menu", theme.PICK_TEXT if lit else theme.MUTED, 1.8)

@@ -509,6 +509,7 @@ class StarterDialog(QDialog):
         go = self.go = QPushButton(tt("Make my blooms"))
         go.setStyleSheet(theme.PRIMARY_STYLE + "QPushButton { border-radius: 17px; padding: 9px 20px; }")
         go.setDefault(True)
+        go.setProperty("enterPresses", True)  # (card.EnterRule: Enter presses it)
         go.clicked.connect(self.accept)
         for b in (skip, go):
             b.setCursor(Qt.CursorShape.PointingHandCursor)

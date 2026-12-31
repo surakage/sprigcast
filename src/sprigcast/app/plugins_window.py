@@ -667,7 +667,7 @@ class PluginsWindow(RailWindow):
 
             from sprigcast.app import message
 
-            if message.question(self, tr("Remove Plugin"), tr("Remove {name}?", name=tt(plugin.name))) \
+            if message.question(self, tr("Remove Plugin"), tr("Remove {name}?", name=tt(plugin.name)), go=tt("Remove")) \
                     != QMessageBox.StandardButton.Yes:
                 return
         store.remove(plugin)

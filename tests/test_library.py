@@ -478,3 +478,52 @@ def _rows(tree):
         item = stack.pop()
         yield item
         stack.extend(item.child(k) for k in range(item.childCount()))
+
+
+def test_the_bloom_tag_is_pink_live_only_while_live(tmp_path, monkeypatch):
+    """(Petal, build 16) a bloom wore the pink LIVE tag while SprigCast was offline: offline it says ON in grey."""
+    from PySide6.QtGui import QColor
+
+    from sprigcast.app import library, theme
+
+    col, w = _window(tmp_path, monkeypatch, "LibraryLiveTag")
+    try:
+        w.resize(1600, 900)
+        w.show()
+        tree = w.scene_tree
+        blooms = tree.topLevelItem(0)
+        on_air = blooms.child(0)
+        assert on_air.data(0, library.ROLE_ON_AIR)
+
+        def pink() -> int:
+            from PySide6.QtWidgets import QApplication
+
+            QApplication.processEvents()
+            rect = tree.visualItemRect(on_air)
+            shot = tree.viewport().grab(rect).toImage()
+            live = QColor(theme.LIVE)
+            return sum(1 for x in range(shot.width()) for y in range(shot.height())
+                       if shot.pixelColor(x, y).rgb() == live.rgb())
+
+        assert pink() == 0
+        w._blooms_live(True)
+        assert pink() > 20
+        w._blooms_live(False)
+        assert pink() == 0
+    finally:
+        library.set_live_now(False)
+        w.close()
+
+
+def test_screenshot_keeps_its_brown_in_a_small_window(tmp_path, monkeypatch):
+    """(Petal, build 16) in a small window the header refit gave Screenshot the plain white style: white on white."""
+    from sprigcast.app.live_stage import SHOT_HUE
+
+    col, w = _window(tmp_path, monkeypatch, "LibraryShotHue")
+    try:
+        w._round_size = 38
+        w._round_buttons(32)
+        assert SHOT_HUE.lower() in w.screenshot_button.styleSheet().lower()
+        assert w.screenshot_button.width() == 32
+    finally:
+        w.close()
