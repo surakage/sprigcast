@@ -184,7 +184,7 @@ from sprigcast.core.scene import (
 )
 from sprigcast.core.source import Source, known_kinds, source_class
 from sprigcast.output.keys import get_key, set_key
-from sprigcast.output.recorder import FLOW_STALL_S, codec_label, codec_short, pick_codec, resolve_codec
+from sprigcast.output.recorder import FLOW_STALL_S, codec_label, codec_short, pick_codec, rate_limits, resolve_codec
 from sprigcast.output.shared import EncoderPool, SharedRecording, SharedReplay
 from sprigcast.output.stream import SERVICES, StreamSession, StreamTarget
 from sprigcast.render.engine import Engine
@@ -751,9 +751,15 @@ def recording_start_words(session, settings) -> str:
     # "Same as the stream": the stream's encoder writes the file, at the stream's bitrate (Dew, 0.7 build 12: "up to
     # 12000 kbps" for files at 7,500 and 5,000)
     lent = getattr(session, "borrowed", None) or {}
+    # A variable bitrate is an average with a higher peak: "up to 12000 kbps" was said of 25 s of busy motion that
+    # came out at 17,491 (Dew, 0.7 build 14). Constant Quality has no bitrate at all.
+    peak = rate_limits(codec, enc, settings.bitrate_kbps)[0]
+    own = (f"constant quality {enc.cq_level}" if enc.rate_control == "cqp"
+           else f"{settings.bitrate_kbps} kbps" if enc.rate_control == "cbr"
+           else f"about {settings.bitrate_kbps} kbps" + (f" (peaks to {peak})" if peak else ""))
     rates = dict.fromkeys(
         f"the stream's {lent[cid].bitrate_kbps} kbps" if hasattr(lent.get(cid), "bitrate_kbps")
-        else f"up to {settings.bitrate_kbps} kbps" for cid, _ in recorders) or [f"up to {settings.bitrate_kbps} kbps"]
+        else own for cid, _ in recorders) or [own]
     # ...and with the stream's own settings: "vbr, preset p5" was said of a cbr one (Dew, 0.7 build 13)
     how = ("the stream's settings" if recorders and all(cid in lent for cid, _ in recorders)
            else f"{enc.rate_control}, preset {preset}")
