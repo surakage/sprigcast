@@ -842,6 +842,10 @@ def _settings_elsewhere(config) -> bool:
     return bool(cls is not None and getattr(cls, "menu_hidden", False) and not getattr(cls, "defaults", None))
 
 
+_WATCHED_EVENTS = frozenset((QEvent.Type.Show, QEvent.Type.Hide, QEvent.Type.ParentChange,
+                             QEvent.Type.WindowStateChange))
+
+
 class StartWatch(QObject):
     """(user, build 14: "the blinking screen bug again", then "update the logs to track those blinking across the
     app") a line in the log for what blinks:
@@ -881,7 +885,7 @@ class StartWatch(QObject):
 
     def eventFilter(self, obj, event) -> bool:  # noqa: N802
         kind = event.type()
-        if kind not in (QEvent.Type.Show, QEvent.Type.Hide, QEvent.Type.ParentChange, QEvent.Type.WindowStateChange):
+        if kind not in _WATCHED_EVENTS:  # (every event in the app comes through here: kept as light as it can be)
             return False
         if not isinstance(obj, QWidget):
             return False
