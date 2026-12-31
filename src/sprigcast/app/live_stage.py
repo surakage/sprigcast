@@ -617,10 +617,19 @@ class GardenCheck(QPushButton):
         # the bars and the ▾ beside the numbers stay put too: the numbers keep their widest width (Dew, build 4)
         self.numbers.setMinimumWidth(max(self.numbers.minimumWidth(), self.numbers.sizeHint().width()))
         self.level = level
-        if cpu is not None:
-            self.bars.push(cpu)
-        self.bars.colour = {"warning": theme.WARN, "bad": theme.BAD}.get(level, theme.ACCENT)
-        self.bars.update()
+        colour = {"warning": theme.WARN, "bad": theme.BAD}.get(level, theme.ACCENT)
+        if _cpu_draws():
+            # (Lichen, Linux build 15) with no graphics driver the CPU draws the whole window: bars moving every 2 s,
+            # filmed by a Display Capture of SprigCast itself, kept it Busy (55-83 % of a core) and so moving. Still
+            # bars here, as Holiday Effects; only a new colour is drawn. The numbers still say the CPU.
+            if colour != self.bars.colour:
+                self.bars.colour = colour
+                self.bars.update()
+        else:
+            if cpu is not None:
+                self.bars.push(cpu)
+            self.bars.colour = colour
+            self.bars.update()
         self._paint_dot()
         self._show_parts()
         tip = self.toolTip().split("\n")[0]
@@ -633,6 +642,17 @@ class GardenCheck(QPushButton):
 
     def sizeHint(self) -> QSize:  # noqa: N802
         return QSize(self.layout().sizeHint().width(), HEADER_PILL_HEIGHT)
+
+
+def _cpu_draws() -> bool:
+    """No graphics driver: the CPU draws the window (holiday_effect._cpu_draws). Asked each time: the renderer is
+    only known once the engine has started."""
+    try:
+        from sprigcast.app.holiday_effect import _cpu_draws as cpu_draws
+
+        return bool(cpu_draws())
+    except Exception:  # noqa: BLE001 (never in the way of the pill)
+        return False
 
 
 class _Bars(QWidget):
