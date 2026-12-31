@@ -13537,14 +13537,20 @@ class MainWindow(QMainWindow):
         return tuple(dict.fromkeys(tracks))
 
     def _clip_stream_encoders(self) -> dict:
-        """Canvas id -> the live stream's encoder clips may keep their seconds in ("Same as stream" on, and the
+        """Canvas id -> the stream's encoder clips may keep their seconds in ("Same as stream" on, and the
         clips track hearing exactly what the stream hears, and every other track clips keep encoded there too);
         empty when they keep their own encoder."""
         rec = self.collection.recording
         if not rec.same_as_stream or os.environ.get("SPRIGCAST_OWN_CLIP_ENCODER"):
             return {}
         streaming = self.streaming
-        if streaming is None or not hasattr(streaming, "encoders_by_canvas"):
+        # A recording that went on after its stream ended still runs that stream's encoders. Clips leaving a later
+        # stream go to those: a third set for them held the card's encoder at 98% for half a minute and the recording
+        # lost 1,909 frames (PC, 2026-12-31).
+        kept = {cid: enc for cid, enc in (getattr(self.recording, "borrowed", None) or {}).items()
+                if getattr(enc, "running", False)}
+        live = streaming is not None and hasattr(streaming, "encoders_by_canvas")
+        if not live and not kept:
             return {}
         wanted = rec.clip_track_ids()
         if "clips" in wanted:  # the Clips mix comes from the stream's own sound: only while they hear the same
@@ -13553,13 +13559,14 @@ class MainWindow(QMainWindow):
             if same is None or not same("stream", "clips"):
                 return {}
         try:
-            found = getattr(streaming, "clip_encoders", streaming.encoders_by_canvas)()
+            found = getattr(streaming, "clip_encoders", streaming.encoders_by_canvas)() if live else {}
         except Exception:  # clips keep their own encoder
             log.exception("clips: asking the stream for its encoders failed")
             return {}
         # Tracks picked after going live aren't in the stream's encoder: clips keep their own then, all tracks kept
         own = [t for t in wanted if t != "clips"]
-        return {cid: enc for cid, enc in found.items() if all(t in getattr(enc, "tracks", ()) for t in own)}
+        return {cid: enc for cid, enc in [*kept.items(), *found.items()]
+                if all(t in getattr(enc, "tracks", ()) for t in own)}
 
     def _follow_stream_with_clips(self) -> None:
         """About once a second: clips move to the stream's encoder while live and back after (SharedReplay.follow)."""
