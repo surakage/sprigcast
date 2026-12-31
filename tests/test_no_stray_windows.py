@@ -55,3 +55,55 @@ def test_starting_and_switching_modes_shows_no_stray_window(tmp_path, monkeypatc
         app.removeEventFilter(watch)
         w.close()
         QSettings().clear()
+
+
+def test_opening_settings_and_every_page_shows_no_stray_window(monkeypatch):
+    """(Dew, build 15) opening Settings: a row's side words (CardRow.say), the holiday effect's row and Hotkeys' trash
+    buttons were shown before they were in place, a window of their own each for 30-50 ms."""
+    import keyring
+    from PySide6.QtCore import QCoreApplication, QEvent, QObject, QSettings
+    from PySide6.QtWidgets import QApplication, QWidget
+
+    monkeypatch.setattr(keyring, "get_password", lambda *a: None)
+    app = QApplication.instance() or QApplication([])
+    QCoreApplication.setOrganizationName("SprigCastStrayTest")
+    QSettings().clear()
+    QSettings().setValue("look/holiday_effect", "auto")
+    from sprigcast.app.settings_window import TABS, SettingsWindow
+    from sprigcast.core.scene import Canvas, SceneCollection, SourceConfig
+
+    shown = []
+
+    class Watch(QObject):
+        def eventFilter(self, obj, event):  # noqa: N802
+            if (event.type() == QEvent.Type.Show and isinstance(obj, QWidget) and obj.isWindow()
+                    and obj.parentWidget() is None and not obj.windowTitle()):
+                import traceback
+
+                where = [f"{f.name}:{f.lineno}" for f in traceback.extract_stack(limit=6)[:-1]]
+                shown.append(f"{type(obj).__name__}:{obj.objectName()} {' < '.join(reversed(where))}")
+            return False
+
+    col = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)],
+                          sources=[SourceConfig(id="mic", kind="audio_input", name="Mic")])
+    watch = Watch()
+    app.installEventFilter(watch)
+    w = SettingsWindow(col, default_recordings_folder="C:/Videos/SprigCast", encoder="NVENC")
+
+    def pump(s):
+        end = time.time() + s
+        while time.time() < end:
+            app.processEvents()
+
+    try:
+        w.show()
+        pump(0.3)
+        for tab in TABS:
+            w.open_tab(tab)
+            pump(0.2)
+        assert not shown, shown
+    finally:
+        app.removeEventFilter(watch)
+        w.close()
+        w.deleteLater()
+        QSettings().clear()
