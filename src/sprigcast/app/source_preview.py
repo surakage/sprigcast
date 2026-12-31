@@ -681,7 +681,8 @@ def simulate_button(sims: list[tuple[str, str, str]], run: Callable[[str], None]
         if platform not in seen:
             seen.append(platform)
     for platform in seen:
-        menu.heading(tr(PLATFORM_NAMES.get(platform, platform.title())).upper())
+        if platform:  # (tests that belong to no place, as Tier Vote's: no empty title row above them, Aster b16)
+            menu.heading(tr(PLATFORM_NAMES.get(platform, platform.title())).upper())
         for sim_id, label, where in listed:
             if where != platform:
                 continue

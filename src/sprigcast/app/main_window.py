@@ -10191,6 +10191,11 @@ class MainWindow(QMainWindow):
         show = self._shown_scene(canvas_id)
         if show is None or not 0 <= index < len(show.items):
             return
+        placed = self.collection.source(show.items[index].source)
+        inner = self._sprig_settings_leaf(placed, canvas_id) if placed is not None and placed.kind == PART_KIND else None
+        if inner is not None:  # a plugin's own sprig (Random Clip Player and its frame): its settings, as its gear
+            self._edit_source_settings(inner)  # (Dew, build 16: it opened as a group, "Esc to finish")
+            return
         self._enter_in_place(canvas_id, show, show.items[index])
 
     def _open_part_item(self) -> None:
