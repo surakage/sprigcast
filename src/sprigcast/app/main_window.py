@@ -822,6 +822,15 @@ def _page_sound_listed(settings: dict) -> bool:
     return sound_to_mixer(settings)
 
 
+def _settings_elsewhere(config) -> bool:
+    """A leaf with no settings of its own, added by its plugin beside another leaf (menu_hidden, no defaults): the
+    clip player's frame. Its settings are that other leaf's."""
+    from sprigcast.core.source import source_class
+
+    cls = source_class(getattr(config, "kind", ""))
+    return bool(cls is not None and getattr(cls, "menu_hidden", False) and not getattr(cls, "defaults", None))
+
+
 class StartWatch(QObject):
     """(user, build 14: "the blinking screen bug again", then "update the logs to track those blinking across the
     app") a line in the log for what blinks:
@@ -12685,10 +12694,31 @@ class MainWindow(QMainWindow):
         if part is None:
             return None
         layout = self.collection.shape_for(part, canvas_id)
-        if layout is None or len(layout.items) != 1:
+        if layout is None:
             return None
-        inner = next((c for c in self.collection.sources if c.id == layout.items[0].source), None)
-        return inner if inner is not None and inner.kind != PART_KIND else None
+        inner = [c for i in layout.items for c in self.collection.sources if c.id == i.source]
+        own = [c for c in inner if not _settings_elsewhere(c)]  # (a clip's frame: the clip player's settings)
+        if len(layout.items) != 1 and not (len(own) == 1 and len(inner) == len(layout.items)):
+            return None
+        one = own[0] if own else None
+        return one if one is not None and one.kind != PART_KIND else None
+
+    def _settings_owner(self, config: SourceConfig) -> SourceConfig:
+        """The leaf whose settings this one's are: itself, or for a leaf with none of its own that its plugin put
+        in a sprig with another (Random Clip Player's frame, on top so a double-click picks it), that other leaf.
+        (Lichen, Linux build 15: the clip player's settings opened empty, the frame's.)"""
+        if not _settings_elsewhere(config):
+            return config
+        for part in self.collection.scenes:
+            if part.kind != "part":
+                continue
+            for shape in self.collection.shapes(part):
+                if any(i.source == config.id for i in shape.items):
+                    others = [c for i in shape.items if i.source != config.id for c in self.collection.sources
+                              if c.id == i.source and c.kind != PART_KIND and not _settings_elsewhere(c)]
+                    if len(others) == 1:
+                        return others[0]
+        return config
 
     def _edit_source_settings(self, config: SourceConfig | None = None) -> bool:
         """Double-click or Properties: the leaf's pop-up (config: another leaf's, such as the one inside a
@@ -12724,6 +12754,7 @@ class MainWindow(QMainWindow):
                 self._open_part_item()
                 return False
             config = inner
+        config = self._settings_owner(config)
         if self._is_sound_file(config):  # (user 2026-12-19) a sound file has one settings window: its Sound one
             self._open_sound_pop(config.id)
             return False
