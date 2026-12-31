@@ -2105,8 +2105,9 @@ class SoundStrips(QFrame):
                 strip.add_media(self.on_media)
                 self._media_soon()
             self._fill_strip(strip, sound, tags)
-            strip.setVisible(self._lets(sound.id, strip))
             self.row.insertWidget(sum(s.id in self.strips for s in sounds[:at]), strip)
+            strip.setVisible(self._lets(sound.id, strip))  # in the row first: a strip shown with no parent flashed
+            # as a window of its own at each start and garden switch (user, build 14)
             self.strips[sound.id] = strip
         if made:
             self.strips = {s.id: self.strips[s.id] for s in sounds if s.id in self.strips}

@@ -306,6 +306,8 @@ class PackCards(QWidget):
         self.import_button.clicked.connect(self._ask_import)
         self.export_button = _small("Export CSV")
         self.export_button.clicked.connect(self._ask_export)
+        for button in (self.import_button, self.export_button):  # in the window until _to_bar places them: shown
+            button.setParent(self)  # with no parent, each flashed as a window of its own (user, build 14)
         self.in_bar = False
         self.top = QWidget()
         self.top.setLayout(top)

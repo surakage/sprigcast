@@ -821,6 +821,84 @@ def _page_sound_listed(settings: dict) -> bool:
 
     return sound_to_mixer(settings)
 
+
+class StartWatch(QObject):
+    """(user, build 14: "the blinking screen bug again", then "update the logs to track those blinking across the
+    app") a line in the log for what blinks:
+    - any widget shown with no parent, whenever it happens: it is a window of its own for that moment, and Windows
+      flashes it ("a stray window"), with what showed it and, once it is put in place or hidden, for how long;
+    - SprigCast's own window hidden, shown or minimized and back;
+    - for the first 20 s, every window that shows.
+    Each event of the app passes here (about 3 µs each, ~150 a second at rest); one line a kind per 10 s at most."""
+
+    _one: "StartWatch | None" = None
+    START_S = 20.0
+
+    @classmethod
+    def begin(cls) -> None:
+        app = QApplication.instance()
+        if cls._one is not None or app is None:
+            return
+        watch = cls._one = cls(app)
+        watch.started = time.perf_counter()
+        watch.stray: dict[int, tuple[float, str]] = {}
+        watch.said: dict[str, float] = {}
+        app.installEventFilter(watch)
+
+    def _say(self, kind: str, text: str, *args) -> None:
+        now = time.perf_counter()
+        if now - self.said.get(kind, -60.0) < 10.0:
+            return
+        self.said[kind] = now
+        log.info(text, *args)
+
+    @staticmethod
+    def _caller() -> str:
+        import traceback
+
+        frames = [f for f in traceback.extract_stack(limit=9)[:-3] if "PySide6" not in f.filename]
+        return " < ".join(f"{Path(f.filename).stem}.{f.name}:{f.lineno}" for f in reversed(frames[-5:]))
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802
+        kind = event.type()
+        if kind not in (QEvent.Type.Show, QEvent.Type.Hide, QEvent.Type.ParentChange, QEvent.Type.WindowStateChange):
+            return False
+        if not isinstance(obj, QWidget):
+            return False
+        try:
+            self._seen(obj, kind)
+        except Exception:  # noqa: BLE001 (a log line must never break the app)
+            pass
+        return False
+
+    def _seen(self, obj: QWidget, kind) -> None:
+        now = time.perf_counter()
+        name = f"{type(obj).__name__} {obj.objectName()}".strip()
+        if kind == QEvent.Type.Show:
+            # (a widget shown with no parent takes the plain Window type then: real windows have a title)
+            if (obj.isWindow() and obj.parentWidget() is None and not obj.windowTitle()
+                    and obj.windowType() in (Qt.WindowType.Widget, Qt.WindowType.Window)
+                    and not isinstance(obj, (QMainWindow, QMenu)) and not obj.inherits("QDialog")):
+                self.stray[id(obj)] = (now, name)
+                self._say("stray " + name, "blink: a stray window shows: %s %dx%d, from %s", name, obj.width(),
+                          obj.height(), self._caller())
+            elif isinstance(obj, MainWindow) and now - self.started > 1.0:
+                self._say("main shown", "blink: SprigCast's window shows again, from %s", self._caller())
+            if obj.isWindow() and now - self.started < self.START_S:
+                log.info("start: %.2f s, a window shows: %s %s %dx%d", now - self.started, name,
+                         obj.windowTitle()[:40], obj.width(), obj.height())
+        elif kind in (QEvent.Type.Hide, QEvent.Type.ParentChange):
+            shown = self.stray.pop(id(obj), None)
+            if shown is not None:
+                self._say("stray gone " + name, "blink: the stray %s was a window for %d ms", name,
+                          round(1000 * (now - shown[0])))
+            elif kind == QEvent.Type.Hide and isinstance(obj, MainWindow) and not obj.isMinimized():
+                self._say("main hidden", "blink: SprigCast's window hides, from %s", self._caller())
+        elif kind == QEvent.Type.WindowStateChange and isinstance(obj, MainWindow):
+            self._say("main state", "blink: SprigCast's window is now %s", "minimized" if obj.isMinimized()
+                      else "full screen" if obj.isFullScreen() else "maximized" if obj.isMaximized() else "normal")
+
+
 class MainWindow(QMainWindow):
     _record_finished = Signal(object, bool)  # a recording's files are closed (from the thread that waited)
     _phone_turn_wake = Signal()  # a phone's stream changed size (render thread): refit its leaf now
@@ -832,6 +910,8 @@ class MainWindow(QMainWindow):
     def __init__(self, collection: SceneCollection, scenes_path: Path, plugins_dir: Path | None = None,
                  shelf=None):
         super().__init__()
+        self._laps = [("", time.perf_counter())]  # (Dew, build 14: making the window took 1.8 s, unsplit) its parts
+        StartWatch.begin()
         name_plugin_leaves(collection)  # (user 2026-12-05) "Back in" -> "Break & End Guard"
         self.collection = collection
         self.scenes_path = scenes_path
@@ -1030,17 +1110,24 @@ class MainWindow(QMainWindow):
         self.panels = Panels(self)
         self.panels.menu_extras = lambda: [self.custom_docks_action, self.reset_layout_action]
         self._build_scenes_dock()
+        self._lap("build_scenes_dock")
         self._build_sources_dock()
+        self._lap("build_sources_dock")
         self._build_chat_panel()
+        self._lap("build_chat_panel")
         self._build_transitions_dock()
+        self._lap("build_transitions_dock")
         self._build_live_stage()
+        self._lap("build_live_stage")
         self.live_side.panel_slot.addWidget(self.panels.cards["live"])
         self.live_side.on_show_chat = self._show_chat
         self.panels.changed.connect(self._live_column)
         self._sync_chat_hold()
         self._live_column()
         self._build_properties_dock()
+        self._lap("build_properties_dock")
         self._build_item_actions()
+        self._lap("build_item_actions")
         self._fill_bloom_tools()
         self.stats_panel = StatsPanel()
         self._last_stats = None
@@ -1065,6 +1152,7 @@ class MainWindow(QMainWindow):
         self.stats_strip.anchor = lambda: (self.live_side.garden if self.live_side.garden.isVisible()
                                            else getattr(self, "mode_bar", None))
         self._build_menu()
+        self._lap("build_menu")
         self.meter_timer = QTimer(self)
         self.meter_timer.timeout.connect(self._refresh_meter)
         self.meter_timer.start(2000)
@@ -1120,7 +1208,9 @@ class MainWindow(QMainWindow):
         self.mode = "build"
         self._drop_old_thumbs()
         self._build_mode_bar()
+        self._lap("build_mode_bar")
         self._refresh_all()
+        self._lap("refresh_all")
         from sprigcast.app import safe_mode
 
         # Before the saved panels are put back. None in safe mode (a web panel may be what crashed).
@@ -1175,6 +1265,13 @@ class MainWindow(QMainWindow):
         self._clips_follow.timeout.connect(self._follow_stream_with_clips)
         self._clips_follow.start(1000)
         self.set_discord_widget(None)  # Discord mode for PNGtubers: the saved voice widget (nothing runs until used)
+        self._lap("the rest")
+        laps = self._laps
+        log.info("start: the window was made in %d ms (%s)", round(1000 * (laps[-1][1] - laps[0][1])),
+                 ", ".join(f"{name} {round(1000 * (at - laps[i][1]))}" for i, (name, at) in enumerate(laps[1:])))
+
+    def _lap(self, name: str) -> None:
+        self._laps.append((name, time.perf_counter()))
 
     def set_discord_widget(self, url: str | None) -> bool:
         """(user 2026-12-16 guest PNGtubers, step 2) The StreamKit Voice Widget address PNGtubers read who talks on
@@ -4673,7 +4770,9 @@ class MainWindow(QMainWindow):
             self._account_watch = QTimer(self)
             self._account_watch.setInterval(60_000)
             self._account_watch.timeout.connect(self._account_tick)
-            QTimer.singleShot(8000, self, self._account_start)
+            # (Myrtle) the account read is one ask on a worker: soon after the window shows, not 8 s later (the
+            # page stayed locked and the picture old until then)
+            QTimer.singleShot(1000, self, self._account_start)
         self._set_header_clock("Offline", False)
         self._show_pc_tier()
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, bar)

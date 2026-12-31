@@ -281,7 +281,11 @@ class Grid(QFrame):
 
     def deal(self) -> None:
         shown = [c for c in self.cards if not c.isHidden()]
-        self.setVisible(bool(shown))
+        if self.parentWidget() is not None or not shown:
+            self.setVisible(bool(shown))
+        else:  # (user, build 14: blinking) shown before it has a parent it flashed as a window of its own: a fresh
+            self.setAttribute(Qt.WidgetAttribute.WA_WState_ExplicitShowHide, False)  # widget shows with its panel
+            self.setAttribute(Qt.WidgetAttribute.WA_WState_Hidden, False)
         if shown == self.dealt:
             return
         self.dealt = shown
