@@ -122,6 +122,8 @@ int main(int argc, char **argv) {
         CVPixelBufferRef cam = camera(image);
         save(cam, [out stringByAppendingPathComponent:@"plain.png"]);
         sc_faces *f = sc_faces_new();
+        static int found_times = 0;
+        sc_faces_on_seen(f, [](void *, int found) { found_times += found; }, nullptr);
         check(sc_faces_frame(f, cam) == nullptr, "nothing on: the camera's own picture");
         const CGRect corner = CGRectMake(0, 0, 0.1, 0.1), whole = CGRectMake(0, 0, 1, 1);
         double ms = 0;
@@ -144,8 +146,6 @@ int main(int argc, char **argv) {
             look(name, 0.002);
         }
         wear(f, 1, nil);
-        static int found_times = 0;
-        sc_faces_on_seen(f, [](void *, int found) { found_times += found; }, nullptr);
         for (NSString *name in @[ @"banana", @"pineapple" ]) {
             NSDictionary *all = [NSJSONSerialization
                 JSONObjectWithData:[NSData dataWithContentsOfFile:[art stringByAppendingPathComponent:@"faces.json"]]
