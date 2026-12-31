@@ -201,20 +201,19 @@ class SoundShare {
 
     // One block into a chain's encoder (none: the end), and what comes out. Without a `number`, `first` counts them.
     static void feed(Chain &c, const Block *b, std::vector<Out> &outs, int64_t number = -1) {
-        auto &ff = ffm::ff;
+        auto &lib = ffm::ff;
         if (b) {
-            AVFrame *f = ff.av_frame_alloc();
+            AVFrame *f = lib.av_frame_alloc();
             if (!f) throw std::bad_alloc();
             struct Free {
                 AVFrame *f;
-                ~Free() { ff_free(f); }
-                static void ff_free(AVFrame *f) { ffm::ff.av_frame_free(&f); }
+                ~Free() { ffm::ff.av_frame_free(&f); }
             } free{f};
             f->format = AV_SAMPLE_FMT_FLTP;
             f->sample_rate = 48000;
-            ff.av_channel_layout_default(&f->ch_layout, 2);
+            lib.av_channel_layout_default(&f->ch_layout, 2);
             f->nb_samples = BLOCK;
-            check(ff.av_frame_get_buffer(f, 0), "a sound frame");
+            check(lib.av_frame_get_buffer(f, 0), "a sound frame");
             auto *left = reinterpret_cast<float *>(f->data[0]);
             auto *right = reinterpret_cast<float *>(f->data[1]);
             for (size_t i = 0; i < BLOCK; ++i) {
@@ -222,18 +221,18 @@ class SoundShare {
                 right[i] = b->stereo[2 * i + 1];
             }
             f->pts = (number >= 0 ? number : c.first++) * BLOCK;
-            check(ff.avcodec_send_frame(c.enc, f), "encoding sound");
+            check(lib.avcodec_send_frame(c.enc, f), "encoding sound");
         } else {
-            check(ff.avcodec_send_frame(c.enc, nullptr), "finishing the sound");
+            check(lib.avcodec_send_frame(c.enc, nullptr), "finishing the sound");
         }
-        AVPacket *p = ff.av_packet_alloc();
+        AVPacket *p = lib.av_packet_alloc();
         if (!p) throw std::bad_alloc();
         struct Free {
             AVPacket *p;
             ~Free() { ffm::ff.av_packet_free(&p); }
         } free{p};
         for (;;) {
-            const int r = ff.avcodec_receive_packet(c.enc, p);
+            const int r = lib.avcodec_receive_packet(c.enc, p);
             if (r == AVERROR(EAGAIN) || r == AVERROR_EOF) return;
             check(r, "encoding sound");
             Out o;
@@ -245,7 +244,7 @@ class SoundShare {
             o.dts = p->dts;
             o.duration = p->duration;
             outs.push_back(std::move(o));
-            ff.av_packet_unref(p);
+            lib.av_packet_unref(p);
         }
     }
 
