@@ -3138,3 +3138,86 @@ def test_tier_vote_tiles_are_never_windows_of_their_own():
     assert watch.shown == [type(tiles).__name__]
     tiles.close()
     tiles.deleteLater()
+
+
+def test_tier_vote_never_hands_a_late_painting_to_the_wrong_side(monkeypatch):
+    """Alder 2026-12-31 (24/7 show, Tier Vote 87): a vote that ended while its card was still being painted gave the
+    engine's stack to the engine as pixels ("int() argument must be ... not 'Layers'", and the engine was started
+    again); a vote that began while the list was still being painted took a plain picture for the stack. A painting
+    of the other kind, landing late, is dropped."""
+    import numpy as np
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.core import drawn, painted, workers
+    from sprigcast.store import tier_vote as tv
+
+    QApplication.instance() or QApplication([])
+
+    class Late:  # a painting held back until the test lets it land
+        def __init__(self, work):
+            self.work, self.out = work, None
+
+        def done(self):
+            return self.out is not None
+
+        def result(self):
+            return self.out
+
+        def land(self):
+            self.out = self.work()
+
+    held: list[Late] = []
+    monkeypatch.setattr(workers, "picture", lambda work, name="": held.append(Late(work)) or held[-1])
+    monkeypatch.setattr(painted, "DRAW_ASIDE", True)
+    monkeypatch.setattr(drawn, "ENGINE", True)
+    monkeypatch.setattr(tv, "GAME", tv.Game())
+    monkeypatch.setattr(tv, "_STATE", {"held": False})
+    monkeypatch.setattr(tv.sg, "say", lambda *a, **k: None)
+    monkeypatch.setattr(tv.sg, "live_now", lambda *a, **k: False)
+    clock = [5000.0]
+    monkeypatch.setattr(tv.time, "monotonic", lambda: clock[0])
+    cls = tv.TierVoteSource
+    play = {**cls.defaults, "pictures": False, "say_rounds": False, "vote_s": 20}
+    leaf = cls("x", play)
+
+    def frames(n=3):
+        out = []
+        for _ in range(n):
+            clock[0] += 1 / 30
+            out.append(leaf.video_frame())
+        return out
+
+    def right(out, stacks):
+        for frame in out:
+            assert frame is None or isinstance(frame, drawn.Drawn if stacks else np.ndarray), type(frame)
+
+    # the list (one painted picture) is still being painted when a vote starts
+    right(frames(), False)
+    assert len(held) == 1 and not held[0].done()
+    tv.start_now(play, clock[0])
+    clock[0] += 2.0
+    assert tv.stacked(tv.view(clock[0]))
+    right(frames(), True)
+    held[0].land()  # the list's picture, late: not the stack
+    right(frames(), True)
+    for late in held:
+        late.out is None and late.land()
+    got = frames()
+    right(got, True)
+    assert any(isinstance(frame, drawn.Drawn) for frame in got)
+
+    # the vote's stack is still being painted when the vote is stopped
+    assert tv.GAME.vote("twitch:1", "Fern", "twitch", "A")  # its numbers: a new stack is painted
+    before = len(held)
+    right(frames(), True)
+    assert len(held) == before + 1 and not held[-1].done()
+    tv.stop(play, clock[0])
+    assert not tv.stacked(tv.view(clock[0]))
+    right(frames(), False)
+    held[before].land()  # the stack, late: not pixels
+    right(frames(), False)
+    for late in held:
+        late.out is None and late.land()
+    got = frames()
+    right(got, False)
+    assert any(isinstance(frame, np.ndarray) for frame in got)

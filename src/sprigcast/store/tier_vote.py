@@ -75,7 +75,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 87, "adds": "Source",
+PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 88, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Chat ranks things into S to F tiers together, one item at a time, on your stream.",
@@ -1997,6 +1997,7 @@ class TierVoteSource(Source):
         self._frame = painted.Frame()
         self._card = painted.Aside(self._frame)
         self._layers, self._moved = None, None  # a vote's pictures for the engine, and how its bars last stood
+        self._stacks = False  # the last frame asked for was the engine's stack, not one painted picture
         self.status = "ok"
 
     @property
@@ -2018,12 +2019,14 @@ class TierVoteSource(Source):
             _STATE.pop("preview", None)
             until = 0.0
         if until:
+            self._way(False)
             return sg.show_card(self, sample_view(mine, tiers_of(self.settings.get("tiers"))), True, paint, W, H)
         shown = view(now)
         from sprigcast.core import drawn
 
         if drawn.wanted() and stacked(shown):
             # the native engine stacks the vote's card and draws its bars: a bar's step paints and sends nothing
+            self._way(True)
             settings = {**self.defaults, **self.settings}
             still = {k: x for k, x in shown.items() if k not in MOVED}
             landed = self._card.picture(("layers", repr(sorted(still.items())), repr(sorted(settings.items())),
@@ -2035,10 +2038,17 @@ class TierVoteSource(Source):
                 return None
             self._moved = moved
             return self._layers.at(shown)
-        if self._layers is not None:  # back to one painted picture: painted afresh, whatever was painted last
-            self._layers = None
-            self._card.forget()
+        self._way(False)
         return sg.show_card(self, shown, shown["state"] not in ("stopped", "paused"), paint, W, H)
+
+    def _way(self, stacks: bool) -> None:
+        """The card goes from one painted picture to the engine's stack, or back: a painting of the other kind that
+        is still running is never handed over (Alder 2026-12-31: a vote that ended while its card was painted gave
+        the stack to the engine as pixels, and the engine was started again; a vote that began while the list was
+        painted took a plain picture for the stack)."""
+        if stacks != self._stacks:
+            self._stacks, self._layers, self._moved = stacks, None, None
+            self._card.drop()
 
 
 sg.controls(KIND, "Tier Vote", ACTIONS, TierVoteSource.defaults)
