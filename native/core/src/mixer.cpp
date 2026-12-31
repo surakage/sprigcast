@@ -689,10 +689,10 @@ struct Tap {
     int sink_tracks = 0;
     bool held = false, paused = false, over = false;
 
-    void silence(int64_t blocks) {
+    void silence(int64_t long_for) {  // in blocks
         for (int t = 0; !paused && !over && t < sink_tracks; ++t) {
             if (what.size() != 1 && t >= static_cast<int>(what.size())) break;
-            over = sink(t, nullptr, static_cast<int>(blocks * BLOCK)) != SC_OK;
+            over = sink(t, nullptr, static_cast<int>(long_for * BLOCK)) != SC_OK;
         }
     }
 
