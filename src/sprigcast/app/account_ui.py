@@ -739,7 +739,8 @@ def _say(parent: QWidget | None, exc: BaseException) -> None:
 
     if isinstance(exc, _Stopped):
         return
-    if not isinstance(exc, account.NotReady):
+    if not isinstance(exc, (account.NotReady, account.TooSoon)):  # (Dew, build 16) waiting isn't a failure: the
+        # client already logged one quiet line
         log.warning("account: %s", type(exc).__name__, exc_info=exc)
     msgbox.information(parent, tr("Account"), tr(account.say(exc)))
 
