@@ -297,7 +297,7 @@ class Preview(QWidget):
         self.inner_size: tuple[int, int] | None = None  # the part layout's own size
         self.inner_rect: tuple[float, float, float, float] | None = None  # visible part area, canvas pixels
         self._inner_image: QImage | None = None
-        self.empty_text = "Waiting for the renderer…"  # shown until the first frame arrives
+        self.empty_text = "Starting Preview…"  # shown until the first frame arrives (Petal, build 16: not "renderer")
         self.hint: tuple[str, str] | None = None  # an empty bloom or sprig: a title and a line, in a card
         self.hint_button: str | None = None  # and a button on it (an empty canvas whose other canvas has leaves)
         self._hint_button_rect: QRectF | None = None
@@ -582,7 +582,7 @@ class Preview(QWidget):
         # Square corners: the canvas is drawn exactly as it goes out to the stream and the recording.
         if self._image is None or self.paused:
             p.fillRect(rect, QColor("#000000"))
-            p.setPen(QColor(theme.MUTED))
+            p.setPen(QColor("#c9cdc4"))  # (Petal, build 16) light on the black in both themes: MUTED was 2:1 in Light
             p.drawText(rect, Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
                        (tr("Preview off") if self.paused else tr(self.empty_text)))
         else:
