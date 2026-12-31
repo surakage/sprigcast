@@ -96,6 +96,32 @@ void main() {
     expect(r.exitCode, 0, reason: '${r.stdout}${r.stderr}');
   });
 
+  test('every picture faces.json names is packed into the app', () {
+    // (Flutter packs only the folders pubspec.yaml lists, not the folders inside them: the fruit's pictures were left
+    // out of the app until assets/face/fruit/ was listed)
+    final listed = {
+      for (final line in File('pubspec.yaml').readAsLinesSync())
+        if (RegExp(r'^\s+- (assets/\S+/)$').firstMatch(line) case final m?) m.group(1)!,
+    };
+    final named = <String>[];
+    void walk(Object? v) {
+      if (v is String && v.startsWith('assets/')) named.add(v);
+      if (v is Map) v.values.forEach(walk);
+      if (v is List) v.forEach(walk);
+    }
+
+    walk(jsonDecode(File('assets/face/faces.json').readAsStringSync()));
+    expect(named, isNotEmpty);
+    for (final file in named) {
+      expect(File(file).existsSync(), isTrue, reason: file);
+      expect(
+        listed,
+        contains(file.substring(0, file.lastIndexOf('/') + 1)),
+        reason: '$file: its folder is not in pubspec.yaml',
+      );
+    }
+  });
+
   testWidgets('every Face tab name fits two lines on the smallest tile, in every language', (tester) async {
     final live = PhoneLive();
     await tester.runAsync(() => live.fun.load('camera'));

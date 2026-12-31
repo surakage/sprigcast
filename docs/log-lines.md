@@ -76,3 +76,8 @@ once in N ms (…)`.
 
 Build 17 trial 3 (Dew, first garden switch after start, 376 ms in `_refresh_properties` on Live): Build's inspector
 refreshes once it shows; `inspector: the refresh put off until it showed took N ms` (INFO at 50 ms or more).
+
+Phone Go Live fruit (Briar, 12-31: the four fruit drew nothing because `assets/face/fruit/` wasn't one of the folders
+pubspec.yaml packs): the phone's log says `face: fruit <id> has none of its pictures in the app, so it isn't drawn`
+(warning) after a `face: picture not read (...)` for each file. A test checks every picture faces.json names is in a
+listed folder.

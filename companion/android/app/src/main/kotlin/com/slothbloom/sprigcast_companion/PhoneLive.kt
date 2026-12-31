@@ -431,7 +431,11 @@ object PhoneLive {
                         row?.getOrNull(0) ?: -1f, row?.getOrNull(1) ?: -1f,
                     )
                 }
-                if (pics.isEmpty()) null else FaceFx.FruitLook(id, meta, pics)
+                if (pics.isEmpty()) {
+                    // (none of its pictures are in the app: they were left out of pubspec.yaml's folders once)
+                    AppLog.w(TAG, "face: fruit $id has none of its pictures in the app, so it isn't drawn")
+                    null
+                } else FaceFx.FruitLook(id, meta, pics)
             } catch (e: Exception) {
                 AppLog.w(TAG, "face: fruit $id not read: $e")
                 null
