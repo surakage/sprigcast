@@ -924,6 +924,41 @@ class StartWatch(QObject):
 MODE_SLOW_MS = 120  # a switch between Main and Build slower than this is logged, part by part
 
 
+class _SwitchWatch(QObject):
+    """Logs a slow switch between Live and Build: its parts, then how long the window took to lay out and draw it."""
+
+    def __init__(self, window, name: str, here: float, parts: str, ended: float):
+        super().__init__(window)
+        self.window, self.name, self.here, self.parts, self.ended = window, name, here, parts, ended
+        self.painted: float | None = None
+        self.done = False
+        window.installEventFilter(self)
+        QTimer.singleShot(2000, self, self.finish)
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if self.painted is None and event.type() in (QEvent.Type.Paint, QEvent.Type.UpdateRequest):
+            self.painted = time.perf_counter()
+            QTimer.singleShot(0, self, self.finish)
+        return False
+
+    def finish(self) -> None:
+        if self.done:
+            return
+        self.done = True
+        try:
+            self.window.removeEventFilter(self)
+        except RuntimeError:
+            return
+        now = time.perf_counter()
+        until_paint = 1000 * ((self.painted or now) - self.ended)
+        after = 1000 * (now - self.ended)
+        level = logging.INFO if self.here + after >= MODE_SLOW_MS else logging.DEBUG
+        log.log(level, "mode: the switch to %s held %.0f ms (%s), then %.0f ms laying out and drawing (%.0f before "
+                "its first paint%s)", self.name, self.here, self.parts, after, until_paint,
+                "" if self.painted is not None else ", none within 2 s")
+        self.deleteLater()
+
+
 class MainWindow(QMainWindow):
     _record_finished = Signal(object, bool)  # a recording's files are closed (from the thread that waited)
     _phone_turn_wake = Signal()  # a phone's stream changed size (render thread): refit its leaf now
@@ -4919,12 +4954,9 @@ class MainWindow(QMainWindow):
         here = 1000 * (laps[-1][1] - laps[0][1])
         parts = ", ".join(f"{name} {round(1000 * (at - laps[i][1]))}" for i, (name, at) in enumerate(laps[1:]))
 
-        def settled() -> None:
-            after = 1000 * (time.perf_counter() - laps[-1][1])
-            if here + after >= MODE_SLOW_MS:
-                log.info("mode: the switch to %s held %.0f ms (%s), then %.0f ms laying out and drawing",
-                         self.MODES.get(mode, mode), here, parts, after)
-        QTimer.singleShot(0, self, settled)
+        # (Dew, build 17 trial: a 303 ms hold in a switch to Live left no line) the time is read once the window has
+        # drawn the new screen (its first paint after the switch, then the turn after it), or after 2 s at most
+        _SwitchWatch(self, self.MODES.get(mode, mode), here, parts, laps[-1][1])
 
     # Build mode's canvas tabs ---------------------------------------------------------
 

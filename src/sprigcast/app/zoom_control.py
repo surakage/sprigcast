@@ -152,7 +152,17 @@ class ZoomControl(QFrame):
         if preview is None:
             return
         locked = bool(preview.zoom_locked)
-        self.label.setText(tr("{value}%", value=format(preview.pixel_scale() * 100, '.0f')))
+        from PySide6.QtCore import QSettings
+
+        thirds = QSettings().value("editing/snap_thirds", False, type=bool)  # (the right-click menu sets it too)
+        value = format(preview.pixel_scale() * 100, '.0f')
+        # (Dew, build 17 trial: a switch to Live held 303 ms in here, from each canvas's resize) nothing redrawn when
+        # nothing changed: new icons on its five buttons laid the row out again on every resize
+        key = (id(preview), value, locked, thirds, theme.TEXT_BRIGHT)
+        if key == getattr(self, "_shown_key", None):
+            return
+        self._shown_key = key
+        self.label.setText(tr("{value}%", value=value))
         self.label.setAccessibleName(tr("Scaling {value}", value=self.label.text()))  # screen readers hear the value too
         for button in (self.out, self.inn, self.fit):
             button.setEnabled(not locked)
@@ -163,9 +173,6 @@ class ZoomControl(QFrame):
             blocked = self.lock.blockSignals(True)
             self.lock.setChecked(locked)
             self.lock.blockSignals(blocked)
-        from PySide6.QtCore import QSettings
-
-        thirds = QSettings().value("editing/snap_thirds", False, type=bool)  # (the right-click menu sets it too)
         if self.thirds.isChecked() != thirds:
             blocked = self.thirds.blockSignals(True)
             self.thirds.setChecked(thirds)

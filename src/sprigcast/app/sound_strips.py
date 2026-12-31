@@ -1485,6 +1485,7 @@ class SoundStrips(QFrame):
         # screen with no sounds yet (test_live_layout).
         self.empty.setFixedHeight(STRIP_H)
         col.addWidget(self.empty)
+        self._held: list = []  # (sound id, strip) made a turn at a time, hidden until the last (_show_held)
         self._batch_timer = QTimer(self, singleShot=True, interval=0)
         self._batch_timer.timeout.connect(self._next_batch)
         self._rest_timer = QTimer(self, singleShot=True, interval=0)
@@ -2128,6 +2129,8 @@ class SoundStrips(QFrame):
                 self._batch_timer.start(OPENING_LOOK_MS if hidden else 0)
             self.start_later = False
             self.set_open(self.is_open)
+        if self._later is None:
+            self._show_held()  # (an older call's strips, held when this newer one dropped its last turns)
         self._kinds = dict(kinds)
         for sound in sounds:
             strip = self.strips.get(sound.id)
@@ -2140,8 +2143,10 @@ class SoundStrips(QFrame):
     start_later = False  # the next show_sound makes its new strips from the next turn on: a garden switch's own turn
     # already draws the rest of the window (Dew, PC build 12: 1.5 s)
 
-    def _make_some(self, sounds: list, kinds: dict[str, str], tags: dict[str, str] | None, most: int) -> bool:
-        """Make up to `most` of the strips still missing, each in its place. True: some are still missing."""
+    def _make_some(self, sounds: list, kinds: dict[str, str], tags: dict[str, str] | None, most: int,
+                   hold: bool = False) -> bool:
+        """Make up to `most` of the strips still missing, each in its place. True: some are still missing.
+        hold: placed hidden, all shown together once the last is made (_show_held)."""
         began = time.perf_counter()
         made_s = placed_s = 0.0
         made, left = 0, False
@@ -2163,8 +2168,13 @@ class SoundStrips(QFrame):
             placing = time.perf_counter()
             made_s += placing - step
             self.row.insertWidget(sum(s.id in self.strips for s in sounds[:at]), strip)
-            strip.setVisible(self._lets(sound.id, strip))  # in the row first: a strip shown with no parent flashed
-            # as a window of its own at each start and garden switch (user, build 14)
+            if hold:  # (Dew, build 17 trial: each strip shown on its own turn cost the window 130-170 ms of
+                # laying out and drawing, three times on a garden switch) hidden now, all shown at once at the end
+                strip.setVisible(False)
+                self._held.append((sound.id, strip))
+            else:
+                strip.setVisible(self._lets(sound.id, strip))  # in the row first: a strip shown with no parent
+                # flashed as a window of its own at each start and garden switch (user, build 14)
             placed_s += time.perf_counter() - placing
             self.strips[sound.id] = strip
         if made:
@@ -2174,6 +2184,25 @@ class SoundStrips(QFrame):
                 log.info("sound: %d new strips took %.0f ms (making %.0f, placing %.0f), %d still to make", made,
                          took, 1000 * made_s, 1000 * placed_s, sum(s.id not in self.strips for s in sounds))
         return left
+
+    def _show_held(self) -> None:
+        """The strips made a turn at a time, shown together: the window lays out and draws once for all of them."""
+        held, self._held = self._held, []
+        if not held:
+            return
+        began = time.perf_counter()
+        host = self.window()
+        host.setUpdatesEnabled(False)
+        try:
+            for sid, strip in held:
+                if self.strips.get(sid) is strip:
+                    strip.setVisible(self._lets(sid, strip))
+            self._widths()
+        finally:
+            host.setUpdatesEnabled(True)
+        took = 1000 * (time.perf_counter() - began)
+        log.log(logging.INFO if took >= 50 else logging.DEBUG, "sound: %d strips shown together in %.0f ms",
+                len(held), took)
 
     def _fill_strip(self, strip: Strip, sound, tags: dict[str, str] | None) -> None:
         group = getattr(sound, "group", "Other") or "Other"
@@ -2211,11 +2240,11 @@ class SoundStrips(QFrame):
             if gap >= 100:  # (the window laying out and drawing the strip just placed, between two turns)
                 log.info("sound: %.0f ms between two strips' turns (the window laid out and drew meanwhile)", gap)
         self._turn_asked = None
-        if self._make_some(sounds, kinds, tags, STRIPS_A_TURN):
+        if self._make_some(sounds, kinds, tags, STRIPS_A_TURN, hold=True):
             self._turn_asked = time.perf_counter()
-            self._widths()
             self._batch_timer.start(0)
             return
+        self._show_held()
         self._later = None
         self._shape = tuple(s.id for s in sounds)
         self.set_open(self.is_open)
