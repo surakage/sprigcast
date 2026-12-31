@@ -55,7 +55,7 @@ CONTENT = (
     ("irl", "IRL", "camera"),
     ("other", "Other", "plus"),
 )
-SHAPES = (("horizontal", "Landscape", "landscape"), ("vertical", "Portrait", "portrait"), ("both", "Both", "dual"))
+SHAPES = (("horizontal", "Horizontal", "landscape"), ("vertical", "Vertical", "portrait"), ("both", "Both", "dual"))
 # (user 2026-12-04 "get started looks dead") each choice's icon sits on a small round badge of its own colour, so
 # the step reads lively at a glance; the buttons themselves keep the colour sheet's look
 HUES = {"gaming": "#8a55d6", "chatting": "#3d7fd6", "music": "#e8702e", "podcasts": "#2fae6b",

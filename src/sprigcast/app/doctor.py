@@ -440,7 +440,7 @@ def _sources(c: Checkup) -> list[Finding]:
             found.append(Finding("warning", tr("Sources"), tr("{name} is left out: {value}.", name=s.name, value=status.removeprefix('unavailable: '))))
             continue
         if status and "needs Windows" in status:  # nothing to plug in: this Windows is too old for it
-            found.append(Finding("bad", tr("Sources"), tr(systems.on_windows("{name} doesn't work on this Windows ({value}): remove it in Sources.", "{name} doesn't work on this system ({value}): remove it in Sources."), name=s.name, value=status.removeprefix('unavailable: '))))
+            found.append(Finding("bad", tr("Sources"), tr(systems.on_windows("{name} doesn't work on this Windows ({value}): remove it in Build.", "{name} doesn't work on this system ({value}): remove it in Build."), name=s.name, value=status.removeprefix('unavailable: '))))
             continue
         if status and status.startswith("Sound plays on desktop"):  # a page's note, not a problem
             continue
@@ -458,10 +458,10 @@ def _sources(c: Checkup) -> list[Finding]:
             continue
         if status and not status.lower().startswith(OK_STATUSES) and from_a_plugin(getattr(s, "kind", "")):
             if plugin_trouble(status):
-                found.append(Finding("warning", tr("Sources"), tr("{name} needs a look ({value}): open it in Sources.", name=s.name, value=plain_why(status))))
+                found.append(Finding("warning", tr("Sources"), tr("{name} needs a look ({value}): open it in Build.", name=s.name, value=plain_why(status))))
             continue
         if status and not status.lower().startswith(OK_STATUSES):
-            found.append(Finding("bad", tr("Sources"), tr("{name} isn't working ({value}): check it's plugged in or open, or edit it in Sources.", name=s.name, value=plain_why(status))))
+            found.append(Finding("bad", tr("Sources"), tr("{name} isn't working ({value}): check it's plugged in or open, or edit it in Build.", name=s.name, value=plain_why(status))))
     return found
 
 

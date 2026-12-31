@@ -883,7 +883,7 @@ class Preview(QWidget):
                     p.setFont(font)
                     p.drawText(QRectF(box.left() + 4, top + mark + 4, box.width() - 8, text_h),
                                Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap,
-                               tr("Web Pages · {value}×{value2}\nAdd a link in Sources", value=size[0], value2=size[1]))
+                               tr("Web Pages · {value}×{value2}\nAdd a link in its settings", value=size[0], value2=size[1]))
             p.restore()
 
     def _sample_size(self, source_id: str) -> tuple[int, int] | None:
