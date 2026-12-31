@@ -7,7 +7,7 @@ full release plus decimals (Beta 0.4). Each new section is grouped as Added, Cha
 
 ## Beta 0.7 (not released yet)
 
-Everything merged after Beta 0.6.1. Goes to testers as 0.7 test builds (0.7 test build 1 has #2144 to #2170; build 2 adds #2171 and #2177 to #2183; build 3 adds #2184 to #2280; build 4 adds #2281 to #2540; build 5 adds #2541 to #2654; build 6 adds #2655 to #2789; build 7 adds #2790 to #2831; build 8 adds #2832 to #2872; build 9 adds #2873 to #2878; build 10 adds #2879 and #2880; build 11 adds #2881; build 12 adds #2882 to #2992; build 13 adds #2993 to #3021; build 14 adds #3022 to #3056).
+Everything merged after Beta 0.6.1. Goes to testers as 0.7 test builds (0.7 test build 1 has #2144 to #2170; build 2 adds #2171 and #2177 to #2183; build 3 adds #2184 to #2280; build 4 adds #2281 to #2540; build 5 adds #2541 to #2654; build 6 adds #2655 to #2789; build 7 adds #2790 to #2831; build 8 adds #2832 to #2872; build 9 adds #2873 to #2878; build 10 adds #2879 and #2880; build 11 adds #2881; build 12 adds #2882 to #2992; build 13 adds #2993 to #3021; build 14 adds #3022 to #3056; build 15 adds #3057 to #3090).
 
 In 0.7 test build 12, connect Twitch again once if you want Chat Walkers' "Everyone in Chat", which needs a new
 Twitch permission (#2968). Five games now fetch their pictures when you add them, so the downloads are smaller (#2896).
@@ -144,6 +144,13 @@ become one Blooms list, with a ".before-one-list" copy kept (#2809).
 
 ### Changed
 
+- Streams and recordings encode each sound once and share it between outputs, so long streams with a recording
+  or Clips use less CPU (#3076). Linux without a graphics driver draws plain pictures about 15 times quicker
+  (#3081). SprigCast loads less at once as it opens, so it opens in one steadier step (#3088, #3089).
+- Garden switches reuse Sound strips of the same type (#3061) and space out alert sounds and camera maps (#3072).
+  Lucky Leaf Wheel 86 (#3067), Chat Walkers' Battle Royales (#3078) and Tier Vote 87 (#3080) draw lighter.
+- Tester notes and the update pop-up show a plain-words list per build (#3074, #3090).
+
 - Warnings and Optimize follow what really happened: no Busy at start-up, no "PC is behind" note for a frame or
   two, no "encoder overloaded" or "can't keep up" during a network hang, and Optimize remembers real stream
   outcomes (#3045, #3033, #3039, #3036).
@@ -235,6 +242,24 @@ become one Blooms list, with a ".before-one-list" copy kept (#2809).
   (#2873, #2877, #2895, #2905, #2912, #2919, #2942, #2948, #2950, #2959, #2969).
 
 ### Fixed
+
+- Build 14 checks: plugin Previews and made-up test events never post in the real chat (#3060, #3062). Settings
+  search Enter goes to the result, "Español" shows whole, Lights words, Phone & Guests opens faster (#3070).
+  Spanish and French: Alerts and about 60 other words that stayed English (#3071).
+- Accounts: after turning on two-step sign-in, the page shows it on with your recovery codes count, instead of off
+  and "None Yet" with an error. Link signs you in to that platform first (Discord too), then asks for your
+  two-step code. Backups now include your Main garden, your garden list and your output settings; old backups
+  that missed Main are never restored, and a new whole one is made soon after updating. Your picture and account
+  show as soon as SprigCast opens (#3087).
+- Sound stays with the picture after the computer stood still for minutes (#3079), and a recording doesn't count
+  a machine freeze as missing frames (#3077). A finished recording is let go from memory (#3082).
+- First garden switch after a restart no longer holds on hotkeys (#3069). Twitch sign-in is read from the
+  password store once a minute (#3068), the scam list once a day (#3073), and the page helper skips Chrome's
+  extension list (#3075). A capture card no longer blinks a few seconds after start (#3086).
+- Linking a vertical sprig keeps its cards, Sprouts and hotkeys (#3084). Flip, Freeze and Spin punishments play
+  only where the sprig has that filter (#3085). Acorn Toss stays under -4 dB at 100% (#3059, #3066). Holiday
+  Effects stay still where the CPU draws everything (#3057, #3083). Recording start line shows the real bitrate
+  (#3063). Folded Sound gives Build's canvas the room (#3065).
 
 - Build 13 window check: plugin pop-ups' top edge, Brand Kit's menu on Lights, Ducking search, Optimize while
   Clips is on (#3041); holds from the hotkey listener and memory maps (#3040) and Picture Peek at go-live (#3049).
