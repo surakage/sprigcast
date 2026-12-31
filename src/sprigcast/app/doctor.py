@@ -232,7 +232,7 @@ def _upload(c: Checkup) -> list[Finding]:
     found += _shared_higher(c)
     found += _too_little(c)
     if not c.last_streams and any(o.enabled and o.type == "stream" for o in c.collection.outputs):
-        found.append(Finding("info", tr("Upload"), tr("No stream measured yet: a short test stream lets the doctor "
+        found.append(Finding("info", tr("Upload"), tr("No stream measured yet: a short test stream lets SprigCast "
                                                "check your upload (Twitch has a bandwidth test mode in its settings).")))
     return found
 
