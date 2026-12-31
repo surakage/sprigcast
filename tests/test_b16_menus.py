@@ -164,3 +164,39 @@ def test_style_rules_and_font_file_fold_under_advanced():
     fold.click()
     assert fold.property("open") is True
     d.close()
+
+
+def test_only_the_middle_of_a_plugin_pop_up_scrolls(monkeypatch):
+    """(row 36) Acorn Toss and others scrolled as a whole by 48 px at 1920 x 1080: two scroll bars, the steps moved."""
+    import sys
+    import time
+    from pathlib import Path
+
+    from PySide6.QtCore import QRect
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])
+    import sprigcast.store
+    from sprigcast.app import card
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.core.source import Source
+    from sprigcast.plugins import load_plugin_file
+
+    room = QRect(0, 0, 1920, 1040)
+    for module in list(sys.modules.values()):
+        if getattr(module, "screen_room", None) is card.screen_room and module is not card:
+            monkeypatch.setattr(module, "screen_room", lambda widget: room)
+    monkeypatch.setattr(card, "screen_room", lambda widget: room)
+    load_plugin_file(Path(sprigcast.store.__path__[0]) / "acorn_toss.py")
+    mod = sys.modules["sprigcast_plugin_acorn_toss"]
+    cls = next(c for c in vars(mod).values() if isinstance(c, type) and issubclass(c, Source)
+               and c.__module__ == mod.__name__ and getattr(c, "steps", None))
+    d = SettingsDialog("x", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    d.show()
+    for line, *_rest in d.step_lines:
+        line.click()
+        end = time.monotonic() + 0.15
+        while time.monotonic() < end:
+            app.processEvents()
+        assert d._scroll.verticalScrollBar().maximum() == 0, line.text()
+    d.close()

@@ -1587,6 +1587,21 @@ class _MidScroll(QScrollArea):
         return QSize(hint.width(), min(hint.height(), 160))
 
 
+def _give_back(mid: "_MidScroll", over: int) -> None:
+    """(Petal, build 16 row 36) the whole pop-up scrolled a little (Acorn Toss, Clip Player, Live Captions, PNGtuber:
+    48 px at 1920 x 1080), so the steps and the Preview moved and two scroll bars showed: the head and foot took more
+    than MID_CHROME. The middle gives that room back and scrolls on its own instead."""
+    from shiboken6 import isValid
+
+    if over <= 0 or not isValid(mid) or mid.cap <= 240:
+        return
+    was = mid.cap
+    mid.cap = max(240, mid.cap - over)
+    mid.steady = min(mid.steady, mid.cap)
+    mid.updateGeometry()
+    log.info("plugin steps: the pop-up would scroll %d px: its middle is %d tall, not %d", over, mid.cap, was)
+
+
 def _mid_well(dialog, page: QWidget) -> "_MidScroll":
     """The middle pane's scroll, as tall as the screen allows (the pop-up's own scroll then never has to), holding
     its page while that's still empty."""
@@ -1616,6 +1631,9 @@ def _middle_scrolls(dialog, row: QHBoxLayout, page: QWidget, mid: "_MidScroll") 
     mid.setMinimumWidth(least)
     row.insertWidget(at, mid, 1)
     dialog.mid_scroll = mid
+    outer = getattr(dialog, "_scroll", None)
+    if outer is not None:  # (Petal, build 16 row 36) only the middle scrolls, never the whole pop-up
+        outer.verticalScrollBar().rangeChanged.connect(lambda _lo, hi, m=mid: _give_back(m, hi))
     _even_rows(page)
     _even_units(page)
     holder = getattr(dialog, "step_left", (None, None))[0]
