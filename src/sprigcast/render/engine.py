@@ -2819,6 +2819,8 @@ class Engine:
                 if direct and (source_id not in awaited or hasattr(type(source), "engine_shows")):
                     source.engine_tick()  # no picture is copied at all
                     frame = None
+                    if getattr(source, "measured", True) is False and not source.idle:
+                        source.measured = True  # the engine draws it at its own size
                 else:
                     frame = source.video_frame()
                     if frame is not None:  # a plugin with nothing to show now: Build shows its sample instead
@@ -2835,6 +2837,10 @@ class Engine:
                             source.measured = False
                         if was_idle != source.idle:
                             frame = self._triggered(source_id, frame, showing=not source.idle)
+                    elif not hasattr(source, "measured"):
+                        # still being painted beside: its size is a stand-in until then. Taken for its card's, it
+                        # moved Name Tag, Next Stream, Socials and Word Counter and back at every start
+                        source.measured = False
                     frame = self._hold_clear(source_id, frame)
             except Exception as exc:  # this source's problem only: the canvas keeps its last picture of it
                 self._failing[source_id] = now + FAIL_RETRY_S

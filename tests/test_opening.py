@@ -101,3 +101,40 @@ def test_builds_hidden_strips_wait_and_come_at_once_when_build_is_picked():
         QTest.qWait(20)
     assert list(later.strips) == [s.id for s in sounds]  # and without Build being opened, once it is over
     later.close()
+
+
+def test_a_card_still_being_painted_isnt_measured_by_its_start_width():
+    """Name Tag, Next Stream, Socials and Word Counter jumped narrow and back 1 to 2 s after every start."""
+    np = pytest.importorskip("numpy")
+    from sprigcast.app.main_window import measured_sizes
+    from sprigcast.core.scene import Canvas, SceneCollection
+    from sprigcast.core.source import Source
+    from sprigcast.render.engine import Engine
+
+    class Card(Source):
+        frame, size, status = None, (640, 120), "ok"
+
+        def video_frame(self):
+            return self.frame
+
+    class Pictures(set):
+        def put(self, source_id, *_a):
+            self.add(source_id)
+
+    engine = Engine(SceneCollection(canvases=[Canvas(id="h", width=64, height=36)]))
+    card = Card("card", {})
+    engine._sources = {"card": card}
+
+    def report():
+        engine._ask_sources(Pictures(), 0.0, {}, engine._sources.items())
+        engine._report_sources()
+        event = None
+        while not engine.events.empty():
+            event = engine.events.get()
+        return measured_sizes(event)
+
+    assert report() == {}  # painted beside, not there yet: its place stays as it was saved
+    card.frame, card.size = np.zeros((120, 692, 4), np.uint8), (692, 120)
+    assert report() == {"card": (692, 120)}
+    card.frame = None  # (nothing new since)
+    assert report() == {"card": (692, 120)}
