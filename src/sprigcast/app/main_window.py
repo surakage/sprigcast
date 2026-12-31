@@ -13622,7 +13622,8 @@ class MainWindow(QMainWindow):
         eased = int(getattr(session, "eased", 0))
         missed = int(getattr(session, "missed", 0))
         missing = float(getattr(session, "missing_share", lambda: 0.0)())
-        log_with_memory(log, "recording stopped after %.0f s: %s; %d frames dropped%s%s%s%s; memory: %s",
+        still = float(getattr(session, "stood_still", 0.0) or 0.0)
+        log_with_memory(log, "recording stopped after %.0f s: %s; %d frames dropped%s%s%s%s%s; memory: %s",
                         session.elapsed, names or "no files", session.dropped,
                         f", {eased} left out while the encoder was behind" if eased else "",
                         f", {missed} not drawn in time (this {systems.MACHINE} drew slower than the frame rate; these counts "
@@ -13630,7 +13631,9 @@ class MainWindow(QMainWindow):
                         "; no picture reached the file, so nothing was saved" if missing >= 0.995 else
                         f"; about {missing:.0%} of the recording's frames are missing from the file"
                         if missing >= 0.01 and (eased or missed or session.dropped) else "",
-                        f"; errors: {errors}" if errors else "")
+                        f"; errors: {errors}" if errors else "",
+                        f"; this {systems.MACHINE} stood still for {still:.0f} s meanwhile (not counted as missing)"
+                        if still >= 1 else "")
         self._rest_soon()
         if missing >= RECORD_STEP_DOWN and not errors:
             self._step_down_recording(session, missing)

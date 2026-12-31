@@ -434,7 +434,8 @@ class Updater(QObject):
                 log.info("update: going back's helper said:\n%s", back)
 
         threading.Thread(target=tidy, name="update-tidy", daemon=True).start()
-        QTimer.singleShot(FIRST_CHECK_MS, lambda: self.check(manual=False))
+        # (its owner as context: a timer outliving it raised "Signal source has been deleted", Lichen, build 14)
+        QTimer.singleShot(FIRST_CHECK_MS, self, lambda: self.check(manual=False))
         self._began = self._beat_at = time.perf_counter()
         self._calm = 0
         self._settling = QTimer(self)
