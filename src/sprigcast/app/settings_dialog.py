@@ -641,6 +641,13 @@ def _decimal_slider(default: float, value: Any, least: float, most: float, step:
     return box, slider
 
 
+def _empty_pick(box: QComboBox, words: str) -> None:
+    """What a drop-down's empty pick does ("Stay on This Bloom"), in the ink of the other picks. (Petal 12-31) in a
+    hint's quiet ink the whole drop-down looked switched off."""
+    box.lineEdit().setPlaceholderText(words)
+    box.lineEdit().setStyleSheet(f"QLineEdit {{ placeholder-text-color: {theme.TEXT_BRIGHT}; }}")
+
+
 def _snug_number(box: QAbstractSpinBox, *samples: str) -> QAbstractSpinBox:
     """A number box as wide as its widest likely value, the number in the middle (user 2026-12-03)."""
     from PySide6.QtGui import QFont, QFontMetrics
@@ -2471,7 +2478,7 @@ class SettingsDialog(CardDialog):
             if key in self.follows and isinstance(widget, QComboBox):
                 widget.setEditable(True)
                 if key in self.placeholders and widget.lineEdit() is not None:
-                    widget.lineEdit().setPlaceholderText(tr(self.placeholders[key]))
+                    _empty_pick(widget, tr(self.placeholders[key]))
             if isinstance(widget, QComboBox):
                 widget.setStyleSheet(widget.styleSheet() + BOLD_COMBO)
         else:
@@ -2730,7 +2737,7 @@ class SettingsDialog(CardDialog):
             else:  # a bloom renamed or gone since: its name stays
                 box.setEditText(str(value or ""))
             if key in self.placeholders and box.lineEdit() is not None:
-                box.lineEdit().setPlaceholderText(tr(self.placeholders[key]))
+                _empty_pick(box, tr(self.placeholders[key]))
             self.fields[key] = box
             return box
         if key == "seconds" and isinstance(default, float) and self.kind in COUNTDOWN_KINDS:  # (mockup 54) H : M : S
