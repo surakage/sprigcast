@@ -385,7 +385,7 @@ def test_four_styles_and_the_settings(np_mod):
     labels = [label for _, label in cls.choices["style"]]
     assert labels == sorted(labels) == ["Canopy card", "Cover glow", "Slim band", "Sprig ring"]
     assert cls.defaults["style"] == "canopy" and cls.defaults["slide_speed"] == 2
-    assert [v for v, _ in cls.choices["slide_speed"]] == [1, 2, 3, 4, 5]
+    assert [v for v, _ in cls.choices["slide_speed"]] == [1, 2, 4]  # (Petal 12-31) Slow, Medium, Fast
     assert np_mod.style_of({"style": "nope"}) == "canopy"
 
 

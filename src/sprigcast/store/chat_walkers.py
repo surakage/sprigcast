@@ -91,14 +91,15 @@ from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 97, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 98, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "needs": ("Chat Bot Points, for duel stakes, royale pots, the Win Bonus and paid viewer royales (optional)",
                     "Critter Catch, for picking critters from your Field Journal (optional)",
                     "The SprigCast Twitch extension, for viewers to pick a critter or starter (optional)",),
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
-          "new": "Chat bubbles are dark again, so their words are easy to read. Before: they were nearly see-through."}
+          "new": "House Walkers sits with the other walkers. "
+                 "Before: it was a step of its own with one row."}
 
 KIND = "chat_walkers"
 CHAT_READERS.add(KIND)  # a bloom with walkers keeps your chats read, as a Chat leaf does
@@ -1288,14 +1289,14 @@ class ChatWalkersSource(Source):
     steps = (("Quick Start", ("who_walks", "command", "most_walkers", "idle_minutes", "play_twitch", "play_youtube",
                               "play_kick", "play_tiktok")),
              ("Walkers", ("only_caught", "starters", "show_levels", "names", "bubbles", "chat_replies", "tiktok_cheer",
-                          "hide_bots", "hidden_accounts")),
+                          "hide_bots", "hidden_accounts",
+                          "house_walkers", "house_royale", "house_royale_min", "house_royale_max")),
              ("Fights", ("duels", "royale", "teams", "tourney", "viewer_royale", "duel_max_stake", "win_bonus",
                          "royale_join_s", "viewer_royale_cost", "viewer_royale_wait")),
-             ("House Walkers", ("house_walkers", "house_royale", "house_royale_min", "house_royale_max")),
              ("Leaderboard", ("monthly_reset",)),
              ("Pick a Look", ("size", "bubble_letters", "text_color", "card_color")))
-    step_bars = {"play_twitch": "Chat Plays", "hide_bots": "Hidden", "duel_max_stake": "Stakes",
-                 "royale_join_s": "Battle Royale"}
+    step_bars = {"play_twitch": "Chat Plays", "hide_bots": "Hidden", "house_walkers": "House Walkers",
+                 "duel_max_stake": "Stakes", "royale_join_s": "Battle Royale"}
     place_cards = ("play_twitch", "play_youtube", "play_kick", "play_tiktok")
     # (user 2026-12-30) who walks: 1. house walkers walk with the viewers who join, 2. only viewers active in chat,
     # 3. everyone in chat, lurkers too, until they leave (Twitch's chatter list; walker_lurkers.py). User 03:33Z "make
@@ -1310,10 +1311,10 @@ class ChatWalkersSource(Source):
                     "teams": "people", "tourney": "flag", "viewer_royale": "play",
                     "tiktok_cheer": "gift"}  # (Petal: the crown is Fan Crown's)
     number_pairs = {"house_royale_min": ("house_royale_max", "to")}
-    step_tabs = {"Quick Start": "Start", "Walkers": "Walkers", "Fights": "Fights", "House Walkers": "House",
+    step_tabs = {"Quick Start": "Start", "Walkers": "Walkers", "Fights": "Fights",
                  "Leaderboard": "Board", "Pick a Look": "Look"}
     tab_samples = {"Quick Start": "tab:walkers", "Walkers": "tab:walkers", "Fights": "tab:fights",
-                   "House Walkers": "tab:house", "Leaderboard": "tab:fights", "Pick a Look": "tab:look"}
+                   "Leaderboard": "tab:fights", "Pick a Look": "tab:look"}
     # (Petal's card drawing, user OK 12-27) Only Caught Critters is a card with no pairing line: the extension pairs in
     # Tools → Twitch Extension only (user 2026-12-16 "so that it can stay in one location")
     sleeps = True

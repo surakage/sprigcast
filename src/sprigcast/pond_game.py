@@ -247,7 +247,7 @@ def monster_of(spot: str, season: str = "summer", time: str = "day") -> dict:
 
 # Fights (user 2026-12-23 "ability to break the line, lose the fish, but make it work as a streaming game"). Chat
 # runs seconds behind the stream, so nothing here asks for timing: a hooked fish needs this many !reel pulls (anyone
-# in chat, each viewer once a second) before Fight Time runs out, or it gets away. The line can snap at a moment set
+# in chat, each viewer once a second) before Time to Land It runs out, or it gets away. The line can snap at a moment set
 # when the fish bites, more often for big fish and less with a better rod; reeling never makes it snap.
 REELS = {"junk": 0, "treasure": 0, "common": 0, "uncommon": 2, "rare": 4, "epic": 7, "legendary": 10}
 SNAP = {"junk": 0.0, "treasure": 0.0, "common": 0.02, "uncommon": 0.05, "rare": 0.1, "epic": 0.16,

@@ -46,11 +46,12 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "first_five", "name": "First Five", "version": 79, "adds": "Source",
+PLUGIN = {"id": "first_five", "name": "First Five", "version": 80, "adds": "Source",
           "platforms": ("twitch", "kick"),
           "works_with": "Twitch channel points and Kick rewards",
           "about": "The first five viewers each stream claim 1st to 5th place, with a monthly leaderboard.",
-          "new": "Each place's Twitch and Kick rewards sit side by side on one line. Before: Places can be claimed with Kick rewards too: a place taken on one platform is taken on both. Before: The choice to play in chat only is now called Hide, Chat Only, as in the games. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Quick Start: pick how many places and their rewards. The rest has its own steps."}
+          "new": "Each number says what it counts. "
+                 "Before: points had no unit beside them."}
 
 KIND = "first_five"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)
@@ -336,7 +337,7 @@ class FirstFiveSource(Source):
                 "on_screen": showing.HIDE, "card_seconds": 15, "text_color": "#f2f7f3", "card_color": "#151c19e0", "accent_color": "#f2b84b",
                 "font": "", "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
     ranges = {**community.WAIT_RANGES, "cost": (1, 1_000_000, 25, ""), "card_seconds": (0, 300, 1, "s"),
-              "chat_points": (0, 100_000, 10, "")}
+              "chat_points": (0, 100_000, 10, "points")}
     choices = {community.QUEUE_KEY: community.queue_choices, "on_screen": showing.CHAT_CHOICES, "places": tuple((n, str(n)) for n in range(1, len(PLACES) + 1))}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     # (user 2026-12-27 "only allow it to select the correct reward") the cost is set where the reward is made:

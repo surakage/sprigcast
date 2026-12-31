@@ -63,13 +63,14 @@ from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_battles", "name": "Critter Battles", "version": 9, "adds": "Source",
+PLUGIN = {"id": "critter_battles", "name": "Critter Battles", "version": 10, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Chat Walkers' Starter Critters",
           "needs": ("Starter Critters (Chat Walkers), so viewers have a team",
                     "Chat Bot Points, for Win Points (optional)"),
           "about": "Viewers battle each other in chat with up to three critters each, on a small battle screen.",
-          "new": "A test battle with no Critter Battles sprig showing now says there's nowhere to show it."}
+          "new": "Where chat plays is four cards with each place's logo. "
+                 "Before: four plain rows, and Chat Replies sat alone under More."}
 
 KIND = "critter_battles"
 CHAT_READERS.add(KIND)
@@ -770,10 +771,12 @@ class CritterBattlesSource(Source):
     labels = {"accept_s": "Accept Time", "win_points": "Win Points", "chat_replies": "Chat Replies",
               "play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick", "play_tiktok": "TikTok"}
     # (user 2026-12-27, Petal's drawing for the shared plugin pop-up) Quick Start is where chat battles; the
-    # battle's own rows next; Chat Replies falls into More (plugin_steps.plan). No grey lines under rows, and no
-    # Leaderboard: it keeps no counts (wins count in Chat Walkers' board).
+    # battle's own rows next, Chat Replies with them (Petal 12-31: no step for a lone row). No Leaderboard:
+    # it keeps no counts (wins count in Chat Walkers' board).
     steps = (("Quick Start", ("play_twitch", "play_youtube", "play_kick", "play_tiktok")),
-             ("Battles", ("accept_s", "win_points")))
+             ("Battles", ("accept_s", "win_points", "chat_replies")))
+    step_bars = {"play_twitch": "Chat Plays"}
+    place_cards = ("play_twitch", "play_youtube", "play_kick", "play_tiktok")
     sleeps = True
     own_sprig = (W, H)
     channel_order = painted.Frame.channel_order

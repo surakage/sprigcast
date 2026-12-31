@@ -116,19 +116,19 @@ def test_a_long_page_shows_its_steps_as_tabs_and_saves_every_tab():
 
 def test_decimal_settings_get_a_slider_in_steps():
     """(user 2026-12-24 "yes on those ideas") a decimal with a range: a slider that moves in its steps, the box
-    beside it still takes a value typed between steps, and Save gets the decimal."""
+    beside it takes a typed value too, and Save gets the decimal."""
     mod = _plugin("audio_visualizer")
     cls = mod.AudioVisualizerSource
     from sprigcast.app.settings_dialog import SettingsDialog
 
     d = SettingsDialog("Audio Visualizer", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
-    box = d.fields["smoothing"]
+    box = d.fields["sensitivity"]
     slider = box.slider
-    assert slider.maximum() == 19 and slider.value() == 12  # 0.95 / 0.05, 0.6 / 0.05
+    assert slider.maximum() == 100 and slider.value() == 10  # 10.0 / 0.1, 1.0 / 0.1
     slider.setValue(5)
-    assert d.values()["smoothing"] == pytest.approx(0.25)
-    box.setValue(0.33)  # typed between steps: kept
-    assert d.values()["smoothing"] == pytest.approx(0.33) and slider.value() == 7
+    assert d.values()["sensitivity"] == pytest.approx(0.5)
+    box.setValue(3.7)  # typed
+    assert d.values()["sensitivity"] == pytest.approx(3.7) and slider.value() == 37
     d.close()
 
 
@@ -198,7 +198,7 @@ def test_the_grids_prices_are_right_from_the_start(monkeypatch):
     d.fields["pay_sp_peck"].setCurrentIndex(d.fields["pay_sp_peck"].findData("leaves"))  # and follow Paid With
     QApplication.processEvents()
     now = {k: c.value.text() for g in d.thing_grids for k, c in g.grid_cells.items()}
-    assert now["on_sp_peck"] == str(cls.defaults["cost_sp_peck"])
+    assert now["on_sp_peck"] == f"{cls.defaults['cost_sp_peck']:,}"
     for grid in d.thing_grids:
         next(iter(grid.grid_cells.values())).click()
     assert {k: c.value.text() for g in d.thing_grids for k, c in g.grid_cells.items()} == now  # a press changes nothing
@@ -312,7 +312,7 @@ def test_a_live_list_follows_the_other_settings_and_a_row_button_calls_the_plugi
 
 
 @pytest.mark.parametrize(("stem", "wide", "tall"), [("video_requests", 1366, 728), ("video_requests", 1920, 1040),
-                                                     ("tier_vote", 1366, 728), ("sponsors", 1920, 1040)])
+                                                     ("tier_vote", 1366, 728), ("clip_player", 1920, 1040)])
 def test_every_step_is_one_size_and_save_stays_on_the_screen(stem, wide, tall, monkeypatch):
     """(Dew, 0.7 build 6) the pop-up changed height on each step: the Steps list moved under the mouse, so the wrong
     step was clicked, and a tall step put Cancel and Save under the screen."""
@@ -394,6 +394,8 @@ def test_a_hidden_rows_unit_takes_no_room(monkeypatch):
     from sprigcast.app.settings_dialog import SettingsDialog
 
     cls = _plugin("break_guard").BreakGuardSource
+    # (the ads have a step of their own since: the two on one card again, as they were)
+    monkeypatch.setattr(cls, "steps", (("Quick Start", ("no_ad_wait", "viewer_raid_picks", "raid_pick_cost")),))
     d = SettingsDialog("Break & End Guard", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
     units = {key: next(u for u in d.rows[key].findChildren(QLabel) if u.text() == words)
              for key, words in (("no_ad_wait", "s"), ("raid_pick_cost", "points"))}
@@ -429,6 +431,205 @@ def test_accent_color_shows_only_where_it_does_something():
     d = SettingsDialog("Ticker", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
     assert not d.rows["accent_color"].isHidden()
     d.close()
+
+
+LONE_ROWS = """
+import importlib, pkgutil
+import sprigcast.store as store
+from sprigcast.app import plugin_steps
+from sprigcast.core.source import Source
+for found in pkgutil.iter_modules(store.__path__):
+    module = importlib.import_module(f"sprigcast.store.{found.name}")
+    for cls in vars(module).values():
+        if isinstance(cls, type) and issubclass(cls, Source) and cls.__module__ == module.__name__ \\
+                and getattr(cls, "steps", None):
+            away = set(getattr(cls, "unshown", None) or ())
+            if len(dict(plugin_steps.plan(cls, [k for k in cls.defaults if k not in away])).get("More", ())) == 1:
+                print("lone", found.name)
+print("all read")
+"""
+
+
+def test_a_step_is_never_one_lone_row_under_more():
+    """(Petal's review, 2026-12-31) one setting left over sat on a page of its own: it belongs with the others. In a
+    run of its own: every plugin read here would stay known to the tests after it (test_plugin_store)."""
+    import subprocess
+
+    ran = subprocess.run([sys.executable, "-c", LONE_ROWS], capture_output=True, text=True, timeout=120)
+    assert ran.stdout.split("\n")[:-1] == ["all read"], ran.stdout + ran.stderr[-2000:]
+
+
+@pytest.fixture
+def pop_up_for():
+    """A store plugin's settings pop-up with some settings saved, closed again after the test."""
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.core import source
+    from sprigcast.core.source import Source
+
+    made, known = [], dict(source._REGISTRY)
+
+    def make(stem, saved):
+        cls = next(c for c in vars(_plugin(stem)).values() if isinstance(c, type) and issubclass(c, Source)
+                   and c.__module__.endswith(stem) and getattr(c, "steps", None))
+        made.append(SettingsDialog(cls.label, dict(cls.defaults), {**cls.defaults, **saved}, None, cls=cls))
+        return made[-1]
+
+    yield make
+    for d in made:
+        d.close()
+    for kind in set(source._REGISTRY) - set(known):
+        del source._REGISTRY[kind]  # the store's list must not find it added in later tests (test_plugin_store)
+
+
+@pytest.mark.parametrize("stem,key,old", [("emote_wall", "speed", 8), ("ticker", "speed", 9),
+                                          ("now_playing", "slide_speed", 5)])
+def test_a_speed_saved_as_a_number_stays(pop_up_for, caplog, stem, key, old):
+    """Speed is Slow, Medium or Fast now; a number saved before keeps its pace until another one is picked."""
+    caplog.set_level("INFO")
+    d = pop_up_for(stem, {key: old})
+    box = d.fields[key]
+    assert box.currentText() == "Your Own Speed" and d.values()[key] == old
+    assert f"settings: {key} is {old}, not one of its choices now: kept" in caplog.text
+    box.setCurrentIndex(box.findText("Medium"))
+    assert d.values()[key] == d._cls.defaults[key]
+
+
+def test_instant_replay_hides_the_corner_rows_while_nothing_is_there(pop_up_for):
+    d = pop_up_for("instant_replay", {})
+    assert d.rows["corner_at"].isHidden() and d.rows["corner_size"].isHidden() and not d.rows["corner"].isHidden()
+
+
+def test_a_step_opens_without_its_words_selected(pop_up_for, caplog):
+    """(Petal 12-31) Hydration's reminder words were selected as its step opened: one key would have wiped them. The
+    same when hiding a page hands the keyboard on (a Mac's click doesn't take it)."""
+    from PySide6.QtWidgets import QApplication
+
+    caplog.set_level("INFO")
+    d = pop_up_for("hydration", {})
+    d.show()
+    QApplication.processEvents()
+    d.step_lines[1][0].click()
+    QApplication.processEvents()
+    words = d.fields["text"]
+    assert not words.textCursor().hasSelection() and not words.hasFocus()
+    d.step_lines[0][0].click()
+    d.fields["every"].setFocus()
+    from sprigcast.app import plugin_steps
+
+    plugin_steps._go_to_step(d, 1, d.step_lines[1][2])
+    assert not d.step_lines[1][2].isAncestorOf(d.focusWidget())
+
+
+def test_numbers_read_well(pop_up_for):
+    """(Petal 12-31, row 39) every count says its unit, no needless ".0", and 10,000 has its comma."""
+    from PySide6.QtWidgets import QLabel
+
+    crown = pop_up_for("fan_crown", {})
+    assert crown.fields["highest_cost"].text().replace("\u202f", ",").replace(".", ",") == "10,000"
+    assert crown.values()["highest_cost"] == 10000
+    assert "points" in [w.text() for w in crown.rows["highest_cost"].findChildren(QLabel)]
+    assert pop_up_for("critter_battles", {}).fields["accept_s"].text() == "30"
+    assert pop_up_for("slide_show", {}).fields["width"].text() == "1920"
+    deaths = pop_up_for("death_count", {"seconds": 2.5})
+    assert deaths.fields["seconds"].text() == "2.5"
+
+
+def test_the_monthly_reset_has_one_name(pop_up_for):
+    for stem in ("letter_race", "punishments", "roll_call"):
+        assert pop_up_for(stem, {})._name("monthly_reset") == "Reset Each Month"
+
+
+def test_a_size_is_picked_by_name_and_another_one_stays(pop_up_for, caplog):
+    """(Petal 12-31) Slide Show and Sponsors asked for a width and a height in px."""
+    from PySide6.QtWidgets import QComboBox
+
+    caplog.set_level("INFO")
+    d = pop_up_for("slide_show", {})
+    pick = d.rows["width"].findChild(QComboBox)
+    assert pick.currentText() == "Full Screen" and "height" not in dict.keys(d.rows)
+    pick.setCurrentIndex(pick.findText("Vertical"))
+    assert (d.values()["width"], d.values()["height"]) == (1080, 1920)
+    odd = pop_up_for("sponsors", {"width": 777, "height": 111})
+    assert (odd.values()["width"], odd.values()["height"]) == (777, 111)
+    assert "settings: 777 by 111 isn't one of its sizes: kept" in caplog.text
+
+
+def test_an_empty_step_leaves_the_list(pop_up_for):
+    """(Petal 12-31) Text to Speech's Voice step was blank for the built-in voices."""
+    d = pop_up_for("text_to_speech", {})
+    names = list(d.step_cards)
+    line = d.step_lines[names.index("Voice")][0]
+    assert line.isHidden()
+    shown = [li.number.text() for li, _t, _f in d.step_lines if not li.isHidden()]
+    assert shown == [str(n + 1) for n in range(len(shown))]
+    box = d.fields["engine"]
+    box.setCurrentIndex(box.findData("azure"))
+    assert not line.isHidden()
+
+
+def test_the_clip_player_shows_only_what_a_clip_uses(pop_up_for):
+    d = pop_up_for("clip_player", {"loop": True})
+    assert "More" not in d.step_cards and not {"path", "loop", "hw_decode"} & set(dict.keys(d.rows))
+    assert d.values()["loop"] is True  # kept as saved
+
+
+def test_come_back_waits_for_a_bloom_and_two_words_get_one_line(pop_up_for):
+    """(Petal 12-31) Come Back After had nothing to come back from; "Back in" sat in a tall box."""
+    from PySide6.QtWidgets import QLineEdit
+
+    dialog = pop_up_for("punishments", {})
+    assert dialog.shows_when["switch_back"] == ("exercise_bloom", None)
+    assert isinstance(pop_up_for("break_guard", {}).fields["text"], QLineEdit)
+
+
+def test_acorn_toss_goals_turn_on_with_a_switch_and_keep_their_number():
+    """(Petal 12-31) "(0: Off)" is a switch; a garden saved with 0 opens with it off, one with a number with it on."""
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    cls = _plugin("acorn_toss").AcornTossSource
+    d = SettingsDialog("Acorn Toss", dict(cls.defaults), {**cls.defaults, "storm_goal": 750, "mess_stay": 0}, None, cls=cls)
+    on = {k: d.rows[k].switch.isChecked() for k in cls.off_at_zero}
+    assert on == {"free_every": False, "storm_goal": True, "storm_bits_goal": False, "golden_goal": False, "mess_stay": False}
+    d.rows["storm_goal"].switch.setChecked(False)
+    assert d.values()["storm_goal"] == 0
+    d.rows["storm_goal"].switch.setChecked(True)
+    d.rows["golden_goal"].switch.setChecked(True)
+    said = d.values()
+    assert said["storm_goal"] == 750 and said["golden_goal"] == 1000 and said["mess_stay"] == 0
+    # each thing is a card; the picked one's rows are in a panel of their own, under its name
+    grid = d.thing_grids[1]
+    editors = grid.grid_editors
+    lead = list(grid.grid_cells)[2]
+    grid.grid_cells[lead].click()
+    assert not editors[lead].isHidden() and not grid.isAncestorOf(editors[lead])
+    d.close()
+
+
+def test_acorn_toss_hides_what_says_nothing_while_its_goal_is_off(pop_up_for):
+    d = pop_up_for("acorn_toss", {})
+    assert d.rows["say_storm"].isHidden() and d.rows["say_golden"].isHidden()
+    assert not d.rows["storm_s"].isHidden()  # a moderator's !toss storm still starts one
+    d = pop_up_for("acorn_toss", {"storm_bits_goal": 500})  # either goal is enough
+    assert not d.rows["say_storm"].isHidden() and d.rows["say_golden"].isHidden()
+
+
+def test_every_preview_under_the_steps_is_one_size(monkeypatch):
+    """(Petal 12-31) Critter Catch's stood 80 px taller, so its foot was cut off and the steps scrolled."""
+    from types import SimpleNamespace
+
+    from PySide6.QtWidgets import QScrollArea, QVBoxLayout, QWidget
+
+    from sprigcast.app import plugin_steps, source_preview
+
+    monkeypatch.setattr(source_preview, "shown", lambda *_a: SimpleNamespace(shape=(900, 600, 4)))
+    _plugin("ticker")  # (an app to make widgets with)
+    holder, page, view = QWidget(), QWidget(), QWidget()
+    holder.resize(258, 600)
+    page.setMinimumHeight(2000)
+    fake = SimpleNamespace(preview=view, step_left=(holder, QVBoxLayout(holder)), step_lines=[1], step_page=page, _cls=None,
+                           _kept={}, values=dict, parentWidget=lambda: page, _scroll=QScrollArea())
+    plugin_steps.fit_preview(fake)
+    assert view.height() == plugin_steps.PREVIEW_H
 
 
 def test_a_pop_up_with_nothing_to_set_is_named_in_the_log_once(caplog):
