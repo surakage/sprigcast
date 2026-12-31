@@ -82,6 +82,9 @@ def test_its_sounds_leave_room_under_full_scale(monkeypatch):
     peaks = {sid: peak({}, sid) for sid in ("twitch:throw", *(f"twitch:sp:{k}" for k in acorn_specials.IDS))}
     assert max(peaks.values()) <= 0.631 and peak(loud, "twitch:sp:barrage") <= 0.631
     assert all(v > 0.1 for v in peaks.values())
-    assert 0.631 < peak({"sound_level": 200}, "twitch:sp:barrage") <= 1.0 and peak({"sound_level": 50}, "twitch:throw") < 0.45
+    assert 0.631 < peak({"sound_level": 200}, "twitch:sp:barrage") <= 1.0
     block = acorns._loudness(np.full((8, 2), 9.0, dtype=np.float32), cls.defaults)  # what the stream reads, too
     assert block.dtype == np.float32 and block.max() <= 0.631
+    one = np.full((8, 2), 0.5, dtype=np.float32)  # the same sound for both: a Test picks its throws at random
+    half, full = (acorns._loudness(one, {**cls.defaults, "sound_level": n}).max() for n in (50, 100))
+    assert 0.4 * full < half < 0.6 * full
