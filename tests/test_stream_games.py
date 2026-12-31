@@ -3241,11 +3241,78 @@ def test_tier_board_says_why_it_is_off_without_a_tier_vote():
     assert board.note.isVisible() and "Tier Vote" in board.note_words.text()
     for pick in (board.lists, board.mode, board.rows):
         assert not pick.isEnabled() and pick.graphicsEffect() is not None
-    assert board.voting.graphicsEffect() is not None
+    for off in (board.voting, board.b_vote, board.b_over, board.b_save):  # (Dew, build 16) the foot looked usable
+        assert off.graphicsEffect() is not None
     api.col.sources.append(SimpleNamespace(kind=tv.KIND, settings={}))  # added while the board is open
     board.refresh()
     assert not board.note.isVisible() and board.voting.graphicsEffect() is None
+    assert board.b_vote.graphicsEffect() is None and board.b_over.graphicsEffect() is None
     for pick in (board.lists, board.mode, board.rows):
         assert pick.isEnabled() and pick.graphicsEffect() is None
+    board.close()
+    board.deleteLater()
+
+
+def test_tier_board_keeps_its_height_while_a_list_is_ranked(monkeypatch):
+    """(Dew, build 16) The Tier Board changed height on the switch to I Drag and again after each drop. The tray
+    keeps room for the whole list; in Chat Votes the rows share that room evenly (Petal), so the board is one height
+    whoever ranks, from the start."""
+    from types import SimpleNamespace
+
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.store import tier_vote as tv
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(tv, "GAME", tv.Game())
+    monkeypatch.setattr(tv.sg, "say", lambda *a, **k: None)
+    monkeypatch.setattr(tv.sg, "live_now", lambda *a, **k: False)
+    full = tv.board_spots({}, [str(n) for n in range(20)], 600.0)
+    few = tv.board_spots({}, ["1"], 600.0)
+    kept = tv.board_spots({}, ["1"], 600.0, None, 20)
+    assert few["height"] < full["height"] == kept["height"]
+    plain = tv.board_spots({"A": ["x"]}, None, 600.0)
+    filled = tv.board_spots({"A": ["x"]}, None, 600.0, None, 0, full["height"])
+    assert abs(filled["height"] - full["height"]) < 0.01 and plain["height"] < filled["height"]
+    tall = {box[3] for box in filled["rows"].values()}
+    assert len(tall) == 1 and tall.pop() > tv.BOARD_ROW  # the rows share the room evenly
+    (_item, _tier, _n, (_x, y, _w, h)), row = filled["tiles"][0], filled["rows"]["A"]
+    assert abs((y + h / 2) - (row[1] + row[3] / 2)) < 0.01  # its card in the middle of the taller row
+
+    items = ", ".join(f"Item {n}" for n in range(1, 13))
+    src = SimpleNamespace(kind=tv.KIND, settings={"mode": "chat", "pictures": False, "find_online": "off",
+                                                  "say_rounds": False, "lists": "Things | " + items})
+    api = SimpleNamespace(col=SimpleNamespace(sources=[src]))
+
+    def play():
+        return {**tv.TierVoteSource.defaults, **src.settings}
+
+    from PySide6.QtCore import QRect
+
+    from sprigcast.app import card
+
+    monkeypatch.setattr(card, "screen_room", lambda _w=None: QRect(0, 0, 1920, 1040))
+    board = tv.BoardWindow(api)
+    board.show()
+    assert board.most_rows() == 1040 - tv.BOARD_CHROME  # on a small screen the taller rows stop where it fits
+
+    def height():
+        for _ in range(3):
+            board.refresh()
+            app.processEvents()
+        return board.rows.height(), board.height()
+
+    tall = height()  # nothing started yet, Chat Votes: already as tall as the list will need
+    tv.start_now(play(), 0.0, {"list": "Things"})
+    assert height() == tall
+    src.settings["mode"] = "mine"
+    tv.start_now(play(), 1.0, {"list": "Things"})
+    assert height() == tall
+    for n in range(1, 12):  # all but the last: the list isn't done
+        assert tv.GAME.move(f"Item {n}", "SABCDF"[n % 6])
+        assert height() == tall, n
+    src.settings["mode"] = "chat"
+    tv.start_now(play(), 2.0, {"list": "Things"})
+    assert height() == tall
     board.close()
     board.deleteLater()
