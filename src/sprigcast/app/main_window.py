@@ -163,7 +163,7 @@ from sprigcast.core.events import (
     Stats,
     SwitchBlooms,
 )
-from sprigcast.core import awake, hurry
+from sprigcast.core import awake, hurry, previews
 from sprigcast.core import screens as screen_power
 # Loaded with the window, not at the first internet check a moment after it shows: on the first start after an
 # update that load held the window for 4 s (PC, 2026-11-28).
@@ -11478,7 +11478,7 @@ class MainWindow(QMainWindow):
         source = getattr(self.engine, "_sources", {}).get(source_id)
         if self._leaf_awake(source_id):
             self.engine.hear(source_id)
-            if source.simulate(simulation):
+            if previews.play(source, simulation):
                 self._preview_over = time.monotonic() + PREVIEW_HEARD_S
                 QTimer.singleShot(int(1000 * PREVIEW_HEARD_S), self, self._end_preview)
                 return
