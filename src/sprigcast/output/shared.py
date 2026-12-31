@@ -451,6 +451,9 @@ class SharedRecording:
         self._dropped_before = {cid: enc.dropped for cid, enc in encoders}
         self._eased_before = {cid: enc.eased + getattr(enc, "gaps", 0) for cid, enc in encoders}
         self._late_at_start = int(getattr(getattr(pool, "engine", None), "late_ticks", 0) or 0)
+        from sprigcast.core import pacing
+
+        self._still_at_start = pacing.stood_still_s()
         self._frames_before = {cid: int(getattr(enc, "frames", 0) or 0) for cid, enc in encoders}
 
     @classmethod
@@ -558,10 +561,20 @@ class SharedRecording:
         """The share of the frames this recording should hold that its files don't (0 to 1), from what was really
         written. The counts of dropped, left-out and undrawn frames overlap and each misses some: a recording said
         "39% missing" while its file held 15% of its frames (sim PC, 2026-11-28)."""
-        due = sum(max(1.0, self.elapsed * getattr(enc, "fps", 30)) for _, enc in self.recorders) or 1.0
+        # Time the whole computer stood still isn't counted: a VM that hung 108 s mid-recording read as 73% missing
+        # and stepped the next recording down for good (Lichen, build 13 soak). The log says it stood still instead.
+        running = max(1.0, self.elapsed - self.stood_still)
+        due = sum(max(1.0, running * getattr(enc, "fps", 30)) for _, enc in self.recorders) or 1.0
         written = sum(max(0, int(getattr(enc, "frames", 0) or 0) - self._frames_before.get(cid, 0))
                       for cid, enc in self.recorders)
         return min(1.0, max(0.0, 1.0 - written / due))
+
+    @property
+    def stood_still(self) -> float:
+        """Seconds the whole of SprigCast stood still while this recorded (the computer hung or slept)."""
+        from sprigcast.core import pacing
+
+        return min(self.elapsed, max(0.0, pacing.stood_still_s() - getattr(self, "_still_at_start", 0.0)))
 
     def wrote_nothing(self) -> bool:
         """No frame has reached any of this recording's files (after the first seconds: no picture is arriving)."""

@@ -886,9 +886,10 @@ class TransitionsPanel(QWidget):
         choices.setLayout(grid)
         if pop:
             grid.setContentsMargins(0, 0, 0, 0)  # (mockup) the nine choices as wide as the picture above them
-        choices.setVisible(not compact and not bare)
         self.choices = choices
         root.addWidget(choices)
+        choices.setVisible(not compact and not bare)  # once it has a parent: shown before, Windows flashes it as a
+        # window of its own while SprigCast starts (user, build 14: "the blinking screen bug again")
         self.kind_hint: QLabel | None = None
         if pop and not bare:  # what the picked kind does, in its own tooltip's words
             self.kind_hint = QLabel("")

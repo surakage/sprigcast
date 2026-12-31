@@ -2,6 +2,7 @@
 
 import datetime as dt
 import os
+import random
 
 import pytest
 
@@ -91,6 +92,7 @@ def test_pieces_stay_off_the_name_and_sparkles_off_the_buttons(app, effect):
     window.resize(1600, 71)
     title, button = QWidget(window), QPushButton("Go Live", window)
     bar = he.HolidayEffect(window, title=title)
+    bar._rng = random.Random(20)  # (the same run each time, and one that failed before the painted box was checked)
     window.show()
     title.setGeometry(0, 0, 150, 71)  # laid out after the pieces were made
     button.setGeometry(600, 10, 500, 50)
@@ -98,15 +100,14 @@ def test_pieces_stay_off_the_name_and_sparkles_off_the_buttons(app, effect):
     bar.restart()
     for _ in range(60):
         bar._tick()
-    behind = total = 0
+    behind = 0
     for _ in range(900):
         bar._tick()
         for piece in bar._pieces:
             assert piece.box.left() > 150
             if piece.move in (he.TWINKLE, he.POP):
-                total += 1
                 behind += piece.box.intersects(button.geometry())
-    assert behind <= total * .02
+    assert behind == 0
     window.close()
 
 

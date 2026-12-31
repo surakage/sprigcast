@@ -997,8 +997,13 @@ class _Feed:
                 player.set_shrink(self.shrink())
                 self._apply_delay(player, fresh=False)  # a source's Video delay changed, or a source came or went
                 if self._signal_came(player, w, h, watch):
+                    if time.monotonic() - began < CARD_STARTS_S:
+                        log.info("%s: %r was dark for a moment as it started; it stays open", self.id, device.name)
+                        continue
                     log.info("%s: %r was given a signal: opened again to read its sizes afresh", self.id, device.name)
                     forget_refusals(device.name)
+                    forget_listed(device.name)  # (else the list it opened from is used again: LISTED_KEEP_S)
+                    forget_listed(device.path)
                     self._sizes_at_signal = self._sizes()
                     self._restart.set()
                     break
@@ -1233,6 +1238,12 @@ class _Feed:
         finally:
             cap.release()
         return True
+
+
+# A capture card is dark for its first seconds even with its input on. Lit within these it was only starting: its sizes
+# were read moments ago. Opening it again then gave the same size and a blink, 6 to 7 s after every start (the PC's card,
+# builds 12 to 14).
+CARD_STARTS_S = 10.0
 
 
 class SignalWatch:

@@ -6,6 +6,9 @@ from __future__ import annotations
 import logging
 from types import SimpleNamespace
 
+import numpy as np
+import pytest
+
 from sprigcast import sprigcore
 from sprigcast.sources import camera
 
@@ -85,6 +88,47 @@ def test_a_camera_gone_a_while_is_looked_up_again(monkeypatch, caplog):
     feed._run_engine(camera.CameraDevice(0, "HD60", ""))
     assert feed._restart.is_set()
     assert any("still gone after 10 s: looking it up again" in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.parametrize("lit_after,reopened", [(6.0, False), (40.0, True)])
+def test_a_card_dark_only_while_it_starts_is_not_opened_again(monkeypatch, caplog, lit_after, reopened):
+    """The PC's card (builds 12 to 14) blinked 6 to 7 s after every start: dark while it started, then lit, it was
+    closed and opened again at the same size. A signal that comes later still reads its sizes afresh."""
+    feed = camera._Feed("cam", {"name": "HD60", "width": 64, "height": 48, "fps": 30})
+    feed.modes_seen = [("pixel_format", "nv12", 128, 96, 60.0, 60.0)]
+    now = [100.0]
+    monkeypatch.setattr(camera.time, "monotonic", lambda: now[0])
+
+    class Player:
+        def __init__(self, playing=True):
+            pass
+
+        def __getattr__(self, name):
+            return lambda *a: None
+
+        def info(self):
+            return SimpleNamespace(faulted=False, status_text="ok", width=128, height=96)
+
+        def video_frame(self):
+            level = 180 if now[0] - 100.0 >= lit_after else 0
+            return np.full((8, 8, 4), level, np.uint8), "RGBA"
+
+    def wait(_t):
+        now[0] += 0.25
+        if now[0] > 160.0:
+            feed._stop.set()
+
+    monkeypatch.setattr(sprigcore, "MediaPlayer", Player)
+    monkeypatch.setattr(camera, "_engine_choices", lambda f, d: ("lavfi", [("x", "")]))
+    monkeypatch.setattr(feed._restart, "wait", wait)
+    monkeypatch.setattr(camera, "_listed_at", {"video=HD60": 99.0, "video=Other": 99.0})
+    caplog.set_level(logging.INFO, logger=camera.log.name)
+    feed._run_engine(camera.CameraDevice(0, "HD60", ""))
+    assert feed._restart.is_set() is reopened
+    said = " ".join(r.getMessage() for r in caplog.records)
+    assert ("was given a signal" in said) is reopened and ("it stays open" in said) is not reopened
+    assert set(camera._listed_at) == ({"video=Other"} if reopened else {"video=HD60", "video=Other"})
+
 
 def test_reports_name_each_capture_device_and_how_it_opened(monkeypatch):
     """User 2026-11-27: track which capture devices testers use. The tester report and the stream report carry a

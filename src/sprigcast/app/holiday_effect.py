@@ -320,14 +320,14 @@ class HolidayEffect(QWidget):
     def _settle(self, piece: _Piece) -> None:
         """A spot for a piece that stays in place: all of it inside the bar, and not behind a button if there's room."""
         ratio = piece.frames[0].devicePixelRatio() or 1.0
-        wide, half = piece.frames[0].width() / ratio, piece.frames[0].height() / ratio / 2 + 1
+        half = piece.frames[0].height() / ratio / 2 + 1
         covered = [w.geometry() for w in self._bar.children()
                    if isinstance(w, QWidget) and w is not self and w.isVisible()
                    and (type(w) is not QWidget or w.children())]  # (a bare one is only space between the buttons)
         for _ in range(12):
             piece.x = self._somewhere()
             piece.y = self._rng.uniform(half, max(half, self.height() - half))
-            spot = QRect(int(piece.x - wide / 2), int(piece.y - half), math.ceil(wide), math.ceil(half * 2))
+            spot = self._place(piece)  # (the box it is painted in)
             if not any(spot.intersects(rect) for rect in covered):
                 return
 

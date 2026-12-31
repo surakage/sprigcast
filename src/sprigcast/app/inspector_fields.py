@@ -519,8 +519,8 @@ class InspCard(QFrame):
         line.addWidget(self.title)
         line.addStretch(1)
         self.slot = line
-        bar.setVisible(banner)
         box.addWidget(bar)
+        bar.setVisible(banner)  # once in the card: shown before, it flashed as a window of its own at start
         self.body = QVBoxLayout()
         self.body.setContentsMargins(CARD_PAD, 0, CARD_PAD, 0)
         self.body.setSpacing(0)
