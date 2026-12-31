@@ -241,6 +241,7 @@ class PunishmentCards:
             for key, label in community.reward_choices(place):
                 box.addItem(tt(label) if not key else str(label), key or "none")
             box.setToolTip(tr("Make rewards in Tools › Chat › Rewards, then pick one here."))
+            shown_places.lock(box, place)
         for key, label in EXTENSION:
             self.ext.addItem(tt(label), key)
         self.chat = Switch()

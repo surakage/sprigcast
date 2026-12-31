@@ -2809,6 +2809,9 @@ class SettingsDialog(CardDialog):
                                  tr("Make rewards in Tools › Chat › Rewards, then pick one here."))
                 box.currentIndexChanged.connect(tip)
                 tip()
+                from sprigcast.app import shown_places
+
+                shown_places.lock(box, self.reward_picks[key][0])
             self.fields[key] = box
             return box
         if isinstance(default, bool):
