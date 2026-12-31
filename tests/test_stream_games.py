@@ -3102,3 +3102,39 @@ def test_layered_paints_and_places_like_a_painter():
     paint(p)
     got = p.finish().picture().astype(int)
     assert np.abs(np.asarray(painted.Frame()(whole)).astype(int) - got).max() <= 4
+
+
+def test_tier_vote_tiles_are_never_windows_of_their_own():
+    """Bramble 2026-12-31 (build 14, the user saw windows blink as they open): a new tier tile was shown before it
+    had a place in the editor, so Windows flashed it as a small window. Every tile belongs to the editor first."""
+    from types import SimpleNamespace
+
+    from PySide6.QtCore import QEvent, QObject
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.store import tier_vote as tv
+
+    app = QApplication.instance() or QApplication([])
+
+    class Watch(QObject):
+        shown: list = []
+
+        def eventFilter(self, thing, event):  # noqa: N802
+            if event.type() == QEvent.Type.Show and thing.isWidgetType() and thing.isWindow():
+                self.shown.append(type(thing).__name__)
+            return False
+
+    watch = Watch()
+    app.installEventFilter(watch)
+    try:
+        tiles = tv.tier_tiles("", SimpleNamespace())
+        assert tiles.tiles and tiles.add.parent() is tiles and all(t.parent() is tiles for t in tiles.tiles)
+        tiles.show()
+        while tiles.add.isVisible():
+            tiles.add_one()
+        assert len(tiles.tiles) == tv.MOST_TIERS
+    finally:
+        app.removeEventFilter(watch)
+    assert watch.shown == [type(tiles).__name__]
+    tiles.close()
+    tiles.deleteLater()

@@ -75,7 +75,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 86, "adds": "Source",
+PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 87, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Chat ranks things into S to F tiers together, one item at a time, on your stream.",
@@ -2155,6 +2155,7 @@ def _tier_tiles_class():
             lay.addLayout(self.grid)
             self.tiles: list[_Tile] = []
             self.add = _Tile()
+            self.add.setParent(self)
             self.add.clicked.connect(self.add_one)
             self.card = QFrame()
             self.card.setObjectName("tierCard")
@@ -2225,6 +2226,7 @@ def _tier_tiles_class():
         def deal(self) -> None:
             while len(self.tiles) < len(self.tiers):
                 tile = _Tile("-", "#000000")
+                tile.setParent(self)  # shown with no parent it is a window of its own for a moment: a blink
                 tile.clicked.connect(lambda _on=False, n=len(self.tiles): self.pick(n))
                 self.tiles.append(tile)
             for n, tile in enumerate(self.tiles):
