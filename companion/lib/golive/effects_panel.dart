@@ -450,7 +450,7 @@ class _EffectsPanelState extends State<EffectsPanel> {
     ];
     Widget tiles;
     if (widget.sideways) {
-      tiles = _grid(4, items, ratio: 0.8, least: 40 + 34, square: true);
+      tiles = _grid(4, items, ratio: 0.8, least: 54 + 3 + 31, square: true); // never under 54 px pictures (Petal)
     } else {
       final most = small ? 62.0 : 74.0;
       const one = 16.0, two = 31.0;
