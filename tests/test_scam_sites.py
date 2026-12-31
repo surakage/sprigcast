@@ -80,6 +80,20 @@ def test_same_checksum_fetches_nothing_more(fresh):
     assert opener.asked == [scam_sites.SUM_URL]
 
 
+def test_an_unchanged_list_is_asked_about_once_a_day(fresh):
+    """The 24/7 Mac asked the list's site again every minute, all day (0.7 test build 8, 2026-12-30)."""
+    scam_sites.refresh(now=1e6, opener=Opener(), paths=fresh)
+    later = 1e6 + scam_sites.EVERY_S + 1
+    scam_sites.refresh(now=later, opener=Opener(), paths=fresh)
+    ran = []
+    assert not scam_sites.refresh_if_due(now=later + 60, run=lambda job, name="": ran.append(name))
+    opener = Opener()
+    scam_sites.refresh(now=later + 2 * scam_sites.RETRY_S, opener=opener, paths=fresh)  # read again from the disk
+    assert ran == [] and opener.asked == []
+    scam_sites.refresh(now=later + scam_sites.EVERY_S + 1, opener=opener, paths=fresh)
+    assert opener.asked == [scam_sites.SUM_URL]
+
+
 def test_a_list_that_does_not_match_its_checksum_is_thrown_away(fresh):
     scam_sites.refresh(now=1e6, opener=Opener(), paths=fresh)
     bad = Opener(body=LIST + b"twitch-login.example\n", digest="0" * 64)
