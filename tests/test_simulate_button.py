@@ -130,3 +130,14 @@ def test_death_counts_test_flips_the_number_once_or_three_times():
             if not shown or shown[-1] != number:
                 shown.append(number)
         assert shown == list(range(7, last + 1))
+
+
+def test_tests_that_belong_to_no_place_have_no_empty_title_row():
+    """(Aster, build 16) Tier Vote's two tests have no place: its Test menu began with an empty title row."""
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    from sprigcast.app.source_preview import simulate_button
+
+    button = simulate_button([("start", "Start a Vote", ""), ("end", "End the Vote", "")], lambda _id: None)
+    assert [a.text() for a in button.sim_menu.actions()] == ["Start a Vote", "End the Vote"]

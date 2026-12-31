@@ -330,7 +330,8 @@ class PageCards(QWidget):
         self.most, self.even = most, even
         self.columns = [[card for card in column if card is not None] for column in columns]
         self.count = 0
-        self._waiting = False
+        self._waiting = self._settle_waits = self._owed = False
+        self._held = 0
         page = QVBoxLayout(self)
         page.setContentsMargins(0, 0, 0, 0)
         page.setSpacing(GAP)
@@ -389,7 +390,8 @@ class PageCards(QWidget):
             if event.type() == QEvent.Type.Resize:
                 self._later()
         elif event.type() in (QEvent.Type.ShowToParent, QEvent.Type.HideToParent):
-            self._later()
+            if watched.parentWidget() is self.band:  # (a card moved on to another part: that part lays it out)
+                self._later()
         return False
 
     def _fits(self, width: int) -> int:
@@ -419,7 +421,28 @@ class PageCards(QWidget):
         page = self._port.parentWidget().widget() if self._port is not None else None
         return self.width() - (max(0, page.width() - self._port.width()) if page is not None else 0)
 
+    def held(self):
+        """Lays put off while this runs, then one: a page that moves its cards about lays each part once, not at every
+        width it passes on the way (Dew, build 16: 26 lays for one Hotkeys search)."""
+        from contextlib import contextmanager
+
+        @contextmanager
+        def hold():
+            self._held += 1
+            try:
+                yield
+            finally:
+                self._held -= 1
+                if not self._held and self._owed:
+                    self._owed = False
+                    self._lay()
+
+        return hold()
+
     def _lay(self) -> None:
+        if self._held:
+            self._owed = True
+            return
         import time
 
         began = time.perf_counter()
@@ -461,7 +484,13 @@ class PageCards(QWidget):
                 self.across.addLayout(box, 1)
         empty = sum(1 for column in columns if not column)  # its room stays open: the others are no wider for it
         self.across.setContentsMargins(0, 0, empty * round((width + GAP) / len(columns)) if empty else 0, 0)
-        QTimer.singleShot(0, self, self._settle)
+        if not self._settle_waits:  # (Dew, build 16: one a lay, 32 for one Hotkeys search, each laying out every
+            self._settle_waits = True  # card again: once a tick is enough)
+            QTimer.singleShot(0, self, self._settle_soon)
+
+    def _settle_soon(self) -> None:
+        self._settle_waits = False
+        self._settle()
 
     def _settle(self) -> None:
         """The page as tall as its cards are now: lines made shorter while it was being shown left the old height (the
