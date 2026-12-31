@@ -95,7 +95,7 @@ def test_punishments_looks_and_wording(app):
     assert dialog.fields["exercise_bloom"].lineEdit().placeholderText() == "Stay on This Bloom"
     from sprigcast.app import theme
 
-    assert f"placeholder-text-color: {theme.TEXT_BRIGHT}" in dialog.fields["exercise_bloom"].styleSheet()  # a real pick, not a hint
+    assert f"placeholder-text-color: {theme.TEXT_BRIGHT}" in dialog.fields["exercise_bloom"].lineEdit().styleSheet()  # a real pick, not a hint
     dialog.close()
 
 
