@@ -341,6 +341,22 @@ def test_clips_move_to_the_streams_encoder_once_it_holds_as_much_and_back_after(
         enc.holders.discard("recording")
         replay.follow({})
         assert replay.buffers == [enc] and len(pool.encoders) == 1
+        # The stream's rests once the new one has pictures, and keeps the stream's last seconds: both encoding drew
+        # 49 to 55 of 60 frames a second for the clip length (PC, build 16).
+        new = pool.encoders["horizontal"]
+        deadline = time.monotonic() + 10
+        while not new.buffered_seconds and time.monotonic() < deadline:
+            _feed_both(enc, engine, 0.05)
+        replay.follow({})
+        assert enc.paused_since is not None and new.paused_since is None
+        kept, encoded = enc.buffered_seconds, enc.frames
+        assert kept > 0.5 and replay._saved_from() == [enc] and replay.save()[0].exists()
+        enc.links_changed()  # a place letting go of it late doesn't wake it
+        replay.seconds = 10.0  # (as with a longer clip: not full yet)
+        while new.buffered_seconds < kept / 2 and time.monotonic() < deadline:
+            _feed_both(enc, engine, 0.05)
+        assert enc.frames - encoded <= 2 and enc.buffered_seconds == kept and replay._saved_from() == [new]
+        replay.seconds = 1.0
         _feed_both(enc, engine, 2.5)
         replay.follow({})
         assert replay.buffers[0] is pool.encoders["horizontal"] and "replay" not in enc.holders
