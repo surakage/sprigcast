@@ -247,6 +247,10 @@ def test_the_last_account_seen_shows_at_once_but_locked(app, signed_in, monkeypa
     account.fake({**SIGNED_IN, "loaded": False, "seen": True})
     host = QWidget()
     page = account_ui.account_page(host)
+    from PySide6.QtWidgets import QAbstractButton, QLineEdit
+
     cards = page.cards()
-    assert sum(1 for c in cards if not c.isEnabled()) == 4 and len(cards) == 5  # Privacy still reads
+    assert len(cards) == 5 and all(c.isEnabled() for c in cards)  # (Petal) the words stay at full colour
+    pressable = [w for c in cards[:4] for w in c.findChildren(QAbstractButton) + c.findChildren(QLineEdit)]
+    assert pressable and not any(w.isEnabled() for w in pressable)
     host.deleteLater()

@@ -498,8 +498,11 @@ class AccountCards:
             # until the service answers (pressing on old details is how the 400 came about)
             cards = [self.profile_card(state), self.safety_card(state), self.linked_card(state),
                      self.security_card(state)]
-            for card in cards:
-                card.setEnabled(False)
+            for card in cards:  # (Petal) words stay at full colour: only what can be pressed or typed in greys
+                for control in card.findChildren(QAbstractButton) + card.findChildren(QLineEdit):
+                    control.setEnabled(False)
+            if not state.get("load_failed"):
+                cards[0].set_say(tr("Updating…"))
             QTimer.singleShot(0, cards[0], account.load_in_background)
             if state.get("load_failed"):
                 return [[self.loading_card(state), cards[0], cards[1]], [cards[2], cards[3]], [privacy]]
@@ -513,13 +516,14 @@ class AccountCards:
         from sprigcast.app.settings_cards import SetCard, line
 
         card = SetCard("person", "Your Account")
-        if state.get("load_failed"):
+        if state.get("load_failed"):  # (Bramble/Petal) sentences go in the card's say line, in sentence case
+            card.set_say(tr("Couldn't reach SprigCast accounts."))
             again = _pill("Try Again")
             again.clicked.connect(account.load_in_background)
-            card.add(line("Couldn't reach SprigCast accounts.", again))
+            card.add(line("Account", again))
         else:
-            card.add(line("Loading your account…", QWidget()))
-            QTimer.singleShot(0, card, account.load_in_background)
+            card.set_say(tr("Loading your account…"))
+            QTimer.singleShot(0, card, account.load_in_background)  # a read already under way isn't started again
         out = _pill("Sign Out", theme.CANCEL_COLORS)
         out.clicked.connect(account.sign_out)
         card.add(line("Signed In on This PC", out))
