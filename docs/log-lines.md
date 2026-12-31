@@ -89,3 +89,5 @@ when its faces.json entry can't be read, after `face: picture not read (...)` fo
 Build 17 last trial (Dew, Clip Player reopened from the inspector, middle 836 -> 568 -> 385 before it showed): the
 pop-up's scroll is read once, a turn later and only once it is on screen; `plugin steps: the pop-up would scroll …`
 lines then come at most once per change, never in a cascade.
+Build 17 last trial (Dew): a Hotkeys search on screen waits SEARCH_PAUSE_MS (220 ms) after the last letter; the
+`hotkeys: the search …` line now names the layout change correctly (the words are already new when it reads them).
