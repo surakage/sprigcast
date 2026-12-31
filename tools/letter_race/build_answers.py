@@ -4,7 +4,7 @@
 
 Twenty-one categories come from WordNet 3.0 (every kind of, and named example of, the things listed in ROOTS); nine
 that no database can judge are written by hand in hand_lists.py. One line a category: its name, a tab, its answers
-apart by "|", all lower case with only letters, digits and single spaces.
+apart by "|", as the game compares them: lower case, only letters, digits and single spaces, no "the", "a" or "an".
 """
 
 from __future__ import annotations
@@ -83,8 +83,10 @@ EXTRA = {  # everyday answers WordNet files elsewhere
 
 
 def plain(text: str) -> str:
-    """As the game compares answers (stream_games.plain, without its dropping of "the", "a", "an")."""
-    return " ".join(re.sub(r"[^a-z0-9 ]+", " ", text.lower().replace("_", " ").replace("&", " and ")).split())
+    """As the game compares answers (stream_games.plain): it reads the packed words as they are, without cleaning
+    them again, so they must be packed that way."""
+    words = re.sub(r"[^a-z0-9 ]+", " ", text.lower().replace("_", " ").replace("&", " and ")).split()
+    return " ".join(w for w in words if w not in ("the", "a", "an"))
 
 
 def from_wordnet(roots: list[str]) -> set[str]:
@@ -113,7 +115,7 @@ def main(folder: str) -> None:
     lines = []
     for category, roots in ROOTS.items():
         words = from_wordnet(roots) | {plain(w) for w in EXTRA.get(category, "").split()}
-        lines.append(f"{category}\t{'|'.join(sorted(words))}")
+        lines.append(f"{category}\t{'|'.join(sorted(words - {''}))}")
     for category, text in hand_lists.HAND.items():
         lines.append(f"{category}\t{'|'.join(sorted({plain(w) for w in hand_lists.words(text)}))}")
     OUT.parent.mkdir(parents=True, exist_ok=True)

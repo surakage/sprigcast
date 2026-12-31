@@ -406,6 +406,31 @@ def test_a_hidden_rows_unit_takes_no_room(monkeypatch):
     assert units["raid_pick_cost"].width() == units["no_ad_wait"].width()  # both boxes in one line
     d.close()
 
+def test_accent_color_shows_only_where_it_does_something():
+    """(Petal 12-31) In the seasonal look, the default, a card's Accent Color changes nothing: its row hides, and
+    comes back with any other look or a card color of your own."""
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.core import style
+
+    for name, kind in (("countdown", "CountdownSource"), ("break_guard", "BreakGuardSource"), ("pinned", "PinnedSource")):
+        cls = getattr(_plugin(name), kind)
+        d = SettingsDialog(name, dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+        assert d.rows["accent_color"].isHidden(), name
+        for key, value, hidden in (("custom_look", style.LOOKS["Neon"]["custom_look"], False), ("custom_look", "", True),
+                                   ("card_color", "#802020ff", False)):
+            d._set(key, value)
+            d._typed_follow.timeout.emit()
+            assert d.rows["accent_color"].isHidden() is hidden, (name, key)
+        d.close()
+    cls = _plugin("ticker").TickerSource  # it has a look of its own
+    d = SettingsDialog("Ticker", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    assert not d.rows["accent_color"].isHidden()
+    d.close()
+
+
 def test_a_pop_up_with_nothing_to_set_is_named_in_the_log_once(caplog):
     """(Lichen and Dew, builds 15 and 16) Random Clip Player's frame opened as "Steps" over nothing, and the log was
     quiet: a plan with no step says so, once per kind."""

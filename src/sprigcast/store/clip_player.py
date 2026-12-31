@@ -48,18 +48,19 @@ import numpy as np
 from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import cards, moments, painted
 from sprigcast.core.source import Source, register
+from sprigcast.core.style import qcolor
 from sprigcast.plugin_hooks import output_since
 from sprigcast.sources.media import MediaSource
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "clip_player", "name": "Random Clip Player", "version": 75, "adds": "Source",
+PLUGIN = {"id": "clip_player", "name": "Random Clip Player", "version": 76, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch clips (your own channel)",
           "needs": ("The internet, to fetch your clips",),
           "about": "Your own Twitch clips, played one after another by SprigCast, in a border joined with the "
                    "game's cover art, with a title card.",
-          "new": "Simpler settings: one Quick Start with what you set first, the rest under More."}
+          "new": "A see-through border keeps its color. Before: it turned into another color."}
 
 KIND = "clip_player"
 TITLE_KIND = "clip_title"
@@ -681,7 +682,7 @@ def _paint_title(p, look: dict[str, Any], title: tuple[str, str, bool], cover_bo
                                art.width() * k, art.height() * k), art)
             p.restore()
         else:
-            colour = QColor(look.get("border_color") or "#a970ff")
+            colour = qcolor(look.get("border_color") or "#a970ff")
             p.setBrush(colour if colour.isValid() else QColor("#a970ff"))
             p.drawRoundedRect(art_box, 8, 8)
             c = art_box.center()  # no box art (a raider's clip): a play mark in the clip's colour
@@ -703,7 +704,7 @@ def _paint_title(p, look: dict[str, Any], title: tuple[str, str, bool], cover_bo
             p.drawText(QRectF(tx, ty + lines * tm.height(), text_w + 4, sm.height() + 2), flags, small)
         return
     if style == "caption":  # a tab grown out of the clip's own border
-        colour = QColor(look.get("border_color") or "#a970ff")
+        colour = qcolor(look.get("border_color") or "#a970ff")
         if not colour.isValid() or not look["border"]:
             colour = QColor("#a970ff")
         on_right = look["cover_at"] == "bottom_left" and cover_box is not None and look.get("cover_place") != "inside"
@@ -781,7 +782,7 @@ def paint_frame(look: dict[str, Any], cover: str, detail: float = 1.0, title: tu
             p.drawImage(QRectF(box[0] + (box[2] - w) / 2, box[1] + (box[3] - h) / 2, w, h), art)
             p.restore()
         if edge > 0:
-            colour = QColor(look["border_color"])
+            colour = qcolor(look["border_color"])
             pen = QPen(colour if colour.isValid() else QColor("#a970ff"), edge)
             pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
             p.setPen(pen)
