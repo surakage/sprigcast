@@ -4,7 +4,9 @@ lines on, and any line that would go out fails."""
 
 import importlib
 import pkgutil
+import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -12,7 +14,7 @@ pytest.importorskip("PySide6.QtWidgets")
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from sprigcast import chat_bot, community, plugin_hooks, store  # noqa: E402
+from sprigcast import chat_bot, community, partners, plugin_hooks, store  # noqa: E402
 from sprigcast.core import previews, workers  # noqa: E402
 from sprigcast.core.source import Source  # noqa: E402
 from sprigcast.output import twitch_auth  # noqa: E402
@@ -24,6 +26,11 @@ def _shows() -> list[tuple[str, type]]:
     """(plugin, class) of everything in the store with something to Preview."""
     found = []
     for info in pkgutil.iter_modules(store.__path__):
+        # only those with a Preview are imported: a plugin loaded from its file too (as other tests do) would have its
+        # menus and hotkeys twice (test_pngtuber_upgrade, run after this one)
+        code = (Path(store.__path__[0]) / f"{info.name}.py").read_text("utf-8")
+        if "def simulate(" not in code and "moments.add(" not in code:
+            continue
         module = importlib.import_module(f"{store.__name__}.{info.name}")
         for cls in list(vars(module).values()):
             if isinstance(cls, type) and cls.__module__ == module.__name__ and (info.name, cls) not in found \
@@ -44,6 +51,7 @@ def lines(monkeypatch):
     monkeypatch.setattr(chat_bot, "bot_account", lambda *a, **k: "")
     monkeypatch.setattr(community, "twitch_call", lambda job, *args, **k: out.append(args))
     monkeypatch.setattr(chat_bot, "_send_now", lambda text, *a, **k: out.append(text))
+    monkeypatch.setattr(partners, "_TAKING", {})  # leaves say when they last heard !starter, by the clock moved below
     began = time.monotonic()
     for module in [plugin_hooks, *(importlib.import_module(cls.__module__) for _name, cls in SHOWS)]:
         if hasattr(module, "live_for_viewers"):
@@ -52,10 +60,11 @@ def lines(monkeypatch):
 
 
 def _settled() -> None:
-    """The workers have done what was asked of them."""
-    for lane in (workers.run, workers.picture):
-        for _ in range(2):
-            lane(lambda: None).result(timeout=20)
+    """The workers have done what was asked of them: all of them meet, so none still holds a job."""
+    workers.picture(lambda: None).result(timeout=20)
+    meet = threading.Barrier(workers.MAX_WORKERS)
+    for job in [workers.run(meet.wait, 20) for _ in range(workers.MAX_WORKERS)]:
+        job.result(timeout=30)
 
 
 def test_the_store_has_previews_to_check():
@@ -95,7 +104,9 @@ def test_chat_is_open_again_after_a_preview_and_closed_on_its_workers(lines):
     assert not lines and not previews.on()
     community.say("real")
     chat_bot.say("real", ("kick",))
-    _settled()
+    end = time.monotonic() + 20
+    while len(lines) < 2 and time.monotonic() < end:
+        time.sleep(0.01)
     assert len(lines) == 2
 
 
