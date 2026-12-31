@@ -706,7 +706,18 @@ class EnterRule(QObject):
                         and b.isEnabled() and b.isVisibleTo(dialog)), None)
         if default is not None:
             default.click()
+        else:  # (log rule, user 12-31) a pop-up where Enter does nothing: one line each, to spot a missing Save
+            title = dialog.windowTitle() or type(dialog).__name__
+            if title not in _ENTER_SAID:
+                _ENTER_SAID.add(title)
+                import logging
+
+                logging.getLogger(__name__).info("pop-up %s: Enter in %s pressed nothing (no Save of its own)",
+                                                 title, type(focus).__name__)
         return True
+
+
+_ENTER_SAID: set = set()
 
 
 def enter_rule(dialog: QDialog) -> None:

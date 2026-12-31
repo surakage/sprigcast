@@ -145,6 +145,10 @@ class SoundTile(QPushButton):
             self._gear_down = False
             event.accept()
             if self.gear_zone().contains(event.position().toPoint()):
+                if not self.gear.geometry().contains(event.position().toPoint()):
+                    import logging  # (log rule, user 12-31) how often the wider area saves a missed gear
+
+                    logging.getLogger(__name__).info("sound: a click beside %s's gear opened its settings", self.name)
                 self.gear.click()
             return
         super().mouseReleaseEvent(event)

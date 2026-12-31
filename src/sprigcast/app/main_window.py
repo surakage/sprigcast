@@ -14235,6 +14235,8 @@ class MainWindow(QMainWindow):
 
         # (Petal, build 16) Screenshot keeps its brown disc at every size: the plain style left a white icon on white
         self.screenshot_button.setStyleSheet(theme.color_disc(size, SHOT_HUE, "QToolButton"))
+        if SHOT_HUE.lower() not in self.screenshot_button.styleSheet().lower():  # (log rule, user 12-31)
+            log.warning("header: Screenshot lost its brown at %d px", size)
         self.pop_canvas_button.setStyleSheet(theme.pearl_mute_disc(size, "QToolButton"))  # (and Pop Out its pearl)
         for button in (self.screenshot_button, self.pop_canvas_button):
             button.setFixedSize(size, size)
@@ -14862,6 +14864,7 @@ class MainWindow(QMainWindow):
         from sprigcast.app import library
 
         library.set_live_now(on)
+        log.info("blooms: the shown bloom's tag says %s", "LIVE" if on else "ON")
         tree = getattr(self, "scene_tree", None)
         if tree is not None:
             tree.viewport().update()
