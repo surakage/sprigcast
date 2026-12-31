@@ -249,7 +249,17 @@ struct Core {
         std::vector<sc::RegionBox> regions;  // writer_regions: what moved in it (an encoder hint, may be empty)
     };
     std::deque<Picture> pictures;
-    std::vector<std::deque<std::vector<float>>> sounds;          // per track, blocks not yet taken
+    struct Sound {
+        std::vector<float> stereo;
+        int64_t silent = 0;  // instead of samples: this many frames of silence (the computer stood still that long)
+    };
+    std::vector<std::deque<Sound>> sounds;                       // per track, blocks not yet taken
+    void take_sound(std::deque<Sound> &from, std::vector<float> &into);
+    bool long_silence() const {
+        return std::any_of(sounds.begin(), sounds.end(), [](const auto &q) {
+            return std::any_of(q.begin(), q.end(), [](const Sound &s) { return s.silent > 0; });
+        });
+    }
     std::vector<FramePtr> spare;                                 // NV12 frames to fill again
     bool finishing = false, done = false;
     std::atomic<bool> abort{false};
@@ -2322,6 +2332,24 @@ void Core::close_all(bool trailer) {
 #endif
 }
 
+// What waits of a track, up to a long silence, and of that two seconds at a time: an hour of it would be 1.4 GB.
+void Core::take_sound(std::deque<Sound> &from, std::vector<float> &into) {
+    int64_t room = 2 * RATE;
+    while (!from.empty()) {
+        Sound &next = from.front();
+        if (next.silent > 0) {
+            const int64_t now = std::min(room, next.silent);
+            into.resize(into.size() + static_cast<size_t>(now) * 2, 0.0f);
+            next.silent -= now;
+            room -= now;
+            if (next.silent > 0) return;
+        } else {
+            into.insert(into.end(), next.stereo.begin(), next.stereo.end());
+        }
+        from.pop_front();
+    }
+}
+
 void Core::run() {
     sc::name_thread(L"SprigCast writer");
     work_began = thread_work();
@@ -2350,10 +2378,13 @@ void Core::run() {
                     return std::any_of(sounds.begin(), sounds.end(), [](const auto &q) { return !q.empty(); });
                 });
                 if (abort.load()) break;
-                for (size_t i = 0; i < sounds.size(); ++i) {
-                    for (auto &block : sounds[i]) sound[i].insert(sound[i].end(), block.begin(), block.end());
-                    sounds[i].clear();
+                if (long_silence()) {  // packets come much faster than their time: whoever takes them keeps up
+                    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+                    while (outs.size() > 2048 && hand_out.load() && !abort.load() &&
+                           std::chrono::steady_clock::now() < until)
+                        wake.wait_for(hold, std::chrono::milliseconds(5));
                 }
+                for (size_t i = 0; i < sounds.size(); ++i) take_sound(sounds[i], sound[i]);
                 begins = sound_from;
                 if (!pictures.empty()) {
                     picture = std::move(pictures.front());
@@ -2364,7 +2395,7 @@ void Core::run() {
                 const bool leaving = leave.exchange(false);
                 moving = leaving && hw_frames != nullptr;
                 dropped = leaving && mover != nullptr;
-                last = finishing && pictures.empty() && !picture.frame;
+                last = finishing && pictures.empty() && !picture.frame && !long_silence();
                 if (switch_wanted && !last) {
                     switching = true;
                     switch_to.swap(switch_codec);
@@ -2750,7 +2781,9 @@ void writers_leave_device(void *device) {
 namespace {
 int core_audio(Core &c, int track, const float *stereo, int frames) {
     if (track < 0 || track >= c.tracks) return sc::fail(SC_ERR_ARGUMENT, "sc_writer_audio: no such track");
-    std::vector<float> block(stereo, stereo + static_cast<size_t>(frames) * 2);
+    Core::Sound block;
+    if (stereo) block.stereo.assign(stereo, stereo + static_cast<size_t>(frames) * 2);
+    else block.silent = frames;
     {
         std::lock_guard<std::mutex> hold(c.lock);
         if (c.state == SC_WRITER_FAILED || c.state == SC_WRITER_FINISHED || c.finishing) return SC_WRITER_REFUSED;
