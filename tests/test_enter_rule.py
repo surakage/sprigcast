@@ -57,3 +57,36 @@ def test_enter_in_a_box_presses_save_and_a_focused_button_itself():
         assert pressed == ["save", "other"]
     finally:
         d.close()
+
+
+def test_plugin_steps_and_number_boxes_have_screen_reader_names():
+    """(Petal, build 16) the steps and X, Y, W and H were read as nothing."""
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    from sprigcast.app.inspector_fields import NumberField
+
+    assert NumberField("", 0, 100, prefix="X").box.accessibleName() == "X"
+    assert NumberField("Opacity", 0, 100).box.accessibleName() == "Opacity"
+
+
+def test_a_plugins_steps_are_named_for_screen_readers(monkeypatch):
+    import keyring
+    from PySide6.QtCore import QCoreApplication
+    from PySide6.QtWidgets import QApplication, QPushButton
+
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(keyring, "get_password", lambda svc, ref: None)
+    QCoreApplication.setOrganizationName("SprigCastTests")
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.core.source import Source
+    from sprigcast.store import alerts
+
+    cls = next(c for c in vars(alerts).values() if isinstance(c, type) and issubclass(c, Source)
+               and c.__module__ == alerts.__name__ and getattr(c, "defaults", None) is not None)
+    d = SettingsDialog("Alerts", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    try:
+        names = [b.accessibleName() for b in d.findChildren(QPushButton) if b.objectName() == "stepLine"]
+        assert names and names[0].startswith("Step 1: ") and all(n for n in names)
+    finally:
+        d.close()

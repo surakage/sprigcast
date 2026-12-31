@@ -463,6 +463,7 @@ def _steps_card(dialog, numbered: list[tuple[str, QWidget]], tabs: bool) -> QWid
         n += 1  # (Petal spec) More is a numbered step like the rest
         row.addWidget(_number(n))
         words = QLabel(tt(title))
+        line.setAccessibleName(tr("Step {n}: {name}", n=n, name=tt(title)))  # (Petal, build 16) read as nothing
         words.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
         # (Thyme's plugin check 2026-12-25) a long step name ("Where Emotes Come From") wraps on a small screen's
         # narrow column instead of losing its last letters; the line grows to hold it
