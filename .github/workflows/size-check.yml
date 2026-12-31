@@ -1,0 +1,98 @@
+name: Size check (every window, five screens)
+
+# U1 (upgrade list 2026-12-09): every window and pop-up is opened at 1024x768, 1280x800, 1366x768, 1920x1080 and 4K
+# and the check fails on anything cut or off its screen (tools/sizecheck.py). Runs on each system's own fonts,
+# because a word that fits on Linux can be cut on Windows. Pictures of anything cut come back as an artifact.
+on:
+  pull_request:
+    paths:
+      - "src/sprigcast/app/**"
+      - "src/sprigcast/store/**"
+      - "src/sprigcast/sources/**"
+      - "src/sprigcast/core/lang*"
+      - "tools/sizecheck.py"
+      - ".github/workflows/size-check.yml"
+  push:  # main: the Mac's five screens run here, after a merge, not on every pull request push
+    branches: [main]
+    paths:
+      - "src/sprigcast/app/**"
+      - "src/sprigcast/store/**"
+      - "src/sprigcast/sources/**"
+      - "src/sprigcast/core/lang*"
+      - "tools/sizecheck.py"
+      - ".github/workflows/size-check.yml"
+  schedule:
+    - cron: "30 8 * * *"  # nightly (2:30 AM Central): every system, whatever changed
+  workflow_dispatch:
+
+# A new push to a pull request cancels its older run (user 2026-12-20: merges waited hours behind queued Mac jobs).
+# main and nightly runs aren't cancelled by each other (each has its own group).
+concurrency:
+  group: size-check-${{ github.event.pull_request.number || github.ref }}  # a newer main push cancels the older run (its Mac jobs held the queue)
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  systems:  # which systems this run needs: the macOS runner queue is long (5 macOS jobs at once for the whole account), so pull requests run Windows and Linux only; the Mac joins on main (when the window code itself changed: src/sprigcast/app, languages, the check), nightly and by hand
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      os: ${{ steps.pick.outputs.os }}
+    steps:
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          mac=yes
+          if [ -n "$PR" ]; then  # a pull request: Windows and Linux only (the Mac runs once it's on main)
+            mac=no
+          elif [ "${{ github.event_name }}" = push ]; then  # main: only if the push changed the windows, languages or the check
+            files=$(gh api "repos/${{ github.repository }}/compare/${{ github.event.before }}...${{ github.sha }}" --jq '.files[].filename') || files=""
+            [ -z "$files" ] || echo "$files" | grep -Eq '^(src/sprigcast/app/|src/sprigcast/core/lang|tools/sizecheck\.py|\.github/workflows/size-check\.yml)' || mac=no
+          fi
+          if [ "$mac" = yes ]; then os='["windows-latest","macos-latest","ubuntu-latest"]'; else os='["windows-latest","ubuntu-latest"]'; fi
+          echo "Mac runner: $mac"; echo "os=$os" >> "$GITHUB_OUTPUT"
+
+  sizes:
+    needs: systems
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.systems.outputs.os) }}
+        # one job per screen: the macOS runner takes ~15 min for one screen's windows (main window alone ~2 min)
+        screen: ["1024x768", "1280x800", "1366x768", "1920x1080", "4K"]
+    runs-on: ${{ matrix.os }}
+    name: sizes (${{ matrix.os }}, ${{ matrix.screen }})
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Qt's libraries (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libportaudio2 fonts-dejavu
+      - name: Install SprigCast
+        run: python -m pip install -e .
+      - name: Every window at every screen
+        timeout-minutes: 35
+        shell: bash
+        env:
+          PYTHONPATH: src
+          QTWEBENGINE_CHROMIUM_FLAGS: --no-sandbox
+          SIZECHECK_SCREEN_S: "1800"
+        run: python tools/sizecheck.py "${{ matrix.screen }}" --pictures size-pictures
+      - uses: actions/upload-artifact@v4
+        if: ${{ failure() }}
+        with:
+          name: size-pictures-${{ runner.os }}-${{ matrix.screen }}
+          path: size-pictures
+          retention-days: 14

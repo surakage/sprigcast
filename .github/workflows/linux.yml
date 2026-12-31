@@ -1,0 +1,97 @@
+name: Linux
+
+# The Linux version (core/systems.py): the whole test suite on Ubuntu, with no screen and software OpenGL, and
+# SprigCast started once to see that its window comes up. Nothing here touches the Windows build.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["src/**", "tests/**", "pyproject.toml", "uv.lock", ".github/workflows/linux.yml"]
+  pull_request:
+    paths: ["src/**", "tests/**", "pyproject.toml", "uv.lock", ".github/workflows/linux.yml"]
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  parts:  # the suite on four machines at once: one after another took 31 minutes of a 35 minute job (2026-12-29)
+    name: tests, part ${{ matrix.part }} of 4
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false  # every part says what failed in it
+      matrix:
+        part: [1, 2, 3, 4]
+    # Each group's slowest tests are listed so they can be trimmed.
+    timeout-minutes: 40
+    env:
+      QT_QPA_PLATFORM: offscreen
+      QTWEBENGINE_CHROMIUM_FLAGS: --no-sandbox
+      PYTHONPATH: src
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: What Qt and OpenGL need
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libgl1-mesa-dri libopengl0 libxkbcommon0 \
+            libdbus-1-3 libnss3 libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxkbfile1 libasound2t64 libfontconfig1 \
+            libxcb-cursor0 libpulse0 fonts-inter fonts-dejavu-core fonts-noto-color-emoji
+          # The layout tests measure text: Inter for the window's text, as on the machines they were written on
+          # (Windows has Segoe UI, which is close; DejaVu Sans, the runner's own choice, is a good deal wider).
+          sudo tee /etc/fonts/conf.d/56-prefer-inter.conf > /dev/null <<'XML'
+          <?xml version="1.0"?>
+          <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+          <fontconfig>
+            <alias><family>Segoe UI</family><prefer><family>Inter</family></prefer></alias>
+            <alias><family>sans-serif</family><prefer><family>Inter</family></prefer></alias>
+          </fontconfig>
+          XML
+          fc-cache -f
+          fc-match sans-serif
+          fc-match "Segoe UI"
+      - name: Tests
+        # Twenty test files to a run: one run of everything grew past 8 GB and took over 20 minutes, and a
+        # test that leaves something behind then only troubles its own group. The groups are the same whichever
+        # part runs them: part 1 has groups 1, 5, 9..., part 2 has 2, 6, 10... and so on.
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          uv sync --frozen
+          set -o pipefail
+          # The engine's media library, built once here: each test group built its own (about 18 s apiece)
+          uv run --frozen python tests/test_native_media.py "$RUNNER_TEMP/libsprigmedia.so"
+          export SPRIGCAST_MEDIA_LIB="$RUNNER_TEMP/libsprigmedia.so"
+          # A test that hangs prints where every thread is after 5 minutes (a run was cancelled at the 30 minute
+          # limit with nothing to say which test it was, 2026-11-28).
+          # A group that ends badly says which files it ran and how it ended (a crash after its summary used to
+          # leave only xargs' "exit code 123", 2026-12-13).
+          ls tests/test_*.py | awk -v part="$PART" 'int((NR - 1) / 20) % 4 == part - 1' > mine.txt
+          test -s mine.txt
+          echo "part $PART: $(wc -l < mine.txt) of $(ls tests/test_*.py | wc -l) test files"
+          xargs -a mine.txt -n 20 sh -c 'uv run --frozen pytest -q -p no:cacheprovider -o faulthandler_timeout=300 --durations=5 --durations-min=10 "$@" || { s=$?; echo "::error::pytest ended with exit code $s for: $*"; exit $s; }' pytest-group 2>&1 | tee tests.txt
+      - name: What failed, in one place
+        if: failure()
+        run: grep -E "^(FAILED|ERROR) " tests.txt || true
+      - name: SprigCast starts
+        if: ${{ !cancelled() && matrix.part == 1 }}
+        run: |
+          export SPRIGCAST_LOG_DIR="$RUNNER_TEMP/logs"
+          timeout 40 uv run --frozen python -m sprigcast.app.main > start.txt 2>&1 || true
+          tail -n 40 start.txt
+          grep -q "start-up: window up" start.txt
+          grep -q "Linux: not built yet here" start.txt
+          grep -q "its engine's file is missing" start.txt  # not built in this job: the window says so and stays up
+
+  tests:  # one check to look at: green only when all four parts are
+    needs: parts
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: All four parts passed
+        env:
+          RESULT: ${{ needs.parts.result }}
+        run: |
+          echo "the four parts: $RESULT"
+          test "$RESULT" = success

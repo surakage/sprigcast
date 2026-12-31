@@ -562,6 +562,49 @@ def test_a_source_near_its_limit_keeps_an_even_pace(monkeypatch):
     assert engine._source_every["game"] == 1
 
 
+def test_a_source_is_drawn_less_often_only_when_frames_are_short_of_time(monkeypatch, caplog):
+    """The 24/7 Mac (2026-12-31): Chat Walkers at 5.4 ms was slowed in every fight, on a canvas using 5 of 33 ms."""
+    import logging
+
+    from sprigcast.render import engine as module
+
+    now = [1000.0]
+    monkeypatch.setattr(module.time, "monotonic", lambda: now[0])
+    caplog.set_level(logging.INFO, logger=module.log.name)
+
+    def play(engine, seconds, cost, rest):
+        """The source costs cost(t) seconds when it's drawn, everything else in a tick rest."""
+        source, seen = engine._sources["game"], []
+        for frame in range(int(seconds * 30)):
+            spent = 0.0
+            if frame % engine._source_every.get("game", 1) == 0:
+                spent = cost(frame / 30)
+                engine._charge("game", source, spent)
+            engine._note_tick(rest + spent)
+            now[0] += 1 / 30
+            seen.append(engine._source_every.get("game", 1))
+        return seen
+
+    def fight(t):  # as in the log: over 5 ms for a while, under 4 a second later
+        return 0.0056 if t % 4 < 2 else 0.0035
+
+    def said(words):
+        return [m for m in (r.getMessage() for r in caplog.records) if words in m]
+
+    engine, _col = _engine()
+    engine._interval = 1 / 30
+    assert set(play(engine, 60, fight, 0.002)) == {1}  # room to spare: smooth all along
+    assert len(said("drawn every frame all the same")) == 1 and "of 33.3 ms used" in said("all the same")[0]
+    seen = play(engine, 60, fight, 0.018)  # short of time: slowed, at one steady pace
+    assert seen[-1] == 2 and sum(a != b for a, b in zip(seen, seen[1:])) <= 1
+    assert "of 33.3 ms)" in said("to keep the canvas on time")[0]
+    assert play(engine, 70, fight, 0.002)[-1] == 1  # room again, though it costs as much as before
+    monkeypatch.setenv("SPRIGCAST_SLOW_WITH_ROOM", "1")
+    engine, _col = _engine()
+    engine._interval = 1 / 30
+    assert 2 in play(engine, 60, fight, 0.002)
+
+
 def test_a_camera_is_never_drawn_every_second_frame():
     """Mac build 36 (row 214): a 30 fps camera on a 60 fps canvas averaged 3.6-6.1 ms and flipped between every
     frame and every 2nd, skipping and doubling its pictures. It costs only when its next picture comes."""

@@ -1,0 +1,47 @@
+name: CEF upgrade
+
+# Keeps web pages on the newest stable Chromium (user 2026-12-15: "make sure it upgrades when newer versions are
+# released so that it keeps the newest"). Every day it asks CEF's build index for the newest stable CEF; when it is
+# newer than native/pages/cef.json it opens a pull request moving the pin there. The page checks (pages.yml) run on
+# that branch: pictures, sound, toggles, typing, on Windows and Linux. It lands like every other change.
+on:
+  schedule:
+    - cron: "17 14 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+jobs:
+  bump:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Newest stable CEF
+        id: bump
+        run: |
+          version=$(python3 native/pages/cef_pin.py bump)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ -n "$version" ]; then echo "CEF $version is out: moving to it"; else echo "Already on the newest stable CEF"; fi
+      - name: Pull request
+        if: steps.bump.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: |
+          branch="cef/${VERSION%%+*}"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then echo "$branch is open already"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -am "Web pages: CEF $VERSION (newest stable Chromium)"
+          git push origin "$branch"
+          chromium="${VERSION##*chromium-}"
+          gh api repos/${{ github.repository }}/pulls -f title="Web pages: CEF ${VERSION%%+*} (Chromium $chromium)" \
+            -f head="$branch" -f base=main \
+            -f body="CEF's newest stable build is out. This moves SprigCastPages to it (native/pages/cef.json). The page checks run on this branch (started below); merge it once they pass, and the next build carries the new Chromium."
+          # A pull request made with this workflow's own token starts no other workflow: the page checks are started
+          # by hand on the branch instead (GitHub lets this token do that).
+          gh api repos/${{ github.repository }}/actions/workflows/pages.yml/dispatches -f ref="$branch"

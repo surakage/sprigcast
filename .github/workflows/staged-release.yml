@@ -1,0 +1,81 @@
+name: Staged release
+
+# Staged updates (user, 2026-12-09, S4): a public version (v* tag) is published as a pre-release first
+# (windows-installer.yml). Copies on a public version only look at the latest full release, so they aren't offered it;
+# testers get it first. Once it has been out STAGE_DAYS days and isn't on hold, this makes it the full, latest release:
+# from then on everyone's "Check for updates" offers it.
+#
+# Run by hand:
+#   hold    - keep a staged version from going to everyone (new reports came in). Its release text gets a hold line.
+#   resume  - take the hold off; it goes out on the next daily run once STAGE_DAYS have passed.
+#   now     - send a staged version to everyone at once.
+# The daily run only ever promotes; it never holds or takes anything back.
+
+on:
+  schedule:
+    - cron: "17 15 * * *"  # daily, 9:17 AM Central (10:17 in summer)
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The staged version's tag, for example v0.6.0"
+        required: true
+      action:
+        description: "hold, resume or now"
+        required: true
+        type: choice
+        options: [hold, resume, now]
+
+permissions:
+  contents: write
+
+env:
+  STAGE_DAYS: "3"
+  HOLD_LINE: "> **On hold:** this version waits for fixes before it goes to everyone."
+
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Promote, hold or resume
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          ACTION: ${{ inputs.action }}
+        run: |
+          set -euo pipefail
+          promote() {
+            gh api -X PATCH "repos/$REPO/releases/$1" -F prerelease=false -f make_latest=true --jq '"Promoted " + .tag_name + ": everyone is offered it now"'
+          }
+          if [ -n "${ACTION:-}" ]; then
+            if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::tag must look like v0.6.0, not '$TAG'"; exit 1; fi
+            rel=$(gh api "repos/$REPO/releases/tags/$TAG")
+            id=$(jq -r .id <<<"$rel")
+            if [ "$(jq -r .prerelease <<<"$rel")" != "true" ]; then echo "$TAG already went to everyone: nothing to do"; exit 0; fi
+            body=$(jq -r '.body // ""' <<<"$rel")
+            case "$ACTION" in
+              hold)
+                if grep -qF "$HOLD_LINE" <<<"$body"; then echo "$TAG is already on hold"; exit 0; fi
+                printf '%s\n\n%s' "$HOLD_LINE" "$body" > body.md
+                gh api -X PATCH "repos/$REPO/releases/$id" -F body=@body.md --jq '"Held " + .tag_name'
+                ;;
+              resume)
+                grep -vF "$HOLD_LINE" <<<"$body" | sed '/./,$!d' > body.md || true
+                gh api -X PATCH "repos/$REPO/releases/$id" -F body=@body.md --jq '"Hold taken off " + .tag_name'
+                ;;
+              now)
+                promote "$id"
+                ;;
+            esac
+            exit 0
+          fi
+          # Daily: every staged public version that has waited STAGE_DAYS and isn't on hold goes to everyone.
+          cutoff=$(date -u -d "-$STAGE_DAYS days" +%Y-%m-%dT%H:%M:%SZ)
+          gh api "repos/$REPO/releases?per_page=30" > releases.json
+          jq -r --arg cutoff "$cutoff" --arg hold "$HOLD_LINE" '
+            .[] | select(.prerelease and (.draft | not) and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$")))
+                | "\(.id) \(.tag_name) \(.published_at) \(if ((.body // "") | contains($hold)) then "held" elif .published_at <= $cutoff then "due" else "waiting" end)"
+          ' releases.json | while read -r id tag published state; do
+            echo "$tag (out since $published): $state"
+            if [ "$state" = "due" ]; then promote "$id"; fi
+          done

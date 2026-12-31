@@ -19,6 +19,8 @@ struct Handle {  // the handle FaceFx.kt keeps: the face drawing, and the fruit 
     facefx::Fx fx;
     facefx::Fruit fruit;
     bool has_fruit = false;
+    facefx::Critter critter;
+    bool has_critter = false;
 };
 Handle &of(jlong h) { return *reinterpret_cast<Handle *>(h); }
 }  // namespace
@@ -51,6 +53,7 @@ JNIEXPORT jint JNICALL FX(nativeDraw)(JNIEnv *, jclass, jlong fx, jint camera, j
     look.paint_opacity = opacity;
     look.light = light;
     if (of(fx).has_fruit) look.fruit = &of(fx).fruit;
+    if (of(fx).has_critter) look.critter = &of(fx).critter;
     return of(fx).fx.draw(static_cast<unsigned>(camera), w, h, look,
                                                     facefx::Fx::now_seconds());
 }
@@ -82,6 +85,40 @@ JNIEXPORT void JNICALL FX(nativeFruit)(JNIEnv *env, jclass, jlong fx, jintArray 
     env->ReleaseFloatArrayElements(meta, m, JNI_ABORT);
     env->ReleaseFloatArrayElements(pictures, p, JNI_ABORT);
     h.has_fruit = true;
+}
+
+// The critter's ears and mane (ears: a texture and w, h, pivot x, y, box h, side, size, spread, lift each; mane: its
+// texture or 0, and w, h, eye x, eye y, gap, snug; bounce in degrees, flick 0/1), or none (ears null and mane 0).
+JNIEXPORT void JNICALL FX(nativeCritter)(JNIEnv *env, jclass, jlong fx, jintArray ears, jfloatArray earMeta, jint mane,
+                                         jfloatArray maneMeta, jfloat bounce, jboolean flick) {
+    Handle &h = of(fx);
+    h.has_critter = false;
+    h.critter = facefx::Critter();
+    const jsize n = ears ? env->GetArrayLength(ears) : 0;
+    if (n > 0 && earMeta && env->GetArrayLength(earMeta) >= n * 9) {
+        jint *t = env->GetIntArrayElements(ears, nullptr);
+        jfloat *m = env->GetFloatArrayElements(earMeta, nullptr);
+        for (jsize i = 0; i < n; ++i) {
+            facefx::Critter::Ear e;
+            const jfloat *v = m + i * 9;
+            e.texture = static_cast<unsigned>(t[i]);
+            e.w = v[0], e.h = v[1], e.pivot_x = v[2], e.pivot_y = v[3], e.box_h = v[4];
+            e.side = v[5], e.size = v[6], e.spread = v[7], e.lift = v[8];
+            h.critter.ears.push_back(e);
+        }
+        env->ReleaseIntArrayElements(ears, t, JNI_ABORT);
+        env->ReleaseFloatArrayElements(earMeta, m, JNI_ABORT);
+    }
+    if (mane && maneMeta && env->GetArrayLength(maneMeta) >= 6) {
+        jfloat *m = env->GetFloatArrayElements(maneMeta, nullptr);
+        facefx::Critter &c = h.critter;
+        c.mane = static_cast<unsigned>(mane);
+        c.mane_w = m[0], c.mane_h = m[1], c.mane_eye_x = m[2], c.mane_eye_y = m[3], c.mane_gap = m[4], c.mane_snug = m[5];
+        env->ReleaseFloatArrayElements(maneMeta, m, JNI_ABORT);
+    }
+    h.critter.bounce = bounce;
+    h.critter.flick = flick == JNI_TRUE;
+    h.has_critter = !h.critter.ears.empty() || h.critter.mane != 0;
 }
 
 JNIEXPORT jfloat JNICALL FX(nativeSkin)(JNIEnv *, jclass, jlong fx) { return of(fx).fx.skin(); }

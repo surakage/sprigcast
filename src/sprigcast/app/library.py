@@ -364,6 +364,20 @@ class LibraryDelegate(QStyledItemDelegate):
 
                 QToolTip.showText(event.globalPos(), tr("This is the bloom viewers see when you go live"), view)
                 return True
+        if event is not None and index.isValid() and not index.data(Qt.ItemDataRole.ToolTipRole):
+            # (Dew, build 17 trial 2: "Sound check (label) (Vert..." in the vertical list) a name cut with … shows whole
+            # in its tooltip
+            box = self.geometry(option, index).get("name")
+            name = index.data(ROLE_NAME) or index.data(Qt.ItemDataRole.DisplayRole) or ""
+            if box is not None and name and box.contains(QPointF(event.pos())):
+                font = QFont(option.font)
+                font.setPixelSize(14 if index.data(ROLE_ROW) == "bloom" else 13)
+                font.setWeight(QFont.Weight.ExtraBold)
+                if QFontMetrics(font).horizontalAdvance(name) > box.width():
+                    from PySide6.QtWidgets import QToolTip
+
+                    QToolTip.showText(event.globalPos(), name, view)
+                    return True
         return super().helpEvent(event, view, option, index)
 
     def paint(self, p: QPainter, option, index) -> None:
