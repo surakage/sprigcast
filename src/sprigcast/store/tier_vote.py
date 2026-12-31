@@ -2380,6 +2380,8 @@ def _tier_tiles_class():
 # as chat votes, with the vote on now beside it, and a placed item can still be dragged to another row.
 
 BOARD_ROW, BOARD_LETTER, BOARD_TILE, BOARD_GAP = 72, 54, (78.0, 60.0), 6.0
+BOARD_BESIDE = 12  # between the rows and Voting Now
+BOARD_CHROME = 146  # the Tier Board's head, foot and edges around its rows
 BOARD_LOW = 60.0  # a row lower than this (eight tiers and up) holds wide tiles: the name beside the picture
 _TOOL: dict[str, Any] = {"window": None}
 
@@ -2391,7 +2393,7 @@ def board_name(tiers: Tiers | None) -> float:
 
 
 def board_spots(placed: dict[str, list[str]], tray: list[str] | None, width: float,
-                tiers: Tiers | None = None, room_for: int = 0) -> dict[str, Any]:
+                tiers: Tiers | None = None, room_for: int = 0, fill: float = 0.0) -> dict[str, Any]:
     """Where everything on the Tier Board is, for its painter and its pointer: {"rows": {tier: (x, y, w, h)},
     "tray": (x, y, w, h) or None, "tiles": [(item, tier or "", place, (x, y, w, h))], "height", "name"}. A row
     with more than fits shrinks its tiles, never cuts one; the tray wraps onto more lines. More or fewer tiers
@@ -2402,6 +2404,10 @@ def board_spots(placed: dict[str, list[str]], tray: list[str] | None, width: flo
     name = board_name(tiers)
     tall = float(BOARD_ROW) if len(names) == len(TIERS) else \
         (len(TIERS) * (BOARD_ROW + BOARD_GAP) - len(names) * BOARD_GAP) / len(names)
+    if tray is None and fill > len(names) * (tall + BOARD_GAP) - BOARD_GAP:
+        # fill: the height the board has with its tray (I Drag). Without one (Chat Votes) the rows share that
+        # room evenly, so the window is one height whoever ranks (Petal, PR 3113)
+        tall = (fill + BOARD_GAP) / len(names) - BOARD_GAP
     room = width - name - 2 * BOARD_GAP
     for tier in names:
         rows[tier] = (0.0, y, width, tall)
@@ -2552,7 +2558,6 @@ def _board_class():
             super().__init__()
             self.owner = owner
             self.picked = ""  # the tile pressed last: S, A, B, C, D or F sends it to that row
-            self._steady: tuple[Any, int] = (None, 0)  # the list on, and the height it has reached
             self.drag: tuple[str, QPointF, QPointF] | None = None  # (item, where it was pressed, where it is)
             self.setMouseTracking(True)
             self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -2560,8 +2565,14 @@ def _board_class():
 
         def spots(self) -> dict[str, Any]:
             tray = [i for i in GAME.tray if i != self._moving()] if GAME.mine and GAME.state != "stopped" else None
-            return board_spots(GAME.placed if GAME.state != "stopped" else {}, tray, float(self.width()),
-                               self.owner.tiers(), len(GAME.items) if tray is not None else 0)
+            tiers, items = self.owner.tiers(), self.owner.items_now()
+            fill = 0.0
+            if tray is None and items:  # as tall as it is with the whole list waiting in the tray
+                fill = board_spots({}, list(items), float(self.width() + self.owner.beside()), tiers,
+                                   len(items))["height"]
+                fill = min(fill, self.owner.most_rows())  # on a small screen: no taller than fits without a scroll
+            return board_spots(GAME.placed if GAME.state != "stopped" else {}, tray, float(self.width()), tiers,
+                               len(items) if tray is not None else 0, fill)
 
         def _moving(self) -> str:
             """The item being dragged, once the pointer has really moved."""
@@ -2570,14 +2581,7 @@ def _board_class():
 
         def fit(self) -> None:
             if not self._moving():  # never a jump in size under the pointer
-                # (Dew, build 16) and never smaller while the same list is on: switching who ranks, or the last
-                # item leaving the tray, kept changing the window's height
-                key = (GAME.topic if GAME.state != "stopped" else "", repr(self.owner.tiers()))
-                tall = int(self.spots()["height"]) + 2
-                if key == self._steady[0]:
-                    tall = max(tall, self._steady[1])
-                self._steady = (key, tall)
-                self.setFixedHeight(tall)
+                self.setFixedHeight(int(self.spots()["height"]) + 2)
 
         def _movable(self, item: str, tier: str) -> bool:
             return GAME.mine or bool(tier)
@@ -2773,6 +2777,7 @@ def _board_class():
             self.api = api
             self.art: dict[str, str] = {}
             self._seen = None
+            self._idle: list[str] = []
             self.flat_shell(None)
             plugin_steps.frame_head(self, "pack:layers")  # the settings pop-up's head: line icon, 48 high, its band
             self.body.setContentsMargins(0, 0, 0, 0)
@@ -2795,7 +2800,7 @@ def _board_class():
             well.setStyleSheet(f"#boardWell {{ background: {theme.BG}; border: none; }}")
             middle = QHBoxLayout(well)
             middle.setContentsMargins(14, 14, 14, 14)
-            middle.setSpacing(12)
+            middle.setSpacing(BOARD_BESIDE)
             self.rows = _Rows(self)
             left = QVBoxLayout()
             left.setSpacing(0)
@@ -2961,6 +2966,23 @@ def _board_class():
 
         # What it shows ---------------------------------------------------------------------------------------------
 
+        def items_now(self) -> list[str]:
+            """The list on the board: the running one, else the one picked (none without a Tier Vote)."""
+            if GAME.state != "stopped":
+                return list(GAME.items)
+            return self._idle
+
+        def most_rows(self) -> float:
+            """The tallest the rows can be before the window no longer fits its screen."""
+            try:
+                return float(card.screen_room(self).height() - BOARD_CHROME)
+            except Exception:  # noqa: BLE001 (no screen to ask: tests)
+                return 1e9
+
+        def beside(self) -> int:
+            """How much wider the rows are without Voting Now beside them (I Drag)."""
+            return 0 if self.voting.isHidden() else self.voting.width() + BOARD_BESIDE
+
         def tiers(self) -> Tiers:
             """The tiers on the board: the running list's own, else the ones in the settings."""
             if GAME.state != "stopped":
@@ -3010,7 +3032,8 @@ def _board_class():
             mine = settings.get("mode") == "mine"
             votes = Counter(GAME.votes.values())
             seen = (added, mine, GAME.version, GAME.state, GAME.held_left is not None, tuple(sorted(votes.items())),
-                    repr(GAME.placed), tuple(GAME.tray), tuple(sorted(GAME.art.items())), repr(self.tiers()))
+                    repr(GAME.placed), tuple(GAME.tray), tuple(sorted(GAME.art.items())), repr(self.tiers()),
+                    self.lists.currentText())
             now = time.monotonic()
             if GAME.state == "voting":
                 left = GAME.held_left if GAME.held_left is not None else GAME.ends - now
@@ -3019,12 +3042,15 @@ def _board_class():
                 return
             self._seen = seen
             self.art = dict(GAME.art) if settings.get("pictures", True) else {}
-            topics = [topic for topic, _items in _lists(settings)]
+            every = _lists(settings)
+            topics = [topic for topic, _items in every]
             if [self.lists.itemText(i) for i in range(self.lists.count())] != topics:
                 self.lists.clear()
                 self.lists.addItems(topics)
             if GAME.topic in topics and GAME.state != "stopped":
                 self.lists.setCurrentIndex(topics.index(GAME.topic))
+            picked = self.lists.currentText()  # the list that waits: the board is as tall as it will be with it
+            self._idle = next((list(items) for topic, items in every if topic == picked), []) if added else []
             self.mode.set_value("mine" if mine else "chat")
             self.note.setVisible(not added)
             for widget in (self.lists, self.mode, self.rows):
@@ -3077,8 +3103,9 @@ def _board_class():
             self.b_vote.setVisible(not mine)
             self.b_vote.setEnabled(added)
             self.b_vote.setText(tr("Stop Voting") if voting else tr("Start Voting"))
-            self.b_vote.setStyleSheet(theme.REMOVE_PILL + "QPushButton { font-size: 14px; }" if voting
-                                      else self.foot_plain + theme.SAVE_COLORS)
+            # (Petal) the red pill's own padding made it 2 px taller than the foot's other buttons: a last jump
+            stop_look = theme.REMOVE_PILL + "QPushButton { font-size: 14px; padding: 4px 16px; }"
+            self.b_vote.setStyleSheet(stop_look if voting else self.foot_plain + theme.SAVE_COLORS)
             self.b_over.setEnabled(added and GAME.state != "stopped")
             self.b_save.setEnabled(added and any(GAME.placed.values()))
             self.rows.fit()

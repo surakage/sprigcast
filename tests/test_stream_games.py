@@ -3255,7 +3255,8 @@ def test_tier_board_says_why_it_is_off_without_a_tier_vote():
 
 def test_tier_board_keeps_its_height_while_a_list_is_ranked(monkeypatch):
     """(Dew, build 16) The Tier Board changed height on the switch to I Drag and again after each drop. The tray
-    keeps room for the whole list, and the rows never get shorter while the same list is on."""
+    keeps room for the whole list; in Chat Votes the rows share that room evenly (Petal), so the board is one height
+    whoever ranks, from the start."""
     from types import SimpleNamespace
 
     from PySide6.QtWidgets import QApplication
@@ -3270,27 +3271,48 @@ def test_tier_board_keeps_its_height_while_a_list_is_ranked(monkeypatch):
     few = tv.board_spots({}, ["1"], 600.0)
     kept = tv.board_spots({}, ["1"], 600.0, None, 20)
     assert few["height"] < full["height"] == kept["height"]
+    plain = tv.board_spots({"A": ["x"]}, None, 600.0)
+    filled = tv.board_spots({"A": ["x"]}, None, 600.0, None, 0, full["height"])
+    assert abs(filled["height"] - full["height"]) < 0.01 and plain["height"] < filled["height"]
+    tall = {box[3] for box in filled["rows"].values()}
+    assert len(tall) == 1 and tall.pop() > tv.BOARD_ROW  # the rows share the room evenly
+    (_item, _tier, _n, (_x, y, _w, h)), row = filled["tiles"][0], filled["rows"]["A"]
+    assert abs((y + h / 2) - (row[1] + row[3] / 2)) < 0.01  # its card in the middle of the taller row
 
     items = ", ".join(f"Item {n}" for n in range(1, 13))
-    src = SimpleNamespace(kind=tv.KIND, settings={"mode": "mine", "pictures": False, "find_online": "off",
+    src = SimpleNamespace(kind=tv.KIND, settings={"mode": "chat", "pictures": False, "find_online": "off",
                                                   "say_rounds": False, "lists": "Things | " + items})
     api = SimpleNamespace(col=SimpleNamespace(sources=[src]))
-    play = {**tv.TierVoteSource.defaults, **src.settings}
-    tv.start_now(play, 0.0, {"list": "Things"})
+
+    def play():
+        return {**tv.TierVoteSource.defaults, **src.settings}
+
+    from PySide6.QtCore import QRect
+
+    from sprigcast.app import card
+
+    monkeypatch.setattr(card, "screen_room", lambda _w=None: QRect(0, 0, 1920, 1040))
     board = tv.BoardWindow(api)
     board.show()
-    board.refresh()
-    app.processEvents()
-    tall = board.rows.height()
+    assert board.most_rows() == 1040 - tv.BOARD_CHROME  # on a small screen the taller rows stop where it fits
+
+    def height():
+        for _ in range(3):
+            board.refresh()
+            app.processEvents()
+        return board.rows.height(), board.height()
+
+    tall = height()  # nothing started yet, Chat Votes: already as tall as the list will need
+    tv.start_now(play(), 0.0, {"list": "Things"})
+    assert height() == tall
+    src.settings["mode"] = "mine"
+    tv.start_now(play(), 1.0, {"list": "Things"})
+    assert height() == tall
     for n in range(1, 12):  # all but the last: the list isn't done
         assert tv.GAME.move(f"Item {n}", "SABCDF"[n % 6])
-        board.refresh()
-        app.processEvents()
-        assert board.rows.height() == tall, n
-    src.settings["mode"] = "chat"  # the other way, the same list
-    tv.start_now({**play, "mode": "chat"}, 1.0, {"list": "Things"})
-    board.refresh()
-    app.processEvents()
-    assert board.rows.height() == tall
+        assert height() == tall, n
+    src.settings["mode"] = "chat"
+    tv.start_now(play(), 2.0, {"list": "Things"})
+    assert height() == tall
     board.close()
     board.deleteLater()
