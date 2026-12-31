@@ -1919,8 +1919,13 @@ class SettingsWindow(SimplePages, QDialog):
             why = lowend.fps_too_high(fps, cpu)
         except Exception:  # noqa: BLE001 (only a note)
             why = ""
-        row.set_sub(tr("Try {fps}", fps=lowend.LIGHT_FPS) if why else "", need=bool(why))
+        # (Petal, build 16) the reason in the line, as Garden Check says it: "Try 30" alone didn't say why
+        row.set_sub(tr("Try {fps}: {target} is too much for this computer", fps=lowend.LIGHT_FPS, target=fps)
+                    if why else "", need=bool(why))
         row.sub.setToolTip(tr(why) if why else "")
+        if why and self.__dict__.setdefault("_fps_said", {}).get(canvas_id) != fps:  # (log rule, user 12-31)
+            self._fps_said[canvas_id] = fps
+            log.info("settings: %s at %d fps is more than this computer can encode (%s)", canvas_id, fps, why)
 
     def _video_page(self) -> QWidget:
         """Canvas: a card for each canvas (its size, frame rate, who gets it and, for experts, what's sent out) and
