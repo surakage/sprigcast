@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import theme
+from sprigcast.app.number_text import CountBox
 from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
@@ -253,7 +254,7 @@ def number_row(dialog, key: str, default, value) -> QWidget:
         box = _TidyNumber()
         box.setDecimals(2)
     else:
-        box, least, most, step = QSpinBox(), int(least), int(most), int(step)
+        box, least, most, step = CountBox(), int(least), int(most), int(step)
     box.setRange(least, most)
     box.setSingleStep(step)
     try:
@@ -465,7 +466,7 @@ def plus_minus_row(dialog, key: str, default: int, value) -> QWidget:
     """A count you nudge: - and + round its number box."""
     from sprigcast.app.settings_dialog import _snug_number, with_commas
 
-    box = QSpinBox()
+    box = CountBox()
     box.setRange(0, 100000)
     try:
         box.setValue(int(value))

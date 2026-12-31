@@ -57,6 +57,7 @@ from sprigcast.app.menu_look import V1Menu
 from sprigcast.app.card import BOX_HEIGHT, CardDialog, combo, field_label, section_title, snug_combo
 from sprigcast.app.card import section as card_section
 from sprigcast.app.leaf_pops import NUMBER_STYLE, _number, crisp_pill
+from sprigcast.app.number_text import CountBox, DecimalBox
 from sprigcast.app.live_stage import Switch
 from sprigcast.app.media_dialog import Choice
 from sprigcast.app.segmented import segmented_style
@@ -510,12 +511,12 @@ class TimeBoxes(QWidget):
             box.setValue(part)
 
 
-class _TidyNumber(QDoubleSpinBox):
+class _TidyNumber(DecimalBox):
     """(Petal 2026-12-22) a decimal box shows only the decimals it needs: 3, 2.5, 0.25 (never 3.00)."""
 
     tidy = True  # False: every value with the box's decimals (a slider's box: 1.0 beside 0.5, Petal 2026-12-24)
 
-    def textFromValue(self, value: float) -> str:  # noqa: N802
+    def plain(self, value: float) -> str:
         text = f"{value:.{self.decimals()}f}"
         if not self.tidy:
             return text
@@ -2916,7 +2917,7 @@ class SettingsDialog(CardDialog):
                 unit.hide()
             return row
         if isinstance(default, int):
-            box = QSpinBox()
+            box = CountBox()
             typed = (getattr(self._cls, "typed", None) or {}).get(key)
             box.setRange(*(typed[:2] if typed else (-100000, 100000)))
             if typed:  # (user 2026-12-27 "they can type them in manually") a number box with its own limits, no slider
