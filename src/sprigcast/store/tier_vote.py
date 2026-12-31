@@ -75,7 +75,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 88, "adds": "Source",
+PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 89, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Chat ranks things into S to F tiers together, one item at a time, on your stream.",
@@ -2465,6 +2465,20 @@ def _set_setting(api, key: str, value: Any) -> None:
             return
 
 
+def _dim(widget, dim: bool) -> None:
+    """A pick that can't be used looks it (half as strong), and looks itself again when it can."""
+    if dim == (widget.graphicsEffect() is not None):
+        return
+    if not dim:
+        widget.setGraphicsEffect(None)
+        return
+    from PySide6.QtWidgets import QGraphicsOpacityEffect
+
+    faint = QGraphicsOpacityEffect(widget)
+    faint.setOpacity(0.45)
+    widget.setGraphicsEffect(faint)
+
+
 def open_board(api) -> None:
     """Show the Tier Board (one at a time; it raises the one already open)."""
     window = _TOOL.get("window")
@@ -2775,6 +2789,24 @@ def _board_class():
             self.rows = _Rows(self)
             left = QVBoxLayout()
             left.setSpacing(0)
+            # (the PC check of 0.7 test build 15) with no Tier Vote on a bloom the picks did nothing and didn't say why
+            self.note = QWidget()
+            line = QHBoxLayout(self.note)
+            line.setContentsMargins(0, 0, 0, 12)  # on the rows' left edge
+            line.setSpacing(8)
+            mark = QLabel()  # (Petal) amber: it needs you
+            try:
+                from sprigcast.app import menu_look
+
+                mark.setPixmap(menu_look.line_icon("pack:info", 18, theme.WARN).pixmap(18, 18))
+            except Exception:  # noqa: BLE001 (an app without that icon: the words say it)
+                mark.hide()
+            line.addWidget(mark)
+            self.note_words = pop_look.text("Add Tier Vote to a bloom to use the board.",
+                                            f"color: {theme.TEXT_BRIGHT}; font-size: 14px; font-weight: 700;")
+            line.addWidget(self.note_words, 1)
+            self.note.hide()
+            left.addWidget(self.note)
             left.addWidget(self.rows)
             left.addStretch(1)
             middle.addLayout(left, 1)
@@ -2960,6 +2992,8 @@ def _board_class():
                 self.bars[tier] = (bar, share)
 
         def refresh(self) -> None:
+            from sprigcast.core.lang import tr  # (words set after it opens stayed English in Spanish and French)
+
             settings = _tool_settings(self.api)
             added = settings is not None
             settings = settings or dict(TierVoteSource.defaults)
@@ -2970,7 +3004,7 @@ def _board_class():
             now = time.monotonic()
             if GAME.state == "voting":
                 left = GAME.held_left if GAME.held_left is not None else GAME.ends - now
-                self.left.setText("Paused" if GAME.held_left is not None else f"{max(0, int(left + 0.999))} s")
+                self.left.setText(tr("Paused") if GAME.held_left is not None else f"{max(0, int(left + 0.999))} s")
             if seen == self._seen:
                 return
             self._seen = seen
@@ -2982,8 +3016,11 @@ def _board_class():
             if GAME.topic in topics and GAME.state != "stopped":
                 self.lists.setCurrentIndex(topics.index(GAME.topic))
             self.mode.set_value("mine" if mine else "chat")
+            self.note.setVisible(not added)
             for widget in (self.lists, self.mode, self.rows):
                 widget.setEnabled(added)
+                _dim(widget, not added)
+            _dim(self.voting, not added)  # (Petal) at full strength it looked usable
             voting = GAME.state == "voting"
             self.voting.setVisible(not mine)
             total = sum(votes.values())
@@ -3009,8 +3046,12 @@ def _board_class():
                     self.thumb.setPixmap(shot)
                 except Exception:  # noqa: BLE001 (a file that went away)
                     self.thumb.hide()
-            self.count.setText(f"{GAME.at + 1} of {len(GAME.items)} · {total} " + ("vote" if total == 1 else "votes")
-                               if voting else "No vote is on")
+            if not voting:
+                self.count.setText(tr("No vote is on"))
+            elif total == 1:
+                self.count.setText(tr("{at} of {of} · 1 vote", at=GAME.at + 1, of=len(GAME.items)))
+            else:
+                self.count.setText(tr("{at} of {of} · {n} votes", at=GAME.at + 1, of=len(GAME.items), n=total))
             if not voting:
                 self.left.setText("")
             self._fill_bars()
@@ -3020,10 +3061,10 @@ def _board_class():
                 share.setText(f"{part}%")
             for button in (self.b_place, self.b_hold, self.b_skip):
                 button.setEnabled(voting)
-            self.b_hold.setText("Resume" if GAME.held_left is not None else "Pause")
+            self.b_hold.setText(tr("Resume") if GAME.held_left is not None else tr("Pause"))
             self.b_vote.setVisible(not mine)
             self.b_vote.setEnabled(added)
-            self.b_vote.setText("Stop Voting" if voting else "Start Voting")
+            self.b_vote.setText(tr("Stop Voting") if voting else tr("Start Voting"))
             self.b_vote.setStyleSheet(theme.REMOVE_PILL + "QPushButton { font-size: 14px; }" if voting
                                       else self.foot_plain + theme.SAVE_COLORS)
             self.b_over.setEnabled(added and GAME.state != "stopped")

@@ -3221,3 +3221,31 @@ def test_tier_vote_never_hands_a_late_painting_to_the_wrong_side(monkeypatch):
     got = frames()
     right(got, False)
     assert any(isinstance(frame, np.ndarray) for frame in got)
+
+
+def test_tier_board_says_why_it_is_off_without_a_tier_vote():
+    """(the PC check of 0.7 test build 15) Opened from Tools with no Tier Vote on any bloom, the Tier Board's "I Drag"
+    did nothing and nothing said why. It says so, its picks look off, and they come back with a Tier Vote."""
+    from types import SimpleNamespace
+
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.store import tier_vote as tv
+
+    app = QApplication.instance() or QApplication([])
+    api = SimpleNamespace(col=SimpleNamespace(sources=[]))
+    board = tv.BoardWindow(api)
+    board.show()
+    board.refresh()
+    app.processEvents()
+    assert board.note.isVisible() and "Tier Vote" in board.note_words.text()
+    for pick in (board.lists, board.mode, board.rows):
+        assert not pick.isEnabled() and pick.graphicsEffect() is not None
+    assert board.voting.graphicsEffect() is not None
+    api.col.sources.append(SimpleNamespace(kind=tv.KIND, settings={}))  # added while the board is open
+    board.refresh()
+    assert not board.note.isVisible() and board.voting.graphicsEffect() is None
+    for pick in (board.lists, board.mode, board.rows):
+        assert pick.isEnabled() and pick.graphicsEffect() is None
+    board.close()
+    board.deleteLater()
