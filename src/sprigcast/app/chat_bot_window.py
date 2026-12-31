@@ -189,16 +189,50 @@ SMALL_PILL = ("QPushButton { border-radius: 16px; padding: 6px 20px; font-size: 
               " min-height: 18px; }")
 
 
+# (Petal, build 16 review row 21) the fill-ins in six short menus: one long list was 1,336 px wide at 1024x768
+FILL_GROUPS = (
+    ("Viewer", ("{user}", "{target}", "{args}", "{1}", "{points}", "{followage}", "{targetgame}", "{platform}",
+                "{streak}", "{join}")),
+    ("Stream", ("{commands}", "{uptime}", "{game}", "{title}", "{viewers}", "{channel}", "{place}", "{bloom}",
+                "{recording}", "{time}", "{raffle}")),
+    ("Counters", ("{count}", "{deaths}", "{count:name}", "{math:2+2}")),
+    ("Quotes", ("{quote}", "{addquote}", "{editquote}", "{subquote}")),
+    ("Random", ("{randomuser}", "{random:1-100}", "{random:1-12:keep}", "{pick:yes|no|maybe}", "{fact}")),
+    ("Sap", ("{sap:name.field}", "{sap:https://...}")),
+)
+_FILL_SAID: set = set()
+
+
+def fill_groups(fills=None) -> list[tuple[str, list[tuple[str, str]]]]:
+    """FILL_GROUPS filled with chat_bot.FILLS' words; a fill-in no group names goes in Stream's (and the log says)."""
+    fills = list(_bot().FILLS if fills is None else fills)
+    about = dict(fills)
+    placed = {text for _name, texts in FILL_GROUPS for text in texts}
+    groups = [(name, [(t, about[t]) for t in texts if t in about]) for name, texts in FILL_GROUPS]
+    loose = [(t, a) for t, a in fills if t not in placed]
+    if loose:
+        groups[1][1].extend(loose)
+        new = {t for t, _a in loose} - _FILL_SAID
+        if new:
+            _FILL_SAID.update(new)
+            log.warning("chat bot: fill-ins in no group of the menu (put in Stream): %s", ", ".join(sorted(new)))
+    return [(name, items) for name, items in groups if items]
+
+
 def _fill_menu(button: QPushButton, put) -> None:
-    """(user 2026-12-13 "it will also need variables") the bot's fill-ins (chat_bot.FILLS) in a menu on `button`:
-    picking one puts it in at the cursor (put(text))."""
+    """(user 2026-12-13 "it will also need variables") the bot's fill-ins (chat_bot.FILLS) in a menu on `button`, a
+    short menu per kind: picking one puts it in at the cursor (put(text))."""
     from sprigcast.app.menu_look import V1Menu
 
     menu = V1Menu("", button)
     menu.setProperty("menuPlain", True)  # a list of names: no job tiles
-    for text, about in _bot().FILLS:
-        action = menu.addAction(f"{text}    {tr(about)}")
-        action.triggered.connect(lambda _c=False, t=text: put(t))
+    for name, items in fill_groups():
+        inner = V1Menu(tt(name), menu)
+        inner.setProperty("menuPlain", True)
+        for text, about in items:
+            action = inner.addAction(f"{text}    {tr(about)}")
+            action.triggered.connect(lambda _c=False, t=text: put(t))
+        menu.addMenu(inner)
     button.setMenu(menu)
 
 

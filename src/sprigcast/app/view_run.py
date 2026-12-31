@@ -854,13 +854,14 @@ class RunNowPage(QWidget):
 
     def _counter_menu(self, tile: QWidget, name: str) -> None:
         from PySide6.QtGui import QCursor
-        from PySide6.QtWidgets import QMenu
 
         from sprigcast import chat_counters
 
-        menu = QMenu(tile)
-        menu.addAction(tr("Back to 0"), lambda: (chat_counters.one().change(name, to=0), self.refresh()))
-        menu.addAction(tr("Remove"), lambda: (chat_counters.one().remove(name), self.refresh()))
+        from sprigcast.app.menu_look import V1Menu, danger
+
+        menu = V1Menu("", tile)  # (Petal, build 16 row 22) the shared menu: line icons, a red Remove
+        menu.addAction(tt("Back to 0"), lambda: (chat_counters.one().change(name, to=0), self.refresh()))
+        danger(menu.addAction(tt("Remove"), lambda: (chat_counters.one().remove(name), self.refresh())))
         menu.exec(QCursor.pos())
 
     def _add_counter(self) -> None:
