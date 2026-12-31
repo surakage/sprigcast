@@ -752,7 +752,20 @@ def stream_outcome(streamers, audio_kbps: int, seconds: float) -> dict | None:
     if not sent or pc_was_the_trouble(sent):
         return None
     ok = not any(serious_trouble(st, seconds) for st in sent)
-    return {"when": time.time(), "kbps": _carried_kbps(sent, audio_kbps, seconds), "ok": ok, "v": OUTCOME_VERSION}
+    return {"when": time.time(), "kbps": _carried_kbps(sent, audio_kbps, seconds), "ok": ok, "v": OUTCOME_VERSION,
+            "why": outcome_words(sent, seconds)}
+
+
+def outcome_words(streamers, seconds: float) -> str:
+    """Each place's share of trouble, for the log: "place 1: 0.04% dropped, 0 reconnects, 1% of the time lowered"."""
+    seconds = max(1.0, float(seconds))
+    bits = []
+    for i, st in enumerate(streamers, 1):
+        pilot = _pilot(st)
+        lowered = float(getattr(pilot, "lowered_s", 0.0) or 0.0) / seconds if pilot is not None else 0.0
+        lost = st.dropped / max(1, st.frames + st.dropped)
+        bits.append(f"place {i}: {lost:.2%} dropped, {st.reconnects} reconnects, {lowered:.0%} of the time lowered")
+    return "; ".join(bits)
 
 
 def _pilot(st):
@@ -853,7 +866,12 @@ def load_history(settings) -> list[dict]:
 def remember_outcome(settings, outcome: dict) -> None:
     import json
 
+    why = outcome.pop("why", "")  # for the log only, not kept
     settings.setValue(HISTORY, json.dumps((load_history(settings) + [outcome])[-HISTORY_KEEP:]))
+    # What Optimize will read of this stream, and why (docs/log-lines.md)
+    log.info("upload: the stream history keeps this stream as %s at %d kbps (%s); trouble is %.0f%% dropped, "
+             "a reconnect an hour or %.0f%% of the time lowered", "clean" if outcome.get("ok") else "network trouble",
+             int(outcome.get("kbps") or 0), why or "no numbers", TROUBLE_LOSS * 100, TROUBLE_LOWERED * 100)
 
 
 def recent_streams(history: list[dict], now: float | None = None) -> list[dict]:

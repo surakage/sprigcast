@@ -1126,3 +1126,18 @@ def test_the_stream_doctor_is_not_held_by_the_stream_history():
     s.setValue(optimize.MEASURED, 20600)
     s.setValue(optimize.HISTORY, json.dumps([{"when": _time.time(), "kbps": 4160, "ok": False, "v": 2}] * 3))
     assert doctor.usable_upload(s) == int(20600 * optimize.UPLOAD_SHARE)
+
+
+def test_the_log_says_how_each_stream_was_kept_and_what_optimize_reads(caplog):
+    """docs/log-lines.md: a stream kept as trouble, and the limit it puts on Optimize, show in the log."""
+    import logging
+    from types import SimpleNamespace as NS
+
+    s = _Kept()
+    st = NS(frames=532_292, dropped=195, reconnects=0, autopilot=NS(steps_down=14, lowered_s=168.0, pc_busy=0),
+            bitrate_kbps=4000)
+    with caplog.at_level(logging.INFO, logger="sprigcast.app.optimize"):
+        optimize.remember_proven(s, None, optimize.stream_outcome([st], 160, 5 * 3600))
+    line = next(r.getMessage() for r in caplog.records if "stream history keeps" in r.getMessage())
+    assert "as clean at 4160 kbps" in line and "place 1: 0.04% dropped, 0 reconnects, 1% of the time lowered" in line
+    assert "why" not in optimize.load_history(s)[0]
