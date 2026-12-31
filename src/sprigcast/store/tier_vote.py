@@ -2967,7 +2967,7 @@ def _board_class():
         # What it shows ---------------------------------------------------------------------------------------------
 
         def items_now(self) -> list[str]:
-            """The list on the board: the running one, else the one picked (none without a Tier Vote)."""
+            """The list on the board: the running one, else the one picked."""
             if GAME.state != "stopped":
                 return list(GAME.items)
             return self._idle
@@ -3050,7 +3050,7 @@ def _board_class():
             if GAME.topic in topics and GAME.state != "stopped":
                 self.lists.setCurrentIndex(topics.index(GAME.topic))
             picked = self.lists.currentText()  # the list that waits: the board is as tall as it will be with it
-            self._idle = next((list(items) for topic, items in every if topic == picked), []) if added else []
+            self._idle = next((list(items) for topic, items in every if topic == picked), [])
             self.mode.set_value("mine" if mine else "chat")
             self.note.setVisible(not added)
             for widget in (self.lists, self.mode, self.rows):
