@@ -645,8 +645,9 @@ def _empty_pick(box: QComboBox, words: str) -> None:
     """What a drop-down's empty pick does ("Stay on This Bloom"), in the ink of the other picks. (Petal 12-31) in a
     hint's quiet ink the whole drop-down looked switched off."""
     box.lineEdit().setPlaceholderText(words)
-    # (on the drop-down: a sheet on its text box itself would push the words down)
-    box.setStyleSheet(box.styleSheet() + f"QComboBox QLineEdit {{ placeholder-text-color: {theme.TEXT_BRIGHT}; }}")
+    # (its text box alone, bare: with the form's own padding the words sat low in the drop-down)
+    box.lineEdit().setStyleSheet("QLineEdit { background: transparent; border: none; padding: 0px; min-height: 0px;"
+                                 f" color: {theme.TEXT_BRIGHT}; placeholder-text-color: {theme.TEXT_BRIGHT}; }}")
 
 
 def _snug_number(box: QAbstractSpinBox, *samples: str) -> QAbstractSpinBox:
