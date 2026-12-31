@@ -244,3 +244,12 @@ def test_the_control_api_finds_a_linked_vertical_sprig_by_its_old_id():
     assert api._sprig({"sprig": "sv"}).id == "s1"  # a punishment or Sprout saved before linking still plays
     col.scene("sv").own_name = "T15 V"
     assert api._sprig({"sprig": "T15 V"}).id == "s1"  # one that names it in words too (Dew, build 15)
+
+
+def test_removing_a_sprig_frees_its_hotkeys():
+    """Dew, build 15: after part-43 was removed, its Freeze and Flip keys stayed saved in the garden."""
+    col = _garden()
+    col.hotkeys = {"plugin:freeze:sprig:sv": "F7", "plugin:hang:sprig:sv:sideways": "F8",
+                   "plugin:freeze:item:sv/cv": "F9", "plugin:freeze:sprig:sv2": "F10", "scene:bv": "F11"}
+    col.remove_sprig(col.scene("sv"))
+    assert col.hotkeys == {"plugin:freeze:sprig:sv2": "F10", "scene:bv": "F11"}

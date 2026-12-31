@@ -3680,12 +3680,23 @@ class SceneCollection(BaseModel):
         before = {s.id: s.name for s in self.sources}
         configs = list(self.sources)
         self.scenes = [s for s in self.scenes if s not in shapes]
+        self._drop_keys_of(shapes)
         for shape in shapes:
             for item in shape.items:
                 self.remove_source_if_unused(item.source)
         self._drop_unplaced_leaders(configs)
         left = {s.id for s in self.sources}
         return sorted((name for sid, name in before.items() if sid not in left), key=str.casefold)
+
+    def _drop_keys_of(self, shapes: list[Scene]) -> None:
+        """Hotkeys on a removed sprig ("plugin:freeze:sprig:<id>", Flip's ":sideways") or on a thing in it
+        ("...:item:<id>/<thing>") go with it, so their keys are free again. Undo brings them back with the sprig, as
+        it brings the whole garden back (Dew, build 15: part-43's two keys stayed saved)."""
+        ids = {s.id for s in shapes}
+        if not ids or not self.hotkeys:
+            return
+        aimed = re.compile(r":(?:sprig|item):(" + "|".join(map(re.escape, ids)) + r")(?=$|[:/])")
+        self.hotkeys = {action: combo for action, combo in self.hotkeys.items() if not aimed.search(action)}
 
     def _drop_unplaced_leaders(self, before: list[SourceConfig]) -> None:
         """A tall twin removed takes its leader (the source it follows) with it when nothing places the leader: a
