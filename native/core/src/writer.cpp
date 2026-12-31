@@ -314,6 +314,7 @@ struct Core {
     std::deque<Kept> kept;
     std::deque<std::pair<uint64_t, double>> keys;  // the video keyframes among `kept` (seq, seconds), oldest first
     uint64_t kept_seq = 0;
+    uint64_t kept_from = UINT64_MAX;  // the keyframe `kept` was last cut to
     void keep_packet(const Out &o);
     void pop_oldest() {  // keep_lock held
         if (!keys.empty() && keys.front().first == kept.front().seq) keys.pop_front();
@@ -322,6 +323,7 @@ struct Core {
     // Streams the engine sends itself (sc_link): each is offered every packet as it is encoded (writer thread).
     std::mutex links_lock;
     std::vector<std::shared_ptr<Link>> links;
+    std::deque<std::shared_ptr<const Encoded>> last_sound;  // the last seconds of it, for a new file (links_lock)
     std::vector<std::shared_ptr<File>> files;  // recordings the engine writes itself (sc_file), under links_lock
     bool streams_ready = false;  // under links_lock: `out`'s streams hold the codec headers (open() .. close_all)
     void offer_links(const Out &o);
@@ -1178,7 +1180,13 @@ void Core::keep_packet(const Out &o) {
     }
     const double cutoff = newest - keep_seconds;
     while (keys.size() > 1 && keys[1].second <= cutoff) keys.pop_front();
-    while (!kept.empty() && kept.front().seq != keys.front().first) kept.pop_front();
+    if (kept_from == keys.front().first) return;  // it still starts at the same keyframe: nothing to let go
+    kept_from = keys.front().first;
+    // The encoder hands a picture over later than its sound (0.37 s with NVENC's look-ahead), so the sound for a clip's
+    // first moments came before its keyframe: that stays (sc_clip_snapshot takes it), all else before it goes.
+    const double from = keys.front().second;
+    const auto start = std::find_if(kept.begin(), kept.end(), [&](const Kept &q) { return q.seq == kept_from; });
+    kept.erase(std::remove_if(kept.begin(), start, [&](const Kept &q) { return q.track == 0 || q.seconds < from; }), start);
 }
 
 // The place a link sends to, for its log lines: the service by its ingest host, else the host (never the path,
@@ -1327,15 +1335,10 @@ int link_interrupted(void *opaque) {
 }
 
 void Core::offer_links(const Out &o) {
-    std::vector<std::shared_ptr<Link>> to;
-    std::vector<std::shared_ptr<File>> into;
-    {
+    if (o.track == 0) {
         std::lock_guard<std::mutex> hold(links_lock);
         if (links.empty() && files.empty()) return;
-        if (o.track <= 1) to = links;  // a stream carries the video and the first sound track
-        into = files;
     }
-    if (to.empty() && into.empty()) return;
     auto p = std::make_shared<Link::Packet>();
     p->track = o.track;
     p->key = o.key;
@@ -1346,6 +1349,18 @@ void Core::offer_links(const Out &o) {
     p->data.resize(o.data.size() + AV_INPUT_BUFFER_PADDING_SIZE);
     if (!o.data.empty()) std::memcpy(p->data.data(), o.data.data(), o.data.size());
     p->seconds = static_cast<double>(o.pts) * o.tb.num / std::max(1, o.tb.den);
+    std::vector<std::shared_ptr<Link>> to;
+    std::vector<std::shared_ptr<File>> into;
+    {
+        std::lock_guard<std::mutex> hold(links_lock);
+        if (o.track > 0) {  // kept for a file opened next (sc_file_open): it gets each one either there or here
+            last_sound.push_back(p);
+            while (p->seconds - last_sound.front()->seconds > Link::EARLY_SOUND_S) last_sound.pop_front();
+        }
+        if (o.track <= 1) to = links;  // a stream carries the video and the first sound track
+        into = files;
+    }
+    if (to.empty() && into.empty()) return;
     offer_files(into, p);
     bool key = false;
     for (auto &l : to) key = l->offer(p) || key;
@@ -2005,6 +2020,16 @@ struct File {
     AVPacket *pkt = nullptr;
     double zero = 0, part_zero = 0;
     uint64_t part_bytes = 0;
+    static constexpr double LATE_SOUND_S = 0.1;  // sound starting later than this after the picture is logged
+    // The last sound offered, up to Link::EARLY_SOUND_S of it: a picture leaves the encoder later than its sound, so
+    // what goes with the keyframe a file starts (or carries on) at came before it. Left out, the first 0.37 s of a
+    // recording were silent.
+    std::deque<std::shared_ptr<const Link::Packet>> early;
+    void write_early(double from) {
+        for (const auto &q : early)
+            if (q->seconds >= from) write(*q);
+        early.clear();
+    }
     std::vector<int64_t> last_dts;
 
     static constexpr uint64_t QUEUE_BYTES = 512ull << 20;  // waiting for the disk: past this the file is given up
@@ -2033,7 +2058,7 @@ struct File {
     void open_part(double seconds);
     void finish_part();
     void write(const Link::Packet &p);
-    bool step(const Link::Packet &p);
+    bool step(const std::shared_ptr<const Link::Packet> &packet);
     void run();
 };
 
@@ -2182,6 +2207,12 @@ void File::write(const Link::Packet &p) {
     if (p.pts < offset) return;  // sound from just before the first keyframe
     const int64_t stamp = p.dts - offset;
     if (stamp <= last_dts[static_cast<size_t>(index)]) return;  // sound from just before a resumed keyframe
+    if (index == 1 && last_dts[1] == INT64_MIN && p.seconds - part_zero > LATE_SOUND_S) {
+        char line[120];
+        std::snprintf(line, sizeof line, "writer: a recording's or clip's sound starts %.2f s after its picture",
+                      p.seconds - part_zero);
+        sc::log_line(SC_LOG_INFO, line);
+    }
     last_dts[static_cast<size_t>(index)] = stamp;
     AVStream *st = out->streams[index];
     pkt->data = const_cast<uint8_t *>(p.data.data());  // not reference-counted: the muxer copies it
@@ -2205,7 +2236,8 @@ void File::write(const Link::Packet &p) {
 }
 
 // One packet, as FileTap._to_file takes it. False: the file has ended (finish asked, and its keyframe came).
-bool File::step(const Link::Packet &p) {
+bool File::step(const std::shared_ptr<const Link::Packet> &packet) {
+    const Link::Packet &p = *packet;
     const bool key = p.track == 0 && p.key;
     bool hold_off, carry_on;
     double rel;
@@ -2216,13 +2248,19 @@ bool File::step(const Link::Packet &p) {
         carry_on = resuming;
         rel = last_rel;
     }
+    if (p.track > 0) {
+        early.push_back(packet);
+        while (p.seconds - early.front()->seconds > Link::EARLY_SOUND_S) early.pop_front();
+    }
     if (hold_off) return true;
+    bool starts = false;  // the file starts or carries on at this keyframe
     if (carry_on && out) {
         if (!key) return true;  // the file carries on at a keyframe
         // This file's clock moves on by the pause, so this picture follows the last one written.
         const double shift = (p.seconds - zero) - (rel + frame_s);
         zero += shift;
         part_zero += shift;
+        starts = true;
         std::lock_guard<std::mutex> hold(lock);
         resuming = false;
     }
@@ -2232,10 +2270,12 @@ bool File::step(const Link::Packet &p) {
     if (!out) {
         if (!key) return true;  // a file starts at a keyframe
         open_part(p.seconds);
+        starts = true;
         std::lock_guard<std::mutex> hold(lock);
         resuming = false;
     }
     write(p);
+    if (starts) write_early(p.seconds);
     return true;
 }
 
@@ -2261,7 +2301,7 @@ void File::run() {
                 waiting.pop_front();
                 queued_bytes -= std::min<uint64_t>(queued_bytes, p->size);
             }
-            if (!step(*p)) break;
+            if (!step(p)) break;
         }
         finish_part();
     } catch (const std::exception &e) {
@@ -3419,6 +3459,7 @@ SC_API int sc_file_open(sc_writer *w, const sc_file_config *cfg, sc_file **out) 
         handle->file = f;
         {
             std::lock_guard<std::mutex> hold(c.links_lock);
+            f->early = c.last_sound;  // begun while a stream runs: its first picture's sound may have been already
             c.files.push_back(f);
         }
         f->thread = std::thread([f] { f->run(); });
@@ -3626,7 +3667,10 @@ SC_API int sc_clip_snapshot(sc_writer *w, sc_clip **out) {
                                       [](const Kept &k) { return k.track == 0 && k.key; });
             if (start == c.kept.end()) return sc::fail(SC_ERR_ARGUMENT, "nothing buffered yet");
             clip->zero = start->seconds;
-            clip->packets.assign(start, c.kept.end());
+            clip->packets.push_back(*start);
+            for (auto k = c.kept.begin(); k != start; ++k)  // its first sound, encoded before the picture was
+                if (k->track > 0 && k->seconds >= clip->zero) clip->packets.push_back(*k);
+            clip->packets.insert(clip->packets.end(), std::next(start), c.kept.end());
         }
         std::lock_guard<std::mutex> hold(c.links_lock);
         if (!c.streams_ready || !c.out) return sc::fail(SC_ERR_ARGUMENT, "nothing buffered yet");
