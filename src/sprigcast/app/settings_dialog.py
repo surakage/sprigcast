@@ -2817,6 +2817,8 @@ class SettingsDialog(CardDialog):
                 box.addItem(tt("A Reward Not Listed") if key in self.reward_picks
                             else tt(kept[value]) if value in kept else str(value), value)
                 index = box.count() - 1
+                if value in kept:  # (never a device's or a reward's name)
+                    log.info("settings: %s is %s, not one of its choices now: kept", key, value)
             box.setCurrentIndex(max(0, index))
             if key in self.reward_picks:  # what to do while none is picked, else its whole name
                 def tip(_=0, b=box) -> None:

@@ -48,11 +48,12 @@ from sprigcast.plugin_hooks import register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "ticker", "name": "News Ticker", "version": 71, "adds": "Source",
+PLUGIN = {"id": "ticker", "name": "News Ticker", "version": 72, "adds": "Source",
           "works_with": "Works on its own",
           "about": "A thin bar along the bottom that scrolls your own news: schedule changes, socials, "
                    "shout-outs.",
-          "new": "Simpler settings: one Quick Start with what you set first, the rest under More."}
+          "new": "Speed is Slow, Medium or Fast. "
+                 "Before: it was a number."}
 
 KIND = "ticker"
 W = 1920  # the bar's box is the width of a 1080p canvas; Bar Height says how tall
@@ -367,8 +368,9 @@ class TickerSource(Source):
                 "text_color": LOOK_BASE["text_color"], "card_color": LOOK_BASE["card_color"],
                 "accent_color": LOOK_BASE["accent_color"], "font": "", "text_scale": 100, "corners": "round",
                 "show_label": True, "custom_look": ""}
-    choices = {"separator": SEPARATORS}
-    ranges = {"speed": (1, 10, 1, ""), "bar_height": (LEAST_H, MOST_H, 2, " px")}
+    choices = {"separator": SEPARATORS, "speed": ((2, "Slow"), (4, "Medium"), (7, "Fast"))}
+    kept_choices = {"speed": {n: "Your Own Speed" for n in range(1, 11)}}  # (a number saved before stays as it is)
+    ranges = {"bar_height": (LEAST_H, MOST_H, 2, " px")}
     placeholders = {"messages": "One message a line", "label": "None"}
     looks = {  # ready-made ones to start from (A-Z)
         "Bulletin": {"text_color": "#ffffff", "card_color": "#0e1a2ee8", "accent_color": "#e5484d"},

@@ -430,3 +430,62 @@ def test_accent_color_shows_only_where_it_does_something():
     d = SettingsDialog("Ticker", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
     assert not d.rows["accent_color"].isHidden()
     d.close()
+
+
+def test_a_step_is_never_one_lone_row_under_more():
+    """(Petal's review, 2026-12-31) one setting left over sat on a page of its own: it belongs with the others."""
+    import importlib
+    import pkgutil
+
+    import sprigcast.store as store
+    from sprigcast.app import plugin_steps
+    from sprigcast.core.source import Source
+
+    lone = []
+    for found in pkgutil.iter_modules(store.__path__):
+        module = importlib.import_module(f"sprigcast.store.{found.name}")
+        for cls in vars(module).values():
+            if isinstance(cls, type) and issubclass(cls, Source) and cls.__module__ == module.__name__ and \
+                    getattr(cls, "steps", None):
+                away = set(getattr(cls, "unshown", None) or ())
+                planned = dict(plugin_steps.plan(cls, [k for k in cls.defaults if k not in away]))
+                if len(planned.get("More", ())) == 1:
+                    lone.append(found.name)
+    assert not lone
+
+
+@pytest.fixture
+def pop_up_for():
+    """A store plugin's settings pop-up with some settings saved, closed again after the test."""
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.core.source import Source
+
+    made = []
+
+    def make(stem, saved):
+        cls = next(c for c in vars(_plugin(stem)).values() if isinstance(c, type) and issubclass(c, Source)
+                   and c.__module__.endswith(stem) and getattr(c, "steps", None))
+        made.append(SettingsDialog(cls.label, dict(cls.defaults), {**cls.defaults, **saved}, None, cls=cls))
+        return made[-1]
+
+    yield make
+    for d in made:
+        d.close()
+
+
+@pytest.mark.parametrize("stem,key,old", [("emote_wall", "speed", 8), ("ticker", "speed", 9),
+                                          ("now_playing", "slide_speed", 5)])
+def test_a_speed_saved_as_a_number_stays(pop_up_for, caplog, stem, key, old):
+    """Speed is Slow, Medium or Fast now; a number saved before keeps its pace until another one is picked."""
+    caplog.set_level("INFO")
+    d = pop_up_for(stem, {key: old})
+    box = d.fields[key]
+    assert box.currentText() == "Your Own Speed" and d.values()[key] == old
+    assert f"settings: {key} is {old}, not one of its choices now: kept" in caplog.text
+    box.setCurrentIndex(box.findText("Medium"))
+    assert d.values()[key] == d._cls.defaults[key]
+
+
+def test_instant_replay_hides_the_corner_rows_while_nothing_is_there(pop_up_for):
+    d = pop_up_for("instant_replay", {})
+    assert d.rows["corner_at"].isHidden() and d.rows["corner_size"].isHidden() and not d.rows["corner"].isHidden()

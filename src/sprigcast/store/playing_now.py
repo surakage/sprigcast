@@ -25,11 +25,12 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "playing_now", "name": "Playing Now", "version": 71, "adds": "Source",
+PLUGIN = {"id": "playing_now", "name": "Playing Now", "version": 72, "adds": "Source",
           "platforms": ("twitch", "kick"),
           "works_with": "Twitch or Kick category",
           "about": "The category (game) you're streaming in, from Twitch or Kick, kept up to date by itself.",
-          "new": "Simpler settings: one Quick Start with what you set first, the rest under More."}
+          "new": "All its settings are on one page. "
+                 "Before: one of them sat alone under More."}
 
 KIND = "playing_now"
 H = cards.H
@@ -141,8 +142,8 @@ class PlayingNowSource(Source):
                 "text_scale": 100, "corners": "leaf", "custom_look": ""}
     choices = {"from": FROM}
     # (user 2026-12-22, Petal's step pages) numbered steps; the look keys go to Pick a Look by themselves
-    # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start holds what you set first; the rest is under More
-    steps = (("Quick Start", ("from", "label")),)
+    # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start; (Petal 12-31) no step for a lone row
+    steps = (("Quick Start", ("from", "label", "text")),)
     labels = {"from": "Game From", "text": "Your Own Words", "label": "Small Words Above"}
     hints = {"text": "Empty: the Game From Your Stream Details"}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
