@@ -735,3 +735,34 @@ def test_a_folded_sound_card_gives_its_room_to_the_canvas(tmp_path, monkeypatch)
     finally:
         w.close()
         QSettings().clear()
+
+
+def test_a_flat_strips_mute_takes_clicks_around_it():
+    """(Petal, build 16) the flat strip's Mute, gear and Play took clicks on only 20 x 20: up to 32 x 32 now."""
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.sound_card import Sound
+    from sprigcast.app.sound_strips import Strip
+
+    app = QApplication.instance() or QApplication([])
+    strip = Strip(Sound(id="mic", name="Mic"), "audio_input", lambda *a: None, lambda *a: None)
+    strip._dress(True)
+    strip.resize(320, 60)
+    strip.show()
+    app.processEvents()
+    clicks = []
+    strip.mute.clicked.connect(lambda: clicks.append("mute"))
+    strip.more.clicked.connect(lambda: clicks.append("gear"))
+    for button, name in ((strip.mute, "mute"), (strip.more, "gear")):
+        box = button.geometry()
+        if button.parentWidget() is not strip:
+            box.moveTopLeft(button.parentWidget().mapTo(strip, box.topLeft()))
+        spots = [QPoint(box.center().x(), box.top() - 3), QPoint(box.center().x(), box.bottom() + 3),
+                 QPoint(box.left() - 3, box.center().y()), QPoint(box.right() + 3, box.center().y())]
+        spot = next((p for p in spots if strip.rect().contains(p) and strip.childAt(p) is None), None)
+        assert spot is not None, name
+        QTest.mouseClick(strip, Qt.MouseButton.LeftButton, pos=spot)
+        assert clicks[-1:] == [name]
+    strip.close()

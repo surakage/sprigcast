@@ -274,10 +274,12 @@ class PerksCard(BadgedGroup):
         self.why.setText(tr(extension_perks.WHY_NOT[0]) if data["subs"] else "")
         self.why.setVisible(bool(self.why.text()))
         on = bool(extension_perks.shown())
+        paired, _line = status_words()
+        lit = on and paired  # (Petal, build 16) not connected, nothing is on for viewers yet: it says when it will be
         # (Petal 416) the quiet chip with its dot, as the It Shows rows say On
-        self.badge.setStyleSheet(f"background: transparent; color: {theme.ACCENT if on else theme.LABEL}; border: none;"
+        self.badge.setStyleSheet(f"background: transparent; color: {theme.ACCENT if lit else theme.LABEL}; border: none;"
                                  " padding: 2px 0px; font-weight: 800;")
-        self.set_badge("On" if on else "Off")
+        self.set_badge(("On" if paired else "On Once Connected") if on else "Off")
         self.badge.setText("●  " + self.badge.text())
         self.badge.adjustSize()
         self._place()

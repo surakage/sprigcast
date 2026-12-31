@@ -55,10 +55,53 @@ EDGE = 10  # a piece this far outside the bar is out of sight (half the tallest 
 _shown: weakref.WeakSet = weakref.WeakSet()
 
 
+_MOTION: list = []  # the computer's reduce-motion setting, read once
+
+
+def reduce_motion() -> bool:
+    """(Petal, build 16) the computer asks apps for less motion: Windows' "Animation effects" off, macOS' Reduce
+    Motion, GNOME's animations off. Read once; any failure means no."""
+    if _MOTION:
+        return _MOTION[0]
+    import sys
+
+    less = False
+    try:
+        if sys.platform == "win32":
+            import ctypes
+
+            animate = ctypes.c_int(1)
+            if ctypes.windll.user32.SystemParametersInfoW(0x1042, 0, ctypes.byref(animate), 0):  # SPI_GETCLIENTAREAANIMATION
+                less = not animate.value
+        else:
+            import subprocess
+
+            if sys.platform == "darwin":
+                out = subprocess.run(["defaults", "read", "com.apple.universalaccess", "reduceMotion"],
+                                     capture_output=True, text=True, timeout=2).stdout.strip()
+                less = out == "1"
+            else:
+                out = subprocess.run(["gsettings", "get", "org.gnome.desktop.interface", "enable-animations"],
+                                     capture_output=True, text=True, timeout=2).stdout.strip()
+                less = out == "false"
+    except Exception:  # noqa: BLE001 (no such setting here)
+        less = False
+    _MOTION.append(less)
+    if less:  # (log rule, user 12-31) why the effects start off
+        import logging
+
+        logging.getLogger(__name__).info("look: this computer asks for less motion: holiday effects start off")
+    return less
+
+
 def chosen() -> str:
-    """The effect picked in Settings, or "off" when the switch is off."""
+    """The effect picked in Settings, or "off" when the switch is off. Never set: off on a computer that asks for
+    less motion, else on."""
     settings = QSettings()
-    if str(settings.value(ON_KEY, "true")).lower() in ("false", "0"):
+    kept = settings.value(ON_KEY, None)
+    if kept is None and reduce_motion():
+        return OFF
+    if str(kept).lower() in ("false", "0"):
         return OFF
     value = str(settings.value(KEY, AUTO) or AUTO)
     return value if value in CHOICES else AUTO

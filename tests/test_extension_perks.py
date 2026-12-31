@@ -280,3 +280,16 @@ def test_bait_is_bought_with_points_through_pond_casts_own_shop(perks, wallet, m
     assert extension_acts.handle([act], {})["7"] == "Pond Cast isn't on right now."
     monkeypatch.setattr(extension_acts, "_loaded", lambda kind: types.SimpleNamespace(PondCastSource=source))
     assert "yet" in extension_acts.handle([act], {"pond_cast": {}})["7"]  # an older Pond Cast without the shop
+
+
+def test_perks_say_on_once_connected_while_the_extension_isnt(perks, monkeypatch):
+    """(Petal, build 16) Subscriber Perks said On while the window's top said Not Connected."""
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    from sprigcast.app import extension_card
+
+    monkeypatch.setattr(extension_card, "status_words", lambda: (False, "Not connected"))
+    assert "On Once Connected" in extension_card.PerksCard().badge.text()
+    monkeypatch.setattr(extension_card, "status_words", lambda: (True, "Connected"))
+    assert extension_card.PerksCard().badge.text().endswith(" On")

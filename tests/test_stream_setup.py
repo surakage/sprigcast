@@ -341,7 +341,7 @@ def test_a_shape_moves_the_places_it_can(setup):
     d = setup(host, PICTURE)
     d.shape.buttons["horizontal"].click()
     d.go(READY)
-    assert ("TikTok Needs the Portrait Shape", False, "Picture") in [c[:3] for c in d.checks]
+    assert ("TikTok Needs the Vertical Shape", False, "Picture") in [c[:3] for c in d.checks]
     d.save()
     twitch, tiktok = host.collection.outputs
     assert (twitch.canvas, twitch.size, tiktok.canvas) == ("horizontal", None, "vertical")
