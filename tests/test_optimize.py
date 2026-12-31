@@ -332,16 +332,17 @@ def test_streams_that_lost_frames_on_the_network_outweigh_the_speed_test():
     """User's PC, 0.7 build 13: the speed test read 36 Mbps the same day three streams at 13.7 Mbps to Twitch
     dropped frames and reconnected. Repeated trouble lowers the plan; one bad evening among clean streams doesn't."""
     now = __import__("time").time()
-    bad = [{"when": now - 3600 * i, "kbps": 13660, "ok": False} for i in range(3)]
+    bad = [{"when": now - 3600 * i, "kbps": 13660, "ok": False, "v": 2} for i in range(3)]
     assert optimize.trouble_limit(bad, now) == int(13660 * optimize.TROUBLE_SHARE)
     assert optimize.trouble_limit(bad[:1], now) is None  # once is no pattern
     clean = [{"when": now - 86400, "kbps": 13660, "ok": True} for _ in range(5)]
     assert optimize.trouble_limit(clean + bad, now) is None  # it mostly ran clean at that rate
-    old = [{"when": now - 20 * 86400, "kbps": 13660, "ok": False} for _ in range(3)]
+    old = [{"when": now - 20 * 86400, "kbps": 13660, "ok": False, "v": 2} for _ in range(3)]
     assert optimize.trouble_limit(old, now) is None  # more than two weeks ago
     note = optimize.history_note(bad + clean[:1], now)
     assert note.startswith("Your last 4 streams (2 weeks): 1 ran clean at up to 13.7 Mbps and 3 lost frames")
-    assert "planned under 10.9 Mbps" in note
+    assert "planned under 13.7 Mbps" in note  # never under what ran clean
+    assert "planned under 10.9 Mbps" in optimize.history_note(bad, now)
     # The plan follows it: 36 Mbps on the test, but the streams say less
     p = optimize.PcProfile(**STRONG, upload_kbps=36000)
     p.extra["stream_history"] = bad
@@ -1087,3 +1088,56 @@ def test_a_place_changed_by_hand_after_optimize_is_yours():
                                                             "set": [1280, 720, 30, 2400]})])
     optimize.plan(optimize.PcProfile(**STRONG, upload_kbps=50000), c).apply()
     assert c.outputs[0].bitrate_kbps <= 3000  # set by hand since Optimize: never raised past it
+
+
+def test_a_long_stream_with_a_few_short_dips_is_clean_and_old_trouble_is_ignored():
+    """Maple, Mac build 16: three 24/7 streams (5 h, 8 h, 3 h) at 4,160 kbps with 14, 5 and 2 auto-pilot dips of about
+    12 s, 0.04% dropped, were kept as trouble; the upload was then said to carry 3.3 Mbps and going live was
+    stopped, on a line that carried 9.9 Mbps for 32 hours."""
+    import time as _time
+    from types import SimpleNamespace as NS
+
+    pilot = NS(steps_down=14, lowered_s=14 * 12.0, pc_busy=0)
+    st = NS(frames=532_292, dropped=195, reconnects=0, autopilot=pilot, bitrate_kbps=4000)
+    out = optimize.stream_outcome([st], 160, 5 * 3600)
+    assert out["ok"] and out["kbps"] == 4160 and out["v"] == optimize.OUTCOME_VERSION
+    # Down for a quarter of an hour of the hour: trouble
+    st = NS(frames=200_000, dropped=10, reconnects=0, autopilot=NS(steps_down=3, lowered_s=900.0, pc_busy=0),
+            bitrate_kbps=4000)
+    assert not optimize.stream_outcome([st], 160, 3600)["ok"]
+    # Lines kept by builds 14-16 (no "v") that said trouble count for nothing
+    now = _time.time()
+    kept = [{"when": now - 3600 * i, "kbps": 4160, "ok": False} for i in range(3)]
+    assert optimize.trouble_limit(kept, now) is None and optimize.history_note(kept, now) == ""
+    # Never under what a recent stream carried cleanly
+    mixed = [{"when": now - 3600 * i, "kbps": 13660, "ok": False, "v": 2} for i in range(3)]
+    mixed.append({"when": now - 86400, "kbps": 12000, "ok": True, "v": 2})
+    assert optimize.trouble_limit(mixed, now) == 12000
+
+
+def test_the_stream_doctor_is_not_held_by_the_stream_history():
+    """The history only guides Optimize: as a check it stopped the 24/7 going live (Maple, Mac build 16)."""
+    import json
+    import time as _time
+
+    from sprigcast.app import doctor
+
+    s = _Kept()
+    s.setValue(optimize.MEASURED, 20600)
+    s.setValue(optimize.HISTORY, json.dumps([{"when": _time.time(), "kbps": 4160, "ok": False, "v": 2}] * 3))
+    assert doctor.usable_upload(s) == int(20600 * optimize.UPLOAD_SHARE)
+
+
+def test_the_log_says_how_each_stream_was_kept_and_what_optimize_reads(caplog):
+    """docs/log-lines.md: a stream kept as trouble, and the limit it puts on Optimize, show in the log."""
+    import logging
+    from types import SimpleNamespace as NS
+
+    s = _Kept()
+    st = NS(frames=532_292, dropped=195, reconnects=0, autopilot=NS(steps_down=14, lowered_s=168.0, pc_busy=0),
+            bitrate_kbps=4000)
+    with caplog.at_level(logging.INFO, logger="sprigcast.app.optimize"):
+        optimize.remember_proven(s, None, optimize.stream_outcome([st], 160, 5 * 3600))
+    line = next(r.getMessage() for r in caplog.records if "stream history keeps" in r.getMessage())
+    assert "as clean at 4160 kbps" in line and "place 1: 0.04% dropped, 0 reconnects, 1% of the time lowered" in line
+    assert "why" not in optimize.load_history(s)[0]
