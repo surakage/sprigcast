@@ -596,7 +596,6 @@ def test_twitchs_encoders_share_one_device_apart_from_the_engines(monkeypatch):
 
     made, let_go, alive = [], [], [True]
     monkeypatch.delenv("SPRIGCAST_ENCODERS_ON_ENGINE", raising=False)
-    monkeypatch.delenv("SPRIGCAST_ENCODERS_APART", raising=False)
     monkeypatch.setattr(gpu_share, "_encoders", None)
     monkeypatch.setattr(gpu_share, "native_device", lambda: c_void_p(1000))
     monkeypatch.setattr(gpu_share, "_release", lambda device: None)
@@ -604,9 +603,6 @@ def test_twitchs_encoders_share_one_device_apart_from_the_engines(monkeypatch):
     monkeypatch.setattr(gpu_share.EncoderDevice, "alive", lambda self: alive[0])
     monkeypatch.setattr(sprigcore, "encoder_device", lambda engine: made.append(engine) or 2000 + len(made))
     monkeypatch.setattr(sprigcore, "com_release", let_go.append)
-    device, holder = gpu_share.encoder_device()  # no other encoders beside them: the engine's, for its memory
-    assert device.value == 1000 and holder is None and not made
-    monkeypatch.setattr(gpu_share, "encoders_apart", True)
     first, held = gpu_share.encoder_device()
     second, also = gpu_share.encoder_device()
     assert first.value == second.value == 2001 and held is also and made == [1000]

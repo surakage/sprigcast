@@ -229,7 +229,10 @@ def test_keys_on_the_vertical_sprig_itself_work_while_linked_and_come_back_after
     assert col.hotkeys["plugin:freeze:sprig:s1"] == "Ctrl+F"
     assert col.hotkeys["plugin:hang:sprig:s1:sideways"] == "Ctrl+J"  # the horizontal sprig's own key wins
     assert "plugin:freeze:sprig:s2" not in col.hotkeys and col.hotkeys["plugin:freeze:sprig:sv2"] == "Ctrl+K"
+    live = col.live_hotkeys()  # the vertical's own rest while linked: one action per combo is listened for
+    assert "plugin:freeze:sprig:sv" not in live and live["plugin:freeze:sprig:s1"] == "Ctrl+F"
     col.unlink_sprig(col.scene("sv"))
+    assert col.live_hotkeys() == col.hotkeys
     assert col.hotkeys == {"plugin:freeze:sprig:sv": "Ctrl+F", "plugin:hang:sprig:sv:sideways": "Ctrl+H",
                            "plugin:hang:sprig:s1:sideways": "Ctrl+J", "plugin:freeze:sprig:sv2": "Ctrl+K"}
 
@@ -253,3 +256,27 @@ def test_removing_a_sprig_frees_its_hotkeys():
                    "plugin:freeze:item:sv/cv": "F9", "plugin:freeze:sprig:sv2": "F10", "scene:bv": "F11"}
     col.remove_sprig(col.scene("sv"))
     assert col.hotkeys == {"plugin:freeze:sprig:sv2": "F10", "scene:bv": "F11"}
+
+
+def test_the_listener_takes_the_gardens_keys_when_they_change():
+    """Dew, build 16: after linking, the key still fired the vertical's resting action until Settings was applied."""
+    from types import SimpleNamespace
+
+    from sprigcast.app.main_window import MainWindow
+
+    col = _garden()
+    col.hotkeys = {"plugin:freeze:sprig:sv": "Ctrl+F"}
+    told = []
+    window = SimpleNamespace(collection=col, hotkeys=SimpleNamespace(apply=told.append, mode="global"))
+    window._apply_hotkeys = lambda: MainWindow._apply_hotkeys(window)
+    window.statusBar = lambda: SimpleNamespace(showMessage=lambda *a: None)
+    MainWindow._keys_follow(window)
+    assert told == [{"plugin:freeze:sprig:sv": "Ctrl+F"}]
+    MainWindow._keys_follow(window)
+    assert len(told) == 1  # nothing changed: the listener isn't touched
+    col.link_sprig(col.scene("sv"), col.scene("s1"))
+    MainWindow._keys_follow(window)
+    assert told[-1] == {"plugin:freeze:sprig:s1": "Ctrl+F"}
+    col.remove_sprig(col.scene("s1"))
+    MainWindow._keys_follow(window)
+    assert told[-1] == {}
