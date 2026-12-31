@@ -509,3 +509,37 @@ def test_a_garden_switch_reads_alert_sounds_one_at_a_time_and_no_more_than_are_k
     al._sound_lane().submit(lambda: None).result(5)
     assert most[0] == 1 and seen == paths[:al.SOUNDS_KEPT]
     assert all(sounds.get(p) is not None for p in paths[:al.SOUNDS_KEPT])
+
+
+def test_a_refunded_redeem_shows_no_alert(al, monkeypatch):
+    """(user 2026-12-31) "when i redeemed roll call, and it said i already redeemed it the overlay still showed on
+    screen that it was done": a redeem its plugin turns down has no Points card, whichever hears it first."""
+    from sprigcast import community
+
+    monkeypatch.setattr(community, "twitch_call", lambda *a: None)
+    ours, kick = community.OwnReward("Roll Call", 100), community.KickReward("Roll Call", 100, key="test:kick")
+    monkeypatch.setattr(community, "_REWARDS", [ours, kick])
+    ours.id, kick.id = "R", "K"
+    source = create_source("alerts", "a", {"kick_redeem_on": True})
+    clock = [100.0]
+    monkeypatch.setattr(al.time, "monotonic", lambda: clock[0])
+    shown = lambda: (lambda s: s and s.event.ref)(source._next(clock[0]))  # noqa: E731
+
+    assert source.offer(ev("redeem", reward="Roll Call", reward_id="R", ref="again"))
+    assert shown() is None  # its plugin hasn't answered yet
+    ours.settle("again", False)
+    clock[0] += 1
+    assert shown() is None and not source._waiting
+
+    kick.settle("kick-again", False)  # the plugin heard it first
+    source.offer(StreamEvent("redeem", "kick", user="Fern", user_id="1", reward="Roll Call", reward_id="K", ref="kick-again"))
+    source.offer(ev("redeem", reward="Roll Call", reward_id="R", ref="first"))
+    ours.settle("first", True)
+    clock[0] += 1
+    assert shown() == "first"  # one that counts shows as before, and the refunded one before it held nothing up
+
+    clock[0] += 60
+    shown()
+    clock[0] += 5
+    source.offer(ev("redeem", reward="Hydrate", reward_id="other", ref="o"))  # another app's: at once
+    assert shown() == "o"

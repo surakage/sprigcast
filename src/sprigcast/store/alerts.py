@@ -60,12 +60,12 @@ from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent,
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 87, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 88, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions; "
                         "TikTok follows, subs, gifts, shares and likes through TikFinity",
           "about": "A card and a sound on stream for each follow, sub, gift, cheer, raid and redemption, and alerts of your own.",
-          "new": "Kick has a Points alert too, off until you switch it on. Before: New settings: every alert is a card, with versions of its own (1,000 Bits, Tier 3, a reward) and alerts you make yourself. Before: A Hype Train alert (off until you switch it on). Before: Test plays the alert in the Preview, moving and with its sound. An alert stays up until its sound has played all the way through. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Simpler settings: a step for each place with its alerts in one list (on, Big Message, sound); the arrow opens one."}
+          "new": "A redeem whose points go back, such as a second Roll Call in one day, no longer shows its Points alert. Before: Kick has a Points alert too, off until you switch it on. Before: New settings: every alert is a card, with versions of its own (1,000 Bits, Tier 3, a reward) and alerts you make yourself. Before: A Hype Train alert (off until you switch it on). Before: Test plays the alert in the Preview, moving and with its sound. An alert stays up until its sound has played all the way through. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Simpler settings: a step for each place with its alerts in one list (on, Big Message, sound); the arrow opens one."}
 
 KIND = "alerts"
 EVENT_READERS.add(KIND)  # a bloom with Alerts keeps your Twitch events read
@@ -590,10 +590,12 @@ class Showing:
     extra: list[str] = field(default_factory=list)
     partner: dict | None = None  # (plan part 5) the viewer's partner critter (partner_of), looked up once
     partnered: bool = False
+    heard: float = 0.0  # time.monotonic() its event came in
 
 
 _WALLS: weakref.WeakSet = weakref.WeakSet()  # the Alerts leaves on air
 _PAUSED = [False]
+ANSWER_S = 0.25  # a plugin's reward: its plugin has kept or refunded the redeem by then (each hears it in turn)
 
 
 def _heard(event: StreamEvent) -> None:
@@ -1586,7 +1588,7 @@ class AlertsSource(Source):
             return False
         if not event.id and not event.at:  # (told apart from the last one, for the versions picked at random)
             event = replace(event, at=time.monotonic())
-        coming = Showing(event)
+        coming = Showing(event, heard=time.monotonic())
         coming.made_up = preview
         self._take_media(coming)
         SOUNDS.get(coming.sound)  # start reading it while it waits
@@ -1651,8 +1653,13 @@ class AlertsSource(Source):
                 self._now, current, self._ended_at = None, None, now
                 self._sound = None
             self._skip = False
+            # (user 2026-12-31: "it said i already redeemed it the overlay still showed on screen that it was done")
+            while current is None and self._waiting and community.given_back(self._waiting[0].event):
+                self._waiting.popleft()
             if current is None and self._waiting and (not _PAUSED[0] or self._waiting[0].made_up) and now - self._ended_at >= GAP_S:
                 redeem = self._waiting[0].event.kind == "redeem"
+                if redeem and now - self._waiting[0].heard < ANSWER_S and community.of_a_plugin(self._waiting[0].event):
+                    return None  # its plugin may still turn it down
                 if redeem and community.stage_busy(KIND, self.settings, now):
                     return None  # a redemption waits its turn in its queue (user 2026-12-08)
                 if not self._ready_place(self._waiting[0], now):
