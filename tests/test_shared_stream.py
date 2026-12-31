@@ -389,6 +389,8 @@ def test_clips_leaving_a_second_stream_go_to_the_recordings_encoder_not_a_third_
         window.streaming = None  # stream 2 ends
         replay.follow(MainWindow._clip_stream_encoders(window))
         assert not pool.encoders and "replay" in first.holders and replay.buffers == [second]  # filling up first
+        window.encoders, window.replay = pool, replay
+        assert MainWindow._encode_sessions(window) == 2  # the recording's and the one the clips are leaving
         feed(5.0)
         replay.follow(MainWindow._clip_stream_encoders(window))
         assert not pool.encoders and replay.buffers == [first] and "replay" not in second.holders
@@ -399,6 +401,19 @@ def test_clips_leaving_a_second_stream_go_to_the_recordings_encoder_not_a_third_
         replay.stop(wait=True)
         first.stop()
         second.stop()
+
+
+def test_every_quality_twitch_enhanced_sends_counts_as_an_encode():
+    from types import SimpleNamespace
+
+    from sprigcast.app.main_window import MainWindow
+
+    encoders = [SimpleNamespace(running=True) for _ in range(4)]
+    twitch = SimpleNamespace(tracks=[SimpleNamespace(encoder=e) for e in encoders])
+    window = SimpleNamespace(
+        encoders=SimpleNamespace(encoders={}), recording=SimpleNamespace(borrowed={"horizontal": encoders[0]}),
+        replay=None, streaming=SimpleNamespace(shared=[], streamers=[("horizontal", twitch), ("horizontal", object())]))
+    assert MainWindow._encode_sessions(window) == 5
 
 
 def test_close_bitrates_share_one_encoder_within_every_services_limit():

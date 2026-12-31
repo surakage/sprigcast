@@ -16859,14 +16859,22 @@ class MainWindow(QMainWindow):
         return len(canvases) * (rec.bitrate_kbps + rec.encoder.audio_kbps * tracks)
 
     def _encode_sessions(self) -> int:
-        """Video encodes running now: one per canvas for recording and clips, one per shared stream group,
-        one per other destination."""
-        count = len(getattr(getattr(self, "encoders", None), "encoders", {}) or {})
+        """Video encodes running now, each once: recording and clips, shared stream groups, other destinations,
+        each quality of Twitch Enhanced Broadcasting, and a stream's encoder that a recording or the clips kept
+        running after it ended (six ran where the log said 2: PC, 2026-12-31)."""
+        found = list((getattr(getattr(self, "encoders", None), "encoders", None) or {}).values())
         if self.streaming is not None:
             shared = getattr(self.streaming, "shared", [])
             linked = {id(link) for enc in shared for link in enc.links}
-            count += len(shared) + sum(1 for _, st in self.streaming.streamers if id(st) not in linked)
-        return count
+            found += shared
+            for _, st in self.streaming.streamers:
+                if id(st) not in linked:
+                    found += [t.encoder for t in getattr(st, "tracks", None) or () if hasattr(t, "encoder")] or [st]
+        found += (getattr(getattr(self, "recording", None), "borrowed", None) or {}).values()
+        replay = getattr(self, "replay", None)
+        found += getattr(replay, "buffers", None) or []
+        found += [enc for enc, _borrowed in (getattr(replay, "_next", None) or {}).values()]
+        return len({id(enc) for enc in found if getattr(enc, "running", True)})
 
     def _open_logs(self) -> None:
         from sprigcast.app.logbook import log_dir
