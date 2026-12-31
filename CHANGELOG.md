@@ -222,6 +222,7 @@ become one Blooms list, with a ".before-one-list" copy kept (#2809).
 
 ### Fixed
 
+- Holiday Effects stay still on a computer without a graphics driver, where moving them took over half a CPU core.
 - Holiday Effects: more stars for Black History Month and Veterans Day, and nothing drifts over the SprigCast name.
 - Build 12: once a plugin had used a redemption queue, Critter Catch catches, Baskets, critter health and Acorn
   Toss extras stopped being saved and were lost at close; a redeem right after a restart could be missed (#3000).
