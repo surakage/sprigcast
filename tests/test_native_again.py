@@ -16,7 +16,6 @@ from sprigcast.render.pictures import Pictures
 
 @pytest.fixture(autouse=True)
 def fresh(monkeypatch):
-    monkeypatch.setattr(native_again, "_left_behind", 0)
     monkeypatch.setattr(native_again, "SETTLE_S", 0.0)
     monkeypatch.setattr(sprigcore, "_engine_failed", "")
     monkeypatch.setenv("SPRIGCAST_NO_REST", "1")
@@ -160,15 +159,49 @@ def test_an_engine_that_wont_start_is_tried_again(monkeypatch):
     assert len(tries) == 3 and engine._native is not first and "pic" in engine._native.uploads
 
 
-def test_a_stuck_engine_is_replaced_only_twice():
-    said = "a frame has been stuck for 10 s"
-    assert [native_again.allowed(said) for _ in range(3)] == [True, True, False]
+def test_a_third_stuck_engine_is_replaced_once_a_stuck_frame_has_ended(monkeypatch):
+    """GitHub's Intel Mac, 2026-12-31: the third one was never closed, so it went on drawing for nobody, and the picture
+    stayed away for good."""
+    left = [2]  # two are left behind, their frames still not ended
+    monkeypatch.setattr(sprigcore, "engines_left_behind", lambda: left[0])
+    monkeypatch.setattr(native_again, "ROOM_LOOK_S", 0.01)
+    monkeypatch.setattr(Native, "close", lambda self, settle=0.0: (setattr(self, "closed", True), left.__setitem__(0, 3)))
+    engine, third = _engine(monkeypatch, lambda col: Native())
+    third.fail("a frame has been stuck for 10 s")
+    _until(engine, Pictures(), lambda: third.closed)
+    time.sleep(0.1)
+    engine._engine_again(Pictures(), time.perf_counter())
+    assert engine._native is third and engine._again is not None
+    assert sprigcore.engine_warning() == "The picture stopped. Restart SprigCast to bring it back"
+    left[0] = 2
+    _until(engine, Pictures(), lambda: engine._again is None)
+    assert engine._native is not third and sprigcore.engine_warning() == ""
 
 
 def test_the_off_switch(monkeypatch):
-    assert native_again.allowed("faults")
+    assert native_again.allowed()
     monkeypatch.setenv("SPRIGCAST_NO_ENGINE_RESTART", "1")
-    assert not native_again.allowed("faults")
+    assert not native_again.allowed()
+
+
+@pytest.mark.skipif(not sprigcore.available() or sprigcore.engines_left_behind() is None, reason="the engine isn't built here")
+def test_an_engine_left_behind_is_freed_once_its_frame_ends():
+    try:
+        stuck = sprigcore.Engine()
+    except sprigcore.NativeError as exc:
+        pytest.skip(str(exc))
+    stuck.set_canvas(0, 64, 36)
+    time.sleep(0.3)
+    before = sprigcore.engines_left_behind()
+    stuck.debug_fault(5)  # its next frame takes 8 s
+    time.sleep(0.2)
+    began = time.monotonic()
+    stuck.close()
+    assert 4 < time.monotonic() - began < 7.5 and sprigcore.engines_left_behind() == before + 1
+    until = time.monotonic() + 30
+    while sprigcore.engines_left_behind() > before and time.monotonic() < until:
+        time.sleep(0.05)
+    assert sprigcore.engines_left_behind() == before
 
 
 def test_closing_sprigcast_while_it_starts_closes_the_new_engine_too():

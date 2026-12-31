@@ -37,6 +37,29 @@ void teardown(sc_engine &e, const std::string &why) {
         give_up(e, "more than " + std::to_string(REBUILDS_PER_MINUTE) + " rebuilds in a minute");
 }
 
+std::atomic<int> g_left_behind{0};
+
+// An engine whose frame thread is stuck: `rest` waits for that frame to end and frees the engine, on a thread of its
+// own. A driver that never comes back keeps both until SprigCast closes.
+template <typename F>
+void leave_behind(F &&rest) {
+    log_line(SC_LOG_ERROR, "engine: the frame thread didn't stop in 5 s; it is left behind until its frame ends");
+    ++g_left_behind;
+    try {
+        std::thread([ending = std::forward<F>(rest)] {
+            name_thread(L"sc engine left behind");
+            try {
+                ending();
+                log_line(SC_LOG_INFO, "engine: the one left behind ended its frame; what it held is free");
+            } catch (...) {
+                log_line(SC_LOG_ERROR, "engine: a fault while freeing the one left behind");
+            }
+            --g_left_behind;
+        }).detach();
+    } catch (const std::system_error &) {  // no thread to be had: it stays, as counted
+    }
+}
+
 template <typename F>
 int engine_call(sc_engine *e, const char *name, F &&body) {
     if (!e) return fail(SC_ERR_ARGUMENT, std::string(name) + ": no engine");

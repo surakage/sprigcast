@@ -1031,17 +1031,17 @@ class Engine:
         memory_map.engine_holds = lambda: native.engine.memory_note()  # what the memory map line says it holds
 
     def _engine_stopped(self, why: str) -> bool:
-        """The engine gave up (NativeCanvases.fail) or didn't start. True when it's started again (native_again): it
-        then gets every picture Python still has."""
+        """The engine gave up (NativeCanvases.fail) or didn't start. True when it's started again right away
+        (native_again): it then gets every picture Python still has. False: it isn't, or only once a stuck frame ends."""
         from sprigcast.render import native_again
 
-        if self._again is not None or not native_again.allowed(why):
+        if self._again is not None or not native_again.allowed():
             return False
         now = time.monotonic()
         self._engine_starts = [at for at in self._engine_starts if now - at < native_again.WINDOW_S]
         self._again = native_again.Again(self._native, self._collection, len(self._engine_starts), why)
         self._engine_starts.append(now)
-        return True
+        return not self._again.needs_room
 
     def _engine_again(self, pictures, now: float) -> bool:
         """The engine stopped: take over its replacement once that's ready. True while this tick waits for it (the
@@ -1052,7 +1052,7 @@ class Engine:
                 return True
             from sprigcast import sprigcore
 
-            sprigcore.note_engine_failed(again.why, trying=True)  # a longer wait: the window says so
+            sprigcore.note_engine_failed(again.why, trying=not again.needs_room)  # a longer wait: the window says so
             return False
         self._again = None
         if again.native is None:

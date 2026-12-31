@@ -2,9 +2,11 @@
 never ended. The stopped one is closed and the new one made on a thread of their own (a graphics driver that hangs
 must not take the render thread with it); render/engine.py _engine_again takes it over with every picture it needs.
 
-It goes on trying, each time within WINDOW_S after a longer wait (WAITS_S), and says so in the window. Only
-LEFT_BEHIND_MOST stuck ones are left behind in all (a stuck engine can't be closed, so each keeps its memory); after
-that the window asks for a restart of SprigCast. SPRIGCAST_NO_ENGINE_RESTART=1: never."""
+It goes on trying, each time within WINDOW_S after a longer wait (WAITS_S), and says so in the window. A stuck engine
+can't be closed until its frame ends, so each keeps its memory that long: with more than LEFT_BEHIND_MOST of them the
+window asks for a restart of SprigCast, and the next one starts by itself if a frame does end first (GitHub's Intel Mac,
+2026-12-31: the third was never closed, and its frame ended a moment later; it drew for nobody from then on).
+SPRIGCAST_NO_ENGINE_RESTART=1: never."""
 
 from __future__ import annotations
 
@@ -21,18 +23,18 @@ LEFT_BEHIND_MOST = 2
 HOLD_S = 1.5  # the render thread does nothing for this long while a new engine starts
 SETTLE_S = 0.1  # other threads finish the call they are in before the old engine goes
 
-_left_behind = 0
+ROOM_LOOK_S = 1.0  # with too many left behind: how often to look whether one's frame has ended
 
 
-def allowed(why: str) -> bool:
-    """Whether to start it again after it stopped for this reason."""
-    global _left_behind
-    if os.environ.get("SPRIGCAST_NO_ENGINE_RESTART") == "1":
-        return False
-    if "stuck" in why:
-        _left_behind += 1
-        return _left_behind <= LEFT_BEHIND_MOST
-    return True
+def allowed() -> bool:
+    return os.environ.get("SPRIGCAST_NO_ENGINE_RESTART") != "1"
+
+
+def _too_many(more: int = 0) -> bool:
+    """Whether more than LEFT_BEHIND_MOST stuck engines are left behind, counting ``more`` about to be."""
+    from sprigcast import sprigcore
+
+    return (sprigcore.engines_left_behind() or 0) + more > LEFT_BEHIND_MOST
 
 
 class Again:
@@ -42,6 +44,7 @@ class Again:
         self.native = None
         self.problem = ""
         self.why = why
+        self.needs_room = "stuck" in why and _too_many(1)  # it starts only once a stuck frame has ended
         self._wait = WAITS_S[min(before, len(WAITS_S) - 1)]
         self._began = time.monotonic()
         self._dropped = threading.Event()
@@ -56,6 +59,12 @@ class Again:
                 old.close(SETTLE_S)  # up to 5 s for one that's stuck, which is then left behind
             if self._dropped.wait(self._wait):
                 return
+            if self.needs_room:
+                log.warning("native engine: %d stuck ones are left behind; it starts again once a stuck frame ends",
+                            LEFT_BEHIND_MOST + 1)
+            while _too_many():
+                if self._dropped.wait(ROOM_LOOK_S):
+                    return
             native = make(collection)
             with self._lock:
                 if not self._dropped.is_set():
@@ -70,7 +79,7 @@ class Again:
         return not self._thread.is_alive()
 
     def worth_waiting(self) -> bool:
-        return self._wait < HOLD_S and self.took() < HOLD_S
+        return not self.needs_room and self._wait < HOLD_S and self.took() < HOLD_S
 
     def took(self) -> float:
         return time.monotonic() - self._began
