@@ -298,6 +298,9 @@ class GardenControl:
         w = self.w
         if self.busy():
             return f"Stop streaming and recording to change {PROFILE}."
+        from sprigcast.core import memory_map
+
+        memory_map.switched()
         clips = w._clip_key()
         self.shelf.use_path(entry_id, w.collection)
         w._changed()
@@ -309,6 +312,9 @@ class GardenControl:
 
     def _switch_garden(self, entry_id: str) -> str | None:
         w = self.w
+        from sprigcast.core import memory_map
+
+        memory_map.switched()
         dock = getattr(w, "_dock_canvas", None)
         if dock is not None:  # a popped-out canvas belongs to the garden you're leaving
             dock()

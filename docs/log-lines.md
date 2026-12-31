@@ -46,6 +46,7 @@ issues in the future so that it can be as accurate as possible".
 | 3131 | A captured screen that stood still was drawn again and again on Linux (60% of a core in the Ubuntu VM) | `capture: <id>: the last N min, X new pictures a second (...), read from X11 (or how else); ...` now for screens Python reads too; **new** at its end: `M more were the same as the one before and weren't drawn again` |
 | 3136 | The stream history called long 24/7 streams with a few short auto-pilot dips network trouble, and the Stream doctor then said the upload carried 3.3 Mbps and stopped going live (24/7 Mac, build 16) | **New**, at each stream's end: `upload: the stream history keeps this stream as clean|network trouble at N kbps (place 1: X% dropped, N reconnects, X% of the time lowered; ...)`; **new**, as Optimize runs: `optimize: <what the stream history says and any limit it puts on the plan>` |
 | 3138 | The first third of a second of a clip or recording had no sound | **New:** `writer: a recording's or clip's sound starts N s after its picture` (once a file, only from 0.1 s up) |
+| 3141 | A switch to Main held the window 840 ms: Clips restarted for the new path's shapes, the window waited for the old encoder, and the clips encoder's memory map held every thread | **New:** `clips restarted for new settings or a new path: held the window N ms` (from 100 ms); **new:** `memory map: <encoder> starts N s after a garden or path switch; no map now` |
 
 Looks only, nothing for the log to say: 3098 and 3113 (Tier Board), 3105 (status pill), 3106 (Garden Check
 words), 3120 and 3121 (plugin settings, open).
@@ -57,6 +58,9 @@ was made in N ms (...)`).
 Still open when this was written: 3117 adds a pop-up's title to `pop-up <name> took N ms to come up` and timing lines
 for Sound strips. 3119's hold showed in the stall watch.
 
+Build 17 trial 2 (Dew, switch to Main): `sound: N new strips took N ms (making N, placing N of which N into the row), N
+still to make, hidden|on screen` now says whether the row was on screen and how much of the placing was the row itself;
+hidden strips wait 120 ms from the first one on, not only between turns.
 Build 17 trial 2 (Dew, window list): `hotkeys: the search 'words' took N ms (cards moved into the one list | cards moved
 back | the same layout, N cards shown, N rows)` when a Hotkeys search holds 100 ms or more. The Voices mic box no longer
 shows before it has a parent, so `blink: a stray window shows: QComboBox ... voices_window._fill_mics` should not come back.

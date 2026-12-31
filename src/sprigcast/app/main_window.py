@@ -13655,10 +13655,13 @@ class MainWindow(QMainWindow):
 
     def _restart_clips_if_changed(self, before: tuple) -> None:
         """Clip length, shapes or folder changed in Settings while clips are ready: start again with the new ones."""
-        settings = self.collection.recording
         if self.replay is not None and before != self._clip_key():
+            began = time.monotonic()
             self._toggle_replay(False)
             self._toggle_replay(True)
+            held = (time.monotonic() - began) * 1000
+            if held >= 100:
+                log.info("clips restarted for new settings or a new path: held the window %d ms", held)
 
     def _toggle_replay(self, on: bool) -> None:
         from sprigcast.app import features
@@ -13672,11 +13675,18 @@ class MainWindow(QMainWindow):
             if not canvases:
                 msgbox.information(self, tr("SprigCast"), tr("Turn on a canvas first (Settings › Canvas)."))
                 return
-            self._set_encoder_tracks()
-            self._wake_up()
             ending = getattr(self, "_clips_ending", None)
             if ending is not None and ending.is_alive():
-                ending.join(10)  # clips off and on again: the last encoder has stopped before the next one opens
+                # Clips off and on again: the next encoder opens once the last has stopped, which the window no
+                # longer waits for (Dew, build 16: ending.join held a switch to Main). Off meanwhile: stays off.
+                self._clips_wanted = True
+                if not getattr(self, "_clips_waiting", False):
+                    self._clips_waiting = True
+                    self._clips_wait_began = time.monotonic()
+                    QTimer.singleShot(50, self, self._clips_when_ended)
+                return
+            self._set_encoder_tracks()
+            self._wake_up()
             try:
                 self.replay = SharedReplay.start(  # clips go in Clips/<day> (output/replay.py replay_path)
                     self.encoders, canvases, self._clips_folder(), settings.replay_seconds,
@@ -13688,11 +13698,28 @@ class MainWindow(QMainWindow):
                 return
             self.statusBar().showMessage(tr("Clips ready: Save clip keeps the last {replay_seconds} s.", replay_seconds=settings.replay_seconds), 4000)
             self._clips_used_at, self._clips_idle_paused = time.monotonic(), False
+        elif not on and getattr(self, "_clips_waiting", False):
+            self._clips_wanted = False  # off again before the last encoder had stopped: the last wish wins
         elif not on and self.replay is not None:
             self._clips_ending = self.replay.stop()  # its encoder stops on a thread of its own, not here
             self.replay = None
             self._rest_soon()
         self.live_side.set_clip(self.replay is not None, self.collection.recording.replay_seconds)
+
+    def _clips_when_ended(self) -> None:
+        """Clips were turned on while the last encoder was still stopping: on once it has (at most 10 s)."""
+        ending = getattr(self, "_clips_ending", None)
+        if ending is not None and ending.is_alive() and time.monotonic() - self._clips_wait_began < 10:
+            QTimer.singleShot(50, self, self._clips_when_ended)
+            return
+        self._clips_waiting = False
+        if ending is not None and ending.is_alive():
+            log.warning("clips: the last encoder took over 10 s to stop; starting the next one anyway")
+        self._clips_ending = None
+        if self._clips_wanted and self.replay is None:
+            self._toggle_replay(True)
+        else:
+            self.live_side.set_clip(self.replay is not None, self.collection.recording.replay_seconds)
 
     def _stream_extra_tracks(self) -> tuple[str, ...]:
         """"Same as stream": the sound tracks recordings and clips keep (Settings → Recording), which the stream's

@@ -316,3 +316,11 @@ def test_the_log_says_what_happens_to_a_sprigs_keys(caplog):
     MainWindow._keys_follow(window)
     assert "the listener follows the garden's keys (0 new, 2 gone, 0 changed)" in caplog.text
     assert "no longer has" not in caplog.text
+
+
+def test_removing_a_sprig_names_only_the_things_that_went():
+    """Dew, build 16: sprig.remove answered "sources_removed": ["T Sound"], a bloom's name, and that bloom stayed."""
+    col = _garden()
+    col.sources.append(SourceConfig(id="px", kind=PART_KIND, name="T Sound", settings={"scene": "s2"}))
+    col.scene("sv").items.append(SceneItem(source="px"))  # another sprig placed only inside it
+    assert col.remove_sprig(col.scene("sv")) == ["Camera"]  # its camera cv, not the sprig placed in it
