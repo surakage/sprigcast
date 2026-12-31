@@ -226,8 +226,15 @@ def test_a_slow_pc_makes_its_cards_a_screen_at_a_time_too(tmp_path):
     w._fill_yours()  # read again before the rest are in: still a screen first
     assert w._cards_waiting
     _wait(w, lambda: not w._cards_waiting)
-    w._fill_yours()  # a plugin added or removed later: all at once, nothing jumps
-    assert not w._cards_waiting
+    # (Dew, build 17 trial 2: saving a new plugin held the window 396 ms making them all again) a plugin added or
+    # removed later, at the top: a screen now and the rest below it, out of sight
+    w._fill_yours()
+    assert w._cards_waiting
+    _wait(w, lambda: not w._cards_waiting)
+    w._scroll.verticalScrollBar().setValue(w._scroll.verticalScrollBar().maximum())
+    if w._scroll.verticalScrollBar().value() > 0:  # scrolled down: all at once, so nothing in view jumps
+        w._fill_yours()
+        assert not w._cards_waiting
     w.done(0)
 
 
