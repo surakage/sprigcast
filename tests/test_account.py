@@ -97,11 +97,26 @@ def test_a_session_the_service_turned_down_signs_out_here(made):
     assert not acc.signed_in()
 
 
+def _shelf(tmp_path, main_scenes, other=None):
+    """A config folder as SprigCast keeps it: Main in scenes.json, the rest in gardens/, the list in gardens.json."""
+    (tmp_path / "gardens").mkdir(exist_ok=True)
+    (tmp_path / "paths").mkdir(exist_ok=True)
+    (tmp_path / "plugins-data").mkdir(exist_ok=True)
+    (tmp_path / "scenes.json").write_text(json.dumps(main_scenes))
+    gardens = [{"id": "garden-1", "name": "Main", "file": "scenes.json"}]
+    if other is not None:
+        (tmp_path / "gardens" / "garden-test.json").write_text(json.dumps(other))
+        gardens.append({"id": "garden-test", "name": "Test", "file": "gardens/garden-test.json"})
+    (tmp_path / "paths" / "path-1.json").write_text(json.dumps(
+        {"outputs": [{"type": "stream", "server": "rtmp://live.example/app", "key_ref": "stream/twitch"}]}))
+    (tmp_path / "gardens.json").write_text(json.dumps(
+        {"garden": "garden-1", "gardens": gardens, "path": "path-1",
+         "paths": [{"id": "path-1", "name": "Main", "file": "paths/path-1.json"}]}))
+
+
 def test_a_backup_holds_gardens_and_plugin_settings_but_no_secrets_or_viewer_data(tmp_path):
-    (tmp_path / "gardens").mkdir()
-    (tmp_path / "plugins-data").mkdir()
-    (tmp_path / "gardens" / "Main.json").write_text(json.dumps(
-        {"scenes": [{"name": "Live"}, {"name": "BRB"}], "stream_key": "live_123", "sources": [{"api_key": "x"}]}))
+    _shelf(tmp_path, {"scenes": [{"name": "Live"}, {"name": "BRB"}], "stream_key": "live_123",
+                      "sources": [{"api_key": "x"}]})
     (tmp_path / "plugins-data" / "auto-mod.json").write_text(json.dumps({"on": True, "webhook": "https://x"}))
     (tmp_path / "plugins-data" / "bot-defense.json").write_text(json.dumps({"offline_lock": True,
                                                                            "offline_locked": True}))
@@ -111,30 +126,82 @@ def test_a_backup_holds_gardens_and_plugin_settings_but_no_secrets_or_viewer_dat
     data, counts = account.make_backup(tmp_path, settings)
     body = json.loads(gzip.decompress(data))
     text = json.dumps(body)
-    assert counts == {"blooms": 2, "plugins": 2}
-    for secret in ("live_123", "api_key", "webhook", "pw", "offline_locked", "someone", "twitch/oauth"):
+    assert counts == {"blooms": 2, "plugins": 2, "gardens": 1}
+    for secret in ("live_123", "api_key", "webhook", "pw", "offline_locked", "someone", "twitch/oauth",
+                   "rtmp://live.example"):
         assert secret not in text
     assert body["options"] == {"look/holiday_effects_on": True, "general/theme": "dark"}
 
 
+def test_the_backup_follows_the_garden_list_so_main_is_in_and_old_copies_are_out(tmp_path):
+    """(Dew, the user's build 14 backup) Main lives in scenes.json; gardens/ also holds .bak and .before copies."""
+    _shelf(tmp_path, {"scenes": [{"name": "Main 1"}, {"name": "Main 2"}, {"name": "Main 3"}]},
+           {"scenes": [{"name": "Test 1"}]})
+    for spare in ("garden-test.bak.json", "garden-test.before-one-list.json"):
+        (tmp_path / "gardens" / spare).write_text(json.dumps({"scenes": [{"name": "old"}] * 9}))
+    data, counts = account.make_backup(tmp_path, Settings())
+    body = json.loads(gzip.decompress(data))
+    assert body["version"] == 2
+    assert sorted(body["files"]) == ["gardens.json", "gardens/garden-test.json", "paths/path-1.json", "scenes.json"]
+    assert counts["blooms"] == 4 and counts["gardens"] == 2
+    assert body["files"]["paths/path-1.json"]["outputs"][0] == {"type": "stream", "key_ref": "stream/twitch"}
+
+
 def test_restoring_keeps_a_copy_first_and_keeps_this_computers_secrets(tmp_path):
-    (tmp_path / "gardens").mkdir()
-    (tmp_path / "plugins-data").mkdir()
-    (tmp_path / "gardens" / "Main.json").write_text(json.dumps({"scenes": [{"name": "Mine"}]}))
+    _shelf(tmp_path, {"scenes": [{"name": "Mine"}]})
     (tmp_path / "plugins-data" / "auto-mod.json").write_text(json.dumps({"on": False, "webhook": "mine"}))
-    backup = gzip.compress(json.dumps({"format": account.FORMAT, "version": 1,
-                                       "gardens": {"Main.json": {"scenes": [{"name": "Saved"}]},
-                                                   "../evil.json": {}},
+    backup = gzip.compress(json.dumps({"format": account.FORMAT, "version": 2,
+                                       "files": {"scenes.json": {"scenes": [{"name": "Saved"}]},
+                                                 "gardens/garden-b.json": {"scenes": []},
+                                                 "../evil.json": {}, "gardens/../../evil.json": {},
+                                                 "plugins-data/x.json": {}},
                                        "plugins": {"auto-mod.json": {"on": True}, "critter-catch.json": {}},
                                        "options": {"look/birthday": "05-01", "control/password": "x"}}).encode())
     settings = Settings({"look/birthday": "01-01"})
     kept = account.put_backup(backup, tmp_path, settings, 0)
-    assert json.loads((kept / "gardens" / "Main.json").read_text())["scenes"][0]["name"] == "Mine"
-    assert json.loads((tmp_path / "gardens" / "Main.json").read_text())["scenes"][0]["name"] == "Saved"
+    assert json.loads((kept / "scenes.json").read_text())["scenes"][0]["name"] == "Mine"
+    assert (kept / "gardens.json").is_file() and (kept / "paths" / "path-1.json").is_file()
+    assert json.loads((tmp_path / "scenes.json").read_text())["scenes"][0]["name"] == "Saved"
+    assert (tmp_path / "gardens" / "garden-b.json").is_file()
     assert json.loads((tmp_path / "plugins-data" / "auto-mod.json").read_text()) == {"webhook": "mine", "on": True}
     assert not (tmp_path / "plugins-data" / "critter-catch.json").exists()
+    assert not (tmp_path / "plugins-data" / "x.json").exists()
     assert not (tmp_path.parent / "evil.json").exists()
     assert settings.values == {"look/birthday": "05-01"}
+
+
+def test_an_old_backup_without_main_is_never_put_in_place(tmp_path):
+    _shelf(tmp_path, {"scenes": [{"name": "Mine"}]})
+    old = gzip.compress(json.dumps({"format": account.FORMAT, "version": 1,
+                                    "gardens": {"garden-test.json": {"scenes": []}}}).encode())
+    with pytest.raises(account.AccountError, match="older version"):
+        account.put_backup(old, tmp_path, Settings(), 0)
+    assert json.loads((tmp_path / "scenes.json").read_text())["scenes"][0]["name"] == "Mine"
+
+
+def test_two_step_changes_read_the_account_again(made):
+    """(User's build 14 try) two-step went on, but the page kept saying off and "None yet"."""
+    acc, service, keys, _, _ = made
+    keys.set_key(account.SESSION_REF, json.dumps({"session": "s", "expires_at": 1e12}))
+    view = {**ME, "two_step": False, "recovery_codes_left": 0}
+    service.answers[("GET", "/v1/me")] = lambda body, raw, headers: (200, dict(view))
+    acc.refresh()
+
+    def confirm(body, raw, headers):
+        view.update(two_step=True, recovery_codes_left=10)
+        return 200, {"two_step": True, "recovery_codes": ["A"] * 10, "session": "s2", "session_expires_in": 9999}
+
+    service.answers[("POST", "/v1/me/two-step/confirm")] = confirm
+    acc.two_step_confirm("123456")
+    assert acc.state()["account"]["two_step"] is True and acc.state()["account"]["recovery_codes_left"] == 10
+    assert service.asked[-1][3] == "s2"  # read with the new session
+    view.update(two_step=False)
+    acc.refresh()
+    service.answers[("POST", "/v1/me/two-step/setup")] = lambda body, raw, headers: (
+        view.update(two_step=True) or (400, {"error": "already_on"}))
+    with pytest.raises(account.AccountError, match="already on"):
+        acc.two_step_setup()
+    assert acc.state()["account"]["two_step"] is True  # the refusal put the page right
 
 
 def test_backups_wait_ten_minutes_and_never_go_while_live(made):
@@ -229,3 +296,21 @@ def test_discord_reuses_the_slothbloom_sign_in(monkeypatch):
     monkeypatch.setattr(slothbloom_ai, "_access", gone)
     with pytest.raises(account.NeedsSignIn):
         account.identity_for("discord")
+
+
+def test_the_last_account_seen_is_kept_sealed_on_this_pc(made):
+    """(User 2026-12-31 "the account load is not instant") shown at once at the next start; the file says nothing."""
+    acc, service, keys, _, config = made
+    keys.set_key(account.SESSION_REF, json.dumps({"session": "s", "expires_at": 1e12}))
+    service.answers[("GET", "/v1/me")] = (200, {**ME, "name": "Suraruisuh"})
+    acc.refresh()
+    acc.remember(picture=b"PICTURE")
+    raw = (config / account.SEEN_FILE).read_bytes()
+    assert b"Suraruisuh" not in raw and b"PICTURE" not in raw
+    later = account.Account(config=config, call=service, keys=keys, settings=Settings(), clock=lambda: 1000.0)
+    seen = later.state()
+    assert seen["account"] is None and seen["seen"]["name"] == "Suraruisuh" and seen["seen_picture"] == b"PICTURE"
+    (config / account.SEEN_FILE).write_bytes(raw[:-1] + bytes([raw[-1] ^ 1]))  # changed: not opened
+    assert account.Account(config=config, call=service, keys=keys, settings=Settings()).remembered() == (None, b"")
+    later.sign_out()
+    assert not (config / account.SEEN_FILE).exists() and not keys.get_key(account.SEEN_REF)
