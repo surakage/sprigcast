@@ -1803,14 +1803,14 @@ class AcornTossSource(Source):
              ("Scares and Memes", (*_special_rows("scare", "meme"), "meme_size", "follow_face")),
              ("Pranks and Messes", (*_special_rows("sound", "trouble", "mess"), "mess_stay")),
              ("TikTok Gifts", ("tiktok_gifts",)),
-             ("Prices for All", (*_ALL, "pay_points", "say_bits", "cooldown", "free_every")),
+             ("Prices for All", (*_ALL, "pay_points", "say_bits", "free_every", "cooldown")),
              ("Goals", _GOALS),
              ("Extras", (*_EXTRAS, "say_chat", "mods")))
     # (Petal 12-31) a switch turns each on; still one saved number, 0 when it's off, as gardens had it
     off_at_zero = {"free_every": ("Free Throws", 3600), "storm_goal": ("Storm From Leaves", 5000),
                    "storm_bits_goal": ("Storm From Bits", 500), "golden_goal": ("Golden Acorn From Bits", 1000),
                    "mess_stay": ("Messes Wipe on Their Own", 120)}
-    step_bars = {"cooldown": "Free Throws", "storm_goal": "Acorn Storm", "golden_goal": "Golden Acorn",
+    step_bars = {"free_every": "Free Throws", "storm_goal": "Acorn Storm", "golden_goal": "Golden Acorn",
                  "bundles": "Bundles", "stamps": "Stamp Card", "medals": "Medals", "say_chat": "Chat"}
     tables = {"tiktok_gifts": (("Gift", "choice", lambda: gift_choices()),
                                ("Throws||gift", "choice", lambda: throw_choices()))}

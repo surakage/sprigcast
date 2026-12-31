@@ -1494,7 +1494,7 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
                 counts = dict(clue.get("counts") or ())
                 total = sum(counts.values())
                 line = f"Answer in chat! · {_left(clue['secs'])}" + (
-                    f" · {total} answered (" + ", ".join(f"{PLACE_NAMES[k]} {counts[k]}" for k in PLACES
+                    f" · {total:,} answered (" + ", ".join(f"{PLACE_NAMES[k]} {counts[k]:,}" for k in PLACES
                                                         if counts.get(k)) + ")" if total else "")
                 if clue.get("buzzed"):
                     line = "Buzz!  ·  Who was first?"
@@ -1506,7 +1506,7 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
                      Qt.AlignmentFlag.AlignHCenter)
             else:  # the answer: who got it, sliding in one after another
                 n = clue.get("right", 0)
-                line = "Nobody got it" if not n else f"{n} of {clue.get('answered', 0)} got it"
+                line = "Nobody got it" if not n else f"{n:,} of {clue.get('answered', 0):,} got it"
                 text(QRectF(foot.x(), foot.y(), foot.width(), 44), line, 30, accent if n else muted,
                      Qt.AlignmentFlag.AlignHCenter)
                 names = clue.get("first") or ()
