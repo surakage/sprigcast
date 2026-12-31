@@ -626,3 +626,28 @@ def test_all_good_never_lists_what_needs_a_look_says_or_a_gpu_encoder_there_is_n
     page._findings = [SimpleNamespace(level="warning", area="Audio", title="Mic", text="heard nothing", fix="", act=None)]
     page._make_needs()
     assert chips() == ["Disk has room", "CPU encoding"]
+
+
+def test_the_pill_bars_stay_still_where_the_cpu_draws(monkeypatch):
+    """(Lichen, Linux build 15) no graphics driver: the bars moving every 2 s, filmed by a Display Capture of
+    SprigCast itself, kept the CPU busy (55-83 % of a core) and the pill Busy. Still bars there; a new colour shows."""
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    QApplication.instance() or QApplication([])
+    from sprigcast.app import theme
+    from sprigcast.app.live_stage import GardenCheck
+    from sprigcast.render import card
+
+    pill = GardenCheck()
+    pill.set_numbers("CPU 4%", "good", 4.0)
+    assert pill.bars.values == [4.0]
+    monkeypatch.setattr(card, "RENDERER", "llvmpipe (LLVM 17.0.6, 256 bits)")
+    drawn = []
+    monkeypatch.setattr(pill.bars, "update", lambda *a: drawn.append(1))
+    pill.set_numbers("CPU 40%", "good", 40.0)
+    pill.set_numbers("CPU 9%", "good", 9.0)
+    assert pill.bars.values == [4.0] and not drawn  # still
+    pill.set_numbers("CPU 90%", "warning", 90.0)
+    assert pill.bars.colour == theme.WARN and len(drawn) == 1  # only the colour changed
+    monkeypatch.setattr(card, "RENDERER", "NVIDIA GeForce RTX 3060")
+    pill.set_numbers("CPU 5%", "good", 5.0)
+    assert pill.bars.values == [4.0, 5.0]
