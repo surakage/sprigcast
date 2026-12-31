@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:sprigcast_companion/api/client.dart';
 import 'package:sprigcast_companion/api/model.dart';
 import 'package:sprigcast_companion/golive/fun.dart';
+import 'package:sprigcast_companion/i18n.dart';
 import 'package:sprigcast_companion/golive/live_screens.dart';
 import 'package:sprigcast_companion/golive/phone_live.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
@@ -33,7 +34,7 @@ void main() {
     GoFun.folder = () async => Directory.systemTemp.createTemp('fun');
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_ch, (c) async {
       calls.add(c);
-      if (c.method == 'effects') return {'voice': true, 'sounds': true, 'beauty': false, 'face': false};
+      if (c.method == 'effects') return {'voice': true, 'sounds': true, 'beauty': true, 'face': true};
       return null;
     });
   });
@@ -79,6 +80,87 @@ void main() {
     expect(live.fun.playing, contains(play['id']));
     live.onEvent({'type': 'sound', 'id': play['id'], 'playing': false});
     expect(live.fun.playing, isEmpty);
+    live.dispose();
+  });
+
+  test('the face pack is current and every picture is there', () {
+    final f = jsonDecode(File('assets/face/faces.json').readAsStringSync()) as Map<String, dynamic>;
+    for (final x in [...f['filters'] as List, ...f['beauty'] as List]) {
+      final m = x as Map;
+      expect(File('assets/face/tiles/${m['id']}.webp').existsSync(), isTrue, reason: '${m['id']}');
+      for (final k in ['paint', 'deep', 'makeup', 'makeupDeep']) {
+        if (m[k] != null) expect(File('${m[k]}').existsSync(), isTrue, reason: '${m[k]}');
+      }
+    }
+    final r = Process.runSync('python3', ['tool/face_pack.py', 'check']);
+    expect(r.exitCode, 0, reason: '${r.stdout}${r.stderr}');
+  });
+
+  testWidgets('every Face tab name fits two lines on the smallest tile, in every language', (tester) async {
+    final live = PhoneLive();
+    await tester.runAsync(() => live.fun.load('camera'));
+    final was = appLang.value;
+    final cut = <String>[];
+    for (final lang in ['en', 'es', 'fr']) {
+      appLang.value = lang;
+      for (final f in live.fun.faces) {
+        final tp = TextPainter(
+          text: TextSpan(
+            text: t(f.name),
+            style: const TextStyle(fontFamily: 'Nunito', fontWeight: FontWeight.w800, fontSize: 12, height: 1.2),
+          ),
+          maxLines: 2,
+          textDirection: TextDirection.ltr,
+        )..layout(maxWidth: 62);
+        if (tp.didExceedMaxLines) cut.add('$lang: ${t(f.name)}');
+        tp.dispose();
+      }
+    }
+    appLang.value = was;
+    expect(cut, isEmpty, reason: 'names that need a third line on a 62 px tile');
+    live.dispose();
+  });
+
+  testWidgets('a face filter, makeup and the sliders go to the phone whole', (tester) async {
+    final live = PhoneLive();
+    await tester.runAsync(() => live.fun.load('camera'));
+    expect(live.fun.faces.length, greaterThan(10));
+    await live.fun.setFace('skull');
+    var fx = calls.lastWhere((c) => c.method == 'fx').arguments as Map;
+    expect((fx['face'] as Map)['paint'], 'assets/face/paint-skull.webp');
+    expect(fx['beauty'], isNull);
+    expect(live.fun.onWords, 'Sugar Skull');
+    await live.fun.setBeauty(smooth: 0.45, brighten: 0.2, done: true);
+    fx = calls.last.arguments as Map;
+    expect((fx['beauty'] as Map)['smooth'], 0.45);
+    expect((fx['beauty'] as Map)['glow'], 0.2);
+    expect(fx['face'], isNotNull);
+    // a fruit goes whole, every picture with its turn and nod (user 12-31: banana and three more)
+    await live.fun.setFace('banana');
+    fx = calls.last.arguments as Map;
+    final fruit = (fx['face'] as Map)['fruit'] as Map;
+    expect((fruit['pictures'] as List).length, 19);
+    for (final p in fruit['pictures'] as List) {
+      expect(File('${(p as Map)['file']}').existsSync(), isTrue);
+    }
+    expect(live.fun.faces.where((f) => f.fruit != null).map((f) => f.id), [
+      'banana',
+      'apple',
+      'strawberry',
+      'pineapple',
+    ]);
+    // makeup goes with the touch-up, and has a copy for deep skin
+    await live.fun.setFace('glam');
+    fx = calls.last.arguments as Map;
+    expect(fx['face'], isNull);
+    expect((fx['beauty'] as Map)['makeup'], 'assets/face/paint-glam.webp');
+    expect((fx['beauty'] as Map)['makeupDeep'], 'assets/face/paint-glam@deep.webp');
+    await live.fun.setFace(null);
+    await live.fun.setBeauty(smooth: 0, brighten: 0);
+    fx = calls.last.arguments as Map;
+    expect(fx['face'], isNull);
+    expect(fx['beauty'], isNull);
+    expect(live.fun.onWords, '');
     live.dispose();
   });
 
@@ -141,8 +223,24 @@ void main() {
         await tester.tap(find.byKey(const Key('liveEffects')));
         await tester.pump();
         expect(find.byKey(const Key('effectsPanel')), findsOneWidget);
-        // no face finder yet: Voice comes first
-        expect(find.byKey(const Key('effectsTab-face')), findsNothing);
+        // a camera: Face comes first
+        expect(find.byKey(const Key('effectsTab-face')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('face-skull')));
+        await tester.pump();
+        await live.fun.setBeauty(smooth: 0.45, brighten: 0.2);
+        await tester.pump();
+        await tester.runAsync(() async {
+          for (final e in find.byType(Image).evaluate()) {
+            await precacheImage((e.widget as Image).image, e);
+          }
+        });
+        await tester.pump();
+        expect(find.byKey(const Key('faceSmooth')), findsOneWidget);
+        expect(find.text('Looking for your face…'), findsOneWidget);
+        await shot('fx-face');
+        await tester.tap(find.byKey(const Key('effectsTab-voice')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
         await tester.tap(find.byKey(const Key('voice-deep')));
         await tester.pump();
         // the voices' drawn pictures load before the picture is taken
@@ -187,6 +285,15 @@ void main() {
         expect(find.byKey(const Key('effectsChip')), findsOneWidget);
         expect(find.byKey(const Key('effectsOnDot')), findsOneWidget);
         await shot('fx-on');
+        expect(live.fun.onWords, 'Sugar Skull · Deep Voice');
+        // the face lost with a filter on: the chip says so (Petal: a filter is never let go quietly)
+        live.onEvent({'type': 'face', 'seen': false});
+        await tester.pump();
+        expect(live.fun.lostWords, 'No face seen · Sugar Skull');
+        expect(live.fun.faceLost, isTrue);
+        await shot('fx-on-face-lost');
+        live.onEvent({'type': 'face', 'seen': true});
+        await tester.pump();
         await tester.tap(find.byKey(const Key('effectsChip')));
         await tester.pump();
         expect(find.byKey(const Key('effectsPanel')), findsOneWidget);

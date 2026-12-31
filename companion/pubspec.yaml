@@ -48,6 +48,8 @@ flutter:
     - assets/types/
     - assets/fun/
     - assets/fun/sounds/
+    - assets/face/
+    - assets/face/tiles/
   fonts:
     - family: Nunito
       fonts:

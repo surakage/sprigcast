@@ -113,6 +113,7 @@ class _EffectsPanelState extends State<EffectsPanel> {
               const SizedBox(height: 10),
               Expanded(
                 child: switch (tab) {
+                  'face' => _face(),
                   'voice' => _voices(),
                   'sounds' => _sounds(),
                   _ => const SizedBox.shrink(),
@@ -191,6 +192,9 @@ class _EffectsPanelState extends State<EffectsPanel> {
       ),
     ),
   );
+
+  /// A filter or a touch-up is on and the phone doesn't see a face (yet).
+  bool get _looking => (fun.face != null || fun.smooth > 0 || fun.brighten > 0) && fun.faceSeen != true;
 
   static const _nameStyle = TextStyle(fontWeight: FontWeight.w800, fontSize: 12, height: 1.2);
 
@@ -277,7 +281,9 @@ class _EffectsPanelState extends State<EffectsPanel> {
     },
   );
 
-  Widget _tile(_Item it, double nameHeight) {
+  /// [picture]: the picture's side when the tile is wider than its picture (a short panel's small pictures keep
+  /// room for whole words under them).
+  Widget _tile(_Item it, double nameHeight, {double? picture}) {
     final _Item(:key, :label, :art, :picked, :onTap, :progress) = it;
     return Semantics(
       button: true,
@@ -293,36 +299,39 @@ class _EffectsPanelState extends State<EffectsPanel> {
         child: Column(
           children: [
             Expanded(
-              child: Container(
-                decoration: BoxDecoration(
-                  color: Canopy.card,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: picked ? _pickRing : Canopy.edge, width: picked ? 2.5 : 1),
-                ),
-                child: Stack(
-                  children: [
-                    Positioned.fill(
-                      child: Padding(
-                        padding: EdgeInsets.only(bottom: progress >= 0 ? 6 : 0),
-                        child: Center(child: art),
-                      ),
-                    ),
-                    if (progress >= 0)
-                      Positioned(
-                        left: 10,
-                        right: 10,
-                        bottom: 3,
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(2),
-                          child: LinearProgressIndicator(
-                            value: progress.clamp(0.0, 1.0),
-                            minHeight: 3,
-                            color: _pickRing,
-                            backgroundColor: Canopy.edge,
-                          ),
+              child: _sized(
+                picture,
+                Container(
+                  decoration: BoxDecoration(
+                    color: Canopy.card,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: picked ? _pickRing : Canopy.edge, width: picked ? 2.5 : 1),
+                  ),
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: Padding(
+                          padding: EdgeInsets.only(bottom: progress >= 0 ? 6 : 0),
+                          child: Center(child: art),
                         ),
                       ),
-                  ],
+                      if (progress >= 0)
+                        Positioned(
+                          left: 10,
+                          right: 10,
+                          bottom: 3,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(2),
+                            child: LinearProgressIndicator(
+                              value: progress.clamp(0.0, 1.0),
+                              minHeight: 3,
+                              color: _pickRing,
+                              backgroundColor: Canopy.edge,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -344,12 +353,166 @@ class _EffectsPanelState extends State<EffectsPanel> {
     );
   }
 
+  static Widget _sized(double? side, Widget child) => side == null
+      ? child
+      : Center(
+          child: SizedBox(width: side, height: side, child: child),
+        );
+
   Widget _icon(IconData i, Color c) => LayoutBuilder(
     builder: (context, box) {
       // simple line art (user 12-29): an outline icon in the panel's ink, no coloured tile
       final s = (box.biggest.shortestSide * 0.5).clamp(24.0, 34.0);
       return Icon(i, size: s, color: Canopy.bright);
     },
+  );
+
+  // Face -----------------------------------------------------------------------------------------------------------
+
+  /// Petal's board (approved 12-29): Off, then the filters, upright in one row that slides sideways (the next tile
+  /// always peeking), sideways four to a row that slides down; the Smooth Skin and Brighten sliders stay put under
+  /// them and go with any filter. Each tile is the PC's Preview person wearing it.
+  Widget _face() {
+    final small = MediaQuery.sizeOf(context).width < 360;
+    final items = [
+      _Item(
+        key: const Key('face-off'),
+        label: t('Off'),
+        art: Icon(Icons.block_rounded, size: 28, color: Canopy.muted),
+        picked: fun.faceId == null,
+        onTap: () => fun.setFace(null),
+      ),
+      for (final f in fun.faces)
+        _Item(
+          key: Key('face-${f.id}'),
+          label: t(f.name),
+          art: ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: Image.asset(f.tile, fit: BoxFit.cover, width: double.infinity, height: double.infinity),
+          ),
+          picked: fun.faceId == f.id,
+          onTap: () => fun.setFace(f.id),
+        ),
+    ];
+    Widget tiles;
+    if (widget.sideways) {
+      tiles = _grid(4, items, ratio: 0.8, least: 40 + 34);
+    } else {
+      final most = small ? 62.0 : 74.0;
+      const one = 16.0, two = 31.0;
+      final base = DefaultTextStyle.of(context).style.merge(_nameStyle);
+      final scaler = MediaQuery.textScalerOf(context);
+      final dir = Directionality.of(context);
+      final twoLines = items.any((it) {
+        final tp = TextPainter(
+          text: TextSpan(text: it.label, style: base),
+          maxLines: 2,
+          textDirection: dir,
+          textScaler: scaler,
+        )..layout(maxWidth: most);
+        final n = tp.computeLineMetrics().length;
+        tp.dispose();
+        return n > 1;
+      });
+      final name = twoLines ? two : one;
+      // a short panel (a small phone, a flip half open) gets smaller tiles, never a clipped slider
+      tiles = LayoutBuilder(
+        builder: (context, box) {
+          // an open fold or a tablet with room for two rows: the tiles wrap (Petal)
+          if ((box.maxWidth >= 560 || MediaQuery.sizeOf(context).shortestSide >= 600) &&
+              box.maxHeight >= 2 * (52 + 3 + two) + 8) {
+            return _grid(5, items, ratio: most / (most + 3 + two), least: 52 + 3 + two);
+          }
+          final w = (box.maxHeight - 3 - name).clamp(40.0, most);
+          final across = max(w, most); // names keep the width they were measured at: never broken inside a word (Petal)
+          // the row runs to the panel's edge and fades there, so a cut tile reads as more to slide to (Petal)
+          const edge = 12.0, fade = 24.0;
+          return SizedBox(
+            height: w + 3 + name,
+            child: OverflowBox(
+              alignment: AlignmentDirectional.centerStart,
+              maxWidth: box.maxWidth + edge,
+              minWidth: box.maxWidth + edge,
+              child: ShaderMask(
+                shaderCallback: (r) => LinearGradient(
+                  colors: const [Colors.white, Colors.white, Colors.transparent],
+                  stops: [0, 1 - fade / r.width, 1],
+                ).createShader(r),
+                blendMode: BlendMode.dstIn,
+                child: ListView.separated(
+                  key: const Key('faceRow'),
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsetsDirectional.only(end: edge + fade),
+                  itemCount: items.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 8),
+                  itemBuilder: (_, i) => SizedBox(
+                    width: across,
+                    child: _tile(items[i], name, picture: across > w ? w : null),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // upright the sliders sit right under the row; sideways the tiles take the room above them
+        if (widget.sideways) Expanded(child: tiles) else Flexible(child: tiles),
+        // its room is always kept, so nothing jumps when the face comes and goes
+        SizedBox(
+          height: 24,
+          child: Center(
+            child: Text(
+              _looking ? t('Looking for your face…') : '',
+              key: const Key('faceLooking'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w700, fontSize: 12.5),
+            ),
+          ),
+        ),
+        _slider('faceSmooth', t('Smooth Skin'), fun.smooth, (v, done) => fun.setBeauty(smooth: v, done: done)),
+        _slider('faceBrighten', t('Brighten'), fun.brighten, (v, done) => fun.setBeauty(brighten: v, done: done)),
+      ],
+    );
+  }
+
+  Widget _slider(String key, String label, double value, void Function(double, bool) set) => SizedBox(
+    height: 40,
+    child: Row(
+      children: [
+        SizedBox(
+          width: 104,
+          child: Text(
+            label,
+            maxLines: 2,
+            style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800, fontSize: 13.5),
+          ),
+        ),
+        Expanded(
+          child: Slider(
+            key: Key(key),
+            value: value,
+            onChanged: (v) => set(v, false),
+            onChangeEnd: (v) => set(v, true),
+            activeColor: _pickRing,
+            inactiveColor: Canopy.edge,
+            thumbColor: Canopy.pearl,
+          ),
+        ),
+        SizedBox(
+          width: 40,
+          child: Text(
+            '${(value * 100).round()}%',
+            textAlign: TextAlign.end,
+            style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w700, fontSize: 13),
+          ),
+        ),
+      ],
+    ),
   );
 
   // Voice ----------------------------------------------------------------------------------------------------------

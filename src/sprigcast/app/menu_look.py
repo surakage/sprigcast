@@ -417,7 +417,26 @@ class V1Menu(QMenu):
             self.setMaximumHeight(room.height())  # scrolls inside, as Qt's long menus do
             box = self.geometry()
         if box.bottom() > room.bottom() or box.top() < room.top():
-            self.move(box.x(), max(room.top(), room.bottom() - box.height() + 1))
+            self._keep_in(room, box)
+
+    def _keep_in(self, room, box) -> None:
+        """(Dew, build 17 trial 2: a plugin sprig's right-click menu opened at the window's top edge, not at the
+        pointer) a menu that doesn't fit where it was put opens above the pointer when it fits there, as Qt's own do;
+        only one taller than that goes to the screen's edge."""
+        from PySide6.QtGui import QCursor
+
+        pointer = QCursor.pos()
+        y = max(room.top(), min(box.y(), room.bottom() - box.height() + 1))
+        if room.contains(pointer) and getattr(self, "anchor_right", None) is None:
+            if pointer.y() + box.height() <= room.bottom() + 1:
+                y = pointer.y()  # (fits under the pointer after all: grown rows were measured late)
+            elif pointer.y() - box.height() >= room.top():
+                y = pointer.y() - box.height()  # above the pointer, its bottom at it
+        if y != box.y():
+            log.info("menu: moved to fit the screen, %d rows %d px tall, from y %d to %d (pointer at %d, room %d-%d)",
+                     len([a for a in self.actions() if a.isVisible()]), box.height(), box.y(), y, pointer.y(),
+                     room.top(), room.bottom())
+            self.move(box.x(), y)
 
     def _hang_under(self) -> None:
         """With anchor_right set (a button at a card's right, like Leaves' +): the menu hangs under it, right edges
@@ -452,7 +471,7 @@ class V1Menu(QMenu):
             self.setMaximumHeight(room.height())
             box = self.geometry()
         if box.top() < room.top() or box.bottom() > room.bottom():
-            self.move(box.x(), max(room.top(), min(box.y(), room.bottom() - box.height() + 1)))
+            self._keep_in(room, box)
 
     def paintEvent(self, event) -> None:  # noqa: N802
         up = self._time_up

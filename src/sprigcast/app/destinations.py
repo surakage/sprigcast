@@ -5,6 +5,7 @@ Live's "Destinations" card (app/live_stage.py) and the stream doctor use these.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 
 from sprigcast.app import theme
@@ -73,10 +74,34 @@ def encoder_room(load_pct: float | None, sessions: int) -> int | None:
     return max(0, int((ENCODER_FULL - load_pct) // each))
 
 
-def room_line(load_pct: float | None, sessions: int) -> tuple[bool, str] | None:
-    """(has room, "Encoder 30% busy · room for about 2 more") for the Garden check, or None."""
+def room_line(load_pct: float | None, sessions: int, clips: int = 0,
+              clips_give_way: bool = False) -> tuple[bool, str] | None:
+    """(has room, "Encoder 30% busy · room for about 2 more") for the Garden check, or None.
+
+    `clips` of the `sessions` are Clips' own encoders. With "Same as stream" on (`clips_give_way`), going live moves
+    Clips onto the stream's encoder and theirs stop, so while only Clips run their load is no sign the stream won't
+    fit: "no room for more" at 59% with nothing live read as a fault (Dew, PC, 2026-12-31)."""
     room = encoder_room(load_pct, sessions)
     if room is None:
         return None
+    clips = max(0, min(int(clips), sessions))
+    if clips and clips == sessions:
+        if clips_give_way:
+            return True, f"Encoder {load_pct:.0f}% busy, all of it Clips · going live moves them onto the stream's"
+        more = "no room for a stream beside them" if room == 0 else f"room for about {room} more beside them"
+        return room > 0, f"Encoder {load_pct:.0f}% busy, all of it Clips · {more}"
     more = "no room for more" if room == 0 else f"room for about {room} more"
-    return room > 0, f"Encoder {load_pct:.0f}% busy · {more}"
+    who = f" ({clips} of {sessions} encodes are Clips)" if clips else ""
+    return room > 0, f"Encoder {load_pct:.0f}% busy{who} · {more}"
+
+
+def log_room(said, load_pct: float, sessions: int, clips: int, give_way: bool, has_room: bool):
+    """Log what Garden check's encoder line is said from, once each time its verdict changes (docs/log-lines.md).
+    Returns what to pass as `said` next time."""
+    now = (has_room, sessions, clips, give_way)
+    if now != said:
+        logging.getLogger(__name__).info(
+            "garden check: encoder %.0f%% busy with %d encode(s), %d of them Clips' own%s: %s", load_pct, sessions,
+            clips, " (they move onto the stream's when it goes live)" if give_way else "",
+            "room" if has_room else "no room")
+    return now

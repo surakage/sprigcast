@@ -119,7 +119,14 @@ def add_expand(dialog) -> None:
     button.setAccessibleName(tr("Larger Preview"))
     button.setAutoDefault(False)
     button.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-    button.clicked.connect(lambda _=False: open_big(dialog))
+    # (Dew, build 17 trial 2: four real clicks on the mark did nothing on the PC, while a click on the picture opened
+    # it) it opens on the press, and says so, so the log shows whether a press ever reaches it
+    def pressed() -> None:
+        log.info("larger preview: the expand mark was pressed (%s, enabled %s)", getattr(dialog, "kind", "?"),
+                 button.isEnabled())
+        open_big(dialog)
+
+    button.pressed.connect(pressed)
     view.setCursor(Qt.CursorShape.PointingHandCursor)
     keeper = _Corner(view, button, dialog)
     view.installEventFilter(keeper)
@@ -145,6 +152,8 @@ class _Corner(QObject):
         if kind in (QEvent.Type.Resize, QEvent.Type.Show):
             self.place()
         elif kind == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton:
+            if self.button.geometry().contains(event.position().toPoint()):
+                log.info("larger preview: a click on the mark came to the picture under it")
             open_big(self.dialog)
             return True
         return False

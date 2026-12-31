@@ -63,7 +63,7 @@ from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent,
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 89, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 90, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions; "
                         "TikTok follows, subs, gifts, shares and likes through TikFinity",
@@ -89,6 +89,8 @@ SOUND_RATE = 48000
 SOUND_MOST_S = 180.0  # (user 2026-12-29 "so it plays all the way through") the alert stays up as long as it plays
 SOUNDS_KEPT = 8
 SOUND_BYTES = 64 * 2**20  # all kept sounds together (~3 minutes); the newest is always kept
+PRELOAD_GAP_S = 0.25  # between sounds read ahead (preload): a first load of Main read eight back to back while every
+                      # thread waited 865 ms (Dew, build 16 trial 3); one an alert needs now goes first, no gap
 PICTURE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".apng", ".bmp"}
 VIDEO_EXTS = {".mp4", ".webm", ".mov", ".mkv", ".m4v", ".avi"}
 MEDIA_KEPT = 4  # pictures kept made (each at most MOST_FRAMES frames)
@@ -237,6 +239,7 @@ class _Sounds:
         self._lock = threading.Lock()
         self._kept: OrderedDict[str, np.ndarray | None] = OrderedDict()
         self._reading: set[str] = set()
+        self._queued: set[str] = set()  # read ahead (preload), not started yet
 
     def get(self, path: str) -> np.ndarray | None:
         """The samples, or None (not read yet: reading starts now; or not a sound)."""
@@ -246,16 +249,48 @@ class _Sounds:
             if path in self._kept:
                 self._kept.move_to_end(path)
                 return self._kept[path]
-            if path in self._reading:
+            now = path in self._queued  # waiting in a read-ahead: an alert wants it, so it goes first
+            if now:
+                self._queued.discard(path)
+            elif path in self._reading:
                 return None
             self._reading.add(path)
-        _sound_lane().submit(self._read, path)
+        if now:
+            threading.Thread(target=self._read, args=(path,), name="alert-sound-now", daemon=True).start()
+        else:
+            _sound_lane().submit(self._read, path)
         return None
 
     def preload(self, paths) -> None:
-        """Start reading these (each once; no more than are kept, or reading the rest would only push out the first)."""
-        for path in list(dict.fromkeys(p for p in paths if p))[:SOUNDS_KEPT]:
-            self.get(path)
+        """Start reading these (each once; no more than are kept, or reading the rest would only push out the first),
+        one at a time with PRELOAD_GAP_S between, on the alert sounds' lane. One an alert asks for meanwhile (get) is
+        read at once, ahead of the rest."""
+        wanted = []
+        with self._lock:
+            for path in list(dict.fromkeys(p for p in paths if p))[:SOUNDS_KEPT]:
+                if path not in self._kept and path not in self._reading:
+                    self._reading.add(path)
+                    self._queued.add(path)
+                    wanted.append(path)
+        if wanted:
+            _sound_lane().submit(self._read_ahead, wanted)
+
+    def _read_ahead(self, paths: list[str]) -> None:
+        began, read = time.monotonic(), 0
+        for path in paths:
+            with self._lock:
+                if path not in self._queued:
+                    continue  # an alert asked for it, and it was read then
+            if read:
+                time.sleep(PRELOAD_GAP_S)
+            with self._lock:
+                if path not in self._queued:
+                    continue
+                self._queued.discard(path)
+            self._read(path)
+            read += 1
+        log.info("alert sounds: %d read ahead in %.1f s, one at a time (%d asked for by an alert first)",
+                 read, time.monotonic() - began, len(paths) - read)
 
     def _read(self, path: str) -> None:
         samples = None
