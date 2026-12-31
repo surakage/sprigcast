@@ -257,8 +257,11 @@ def twitch_call(job: Callable, *args) -> None:
 def say(text: str) -> None:
     """A line in your own Twitch chat (on a helper thread): as the chat bot's account when one is signed in, else
     as yours."""
+    from sprigcast.core import previews
     from sprigcast.output import twitch_auth
 
+    if previews.on():
+        return  # made up: never in the real chat
     login = twitch_auth.connected_account() if text else None
     if not login:
         return

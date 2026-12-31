@@ -332,7 +332,7 @@ class V1Menu(QMenu):
                      + (CAPS_LEFT + self._caps_width(caps) if caps else 0) + 30 + 12
                      + (CAPS_LEFT + self._note_width(note) if note else 0))
             need = max(need, width)
-        self.setMinimumWidth(max(need, MIN_WIDE))
+        self.setMinimumWidth(max(need, MIN_WIDE, self.least_wide))  # (least_wide: a menu drawn at a set width)
         self._fit_tall()
 
     def _fit_tall(self) -> None:
@@ -381,6 +381,8 @@ class V1Menu(QMenu):
             event.accept()
             return
         super().mouseReleaseEvent(event)
+
+    least_wide = 0
 
     def showEvent(self, event) -> None:  # noqa: N802
         """Wholly above the taskbar: a long submenu (Build's + → Plugins) ran down under it, its last row cut at

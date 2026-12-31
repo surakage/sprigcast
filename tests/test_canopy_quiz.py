@@ -298,7 +298,7 @@ def test_a_moderator_starts_a_game_and_chat_plays_it_on_every_platform(plugin, m
     plugin.tick(settings, at + 4)
     assert set(game.answers) == {"twitch:1", "youtube:2", "kick:3"}
     plugin.tick(settings, game.close_time("youtube", settings))
-    assert game.state == "reveal" and plugin.said[-1] == f"Time! It was {answer}. 2 got it. First: Fern, Ivy."
+    assert game.state == "reveal" and plugin.said[-1] == f"Time! It was {answer}. 2 got it. First: Fern, Ivy. Not this time: Moss."
     plugin.end_game(settings, game.next_at)
     assert game.state == "over" and dict(plugin.given) == {"twitch:1": 12 + 50, "youtube:2": 12 + 30}
     assert "Canopy Quiz is over! 1. Fern 120" in plugin.said[-1]

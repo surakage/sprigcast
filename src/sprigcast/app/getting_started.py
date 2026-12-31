@@ -627,6 +627,20 @@ class GettingStartedDialog(QDialog):
         for widget in (self.tour_label, self.tour):  # (name first, as the mockup)
             widget.setVisible(offer_tour)
             buttons.addWidget(widget)
+        # (Petal ACCOUNT-SPEC) a quiet link after the tour, on step 1 of a fresh install, in a build with accounts:
+        # Sign In, then Restore a Backup; with no backup it comes back here
+        from sprigcast.app import account_link as account
+        from sprigcast.app.chat_connect import link_button
+
+        from sprigcast.app.account_ui import _blue
+
+        self.restore_link = _blue(link_button(tt("Restore From My Account")))  # (Petal) the account's links are blue
+        self.restore_link.clicked.connect(self._restore_from_account)
+        self._offers_restore = offer_tour and account.available()
+        self.restore_link.setVisible(self._offers_restore)
+        if offer_tour:
+            buttons.addSpacing(8)
+        buttons.addWidget(self.restore_link)
         buttons.addStretch(1)
         self.skip = QPushButton(tt("Not now"))
         self.skip.setStyleSheet("QPushButton { border-radius: 18px; padding: 10px 24px; font-weight: 800; }"
@@ -981,7 +995,23 @@ class GettingStartedDialog(QDialog):
         if page is self.gear_page and self.found is None:
             self._fill_gear_page()
         self.pages.setCurrentWidget(page)
+        self.restore_link.setVisible(self._offers_restore and page is self.questions_page)
         self._changed()
+
+    def _restore_from_account(self) -> None:
+        """Sign In, then Restore a Backup. Restored: Get Started is done. No backup: step 1 again."""
+        from sprigcast.app import account_link as account
+        from sprigcast.app import account_ui
+
+        if not account.signed_in() and not account_ui.sign_in(self):
+            return
+        if not account.backups():
+            return
+        if account_ui.RestoreBackup.ask(self.parent() or self):
+            self.restored = True
+            self.reject()
+
+    restored = False  # a backup was put back instead of setting up
 
     def _next(self) -> None:
         steps = self._steps()

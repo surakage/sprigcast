@@ -8,6 +8,8 @@ Light on purpose (user rule: looks never cost PC speed):
 - 15 ticks a second (half that on a weak PC, just as fast across the bar), and only while SprigCast is the window in
   front: the timer stops when another window is in front, when SprigCast is minimized or hidden, and while live or
   recording, so the stream gets the PC's power;
+- with no graphics driver, where the CPU draws the whole window again for each move, the pieces stay still (a Linux
+  PC without a card spent over half a core on them, 0.7 test build 13);
 - Settings > Look (Appearance) > Holiday Effects: a switch, then Auto (by the calendar, core/seasons.py) or one
   effect to keep; and the streamer's birthday, which plays a few fireworks spelling Happy Birthday once that day;
 - the first time it opens in a new year, fireworks spell Happy New Year (not when the switch is off).
@@ -104,6 +106,14 @@ def effect_for(choice: str, today: _dt.date | None = None, born: tuple[int, int]
     return choice if choice in EFFECTS else None
 
 
+def _cpu_draws() -> bool:
+    """No graphics driver: the engine's picture, and the window with it, is drawn by the CPU."""
+    from sprigcast.app.lowend import software_drawing
+    from sprigcast.render import card
+
+    return bool(software_drawing(card.RENDERER))
+
+
 def setting_changed() -> None:
     """Settings saved a new pick: every top bar shows it now."""
     for effect in list(_shown):
@@ -138,6 +148,7 @@ class HolidayEffect(QWidget):
         self._day: _dt.date | None = None  # the day the pieces were made for
         self._pieces: list[_Piece] = []
         self._clock = 0.0
+        self._still = False  # the CPU draws everything here: a picture, no movement
         self._watched: QObject | None = None
         self._rng = random.Random()
         bar.installEventFilter(self)
@@ -208,6 +219,10 @@ class HolidayEffect(QWidget):
                 and not self._busy():
             self._maybe_new_year(window)
             self._maybe_birthday(window)
+        if not self._still and _cpu_draws():
+            self._still = True
+            self.update()
+        wanted = wanted and not self._still
         if wanted and not self._timer.isActive():
             from sprigcast.core import engine_level
 
@@ -266,6 +281,10 @@ class HolidayEffect(QWidget):
             if old > 0 and self._pieces and old != self.width():
                 for piece in self._pieces:
                     piece.x = piece.x * self.width() / old
+                    if self._still and piece.x < self._left():
+                        piece.x = self._somewhere()
+                    if self._still:
+                        piece.box = self._place(piece)
         elif kind in (QEvent.Type.ActivationChange, QEvent.Type.WindowStateChange, QEvent.Type.Show,
                       QEvent.Type.Hide, QEvent.Type.ParentChange):
             self._run()
@@ -282,6 +301,8 @@ class HolidayEffect(QWidget):
 
     def _seen(self, piece: _Piece) -> float:
         """How clear a piece is now, 0 to 1 (0 = nothing to paint: a sparkle between glints, a burst gone out)."""
+        if self._still:
+            return 1.0
         if piece.move == TWINKLE:
             return max(0.0, math.sin(2 * math.pi * .5 * self._clock + piece.phase)) ** 2
         return 0.0 if piece.move == POP and int(piece.angle) % BURST >= LIT else 1.0
@@ -312,7 +333,7 @@ class HolidayEffect(QWidget):
 
     def _frame_of(self, piece: _Piece) -> int:
         if piece.move == POP:
-            return int(piece.angle) % BURST
+            return BURST // 3 if self._still else int(piece.angle) % BURST
         if len(piece.frames) == TURNS:
             return int(piece.angle) % TURNS
         if len(piece.frames) > 1:  # wing beats, 8 a second
@@ -320,6 +341,9 @@ class HolidayEffect(QWidget):
         return 0
 
     def _tick(self) -> None:
+        if _cpu_draws():  # (what draws is known from the engine's first picture on)
+            self._run()
+            return
         step = self._timer.interval() / 1000
         self._clock += step
         width, height = self.width(), self.height()

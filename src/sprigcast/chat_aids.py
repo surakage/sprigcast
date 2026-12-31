@@ -294,7 +294,10 @@ class Helpers:
     # Events --------------------------------------------------------------------------------------------
 
     def event(self, event: Any) -> None:
-        """A stream event (the window's thread). Never raises."""
+        """A stream event (the window's thread). Never raises. A made-up one (events.test, a Preview) does nothing:
+        its raider would be shouted out and thanked in the real chat, its ad announced (Dew, build 14)."""
+        if getattr(event, "test", False):
+            return
         try:
             kind = getattr(event, "kind", "")
             if kind == "raid":

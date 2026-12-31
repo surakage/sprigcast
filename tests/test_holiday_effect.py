@@ -15,7 +15,10 @@ from sprigcast.app import holiday_effect as he  # noqa: E402
 
 
 @pytest.fixture
-def app():
+def app(monkeypatch):
+    from sprigcast.render import card
+
+    monkeypatch.setattr(card, "RENDERER", "")  # (an engine test before these may have named the CI's llvmpipe)
     app = QApplication.instance() or QApplication([])
     QCoreApplication.setOrganizationName("SprigCastTests")
     QCoreApplication.setApplicationName("HolidayEffectTest")
@@ -104,6 +107,37 @@ def test_pieces_stay_off_the_name_and_sparkles_off_the_buttons(app, effect):
                 total += 1
                 behind += piece.box.intersects(button.geometry())
     assert behind <= total * .02
+    window.close()
+
+
+@pytest.mark.parametrize("effect", ["fireworks", "history", "snow"])
+def test_the_pieces_stay_still_where_the_cpu_draws(app, monkeypatch, effect):
+    """(the Linux check of 0.7 test build 13: over half a core with no graphics card)"""
+    from sprigcast.render import card
+
+    monkeypatch.setattr(card, "RENDERER", "")  # not known before the engine's first picture
+    QSettings().setValue(he.KEY, effect)
+    window = QWidget()
+    window.resize(1200, 71)
+    bar = he.HolidayEffect(window)
+    monkeypatch.setattr(window, "isActiveWindow", lambda: True)
+    window.show()
+    bar.restart()
+    assert bar._timer.isActive()
+    monkeypatch.setattr(card, "RENDERER", "llvmpipe (LLVM 17.0.6, 256 bits)")
+    bar._tick()
+    assert not bar._timer.isActive()
+    assert bar._pieces and all(bar._seen(piece) == 1 for piece in bar._pieces)  # all of them show
+    bar.restart()  # another pick in Settings
+    assert bar._pieces and not bar._timer.isActive()
+    window.resize(900, 71)
+    app.processEvents()
+    assert not bar.grab().toImage().isNull() and not bar._timer.isActive()
+    monkeypatch.setattr(card, "RENDERER", "NVIDIA GeForce RTX 3060")
+    other = he.HolidayEffect(window)
+    other.show()
+    other.restart()
+    assert other._timer.isActive()
     window.close()
 
 
