@@ -13612,7 +13612,7 @@ class MainWindow(QMainWindow):
         if getattr(session, "_wrapped_up", False):
             return
         session._wrapped_up = True
-        self._record_pending = None
+        self._record_pending = self._rec_note_for = None
         errors = session.errors
         names = ", ".join(p.name for p in session.paths)
         if session.paths:
@@ -13654,8 +13654,15 @@ class MainWindow(QMainWindow):
 
         # A MOV is repotted once it's whole: finish_mp4 rewrites it first, on its own thread.
         whole = _Repotted(self)  # carries "finished" back to the window
-        whole.done.connect(lambda _done: self.repot(movs, delete, then=step_done) if movs else step_done([]),
-                           Qt.ConnectionType.QueuedConnection)
+
+        def file_whole(_done) -> None:
+            whole.deleteLater()  # it lives with the window, and kept every finished recording's encoders with it
+            if movs:
+                self.repot(movs, delete, then=step_done)
+            else:
+                step_done([])
+
+        whole.done.connect(file_whole, Qt.ConnectionType.QueuedConnection)
         # MP4s and MOVs were written crash-safe: now plain files (with their chapter marks), in the background.
         if finish_later(session.paths, done=whole.done.emit, chapters=getattr(session, "chapters", None)) is None:
             whole.done.emit([])
