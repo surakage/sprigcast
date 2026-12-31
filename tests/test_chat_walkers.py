@@ -39,6 +39,9 @@ def cw(tmp_path, monkeypatch):
     monkeypatch.setitem(ignored._CACHE, "data", None)  # Ignore List: never into the next test file's
     said = []
     monkeypatch.setattr(community, "say", said.append)
+    from sprigcast import walker_chat
+
+    monkeypatch.setattr(walker_chat, "INLINE", [True])  # (lines go out on their own thread in the app)
     monkeypatch.setattr(module, "_chat_live", lambda: True)  # chat lines go out only while live
     module.said = said
     FEED.clear()
@@ -1513,3 +1516,21 @@ def test_a_wide_critter_turns_and_rests_wholly_on_the_canvas(cw):
     d = cw.draw_walkers([w], settings(cw), 1.0, cw.W, cw.H)
     xs = [x for key, _image, x, *_ in d.items() if key.startswith("critter")]
     assert xs and min(xs) >= -0.5  # the whole critter on the picture
+
+
+def test_chat_lines_go_out_off_the_canvas_thread_in_order(monkeypatch):
+    # (Maple, 24/7 Mac build 14: community.say read the password store on the canvas's thread, 40-120 ms a line)
+    import threading
+    import time
+
+    from sprigcast import walker_chat
+
+    monkeypatch.setattr(walker_chat, "INLINE", [False])
+    got, here = [], threading.get_ident()
+    for i in range(5):
+        walker_chat.send(lambda n: got.append((n, threading.get_ident())), i)
+    for _ in range(200):
+        if len(got) == 5:
+            break
+        time.sleep(0.01)
+    assert [n for n, _ in got] == [0, 1, 2, 3, 4] and all(t != here for _, t in got)
