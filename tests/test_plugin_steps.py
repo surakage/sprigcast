@@ -381,3 +381,25 @@ def test_a_grid_makes_a_things_rows_when_it_is_picked():
     assert d.fields["cost_berry"].value() == 40 and d.fields["pay_berry"].currentData() == "leaves"
     assert d.values()["cost_sp_peck"] == 40
     d.close()
+
+
+def test_a_hidden_rows_unit_takes_no_room(monkeypatch):
+    """Petal 12-31: Break & End Guard's "s" after No-Ad Wait stopped 20 px short of the edge, as wide as the "points"
+    of a row that's hidden until viewers pick raids."""
+    from PySide6.QtWidgets import QApplication, QLabel
+
+    QApplication.instance() or QApplication([])
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    cls = _plugin("break_guard").BreakGuardSource
+    d = SettingsDialog("Break & End Guard", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    units = {key: next(u for u in d.rows[key].findChildren(QLabel) if u.text() == words)
+             for key, words in (("no_ad_wait", "s"), ("raid_pick_cost", "points"))}
+    own = {key: u.fontMetrics().horizontalAdvance(u.text()) + 4 for key, u in units.items()}
+    assert own["no_ad_wait"] < own["raid_pick_cost"]
+    for on, wide in ((False, own["no_ad_wait"]), (True, own["raid_pick_cost"]), (False, own["no_ad_wait"])):
+        d.fields["viewer_raid_picks"].setChecked(on)
+        assert units["no_ad_wait"].width() == wide
+    d.fields["viewer_raid_picks"].setChecked(True)
+    assert units["raid_pick_cost"].width() == units["no_ad_wait"].width()  # both boxes in one line
+    d.close()

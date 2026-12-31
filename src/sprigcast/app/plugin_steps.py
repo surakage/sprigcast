@@ -1650,6 +1650,7 @@ def _even_units(page: QWidget) -> None:
         while up is not None and not up.property("panelCard"):
             up = up.parentWidget()
         groups.setdefault(id(up), ([], []))[kind].append(u)
+    page.unit_columns = []
     for units, bare in groups.values():
         shown = [u for u in units if u.text().strip()]
         if not shown:
@@ -1659,13 +1660,24 @@ def _even_units(page: QWidget) -> None:
             continue
         for u in shown:
             u.ensurePolished()
-        widest = max(u.fontMetrics().horizontalAdvance(u.text()) for u in shown) + 4
         for u in units:
-            u.setFixedWidth(widest)
             u.setProperty("snug", True)  # (fit_texts leaves it: one width for the card's column)
             if not u.text().strip():
                 u.show()  # an empty one keeps its room, so its box stays in line
-        gap = shown[0].parentWidget().layout().spacing()
+        page.unit_columns.append((units, shown, bare))
+    fit_units(page)
+
+
+def fit_units(page: QWidget, away: tuple = ()) -> None:
+    """Each card's units as wide as the widest one you can see (Petal 12-31: "s" stopped 20 px short of the edge for a
+    hidden "points" row). away: the rows hidden now by a setting, told whenever one changes (SettingsDialog._show_rows);
+    a row hidden any other way (a card not open) still counts, so its unit is never cut once it shows."""
+    for units, named, bare in getattr(page, "unit_columns", ()):
+        seen = [u for u in named if not any(row.isAncestorOf(u) for row in away)] or named
+        widest = max(u.fontMetrics().horizontalAdvance(u.text()) for u in seen) + 4
+        for u in units:
+            u.setFixedWidth(widest)
+        gap = named[0].parentWidget().layout().spacing()
         for b in bare:
             line = b.parentWidget().layout()
             m = line.contentsMargins()
