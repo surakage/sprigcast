@@ -71,3 +71,6 @@ Build 17 trial 2 (Dew, window list part 2): `larger preview: the expand mark was
 `plugin steps: the pop-up would scroll N px while still N tall of N: its middle keeps N` when the middle is not shrunk
 because the pop-up is still growing; `build: fitting the lists to their rows took N ms`; `plugins: N of N cards made at
 once in N ms (…)`.
+
+Build 17 trial 3 (Dew, first garden switch after start, 376 ms in `_refresh_properties` on Live): Build's inspector
+refreshes once it shows; `inspector: the refresh put off until it showed took N ms` (INFO at 50 ms or more).

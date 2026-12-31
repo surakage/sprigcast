@@ -146,3 +146,34 @@ def test_the_larger_preview_mark_opens_on_its_press():
     assert getattr(d, "big_preview", None) is not None
     QTest.mouseRelease(d.expand_button, Qt.MouseButton.LeftButton)
     d.close()
+
+
+def test_the_inspector_refresh_waits_while_build_is_not_seen(app, tmp_path, monkeypatch):
+    """(Dew, trial 3) the first garden switch after start held 376 ms in _refresh_properties on Live."""
+    import keyring
+    from PySide6.QtCore import QCoreApplication, QSettings
+
+    from sprigcast.app.main import load_collection
+    from sprigcast.app.main_window import MainWindow
+
+    monkeypatch.setattr(keyring, "get_password", lambda *a: None)
+    QCoreApplication.setOrganizationName("SprigCastTests")
+    QCoreApplication.setApplicationName("Trial2Test")
+    QSettings().clear()
+    w = MainWindow(load_collection(tmp_path / "scenes.json"), tmp_path / "scenes.json")
+    try:
+        w.show()
+        w._set_mode("live")
+        app.processEvents()
+        if w.prop_scroll.isVisible():
+            pytest.skip("this layout shows the inspector on Live")
+        ran = []
+        real = w._refresh_properties_now
+        monkeypatch.setattr(w, "_refresh_properties_now", lambda: (ran.append(1), real())[1])
+        w._refresh_properties()
+        assert not ran and w._props_owed
+        w._set_mode("build")
+        app.processEvents()
+        assert ran and not w._props_owed
+    finally:
+        w.close()
