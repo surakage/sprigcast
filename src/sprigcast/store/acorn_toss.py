@@ -79,7 +79,7 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 104, "adds": "Source", "platforms": ("twitch",),
+PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 105, "adds": "Source", "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension",
           "needs": ("The SprigCast Twitch extension, for viewers to throw",
                     "Chat Bot points (Leaves), for throws paid with Leaves (optional)",
@@ -1641,10 +1641,13 @@ def throw_cues(t: Throw, look: dict[str, Any]) -> list[tuple]:
     return out + [(land, acorn_specials.sfx, "sparkle", 1.0)] if t.item == "golden" else out
 
 
+SOUND_TOP = 0.63  # (Dew, build 14: +2.7 dB in a recording) -4 dB: the loudest it gets at 100%, however much piles on
+
+
 def _loudness(block: np.ndarray, look: dict[str, Any]) -> np.ndarray:
     level = _n(look, "sound_level", 100, 0, 200) / 100
-    out = np.tanh(block * (1.3 * level)) / np.tanh(1.3)  # loud, and never breaking up when sounds pile on
-    return np.clip(out, -1.0, 1.0).astype(np.float32)
+    top = min(1.0, SOUND_TOP * max(1.0, level))  # over 100% it may go higher, never over full scale
+    return (np.tanh(block * (1.3 * level)) * top).astype(np.float32)  # bends towards the top, never cut flat at it
 
 
 STAND_IN_FACE = (0.5, 0.5)  # the made-up streamer's face, 0 to 1 of the screen

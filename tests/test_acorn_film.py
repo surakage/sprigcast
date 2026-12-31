@@ -67,3 +67,21 @@ def test_the_settings_preview_plays_it():
         grab("x", seen.append, False, 0)
     assert seen[0].shape == seen[1].shape and (seen[0] != seen[1]).any()
     grab.stop()
+
+
+def test_its_sounds_leave_room_under_full_scale(monkeypatch):
+    """(Dew, 0.7 build 14) a recording of its Preview peaked at +2.7 dB: at 100% nothing goes over -4 dB, with a
+    Barrage's 24 landings on top of each other or a throw's own volume at 200%, and it's still heard."""
+    cls = acorns.AcornTossSource
+    monkeypatch.setattr(acorns, "PREVIEWS", tuple((sid, sid) for sid in acorn_specials.IDS))
+
+    def peak(settings, sid):
+        return float(np.abs(cls.film(settings, sid).sound()).max())
+
+    loud = {f"vol_{i}": 200 for i, _n, _c, _s in acorns.ITEMS}
+    peaks = {sid: peak({}, sid) for sid in ("twitch:throw", *(f"twitch:sp:{k}" for k in acorn_specials.IDS))}
+    assert max(peaks.values()) <= 0.631 and peak(loud, "twitch:sp:barrage") <= 0.631
+    assert all(v > 0.1 for v in peaks.values())
+    assert 0.631 < peak({"sound_level": 200}, "twitch:sp:barrage") <= 1.0 and peak({"sound_level": 50}, "twitch:throw") < 0.45
+    block = acorns._loudness(np.full((8, 2), 9.0, dtype=np.float32), cls.defaults)  # what the stream reads, too
+    assert block.dtype == np.float32 and block.max() <= 0.631
