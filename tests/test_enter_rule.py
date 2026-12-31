@@ -90,3 +90,21 @@ def test_a_plugins_steps_are_named_for_screen_readers(monkeypatch):
         assert names and names[0].startswith("Step 1: ") and all(n for n in names)
     finally:
         d.close()
+
+
+def test_holiday_effects_start_off_when_the_computer_asks_for_less_motion(monkeypatch):
+    """(Petal, build 16) nothing looked at the computer's own reduce-motion setting."""
+    from PySide6.QtCore import QCoreApplication, QSettings
+
+    QCoreApplication.setOrganizationName("SprigCastTestsMotion")
+    from sprigcast.app import holiday_effect as he
+
+    QSettings().remove(he.ON_KEY)
+    monkeypatch.setattr(he, "_MOTION", [True])
+    assert he.chosen() == he.OFF
+    monkeypatch.setattr(he, "_MOTION", [False])
+    assert he.chosen() != he.OFF
+    QSettings().setValue(he.ON_KEY, True)  # turned on by hand: on, whatever the computer says
+    monkeypatch.setattr(he, "_MOTION", [True])
+    assert he.chosen() != he.OFF
+    QSettings().remove(he.ON_KEY)
