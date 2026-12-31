@@ -48,10 +48,27 @@ def classes():
                     break
 
 
+OPENED = []
+
+
+@pytest.fixture(autouse=True)
+def _pop_ups_gone():
+    """Closed isn't gone: the ~270 pop-ups this file opens stayed alive, and the next file's theme change restyled every
+    one of them until CI's 5 minutes were up (exit code 139 in test_slider_handle, PR 3151, 2026-12-31)."""
+    yield
+    from PySide6.QtCore import QCoreApplication, QEvent
+
+    while OPENED:
+        d = OPENED.pop()
+        d.deleteLater()
+        QCoreApplication.sendPostedEvents(d, QEvent.Type.DeferredDelete)
+
+
 def opened(cls, settings=None):
     from sprigcast.app.settings_dialog import SettingsDialog
 
-    return SettingsDialog(cls.label, dict(cls.defaults), {**cls.defaults, **(settings or {})}, None, cls=cls)
+    OPENED.append(SettingsDialog(cls.label, dict(cls.defaults), {**cls.defaults, **(settings or {})}, None, cls=cls))
+    return OPENED[-1]
 
 
 PLUGINS = list(classes())
