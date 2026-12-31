@@ -164,3 +164,35 @@ def test_the_medal_never_pops_past_its_box():
         w, h = img.width(), img.height()
         edges = [(x, 0) for x in range(0, w, 2)] + [(x, h - 1) for x in range(0, w, 2)] + [(0, y) for y in range(h)]
         assert sum(img.pixelColor(x, y).alpha() > 60 for x, y in edges) <= 4, pop
+
+
+@pytest.mark.parametrize("words", ["Starting Now", "We're Starting Any Second Now", "Supercalifragilistic", "Go!"])
+@pytest.mark.parametrize("plugin", ["countdown", "stream_timer"])
+def test_words_at_zero_stay_on_one_line(plugin, words, monkeypatch):
+    """(Petal 12-31) A Countdown's "Starting Now" broke as "Startin / g Now": its box was measured for smaller words
+    than it drew."""
+    import importlib
+
+    from sprigcast.core import cards
+
+    module = importlib.import_module(f"sprigcast.store.{plugin}")
+    look = cards.look_of({})
+    fitted = []
+    real = medal_card.fit
+    monkeypatch.setattr(medal_card, "fit", lambda *a, **k: fitted.append(real(*a, **k)) or fitted[-1])
+    if plugin == "countdown":
+        width = module.card_width("0:00", "0:00", "", True, look, words)
+        module.paint(words, "", {}, False, None, 1.0, width)
+    else:
+        module.paint(words, "", {}, False, 1.0, module.timer_width("0:00", words, "", look))
+    assert ["".join(t for t, _ in line) for line in fitted[0][0]] == [words]
+
+
+def test_cut_or_broken_words_are_in_the_log_without_the_words(caplog):
+    medal_card._NOTED.clear()
+    with caplog.at_level("INFO", logger=medal_card.__name__):
+        medal_card._note_fit("Starting Now", [[("Startin", False)], [("g Now", False)]], 200.0)
+        medal_card._note_fit("Starting Now", [[("Startin", False)], [("g Now", False)]], 200.0)
+        medal_card._note_fit("Starting Now", [[("Starting ", False)], [("Now", False)]], 300.0)
+    assert [r.getMessage() for r in caplog.records] == [
+        "card words broken inside a word: 12 letters in 200 px, on 2 lines"]

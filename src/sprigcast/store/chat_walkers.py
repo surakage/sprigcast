@@ -85,21 +85,20 @@ from sprigcast import (
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.community import number
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import drawn, motion, painted
+from sprigcast.core import drawn, motion, painted, style
 from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 96, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 97, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "needs": ("Chat Bot Points, for duel stakes, royale pots, the Win Bonus and paid viewer royales (optional)",
                     "Critter Catch, for picking critters from your Field Journal (optional)",
                     "The SprigCast Twitch extension, for viewers to pick a critter or starter (optional)",),
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
-          "new": "The settings' Preview and the sample on Build paint again until every critter is in (at first "
-                 "they could show only one)."}
+          "new": "Chat bubbles are dark again, so their words are easy to read. Before: they were nearly see-through."}
 
 KIND = "chat_walkers"
 CHAT_READERS.add(KIND)  # a bloom with walkers keeps your chats read, as a Chat leaf does
@@ -1132,6 +1131,7 @@ class _Pictures:
     def __init__(self):
         self.sprites: dict[tuple, Any] = {}
         self.words: dict[tuple, Any] = {}
+        self.bubble_colours: tuple[str, str] | None = None  # the ones last said in the log
 
     def sprite(self, num: int, glimmer: bool, side: int, right: bool):
         key = (num, glimmer, side, right)
@@ -1157,6 +1157,10 @@ class _Pictures:
         key = (text, size, bubble, colours)
         made = self.words.get(key)
         if made is None:
+            if bubble and colours != self.bubble_colours:  # (once per change: a bubble too faint to read shows here)
+                self.bubble_colours = colours
+                log.info("chat walkers: bubbles in %s, %d%% solid, words in %s", colours[1][:7],
+                         round(style.qcolor(colours[1]).alphaF() * 100), colours[0][:7])
             made = self.words[key] = _paint_words(text, size, bubble, colours)
             if len(self.words) > 300:
                 self.words.pop(next(iter(self.words)))
@@ -1200,7 +1204,7 @@ def _paint_words(text: str, size: int, bubble: bool, colours: tuple[str, str]):
     image.fill(Qt.GlobalColor.transparent)
     p = QPainter(image)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    text_colour, card_colour = QColor(colours[0]), QColor(colours[1])
+    text_colour, card_colour = style.qcolor(colours[0]), style.qcolor(colours[1])
     if bubble:
         p.setBrush(card_colour)
         p.setPen(Qt.PenStyle.NoPen)

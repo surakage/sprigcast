@@ -1534,3 +1534,15 @@ def test_chat_lines_go_out_off_the_canvas_thread_in_order(monkeypatch):
             break
         time.sleep(0.01)
     assert [n for n, _ in got] == [0, 1, 2, 3, 4] and all(t != here for _, t in got)
+
+
+def test_a_chat_bubble_is_as_dark_as_its_card_color(caplog):
+    """(Petal 12-31) Qt reads "#151c19e0" see-through first, so bubbles came out about 8% blue."""
+    from sprigcast.store import chat_walkers
+
+    with caplog.at_level("INFO", logger=chat_walkers.__name__):
+        image = chat_walkers._Pictures().label("Hello there", 20, True, ("#f2f7f3", "#151c19e0"))
+    at = image.pixelColor(image.width() // 2, 2)
+    assert at.alpha() == pytest.approx(0xE0, abs=2)
+    assert (at.red(), at.green(), at.blue()) == pytest.approx((0x15, 0x1C, 0x19), abs=2)
+    assert "bubbles in #151c19, 88% solid" in caplog.text
