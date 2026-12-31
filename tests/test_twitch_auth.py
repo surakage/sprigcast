@@ -505,3 +505,29 @@ def test_twitch_signs_in_in_the_browser_without_a_code(store, monkeypatch):
     assert url == t.TOKEN_URL and fields["grant_type"] == "authorization_code" and fields["code"] == "abc"
     assert fields["code_verifier"] and "client_secret" not in fields
     assert t._load()["login"] == "sura"  # kept where a device sign-in is
+
+
+def test_the_sign_in_is_read_from_the_password_store_once_a_minute_and_fresh_for_renewals(monkeypatch):
+    """Maple, build 14: reading the Mac's keychain held the window 329 ms at go-live."""
+    import json
+
+    from sprigcast.output import twitch_auth
+
+    reads = []
+    saved = {"twitch/oauth": json.dumps({"access_token": "a", "login": "me", "user_id": "1", "expires_at": 9e9})}
+    monkeypatch.setattr(twitch_auth, "get_key", lambda ref: reads.append(ref) or saved.get(ref))
+    monkeypatch.setattr(twitch_auth, "KEPT_S", 60.0)
+    monkeypatch.setattr(twitch_auth, "_kept", [None, -1e9])
+    now = [100.0]
+    monkeypatch.setattr(twitch_auth.time, "monotonic", lambda: now[0])
+    assert twitch_auth.connected_account() == "me"
+    assert twitch_auth.connected_account() == "me"
+    assert len(reads) == 1
+    twitch_auth._load(fresh=True)
+    assert len(reads) == 2
+    now[0] += 61
+    twitch_auth.connected_account()
+    assert len(reads) == 3
+    monkeypatch.setattr(twitch_auth, "set_key", lambda ref, value: saved.__setitem__(ref, value))
+    twitch_auth.disconnect()
+    assert twitch_auth.connected_account() is None and len(reads) == 3
