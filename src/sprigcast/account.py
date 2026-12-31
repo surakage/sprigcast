@@ -466,6 +466,7 @@ class Account:
     def link(self, service: str, code: str = "") -> dict:
         note = self._identity(service)
         answer = self._me("POST", "/links", {"identity": note["identity"], **({"code": code} if code else {})})
+        log.info("account: linked %s", service)  # (Dew, build 15) a link that worked said nothing
         self._note = None
         self.changed()
         return answer

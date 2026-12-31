@@ -882,8 +882,10 @@ class StartWatch(QObject):
                 self.stray[id(obj)] = (now, name)
                 self._say("stray " + name, "blink: a stray window shows: %s %dx%d, from %s", name, obj.width(),
                           obj.height(), self._caller())
-            elif isinstance(obj, MainWindow) and now - self.started > 1.0:
-                self._say("main shown", "blink: SprigCast's window shows again, from %s", self._caller())
+            elif isinstance(obj, MainWindow):
+                if getattr(self, "main_seen", False):  # (its first show is the start itself, not a blink: Dew, b15)
+                    self._say("main shown", "blink: SprigCast's window shows again, from %s", self._caller())
+                self.main_seen = True
             if obj.isWindow() and now - self.started < self.START_S:
                 log.info("start: %.2f s, a window shows: %s %s %dx%d", now - self.started, name,
                          obj.windowTitle()[:40], obj.width(), obj.height())

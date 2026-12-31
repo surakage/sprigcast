@@ -503,7 +503,8 @@ class SimplePages:
         self.holiday_effect.setCurrentIndex(max(0, self.holiday_effect.findData(picked)))
         _snug(self.holiday_effect)
         effect_row = line("Effect", self.holiday_effect)
-        effect_row.setVisible(self.holiday_on.isChecked())  # (Petal: nothing to pick while it's off)
+        if not self.holiday_on.isChecked():  # (Petal: nothing to pick while it's off; shown before it's in its card,
+            effect_row.hide()  # it was a window of its own, build 15)
         self.holiday_on.toggled.connect(effect_row.setVisible)
         born = holiday_effect.birthday()
         self.birth_month = QComboBox()
