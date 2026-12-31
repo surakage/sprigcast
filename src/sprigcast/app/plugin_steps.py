@@ -41,7 +41,6 @@ log = logging.getLogger(__name__)
 
 LOOK_KEYS = ("text_color", "card_color", "accent_color", "font", "text_scale", "corners")
 COLOR_LOOK = ("text_color", "card_color", "accent_color")
-log = logging.getLogger(__name__)
 MORE_ALWAYS = ("custom_look",)  # Style Rules: for those who want them, folded away
 
 
