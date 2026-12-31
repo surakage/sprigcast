@@ -750,6 +750,9 @@ class NativeApi:
         parts = self.col.parts()
         part = next((p for p in parts if p.id == wanted), None) or (
             None if _exact(data, key) else next((p for p in parts if p.name == wanted), None))
+        if part is None and wanted:  # a linked vertical sprig's id: the sprig it's a layout of (filters are shared)
+            layout = next((s for s in self.col.scenes if s.kind == "part" and s.shape_of and s.id == wanted), None)
+            part = next((p for p in parts if layout is not None and p.id == layout.shape_of), None)
         if part is None:
             raise _missing(f"No sprig called {wanted!r}.", "sprig", wanted)
         return part
