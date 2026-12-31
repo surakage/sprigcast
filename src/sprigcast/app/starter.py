@@ -425,7 +425,7 @@ class StarterDialog(CardDialog):
         from sprigcast.app.settings_cards import Block, SetCard, line
         from sprigcast.app.settings_parts import style as parts_style
 
-        super().__init__("Starter Kit", parent, width=self.WIDTH + 40)
+        super().__init__("Starter kit", parent, width=self.WIDTH + 40)
         self.cameras, self.monitors = cameras, monitors
         self.flat_shell()
         mark = QLabel()
@@ -483,7 +483,7 @@ class StarterDialog(CardDialog):
         self.mic.addItem(tr("No mic"), None)
         for made in (self.camera, self.screen_box, self.mic):
             _ends_short(made)
-        gear = SetCard("camera", "Your Gear")
+        gear = SetCard("camera", "Your gear")
         gear.add(line("Camera", self.camera))
         if systems.has("screen_capture") and monitors:  # (Wayland lists none: the system asks later)
             gear.add(line("Screen", self.screen_box))
@@ -494,7 +494,7 @@ class StarterDialog(CardDialog):
         left.addWidget(gear)
 
         # Which blooms: a chip each, picked in the pick colour, the count under the card's name
-        blooms = self.blooms_card = SetCard("bloom", "Blooms to Make")
+        blooms = self.blooms_card = SetCard("bloom", "Blooms to make")
         chips = QWidget()
         flow = _ChipFlow(chips)
         self.bloom_boxes: dict[str, QPushButton] = {}
@@ -512,11 +512,11 @@ class StarterDialog(CardDialog):
         self.vertical.setCursor(Qt.CursorShape.PointingHandCursor)
         self.vertical.setChecked(both_shapes)
         vertical_tip = "" if both_shapes else "Also switches on the vertical canvas, so you stream both shapes at once"
-        blooms.add(line("Vertical Versions", self.vertical, tip=vertical_tip or "TikTok, Shorts, Reels"))
+        blooms.add(line("Vertical versions", self.vertical, tip=vertical_tip or "TikTok, Shorts, Reels"))
         self.replace = Switch()
         self.replace.setCursor(Qt.CursorShape.PointingHandCursor)
         self.replace.setChecked(fresh)
-        replace_row = line("Replace the Example Blooms", self.replace)
+        replace_row = line("Replace the example blooms", self.replace)
         blooms.add(replace_row)
         replace_row.setVisible(fresh)
         self.replace.setVisible(fresh)
@@ -527,7 +527,7 @@ class StarterDialog(CardDialog):
         for chip in self.bloom_boxes.values():
             chip.setChecked(True)
 
-        self.go = self.add_buttons("Make My Blooms", cancel="Not Now")
+        self.go = self.add_buttons("Make my blooms", cancel="Not now")
         self.go.setStyleSheet(SAVE_PILL)  # (light green in both themes, the default button)
         self.foot = self.go.parentWidget()
         self._count()
