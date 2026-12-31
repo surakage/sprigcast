@@ -23,6 +23,7 @@ on:
             "native/camera/**",
             "src/sprigcast/render/move.py", "tests/test_native_move.py", "tests/test_native_background.py", "tests/test_native_face_draw.py", "tests/test_worn.py", "src/sprigcast/core/worn.py", "src/sprigcast/render/worn_feed.py", "tests/test_native_cuts.py",
             "src/sprigcast/core/shader_files.py", "src/sprigcast/core/shaders/**",
+            "src/sprigcast/app/number_text.py", "tests/test_number_text.py",
             "packaging/unix/mac_screen.m"]
   pull_request:
     paths: ["native/core/**", ".github/workflows/core.yml", "src/sprigcast/sprigcore.py", "src/sprigcast/render/**",
@@ -42,6 +43,7 @@ on:
             "native/camera/**",
             "src/sprigcast/render/move.py", "tests/test_native_move.py", "tests/test_native_background.py", "tests/test_native_face_draw.py", "tests/test_worn.py", "src/sprigcast/core/worn.py", "src/sprigcast/render/worn_feed.py", "tests/test_native_cuts.py",
             "src/sprigcast/core/shader_files.py", "src/sprigcast/core/shaders/**",
+            "src/sprigcast/app/number_text.py", "tests/test_number_text.py",
             "packaging/unix/mac_screen.m"]
 
 jobs:
@@ -79,7 +81,7 @@ jobs:
           $env:SPRIGCAST_CORE_DLL = (Resolve-Path "build/core/Release/sprigcore.dll").Path
           $env:PYTHONPATH = "src"
           uv run --frozen python -c "from sprigcast import sprigcore; assert sprigcore.available(), 'not loaded'; print(sprigcore.adapters())"
-          uv run --frozen pytest -q tests/test_sprigcore.py tests/test_native_compositor.py tests/test_drawing.py tests/test_filters.py tests/test_shader_files.py tests/test_looks_on_a_color.py tests/test_store_effects.py tests/test_hang.py tests/test_freeze.py tests/test_parts.py tests/test_overlay.py tests/test_transitions.py tests/test_bloom_shot_off_air.py tests/test_sprig_states.py tests/test_sprig_tweaks.py tests/test_native_bridge.py tests/test_native_again.py tests/test_native_shared.py tests/test_native_page_texture.py tests/test_native_drawn.py tests/test_native_now_playing.py tests/test_native_pngtuber.py tests/test_native_screen_capture.py tests/test_native_move.py tests/test_native_background.py tests/test_native_faces.py tests/test_native_face_draw.py tests/test_worn.py tests/test_native_cuts.py tests/test_processes.py tests/test_nvenc_d3d11.py -rs 2>&1 | Tee-Object -FilePath pytest.txt
+          uv run --frozen pytest -q tests/test_sprigcore.py tests/test_native_compositor.py tests/test_drawing.py tests/test_filters.py tests/test_shader_files.py tests/test_looks_on_a_color.py tests/test_store_effects.py tests/test_hang.py tests/test_freeze.py tests/test_parts.py tests/test_overlay.py tests/test_transitions.py tests/test_bloom_shot_off_air.py tests/test_sprig_states.py tests/test_sprig_tweaks.py tests/test_native_bridge.py tests/test_native_again.py tests/test_native_shared.py tests/test_native_page_texture.py tests/test_native_drawn.py tests/test_native_now_playing.py tests/test_native_pngtuber.py tests/test_native_screen_capture.py tests/test_native_move.py tests/test_native_background.py tests/test_native_faces.py tests/test_native_face_draw.py tests/test_worn.py tests/test_native_cuts.py tests/test_processes.py tests/test_nvenc_d3d11.py tests/test_number_text.py -rs 2>&1 | Tee-Object -FilePath pytest.txt
           if ($LASTEXITCODE -ne 0) { throw "pixel checks failed" }
           if (Select-String -Path pytest.txt -Pattern "isn't built here" -Quiet) { throw "engine checks were skipped though the DLL is built" }
       - name: Video, GIF and sound files played by the engine
