@@ -3241,11 +3241,56 @@ def test_tier_board_says_why_it_is_off_without_a_tier_vote():
     assert board.note.isVisible() and "Tier Vote" in board.note_words.text()
     for pick in (board.lists, board.mode, board.rows):
         assert not pick.isEnabled() and pick.graphicsEffect() is not None
-    assert board.voting.graphicsEffect() is not None
+    for off in (board.voting, board.b_vote, board.b_over, board.b_save):  # (Dew, build 16) the foot looked usable
+        assert off.graphicsEffect() is not None
     api.col.sources.append(SimpleNamespace(kind=tv.KIND, settings={}))  # added while the board is open
     board.refresh()
     assert not board.note.isVisible() and board.voting.graphicsEffect() is None
+    assert board.b_vote.graphicsEffect() is None and board.b_over.graphicsEffect() is None
     for pick in (board.lists, board.mode, board.rows):
         assert pick.isEnabled() and pick.graphicsEffect() is None
+    board.close()
+    board.deleteLater()
+
+
+def test_tier_board_keeps_its_height_while_a_list_is_ranked(monkeypatch):
+    """(Dew, build 16) The Tier Board changed height on the switch to I Drag and again after each drop. The tray
+    keeps room for the whole list, and the rows never get shorter while the same list is on."""
+    from types import SimpleNamespace
+
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.store import tier_vote as tv
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(tv, "GAME", tv.Game())
+    monkeypatch.setattr(tv.sg, "say", lambda *a, **k: None)
+    monkeypatch.setattr(tv.sg, "live_now", lambda *a, **k: False)
+    full = tv.board_spots({}, [str(n) for n in range(20)], 600.0)
+    few = tv.board_spots({}, ["1"], 600.0)
+    kept = tv.board_spots({}, ["1"], 600.0, None, 20)
+    assert few["height"] < full["height"] == kept["height"]
+
+    items = ", ".join(f"Item {n}" for n in range(1, 13))
+    src = SimpleNamespace(kind=tv.KIND, settings={"mode": "mine", "pictures": False, "find_online": "off",
+                                                  "say_rounds": False, "lists": "Things | " + items})
+    api = SimpleNamespace(col=SimpleNamespace(sources=[src]))
+    play = {**tv.TierVoteSource.defaults, **src.settings}
+    tv.start_now(play, 0.0, {"list": "Things"})
+    board = tv.BoardWindow(api)
+    board.show()
+    board.refresh()
+    app.processEvents()
+    tall = board.rows.height()
+    for n in range(1, 12):  # all but the last: the list isn't done
+        assert tv.GAME.move(f"Item {n}", "SABCDF"[n % 6])
+        board.refresh()
+        app.processEvents()
+        assert board.rows.height() == tall, n
+    src.settings["mode"] = "chat"  # the other way, the same list
+    tv.start_now({**play, "mode": "chat"}, 1.0, {"list": "Things"})
+    board.refresh()
+    app.processEvents()
+    assert board.rows.height() == tall
     board.close()
     board.deleteLater()

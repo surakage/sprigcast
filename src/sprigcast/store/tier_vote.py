@@ -75,7 +75,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 89, "adds": "Source",
+PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 90, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Chat ranks things into S to F tiers together, one item at a time, on your stream.",
@@ -2391,7 +2391,7 @@ def board_name(tiers: Tiers | None) -> float:
 
 
 def board_spots(placed: dict[str, list[str]], tray: list[str] | None, width: float,
-                tiers: Tiers | None = None) -> dict[str, Any]:
+                tiers: Tiers | None = None, room_for: int = 0) -> dict[str, Any]:
     """Where everything on the Tier Board is, for its painter and its pointer: {"rows": {tier: (x, y, w, h)},
     "tray": (x, y, w, h) or None, "tiles": [(item, tier or "", place, (x, y, w, h))], "height", "name"}. A row
     with more than fits shrinks its tiles, never cuts one; the tray wraps onto more lines. More or fewer tiers
@@ -2423,7 +2423,9 @@ def board_spots(placed: dict[str, list[str]], tray: list[str] | None, width: flo
     box = None
     if tray is not None:
         across = max(1, int((width - 28 + BOARD_GAP) // (tw + BOARD_GAP)))
-        down = max(1, -(-len(tray) // across))
+        # room_for: the whole list's count, so the tray keeps its height as items leave it (Dew, build 16: the
+        # window changed height after each drop)
+        down = max(1, -(-max(len(tray), room_for) // across))
         top = y + 6
         box = (0.0, top, width, 36 + 14 + down * (th + BOARD_GAP) - BOARD_GAP + 14)
         for n, item in enumerate(tray):
@@ -2550,6 +2552,7 @@ def _board_class():
             super().__init__()
             self.owner = owner
             self.picked = ""  # the tile pressed last: S, A, B, C, D or F sends it to that row
+            self._steady: tuple[Any, int] = (None, 0)  # the list on, and the height it has reached
             self.drag: tuple[str, QPointF, QPointF] | None = None  # (item, where it was pressed, where it is)
             self.setMouseTracking(True)
             self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -2558,7 +2561,7 @@ def _board_class():
         def spots(self) -> dict[str, Any]:
             tray = [i for i in GAME.tray if i != self._moving()] if GAME.mine and GAME.state != "stopped" else None
             return board_spots(GAME.placed if GAME.state != "stopped" else {}, tray, float(self.width()),
-                               self.owner.tiers())
+                               self.owner.tiers(), len(GAME.items) if tray is not None else 0)
 
         def _moving(self) -> str:
             """The item being dragged, once the pointer has really moved."""
@@ -2567,7 +2570,14 @@ def _board_class():
 
         def fit(self) -> None:
             if not self._moving():  # never a jump in size under the pointer
-                self.setFixedHeight(int(self.spots()["height"]) + 2)
+                # (Dew, build 16) and never smaller while the same list is on: switching who ranks, or the last
+                # item leaving the tray, kept changing the window's height
+                key = (GAME.topic if GAME.state != "stopped" else "", repr(self.owner.tiers()))
+                tall = int(self.spots()["height"]) + 2
+                if key == self._steady[0]:
+                    tall = max(tall, self._steady[1])
+                self._steady = (key, tall)
+                self.setFixedHeight(tall)
 
         def _movable(self, item: str, tier: str) -> bool:
             return GAME.mine or bool(tier)
@@ -3020,7 +3030,9 @@ def _board_class():
             for widget in (self.lists, self.mode, self.rows):
                 widget.setEnabled(added)
                 _dim(widget, not added)
-            _dim(self.voting, not added)  # (Petal) at full strength it looked usable
+            # (Petal; Dew, build 16) at full strength Voting Now, the foot's buttons and the pick looked usable
+            for widget in (self.voting, self.b_vote, self.b_over, self.b_save):
+                _dim(widget, not added)
             voting = GAME.state == "voting"
             self.voting.setVisible(not mine)
             total = sum(votes.values())
