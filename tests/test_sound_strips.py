@@ -798,3 +798,26 @@ def test_a_flat_strips_mute_takes_clicks_around_it():
         QTest.mouseClick(strip, Qt.MouseButton.LeftButton, pos=spot)
         assert clicks[-1:] == [name]
     strip.close()
+
+
+def test_hidden_strips_after_a_garden_switch_wait_a_little_from_the_first(monkeypatch):
+    """(Dew, build 17 trial 2) a switch to Main made Build's first hidden strip straight after the switch, 125 ms on
+    top of the switch's own drawing: strips nobody sees wait HIDDEN_TURN_MS from the first one on."""
+    from PySide6.QtWidgets import QApplication
+
+    _app = QApplication.instance() or QApplication([])
+    from sprigcast.app import sound_strips
+    from sprigcast.app.sound_card import Sound
+    from sprigcast.app.sound_strips import SoundStrips
+
+    strips = SoundStrips(lambda *a: None, lambda *a: None)
+    assert not strips.isVisible()
+    strips.start_later = True  # (a garden switch's own turn)
+    strips.show_sound([Sound(id=f"s{i}", name=f"Sound {i}") for i in range(3)], {})
+    assert not strips.strips and strips._batch_timer.isActive()
+    assert strips._batch_timer.interval() == sound_strips.HIDDEN_TURN_MS
+    strips.show()
+    strips.start_later = True
+    strips.show_sound([Sound(id=f"t{i}", name=f"Sound {i}") for i in range(3)], {})
+    assert strips._batch_timer.interval() == 0  # (on screen: no wait)
+    strips.close()
