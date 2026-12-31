@@ -822,6 +822,17 @@ def _page_sound_listed(settings: dict) -> bool:
     return sound_to_mixer(settings)
 
 
+def _from_plugin(config) -> bool:
+    """A leaf a plugin made (its kind registered by a store plugin or your own), not one of SprigCast's own kinds."""
+    from sprigcast.core.source import source_class
+
+    cls = source_class(getattr(config, "kind", ""))
+    if cls is None:
+        return False
+    module = getattr(cls, "__module__", "") or ""
+    return module.startswith("sprigcast.store") or not module.startswith("sprigcast.")
+
+
 def _settings_elsewhere(config) -> bool:
     """A leaf with no settings of its own, added by its plugin beside another leaf (menu_hidden, no defaults): the
     clip player's frame. Its settings are that other leaf's."""
@@ -10204,7 +10215,10 @@ class MainWindow(QMainWindow):
             return
         placed = self.collection.source(show.items[index].source)
         inner = self._sprig_settings_leaf(placed, canvas_id) if placed is not None and placed.kind == PART_KIND else None
+        if inner is not None and not _from_plugin(inner):
+            inner = None  # a sprig of your own with one thing in it still opens in place, to move that thing
         if inner is not None:  # a plugin's own sprig (Random Clip Player and its frame): its settings, as its gear
+            log.info("double-click on %s's sprig: its settings open", inner.kind)
             self._edit_source_settings(inner)  # (Dew, build 16: it opened as a group, "Esc to finish")
             return
         self._enter_in_place(canvas_id, show, show.items[index])
