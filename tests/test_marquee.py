@@ -49,6 +49,16 @@ int main() {
     sc::Marquee once = m;
     once.period = 0;
     show("once", in, once, 4.0);   // no repeat: slid out of the clip, only the bar is left
+    // 30 frames a second at 120 px/s: 4 px each. Frame 5 is missed, later the engine rests for 2 s.
+    sc::SlideClock slide;
+    double was = 0;
+    std::printf("steps");
+    for (int f : {30, 31, 32, 33, 34, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 105, 106}) {
+        const double at = 120 * slide.step(f / 30.0, 1 / 30.0);
+        if (was > 0) std::printf(" %.2f", at - was);
+        was = at;
+    }
+    std::printf("\n");
     return 0;
 }
 """
@@ -66,6 +76,15 @@ def runs(tmp_path_factory) -> dict[str, str]:
                     str(where / "driver.cpp"), "-o", str(exe)], check=True)
     out = subprocess.run([str(exe)], check=True, capture_output=True, text=True).stdout.splitlines()
     return {line.split(" ", 1)[0]: line.split(" ", 1)[1] for line in out}
+
+
+def test_words_move_the_same_every_frame_and_make_up_a_missed_one_a_little_at_a_time(runs):
+    """The 24/7 Mac's news stuck and jumped (user, 2026-12-31): a missed frame was one double step."""
+    steps = [float(x) for x in runs["steps"].split()]
+    assert steps[:4] == [4.0] * 4
+    assert steps[4:12] == [4.5] * 8  # one frame's 4 px, made up over eight
+    assert steps[12:14] == [4.0] * 2
+    assert steps[14] == 240.0 and steps[15] == 4.0  # after a rest: where they belong, at once
 
 
 def test_the_list_as_sent_is_drawn_as_it_is_with_moving_words_unturned(runs):
