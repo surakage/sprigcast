@@ -1313,6 +1313,10 @@ class App : public CefApp, public CefBrowserProcessHandler {
     // build 20 stream: 6,299 lines, "VERBOSE1" though the log asks for errors). A vmodule rule for every file sets
     // their level itself, whatever the minimum log level becomes; Chromium hands it to each child process.
     if (!line->HasSwitch("vmodule") && !line->HasSwitch("v")) line->AppendSwitchWithValue("vmodule", "*=0");
+    // No extensions: pages need none, and Chromium would read the list other programs left for the person's own
+    // Chrome in the registry at every start ("external_registry_loader_win ... Software\Google\Chrome\Extensions",
+    // Dew, 0.7 build 14). The page helper keeps out of the person's Chrome.
+    if (!line->HasSwitch("disable-extensions")) line->AppendSwitch("disable-extensions");
     // page_rest's sizes, to the byte and fresh.
     if (!line->HasSwitch("enable-precise-memory-info")) line->AppendSwitch("enable-precise-memory-info");
 #if defined(_WIN32)
