@@ -111,7 +111,7 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 109, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 110, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube, Kick and TikTok chat",
           "needs": ("Twitch channel points for the Basket rewards (Affiliate or Partner); YouTube viewers type !catch, Kick uses its channel rewards",
@@ -120,19 +120,8 @@ PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 109, "adds"
                     "Chat Bot Points turned on, for Leaves on a catch and Field Journal milestones (optional)",
                     "TikFinity on Windows with Send TikTok Chat on, for catching from TikTok chat (optional)",),
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "Lighter on your computer: the graphics card draws the critters. Before: One !catch now does both: your partner attacks first, then your Basket is thrown by itself. "
-                 "Slower computer? Set Overlay to Hide, Chat Only: nothing is drawn or played, and chat answers right away. "
-                 "With no channel point reward picked, Twitch chat is told to type !catch, and it works there. "
-                 "Before: The day's free Baskets no longer make SprigCast pause when a viewer first chats, and catches are saved without holding up the window. "
-                 "On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Settings as cards: each Basket is a card with its picture that opens to its rewards, extras are switch cards, and the steps are short (Quick Start, Baskets, Catching, Visits, Rare Critters, Sound and Chat, Leaderboard). "
-                 "Tidier settings: Quick Start shows each chat with its logo, the chances and how often each rarity visits have a step of their own, the chat lines sit with Catching, and Glimmers and Guardians each have their own switch. "
-                 "The first critter of a stream no longer makes a slow PC pause while its data is read. Its settings fit the new plugin pop-up: Quick Start has only the command and which chats can type it, then Baskets, Catching, Visits and Leaderboard, with this month's board, Back Up, Restore and Clear Data. Clear Data empties the board and never a viewer's Field Journal. "
-                 "Critter Catch no longer changes the name or the cost of the channel point reward you pick for a Basket: both stay as you set them in Tools > Rewards. "
-                 "More to pick from in the shop: healing in four sizes (Dewdrop 25 health, Dewberry 50, Honeyberry 100, Sunpetal Tonic all of it), move items in four sizes (Zest Seed 2 uses on every move, Zest Sprig 4, Zestroot 6, Zest Bloom all of them) and one remedy for each status effect (new: Dry Moss for Soaked, Wakepepper for Drowsy). In chat the shop is listed a part at a time: !baskets shop, !baskets shop heal, !baskets shop moves, !baskets shop cures. Before: TikTok chat can catch too: with TikTok Chat Throws Too on (or Chat Bot Points counting on TikTok), TikTok viewers type the commands through TikFinity on Windows. TikTok takes few chat lines, so there Critter Catch says a line every few seconds at most and shows misses on the stream only. Before: Every move now looks like itself on the stage: a partner throws, swipes, sprays, drops, rushes or calls up a storm in its move's own colors, and moves its body with it. A status effect plays on the critter that has it, with a small sign beside the health bar. Before: Status effects: strong moves can leave a critter Singed, Chilled, Soaked, Tangled, Dazed, Drowsy or Spooked until it shakes it off or gets a remedy from the shop (!heal). Paid gifts give Baskets: Kicks, TikTok gift coins and YouTube Super Chats put a stated number in the viewer's bag. Kick chat can type the commands once Chat Bot Points count on Kick, or with Kick Chat Throws Too. Three new Baskets in the shop, each with its own look, catch light and perk: a Frost Basket (a critter that breaks out can't run off), an Ember Basket (breaking out still costs it health) and a Star Basket (3 times the chance on a Glimmer). Critters visit less often while chat is quiet (bots and your own accounts never count). Basket bag and shop: a starter comes with 10 Baskets, your first chat line each day gives 5 more, typed throws use them, and !baskets buys more with Chat Bot Points. A partner that is hit stays hurt and heals with time, or at once with a Dewberry or Sunpetal Tonic (!heal). Each move has its own number of uses (fewer for stronger ones) that come back with time, or with a Zestroot. !catch always answers: your first !catch sends your partner in to wear the critter down, the next one throws. A missed Basket is said in chat. The wild critter hits back every time, and chat shows your partner's health. Catching one you already have gives your partner XP by its level. A falling Basket fades in from the sky instead of showing cut at the top. Lighter: critters and Baskets are kept at the size your leaf shows them, so a visit uses far less "
-                 "memory. Viewers pick a starter critter (!starter) before they can catch, and everyone starts as new: "
-                 "Field Journals begin empty once with this update (a copy of the old one is kept). Send your partner critter in with !catch send: it wears the wild one down, so every Basket works better. "
-                 "A rebuilt critter stands, breathes and looks about smoothly while it waits, and turns to run when it bolts. Critters turn up at set levels. Stronger ones are harder to catch, so a Honey or Moon Basket helps. "
-                 "Each catch can walk with its viewer as their partner at the level it was caught."}
+          "new": "Each rarity shows its real chance, and Quick Start says how each chat plays. "
+                 "Before: chances were in parts."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
@@ -1109,6 +1098,26 @@ def twitch_typed(settings: dict[str, Any]) -> bool:
     """Twitch chat can type !catch: when it's on, or when no Basket has a reward picked (user 2026-12-30 "shows
     redeem reward but it is not set, so leave it as !catch only so they use points the extension or mobile")."""
     return bool(settings.get("twitch_typed", False)) or (settings.get("jar_rewards", True) and not _picked())
+
+
+def _plays(key: str, settings: dict[str, Any]) -> str:
+    """How a place's viewers throw, by the settings on the form: "!catch", "By Rewards", or neither."""
+    word = "!" + (str(settings.get("command") or "catch").strip().lstrip("!") or "catch")
+    if key == "chat_throws":
+        return word if settings.get("chat_throws", True) else "Off"
+    if key == "tiktok_typed":
+        return word if settings.get("tiktok_typed", False) else "Off"
+    twitch = key == "twitch_typed"
+    kept, on = (REWARDS, "jar_rewards") if twitch else (KICK_REWARDS, "kick_jars")
+    picked = False
+    for jar in JARS:
+        chosen = settings.get(f"{jar}_reward_id" if twitch else f"kick_{jar}_reward_id")
+        picked = picked or bool(getattr(kept.get(jar), "id", "") if chosen is None else chosen)
+    if twitch:  # (as twitch_typed: with no reward picked chat types it)
+        typed = bool(settings.get("twitch_typed", False)) or (settings.get("jar_rewards", True) and not picked)
+    else:
+        typed = kick_typed(settings)
+    return word if typed else "By Rewards" if picked and settings.get(on, True) else "Off"
 
 
 def _elsewhere(settings: dict[str, Any]) -> str:
@@ -3728,8 +3737,8 @@ class CritterCatchSource(Source):
               "honey_cost": (1, 1_000_000, 100, ""), "moon_cost": (1, 1_000_000, 100, ""),
               "wait_min": (1, 240, 1, "min"), "wait_max": (1, 240, 1, "min"), "catch_cap": (1, 100, 1, "%"),
               "guardian_cap": (1, 100, 1, "%"), "glimmer_odds": (2, 100000, 10, "visits"),
-              "common_share": (0, 1000, 1, "parts"), "uncommon_share": (0, 1000, 1, "parts"),
-              "rare_share": (0, 1000, 1, "parts"), "guardian_share": (0, 1000, 1, "parts"),
+              "common_share": (0, 1000, 1, "%"), "uncommon_share": (0, 1000, 1, "%"),
+              "rare_share": (0, 1000, 1, "%"), "guardian_share": (0, 1000, 1, "%"),
               "guardians_per_month": (1, 100, 1, "a month"),
               "sound_level": (0, 200, 5, "%"), "chat_points": (0, 100_000, 5, " points"),
               "migration_odds": (2, 1000, 1, "visits")}
@@ -3776,6 +3785,10 @@ class CritterCatchSource(Source):
     # their saved names, so the frame is told which place each is about
     row_places = {"twitch_typed": "twitch", "chat_throws": "youtube", "kick_typed": "kick", "tiktok_typed": "tiktok"}
     place_cards = ("twitch_typed", "chat_throws", "kick_typed", "tiktok_typed")
+    # (Petal 12-31) each card says how its viewers play as things are set: Twitch and Kick start with rewards, not typed
+    place_notes = {k: (lambda s, k=k: _plays(k, s)) for k in place_cards}
+    # (Petal 12-31) weights, not percents: beside each box the chance it really gives (settings: plugin_steps._chances)
+    chances = {"common_share": "", "uncommon_share": "", "rare_share": "", "guardian_share": "guardians"}
     # A card for each Basket with its own picture; it opens to that Basket's reward on Twitch and on Kick, and its
     # second line names the one that's picked. (A plugin only picks a reward: its name and cost stay the streamer's.)
     page_cards = {"jar_reward_id": tuple(

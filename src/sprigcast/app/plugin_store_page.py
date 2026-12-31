@@ -682,7 +682,7 @@ def sign_in_needed(plugin) -> str:
     """"Sign in to Twitch" when a store plugin needs a platform you're not signed in to, else "" (main's
     plugin_store.needs_sign_in; "" on a build from before it). Read as the store opens, QSettings only."""
     needs = getattr(plugin_store, "needs_sign_in", None)
-    if needs is None:
+    if needs is None or not getattr(plugin, "sign_in", True):
         return ""
     try:
         return needs(tuple(getattr(plugin, "platforms", ()) or ()))

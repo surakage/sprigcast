@@ -1605,6 +1605,7 @@ def _middle_scrolls(dialog, row: QHBoxLayout, page: QWidget, mid: "_MidScroll") 
     row.insertWidget(at, mid, 1)
     dialog.mid_scroll = mid
     _even_rows(page)
+    _chances(dialog)
     _even_units(page)
     holder = getattr(dialog, "step_left", (None, None))[0]
     if not getattr(dialog, "preview_right", False) and holder is not None and row.indexOf(holder) >= 0:
@@ -1715,7 +1716,7 @@ def fit_units(page: QWidget, away: tuple = ()) -> None:
     a row hidden any other way (a card not open) still counts, so its unit is never cut once it shows."""
     for units, named, bare in getattr(page, "unit_columns", ()):
         seen = [u for u in named if not any(row.isAncestorOf(u) for row in away)] or named
-        widest = max(u.fontMetrics().horizontalAdvance(u.text()) for u in seen) + 4
+        widest = max(u.fontMetrics().horizontalAdvance(u.property("widest") or u.text()) for u in seen) + 4
         for u in units:
             u.setFixedWidth(widest)
         gap = max(u.parentWidget().layout().spacing() for u in named)
@@ -2317,6 +2318,66 @@ class _Cell(QPushButton):
         colour = theme.TEXT_BRIGHT if on else theme.MUTED
         self.name.setStyleSheet(f"color: {colour}; font-weight: 700; background: transparent;")
         self.value.setStyleSheet(f"color: {theme.LABEL if on else theme.MUTED}; background: transparent;")
+
+
+def chance_words(weights: list[float]) -> list[str]:
+    """Each weight's part of them all: "55%", "<1%" for a small one that still can come, "0%" for none."""
+    total = sum(weights)
+    out = []
+    for w in weights:
+        part = 100.0 * w / total if total > 0 else 0.0
+        out.append("<1%" if 0 < part < 1 else f"{min(99, round(part)) if 99 < part < 100 else round(part)}%")
+    return out
+
+
+def _chances(dialog) -> None:
+    """(Petal 12-31) `chances = {key: the switch it needs, or ""}`: weights that needn't add up to 100. After each box,
+    in its unit's place, the real chance it gives, as it's typed; one whose switch is off counts for nothing."""
+    spec = dict(getattr(dialog._cls, "chances", None) or {})
+    boxes = {k: dialog.fields[k] for k in spec if k in dialog.fields}
+    words = {k: _unit_of(b) for k, b in boxes.items()}
+    if not boxes or any(w is None for w in words.values()):
+        return
+    switches = {k: dialog.fields.get(s) for k, s in spec.items() if s}
+
+    def say(*_args) -> None:
+        weights = [0.0 if switches.get(k) is not None and not switches[k].isChecked() else float(b.value())
+                   for k, b in boxes.items()]
+        for w, line in zip(words.values(), chance_words(weights)):
+            w.setText(line)
+
+    for w in words.values():
+        w.setProperty("widest", "100%")
+        w.setToolTip(tt("Chance"))
+    _head_over(next(iter(words.values())), tt("Chance"))
+    log.info("%s settings: weights %s give chances %s", dialog._cls.kind, [b.value() for b in boxes.values()],
+             chance_words([0.0 if switches.get(k) is not None and not switches[k].isChecked() else float(b.value())
+                           for k, b in boxes.items()]))
+    for part in (*boxes.values(), *(s for s in switches.values() if s is not None)):
+        (part.toggled if hasattr(part, "toggled") else part.valueChanged).connect(say)
+    say()
+
+
+def _head_over(part: QWidget, words: str) -> None:
+    """A column's name at the right end of its panel's bar, over the column."""
+    card = part.parentWidget()
+    while card is not None and getattr(card, "flat_title", None) is None:
+        card = card.parentWidget()
+    box = card.layout() if card is not None else None
+    if box is None:
+        return
+    line, at = getattr(card, "flat_row", None), box.indexOf(card.flat_title)
+    if line is None and at < 0:
+        return
+    if line is None:
+        box.removeWidget(card.flat_title)
+        line = card.flat_row = QHBoxLayout()
+        line.setContentsMargins(0, 0, 0, 0)
+        line.addWidget(card.flat_title, 1)
+        box.insertLayout(at, line)
+    name = QLabel(words)
+    name.setStyleSheet(f"color: {theme.LABEL}; font-size: 12px; font-weight: 700; background: transparent;")
+    line.addWidget(name)
 
 
 def _unit_of(box: QWidget) -> QLabel | None:

@@ -52,7 +52,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sprigcast.app import theme
+from sprigcast.app import command_box, theme
 from sprigcast.app.menu_look import V1Menu
 from sprigcast.app.card import BOX_HEIGHT, CardDialog, combo, field_label, section_title, snug_combo
 from sprigcast.app.card import section as card_section
@@ -2949,7 +2949,10 @@ class SettingsDialog(CardDialog):
                                            "glow: 10 pink\nhide: date"))
             self.fields[key] = edit
             return edit
-        edit = QLineEdit(str(value))
+        if key in command_box.KEYS and isinstance(default, str):
+            edit = command_box.CommandBox(str(value), default)
+        else:
+            edit = QLineEdit(str(value))
         edit.setStyleSheet(FIELD_STYLE)  # (user 2026-12-03) the mockup's dark field, bright bold words
         most = getattr(self, "longest", {}).get(key)
         if most:  # `longest`: {key: letters} a box takes no more than (words that must fit on a card)

@@ -47,6 +47,7 @@ class StorePlugin:
     # (user 2026-12-24 "for each plugin list system requirements in the plugin store") rows of (label, words) for
     # its page's System Requirements: Systems always, then Sign-In, Needs and Download when it has them
     requirements: tuple[tuple[str, str], ...] = ()
+    sign_in: bool = True  # False: its platforms are only for viewers' extras, it's never greyed for a sign-in
 
 
 # Store plugins brought up to date at this start (refresh_installed), for the "updated" note once the window is up.
@@ -139,7 +140,7 @@ def catalog(store_dir: Path = STORE_DIR) -> list[StorePlugin]:
                                version=int(head.get("version", 1)), about=str(head.get("about", "")),
                                adds=str(head.get("adds", "")), file=path, new=str(head.get("new", "")),
                                works_with=works_with(head), platforms=platforms_of(head),
-                               requirements=requirements(head)))
+                               requirements=requirements(head), sign_in=bool(head.get("sign_in", True))))
     return sorted(out, key=lambda p: p.name.lower())
 
 
@@ -199,7 +200,7 @@ def kind_needs_sign_in(kind: str) -> str:
 
     cls = source_class(kind)
     head = getattr(sys.modules.get(getattr(cls, "__module__", "") or ""), "PLUGIN", None)
-    return needs_sign_in(platforms_of(head)) if isinstance(head, dict) else ""
+    return needs_sign_in(platforms_of(head)) if isinstance(head, dict) and head.get("sign_in", True) else ""
 
 
 SYSTEM_NAMES = {"win32": "Windows", "darwin": "Mac", "linux": "Linux"}
@@ -219,7 +220,8 @@ def requirements(head: dict) -> tuple[tuple[str, str], ...]:
     names = {"Windows": "Windows 10 or 11", "Mac": "macOS 14 or newer"}
     systems = [names.get(s, s) for s in systems]
     rows = [("Systems", _listed(systems) + " only" if systems else "Windows 10 or 11, macOS 14 or newer, and Linux")]
-    platforms = [PLATFORM_NAMES[p] for p in platforms_of(head)]
+    # (PLUGIN "sign_in": False) its platforms are for viewers' extras: it works with none of them signed in
+    platforms = [PLATFORM_NAMES[p] for p in platforms_of(head)] if head.get("sign_in", True) else []
     if platforms:
         rows.append(("Sign-In", platforms[0] if len(platforms) == 1 else _listed(platforms, "or") + " (any one)"))
     needs = head.get("needs") or ()
