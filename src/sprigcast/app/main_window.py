@@ -14489,12 +14489,11 @@ class MainWindow(QMainWindow):
         self._wake_up()
         try:
             from sprigcast.app.output_page import stream_delay
-            from sprigcast.render import gpu_share
 
             # A recording that runs already keeps its own encoders beside Twitch's, and so does one that doesn't use
-            # the stream's settings: then Twitch's get a graphics device of their own (about 350 MB more).
+            # the stream's settings.
             rec = self.collection.recording
-            gpu_share.encoders_apart = self.recording is not None or not rec.same_as_stream and (
+            two_sets = self.recording is not None or not rec.same_as_stream and (
                 rec.record_when_live or self.replay is not None)
             self.streaming = StreamSession.start(self.engine, targets,
                                                  resolve_codec(self.collection.stream_encoder, streaming=True),
@@ -14534,7 +14533,7 @@ class MainWindow(QMainWindow):
                                    getattr(services.get(t.output_id), "twitch_account", False) for t in targets)
         self._stream_status_at = 0.0
         self._refresh_stream_status()
-        if gpu_share.encoders_apart and any(getattr(t, "enhanced", None) is not None for t in targets):
+        if two_sets and any(getattr(t, "enhanced", None) is not None for t in targets):
             self.encoders.make_room()
         self._record_with_stream()
         self._replay_with_stream()
