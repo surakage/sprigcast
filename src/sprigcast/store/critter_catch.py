@@ -1106,7 +1106,7 @@ def _plays(key: str, settings: dict[str, Any]) -> str:
     if key == "chat_throws":
         return word if settings.get("chat_throws", True) else "Off"
     if key == "tiktok_typed":
-        return word if settings.get("tiktok_typed", False) else "Off"
+        return word if tiktok_typed(settings) else "Off"  # (Violet) Points on TikTok turn it on too
     twitch = key == "twitch_typed"
     kept, on = (REWARDS, "jar_rewards") if twitch else (KICK_REWARDS, "kick_jars")
     picked = False

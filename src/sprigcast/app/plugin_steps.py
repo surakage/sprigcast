@@ -376,6 +376,8 @@ def _go_to_step(dialog, index: int, frame: QWidget) -> None:
             dialog.step_pill.set_value(stack.indexOf(page))
         _mark_step(dialog, index)
         _rest_on_step(dialog, index, page)
+        if getattr(dialog._cls, "tab_samples", None):
+            dialog._focus_preview()  # (Aster 2026-12-31) only the pill's own click did: the Steps list never did
         return
     toggle = getattr(dialog, "more_toggle", None)
     if frame is dialog.step_cards.get(MORE_TITLE) and toggle is not None and not toggle.isChecked():
@@ -2336,11 +2338,14 @@ class _Cell(QPushButton):
 
 
 def chance_words(weights: list[float]) -> list[str]:
-    """Each weight's part of them all: "55%", "<1%" for a small one that still can come, "0%" for none."""
+    """Each weight's part of them all: "55%", "<1%" for a small one that still can come, "0%" for none.
+    All at 0 says nothing: the game then picks any of them."""
     total = sum(weights)
+    if total <= 0:
+        return [""] * len(weights)
     out = []
     for w in weights:
-        part = 100.0 * w / total if total > 0 else 0.0
+        part = 100.0 * w / total
         out.append("<1%" if 0 < part < 1 else f"{min(99, round(part)) if 99 < part < 100 else round(part)}%")
     return out
 

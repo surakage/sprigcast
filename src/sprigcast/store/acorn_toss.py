@@ -1728,7 +1728,7 @@ class AcornTossSource(Source):
               "storm_bits_goal": (0, 1_000_000, 100, " Bits"), "golden_goal": (0, 1_000_000, 100, " Bits"),
               "all_cost": (0, 10_000_000, 10, "")}
     labels = {**{f"on_{i}": n for i, n, _c, _s in ITEMS}, **{f"cost_{i}": f"{n} for Leaves" for i, n, _c, _s in ITEMS},
-              "folder": "My Pictures", "custom_cost": "Each of Yours for Leaves", "cooldown": "Free Throws Wait",
+              "folder": "My Pictures", "custom_cost": "Each of Yours for Leaves", "cooldown": "Wait After a Free Throw",
               **{f"vol_{i}": f"{n} Volume" for i, n, _c, _s in ITEMS},
               "on_screen": "Most On Screen", "size_pick": "Splat Size", "stay": "Splats Stay", "mess_stay": "Stay At Most", "sound": "Sounds",
               "say_chat": "Say Each Throw in Chat", "show_names": "Show Who Threw It", "free_every": "One Every",

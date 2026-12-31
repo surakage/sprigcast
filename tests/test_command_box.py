@@ -51,7 +51,7 @@ def test_each_weights_chance():
 
     assert chance_words([55, 30, 12, 3]) == ["55%", "30%", "12%", "3%"]
     assert chance_words([1000, 0, 0, 1]) == ["99%", "0%", "0%", "<1%"]
-    assert chance_words([0, 0]) == ["0%", "0%"] and chance_words([5, 0]) == ["100%", "0%"]
+    assert chance_words([0, 0]) == ["", ""] and chance_words([5, 0]) == ["100%", "0%"]
 
 
 def test_critter_catch_says_the_chances_and_how_each_chat_plays(monkeypatch):
