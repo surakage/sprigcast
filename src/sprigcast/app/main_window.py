@@ -15965,7 +15965,9 @@ class MainWindow(QMainWindow):
             out.update(recording=True,
                        record_due=max(0.0, now["rec_s"] - before.get("rec_s", now["rec_s"])) * sum(rates),
                        record_lost=max(0, now["lost"] - before.get("lost", now["lost"])),
-                       record_start=now["rec_s"] <= START_S)
+                       # The whole second a recording's start reaches into: at 3.04 s it was past the start, and the
+                       # frames missed at 2.5 s said Struggling (PC, build 15: 0 of 44,487 lost over that stream)
+                       record_start=now["rec_s"] <= START_S or before.get("rec_s", START_S) < START_S)
         self._out_before = now
         return out
 
