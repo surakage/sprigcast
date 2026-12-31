@@ -204,3 +204,27 @@ def test_what_a_bloom_hides_in_it_stays_hidden_and_its_other_blooms_take_the_nam
     placed[0].name = vertical.name
     col.link_sprig(vertical, col.scene("s1"))
     assert placed[0].settings["hide"] == ["np0"] and placed[0].name == "Camera (Vertical)"
+
+
+def test_linking_points_cards_and_hotkeys_at_what_the_vertical_sprig_holds_now():
+    """Gift strip thread, build 14: after linking the vertical Elgato, its punishment cards showed "part-68" with no
+    filter, and its Freeze hotkey on part-68/capture-4 went (capture-4 became capture-2)."""
+    col = _garden()
+    col.sources.append(SourceConfig(id="pun", kind="punishments", name="Punishments", settings={
+        "effects": "Freeze | filter | sv | 10 | 100\nOther | filter | sv2 | 5 | 50", "list": [{"target": "sv"}]}))
+    col.hotkeys = {"plugin:freeze:item:sv/cv": "Ctrl+Alt+F", "scene:b1": "Ctrl+1"}
+    col.link_sprig(col.scene("sv"), col.scene("s1"))
+    settings = col.source("pun").settings
+    assert settings["effects"] == "Freeze | filter | s1 | 10 | 100\nOther | filter | sv2 | 5 | 50"  # (not sv2)
+    assert settings["list"] == [{"target": "s1"}]
+    assert col.hotkeys == {"plugin:freeze:item:sv/c1": "Ctrl+Alt+F", "scene:b1": "Ctrl+1"}
+
+
+def test_the_control_api_finds_a_linked_vertical_sprig_by_its_old_id():
+    from sprigcast.control.native import NativeApi
+    from test_control_native import FakeHost
+
+    col = _garden()
+    col.link_sprig(col.scene("sv"), col.scene("s1"))
+    api = NativeApi(FakeHost(col))
+    assert api._sprig({"sprig": "sv"}).id == "s1"  # a punishment or Sprout saved before linking still plays
