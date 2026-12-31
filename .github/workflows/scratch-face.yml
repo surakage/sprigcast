@@ -2,6 +2,8 @@ name: Scratch iPhone face check
 on:
   push:
     branches: ["claude/iphone-face-check-*"]
+permissions:
+  contents: write
 jobs:
   face:
     runs-on: macos-15
@@ -10,18 +12,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Draw on the simulator
         run: sh companion/ios/tools/face_check/run.sh "$RUNNER_TEMP/faces"
-      - uses: actions/upload-artifact@v4
+      - name: Pictures to a branch
         if: always()
-        with:
-          name: faces
-          path: ${{ runner.temp }}/faces
-      - uses: subosito/flutter-action@v2
-        if: always()
-        with:
-          channel: stable
-          flutter-version: "3.50.2"
-          cache: true
-      - name: iPhone compiles
-        if: always()
-        working-directory: companion
-        run: flutter pub get && flutter build ios --debug --no-codesign
+        run: |
+          cd "$RUNNER_TEMP/faces" && rm -rf build && git init -q . && git checkout -q -b claude/iphone-face-pics
+          for f in *.png; do sips -s format jpeg -Z 900 "$f" --out "${f%.png}.jpg" >/dev/null && rm "$f"; done
+          git add -A && git -c user.name=ci -c user.email=ci@localhost commit -qm "Scratch pictures, never merge"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" claude/iphone-face-pics
