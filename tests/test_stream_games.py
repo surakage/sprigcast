@@ -2407,7 +2407,7 @@ def test_letter_race_names_its_leaderboard(monkeypatch):
 
 
 def test_pond_cast_settings_follow_the_shared_pop_up(monkeypatch, tmp_path):
-    """User 2026-12-27 "looks better" (Petal's pondcast-settings drawing): nine short steps of cards. Where chat plays
+    """User 2026-12-27 "looks better" (Petal's pondcast-settings drawing): eight short steps of cards. Where chat plays
     is logo cards, the on/off extras are switch cards, the card's size is two pick cards, day and night share a row,
     each prize has a box, and no number box holds a word. Every setting has one place and none is lost."""
     from sprigcast import community
@@ -2417,7 +2417,7 @@ def test_pond_cast_settings_follow_the_shared_pop_up(monkeypatch, tmp_path):
     cls = pc.PondCastSource
     keys = [*cls.defaults, *cls.reward_picks]
     steps = dict(plugin_steps.plan(cls, keys))
-    assert list(steps) == ["Quick Start", "Casting", "The Pond", "Fights", "Tournaments", "Leaves and Shop",
+    assert list(steps) == ["Quick Start", "Casting", "The Pond", "Fights", "Tournaments",
                            "Sound and Chat", "Leaderboard", "Pick a Look"]  # nothing is left for More
     assert steps["Quick Start"] == ["command", "on_screen", "twitch_reward_id", "kick_reward_id", "only_live",
                                     "play_twitch", "play_youtube", "play_kick", "play_tiktok"]
@@ -2425,9 +2425,10 @@ def test_pond_cast_settings_follow_the_shared_pop_up(monkeypatch, tmp_path):
     assert sorted(placed) == sorted(keys) and set(cls.step_tabs) == set(steps)
     assert not getattr(cls, "hints", None) and not getattr(cls, "zero_words", None)
     cards = {t: [cls.step_bars[k] for k in members if k in cls.step_bars] for t, members in steps.items()}
-    assert cards == {"Quick Start": ["Quick Start", "Chat Plays"], "Casting": ["Casts", "Subs and Bits", "Extras"],
+    assert cards == {"Quick Start": ["Quick Start", "Chat Plays"], "Casting": ["Casts", "Subs and Bits", "Extras",
+                                                                                    "Leaves and Shop"],
                      "The Pond": ["Spot", "Sky", "Fish"], "Fights": ["Fights", "Helpers"],
-                     "Tournaments": ["Tournaments", "Prizes"], "Leaves and Shop": [],
+                     "Tournaments": ["Tournaments", "Prizes"],
                      "Sound and Chat": ["Sound", "Chat Lines"], "Leaderboard": [],
                      "Pick a Look": ["On Screen", "Extras", "Title and Colors"]}
     for title, names in cards.items():  # a step with cards names its first one at its first key
@@ -2436,8 +2437,9 @@ def test_pond_cast_settings_follow_the_shared_pop_up(monkeypatch, tmp_path):
     assert cls.place_cards == tuple(steps["Quick Start"][5:])
     assert all(isinstance(cls.defaults[k], bool) for k in (*cls.switch_cards, *cls.place_cards))
     assert set(cls.pick_cards["card_size"]) == {k for k, _w in cls.choices["card_size"]}
-    assert cls.number_pairs == {"day_from": ("night_from", "to")} and cls.ranges["day_from"][3] == " h"
-    assert steps["Casting"][-2:] == ["bits_many", "bits_pond"] and steps["Pick a Look"][1:4] == ["cast_views", "idle_life", "hide_idle"]
+    assert cls.number_pairs == {"day_from": ("night_from", "to")} and cls.choices["day_from"] is pc.hours
+    assert [h for h, _w in pc.hours()] == list(range(24)) and "day_from" not in cls.ranges
+    assert steps["Casting"][-6:-4] == ["bits_many", "bits_pond"] and steps["Pick a Look"][1:4] == ["cast_views", "idle_life", "hide_idle"]
     # (user 2026-12-27) no words in a number box: a timer and a frenzy are switches with their minutes under them
     for switch, minutes in (("auto_tournaments", "auto_tournament_min"), ("frenzy", "frenzy_every_min")):
         assert cls.ranges[minutes][0] == 5 and cls.shows_when[minutes] == (switch, (True,))
@@ -3316,3 +3318,20 @@ def test_tier_board_keeps_its_height_while_a_list_is_ranked(monkeypatch):
     assert height() == tall
     board.close()
     board.deleteLater()
+
+
+def test_pond_casts_hours_read_as_the_computers_clock(monkeypatch):
+    """(Petal 12-31) "6 to 19 h" is 6 AM to 7 PM, or 6:00 to 19:00 where clocks run to 24."""
+    from PySide6.QtCore import QLocale
+
+    from sprigcast.store import pond_cast as pc
+
+    was = QLocale()
+    try:
+        QLocale.setDefault(QLocale("en_US"))
+        said = dict(pc.hours())
+        assert (said[0], said[6], said[12], said[19]) == ("12 AM", "6 AM", "12 PM", "7 PM")
+        QLocale.setDefault(QLocale("fr_FR"))
+        assert dict(pc.hours())[19] == "19:00"
+    finally:
+        QLocale.setDefault(was)

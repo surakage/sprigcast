@@ -552,6 +552,7 @@ def off_switch(dialog, key: str, row: QWidget) -> QWidget:
         head.setToolTip(row.toolTip())
     lay.addWidget(head)
     lay.addWidget(row)
+    row.setProperty("offAtZero", True)
     kept = [box.value() or start]
 
     def show(on: bool) -> None:
@@ -563,6 +564,8 @@ def off_switch(dialog, key: str, row: QWidget) -> QWidget:
             kept[0] = box.value() or kept[0]
         show(on)
         box.setValue(kept[0] if on else 0)
+        if getattr(dialog, "step_page", None) is not None:
+            dialog._show_rows()  # its unit's column is as wide as what shows now
         refit(holder)
 
     def changed(now) -> None:  # (set from elsewhere: a look, Start Over)

@@ -79,15 +79,15 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 105, "adds": "Source", "platforms": ("twitch",),
+PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 106, "adds": "Source", "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension",
           "needs": ("The SprigCast Twitch extension, for viewers to throw",
                     "Chat Bot points (Leaves), for throws paid with Leaves (optional)",
                     "Bits turned on for the extension, for throws paid with Bits (optional)",
                     "A webcam, for memes that follow your face (optional)"),
           "about": "Viewers throw acorns, berries and more at your stream from the Twitch extension. Each splats where they aim.",
-          "new": "Added twice? One that's muted or off air no longer keeps the other one silent. "
-                 "Before: New: its own sprig you place on the blooms you want, any size, on horizontal and vertical; a Preview for every kind of special"}
+          "new": "Each throw and special is a card, and goals turn on with a switch. "
+                 "Before: they were one table, and 0 meant off."}
 
 KIND = "acorn_toss"
 W, H = 1920, 1080
@@ -1722,17 +1722,17 @@ class AcornTossSource(Source):
               **{f"cost_sp_{sid}": (0, 10_000_000, 50, "") for sid in acorn_specials.IDS},
               **{f"vol_sp_{sid}": (0, 200, 5, "%") for sid in acorn_specials.IDS},
               "cooldown": (0, 3600, 1, "s"), "on_screen": (1, 60, 1, ""), "free_every": (0, 86400, 30, "s"),
-              "storm_goal": (0, 10_000_000, 100, ""), "storm_s": (10, 600, 5, "s"),
+              "storm_goal": (0, 10_000_000, 100, " leaves"), "storm_s": (10, 600, 5, "s"),
               "stay": (1, 30, 1, "s"), "mess_stay": (0, 3600, 10, "s"), "sound_level": (0, 200, 5, "%"),
               "bundle_10": (0, 90, 5, "%"), "bundle_25": (0, 90, 5, "%"), "stamp_goal": (2, 30, 1, ""),
-              "storm_bits_goal": (0, 1_000_000, 100, ""), "golden_goal": (0, 1_000_000, 100, ""),
+              "storm_bits_goal": (0, 1_000_000, 100, " Bits"), "golden_goal": (0, 1_000_000, 100, " Bits"),
               "all_cost": (0, 10_000_000, 10, "")}
     labels = {**{f"on_{i}": n for i, n, _c, _s in ITEMS}, **{f"cost_{i}": f"{n} for Leaves" for i, n, _c, _s in ITEMS},
               "folder": "My Pictures", "custom_cost": "Each of Yours for Leaves", "cooldown": "Free Throws Wait",
               **{f"vol_{i}": f"{n} Volume" for i, n, _c, _s in ITEMS},
-              "on_screen": "Most On Screen", "size_pick": "Splat Size", "stay": "Splats Stay", "mess_stay": "Messes Stay At Most (0: until wiped)", "sound": "Sounds",
-              "say_chat": "Say Each Throw in Chat", "show_names": "Show Who Threw It", "free_every": "Free Throw Every (0: off)",
-              "storm_goal": "Acorn Storm Goal (0: off)", "storm_s": "Storm Lasts", "say_storm": "Say the Storm in Chat",
+              "on_screen": "Most On Screen", "size_pick": "Splat Size", "stay": "Splats Stay", "mess_stay": "Stay At Most", "sound": "Sounds",
+              "say_chat": "Say Each Throw in Chat", "show_names": "Show Who Threw It", "free_every": "One Every",
+              "storm_goal": "Leaves to Fill It", "storm_s": "Storm Lasts", "say_storm": "Say the Storm in Chat",
               **{f"bits_{i}": f"{n} for Bits" for i, n, _c, _s in ITEMS}, "bits_custom": "Each of Yours for Bits",
               "say_bits": "Thank Bits Throws in Chat", "tiktok_gifts": "What Each Gift Throws", "pay_points": "Viewers Can Pay With Chat Bot Points",
               **{f"pay_{i}": f"{n} Is Paid With" for i, n, _c, _s in ITEMS}, "pay_custom": "Yours Are Paid With",
@@ -1745,8 +1745,8 @@ class AcornTossSource(Source):
               "bundle_10": "Discount for 10 of One", "bundle_25": "Discount for 25 of One", "stamps": "Stamp Card",
               "stamp_goal": "Stamps in a Row", "bits_stamp": "A Missed Stamp for Bits", "stamp_prize": "A Full Card Wins",
               "say_stamps": "Say Full Cards in Chat", "medals": "Medals", "say_medals": "Say New Medals in Chat",
-              "show_medals": "Show Platinum Medals on Stream", "storm_bits_goal": "Acorn Storm Bits Goal (0: off)",
-              "golden_goal": "Golden Acorn Bits Goal (0: off)", "say_golden": "Say the Golden Acorn in Chat",
+              "show_medals": "Show Platinum Medals on Stream", "storm_bits_goal": "Bits to Fill It",
+              "golden_goal": "Bits to Fill It", "say_golden": "Say the Golden Acorn in Chat",
               "mods": "Moderators Can Use !toss", "meme_size": "Meme Size (on the streamer's face)",
               "follow_face": "Face Memes Follow My Face (webcam)", "all_group": "Set Prices For",
               "all_pay": "Paid With", "all_cost": "Leaves Each", "all_bits": "Bits Each"}
@@ -1803,10 +1803,15 @@ class AcornTossSource(Source):
              ("Scares and Memes", (*_special_rows("scare", "meme"), "meme_size", "follow_face")),
              ("Pranks and Messes", (*_special_rows("sound", "trouble", "mess"), "mess_stay")),
              ("TikTok Gifts", ("tiktok_gifts",)),
-             ("Prices for All", (*_ALL, "pay_points", "say_bits")),
-             ("Goals and Extras", ("cooldown", "free_every", *_GOALS, *_EXTRAS, "say_chat", "mods")))
+             ("Prices for All", (*_ALL, "pay_points", "say_bits", "cooldown", "free_every")),
+             ("Goals", _GOALS),
+             ("Extras", (*_EXTRAS, "say_chat", "mods")))
+    # (Petal 12-31) a switch turns each on; still one saved number, 0 when it's off, as gardens had it
+    off_at_zero = {"free_every": ("Free Throws", 3600), "storm_goal": ("Storm From Leaves", 5000),
+                   "storm_bits_goal": ("Storm From Bits", 500), "golden_goal": ("Golden Acorn From Bits", 1000),
+                   "mess_stay": ("Messes Wipe on Their Own", 120)}
     step_bars = {"cooldown": "Free Throws", "storm_goal": "Acorn Storm", "golden_goal": "Golden Acorn",
-                 "bundles": "Bundles", "stamps": "Stamp Card", "medals": "Medals", "say_chat": "Extras"}
+                 "bundles": "Bundles", "stamps": "Stamp Card", "medals": "Medals", "say_chat": "Chat"}
     tables = {"tiktok_gifts": (("Gift", "choice", lambda: gift_choices()),
                                ("Throws||gift", "choice", lambda: throw_choices()))}
     quiet_names = ("tiktok_gifts",)  # (Petal: less text) the card's "TikTok Gifts" names the table
@@ -1825,11 +1830,12 @@ class AcornTossSource(Source):
                   **{f"cost_{p}": "Leaves Each" for p in (*(i for i, _n, _c, _s in ITEMS), *(f"sp_{sid}" for sid in acorn_specials.IDS))},
                   "custom_cost": "Leaves Each",
                   **{f"vol_{p}": "Volume" for p in (*(i for i, _n, _c, _s in ITEMS), *(f"sp_{sid}" for sid in acorn_specials.IDS))}}
-    grid_rest = {"Specials and Shows": "For Chimeling Says", "Scares and Memes": "For All Face Memes"}  # the bar over the rest
+    grid_rest = {"Specials and Shows": "For Chimeling Says", "Scares and Memes": "For All Face Memes",
+                 "Pranks and Messes": "For All Messes"}  # the bar over the rest
     step_tabs = {"Quick Start": "Start", "Viewer Throws": "Throw", "Specials and Shows": "Specials",
                  "Scares and Memes": "Memes", "Pranks and Messes": "Pranks", "TikTok Gifts": "Gifts", "Prices for All": "Prices",
-                 "Goals and Extras": "Extras"}
-    hints = {"folder": "A folder of your own pictures: PNG, WebP, JPG or GIF, up to 12.", "free_every": "Each viewer gets one free throw this often.",
+                 "Goals": "Goals", "Extras": "Extras"}
+    hints = {"folder": "A folder of your own pictures: PNG, WebP, JPG or GIF, up to 12.", 
              "mods": "!toss free, price and Bits, for one thing or all; !toss pause and resume.",
              "show_names": "The viewer's name beside where it landed, for a few seconds."}
     sleeps = True

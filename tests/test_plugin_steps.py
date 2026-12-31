@@ -574,3 +574,26 @@ def test_come_back_waits_for_a_bloom_and_two_words_get_one_line(pop_up_for):
     dialog = pop_up_for("punishments", {})
     assert dialog.shows_when["switch_back"] == ("exercise_bloom", None)
     assert isinstance(pop_up_for("break_guard", {}).fields["text"], QLineEdit)
+
+
+def test_acorn_toss_goals_turn_on_with_a_switch_and_keep_their_number():
+    """(Petal 12-31) "(0: Off)" is a switch; a garden saved with 0 opens with it off, one with a number with it on."""
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    cls = _plugin("acorn_toss").AcornTossSource
+    d = SettingsDialog("Acorn Toss", dict(cls.defaults), {**cls.defaults, "storm_goal": 750, "mess_stay": 0}, None, cls=cls)
+    on = {k: d.rows[k].switch.isChecked() for k in cls.off_at_zero}
+    assert on == {"free_every": False, "storm_goal": True, "storm_bits_goal": False, "golden_goal": False, "mess_stay": False}
+    d.rows["storm_goal"].switch.setChecked(False)
+    assert d.values()["storm_goal"] == 0
+    d.rows["storm_goal"].switch.setChecked(True)
+    d.rows["golden_goal"].switch.setChecked(True)
+    said = d.values()
+    assert said["storm_goal"] == 750 and said["golden_goal"] == 1000 and said["mess_stay"] == 0
+    # each thing is a card; the picked one's rows are in a panel of their own, under its name
+    grid = d.thing_grids[1]
+    editors = grid.grid_editors
+    lead = list(grid.grid_cells)[2]
+    grid.grid_cells[lead].click()
+    assert not editors[lead].isHidden() and not grid.isAncestorOf(editors[lead])
+    d.close()

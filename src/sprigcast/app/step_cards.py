@@ -66,6 +66,7 @@ from sprigcast.app import card as card_look
 from sprigcast.app import icon_pack, icons, settings_parts, theme
 from sprigcast.core.lang import tr, tt
 
+PAIR_PICK_W = 104  # each of two picks on one row
 SWITCH_H, PLACE_H, WIDE_H, TILE_H = 84, 48, 60, 38
 GAP = 10
 
@@ -687,6 +688,10 @@ class Step:
         line.setSpacing(8)
         look = f"color: {theme.LABEL}; font-weight: 700; background: transparent;"
         for k in (key, second):
+            if isinstance(dialog.fields[k], QComboBox):  # (Petal 12-31, Pond Cast's hours) two short picks: "6 AM to 7 PM"
+                dialog.fields[k].setMinimumContentsLength(4)
+                dialog.fields[k].setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+                dialog.fields[k].setFixedWidth(PAIR_PICK_W)
             line.addWidget(dialog.fields[k])
             dialog.fields[k].setAccessibleName(dialog._name(k))
             if k == key:
