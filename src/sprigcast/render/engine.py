@@ -88,6 +88,11 @@ SLOW_STEP_S = 0.008  # a step of a frame this long: note where the window's thre
 WINDOW_LOOK_S = 1.0  # ...at most this often (reading the stacks holds Python's lock)
 LATE_LOG_EVERY_S = 10.0  # late-frame log lines at most this often (the rest are counted in the next one)
 SOURCE_BUDGET_MS = 5.0  # a source averaging more than this per frame is drawn less often (see _charge)
+# ...and only while frames are short of time: this thread's share of a frame above which one is slowed, and what it
+# must come to, with that source drawn every frame again, before it goes back. Chat Walkers at 5.4 ms was slowed in
+# every fight on the 24/7 Mac (30 fps, 5 of a frame's 33 ms used): critters jerked for nothing (2026-12-31).
+ROOM_SHORT, ROOM_BACK = 0.5, 0.4
+ROOM_SAY_S = 1800.0  # "drawn every frame all the same" is said at most this often for one source
 BUDGET_LOG_S = 300.0  # after a source's slow-down and recovery lines, its next ones wait this long (_charge)
 
 CHARGE_CAP_MS = 4 * SOURCE_BUDGET_MS  # the most one frame adds to a source's average (_charge)
@@ -276,6 +281,8 @@ class Engine:
         self._worked_at = float("-inf")  # the last working tick
         self._next_preview = float("inf")  # when the next preview copy is due
         self._interval = 1.0 / 60  # seconds a tick (set by the loop)
+        self._tick_ms: float | None = None  # what a tick takes lately (the loop's; None: not known, see _charge)
+        self._engine_ms = 0.0  # ...and one of the native engine's own frames
         self.rested_ticks = 0  # ticks that had nothing to do and did nothing
         self._handed = False  # this tick took an output's frames from the native engine through Python
         self._rest_said = False
@@ -284,6 +291,8 @@ class Engine:
         self._source_ms: dict[str, float] = {}  # source id -> average ms per frame it was asked for
         self._source_every: dict[str, int] = {}  # source id -> asked every Nth tick (over its budget)
         self._budget_logged: set[str] = set()
+        self._slowed_at: dict[str, float] = {}  # when a source was last drawn less often (_pace_for_room)
+        self._room_said: dict[str, float] = {}
         self._wipe_maps: dict[str, np.ndarray] = {}  # wipe image path -> its small grey picture
         self._state_fades: dict[str, tuple] = {}
         # Leaves showing or hiding with their own Show/Hide Transition: (main sprig id, source id) ->
@@ -907,6 +916,7 @@ class Engine:
                         self.events.put(EngineError(f"A frame failed to render: {problem}"))
                 held_at = pacing.busy_end("render")
                 render_times.append(time.perf_counter() - started)
+                self._note_tick(render_times[-1])
                 ticks += 1
 
                 next_tick += interval
@@ -963,6 +973,7 @@ class Engine:
                         engine_fps, engine_ms = rate[0], rate[1]
                         dropped += rate[2]
                     pace_before = pace
+                    self._engine_ms = engine_ms or 0.0
                     if engine_fps is not None:  # the frames the stream gets: the engine's, not this thread's ticks
                         shown_fps, avg_ms = engine_fps, engine_ms
                     self.late_ticks = dropped  # for a recording's own count (RecordingSession.missed)
@@ -2608,10 +2619,52 @@ class Engine:
         every = self._source_every.get(source_id, 1)
         return every <= 1 or (self._ticks + hash(source_id)) % every == 0
 
+    def _note_tick(self, spent: float) -> None:
+        """What a tick takes lately, for _charge. One counts at most a whole frame: a single stall isn't a trend."""
+        ms = 1000 * min(spent, self._interval)
+        self._tick_ms = ms if self._tick_ms is None else self._tick_ms * 0.9 + ms * 0.1
+
+    def _frame_ms(self) -> float | None:
+        """What a frame takes lately (this thread's or the engine's, whichever is longer), or None if not known."""
+        if self._tick_ms is None or os.environ.get("SPRIGCAST_SLOW_WITH_ROOM"):  # =1: as before this
+            return None
+        return max(self._tick_ms, self._engine_ms)
+
+    def _room_words(self) -> str:
+        took = self._frame_ms()
+        return "" if took is None else f" (frames take {took:.1f} of {1000 * self._interval:.1f} ms)"
+
+    def _pace_for_room(self, source_id: str, avg: float, before: int, every: int) -> int:
+        """The pace a source gets once the frame's own time is counted: every frame while there's room for it, and
+        once slowed one steady pace for at least BUDGET_BACK_S (see ROOM_SHORT)."""
+        took, whole = self._frame_ms(), 1000 * self._interval
+        if took is None:
+            return every
+        at = time.monotonic()
+        if before == 1:
+            if every == 1 or took > ROOM_SHORT * whole:
+                if every > 1:
+                    self._slowed_at[source_id] = at
+                return every
+            if at - self._room_said.get(source_id, float("-inf")) >= ROOM_SAY_S:
+                self._room_said[source_id] = at
+                log.info("source %s takes %.1f ms a frame: drawn every frame all the same, frames have room (%.1f of "
+                         "%.1f ms used)", source_id, avg, took, whole)
+            return 1
+        if every > before:
+            return every if took > ROOM_SHORT * whole else before
+        if at - self._slowed_at.get(source_id, float("-inf")) < BUDGET_BACK_S:
+            return before
+        if took + avg * (1 - 1 / before) < ROOM_BACK * whole:
+            return 1
+        # Still short of time: every frame again only once it costs next to nothing, not in a fight's quiet second.
+        return every if every > 1 or avg < SOURCE_BUDGET_MS / 2 else before
+
     def _charge(self, source_id: str, source, spent: float) -> None:
         """Keep each source's average time per frame. One averaging over SOURCE_BUDGET_MS (a plugin that
         paints every frame: Death count took 15-24 ms while animating) is drawn every 2nd-4th tick, so the
-        canvas, the encoders and the sound stay on time; its animation just moves in bigger steps."""
+        canvas, the encoders and the sound stay on time; its animation just moves in bigger steps. Only while
+        frames are short of time (_pace_for_room)."""
         # One frame counts at most CHARGE_CAP_MS: a single long one is a stall it waited out (Python's lock held
         # elsewhere, "everything waited"), not what the source costs. Charged in full, one 237 ms media frame on
         # the PC (2026-11-18) had it drawn every 4th frame for 0.8 s afterwards. A source steadily slow still
@@ -2628,6 +2681,7 @@ class Engine:
         if every < before and avg > (every * SOURCE_BUDGET_MS) * BUDGET_MARGIN:
             every = before  # only back to drawing more often once well under: Instant replay at 5.1-5.2 ms
             # switched 6 times in 6 s in the 2026-11-17 heavy run
+        every = self._pace_for_room(source_id, avg, before, every)
         if every != before:
             # Back too soon: Chat Walkers at 3.7 to 5.3 ms went back and forth 170 times in 15 minutes on Mikedog151's
             # E2-7110 (SC-UAMXJJ, 2026-12-29), uneven walking. One that needs slowing again right after it went back
@@ -2659,7 +2713,7 @@ class Engine:
             if every > 1 and source_id not in self._budget_logged:
                 self._budget_logged.add(source_id)
                 line = ("source %s (%s) takes %.1f ms a frame: drawing it every %d frames to keep the canvas on "
-                        "time%s", source_id, source.kind, avg, every)
+                        "time" + self._room_words() + "%s", source_id, source.kind, avg, every)
             elif every == 1 and source_id in self._budget_logged:
                 self._budget_logged.discard(source_id)
                 line = ("source %s (%s) back to every frame (%.1f ms a frame)%s", source_id, source.kind, avg)

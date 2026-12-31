@@ -1,0 +1,52 @@
+// Go Live's Face tab on the iPhone (Camera): beauty and face paint on the camera's picture, drawn by the same code as
+// Android's (android/app/src/main/cpp/facefx.h: the PC's own face finder and face drawing). This file only brings the
+// camera's picture in and the finished one out, on the graphics chip. Plain C, so Swift can call it.
+//
+// iOS closes an app that draws with OpenGL while it's off the screen, so sc_faces_rest must come before that: it lets
+// go of everything on the graphics chip, and nothing is drawn until sc_faces_rest(f, 0).
+#pragma once
+
+#include <CoreVideo/CoreVideo.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct sc_faces sc_faces;
+
+/// Can this phone draw it (OpenGL ES 3)? 1 yes.
+int sc_faces_can(void);
+/// Where the lines for the phone's log go. Set once, before the first sc_faces_new.
+void sc_faces_log_to(void (*line)(const char *words));
+
+sc_faces *sc_faces_new(void);
+void sc_faces_free(sc_faces *f);
+
+/// The touch-up, 0 to 1 each. Any thread, as the ones below.
+void sc_faces_touch(sc_faces *f, float smooth, float eyes, float under, float glow);
+/// How strong the makeup and the filter's paint are (0 to 1), and how much the paint takes the face's own light (0 to 2).
+void sc_faces_strength(sc_faces *f, float makeup, float paint, float light);
+/// A picture on the face: slot 0 the makeup, 1 the filter. `deep`: its copy for deep skin. Premultiplied RGBA with its
+/// top row first, or NULL for none.
+void sc_faces_picture(sc_faces *f, int slot, int deep, const uint8_t *rgba, int width, int height);
+
+/// A fruit to become, in place of all the above (facefx::Fruit). `about`: box w, h, fit, tall, face x, y, body, skin r,
+/// g, b (0 to 1), degrees it turns at most. Then each of its pictures: the turn and nod it was drawn at, and its own
+/// edges at the face's height (-1: not known). `use` 1 puts it on, 0 takes any fruit off.
+void sc_faces_fruit(sc_faces *f, const float about[11]);
+void sc_faces_fruit_picture(sc_faces *f, const uint8_t *rgba, int width, int height, int yaw, int nod, float left,
+                            float right);
+void sc_faces_fruit_use(sc_faces *f, int use);
+
+/// Told, from inside sc_faces_frame, when a face is found (1), or has been lost for 0.4 s (0).
+void sc_faces_on_seen(sc_faces *f, void (*seen)(void *with, int found), void *with);
+
+void sc_faces_rest(sc_faces *f, int on);
+
+/// The camera's picture (upright, 32BGRA) with the face drawn on it, or NULL when there's nothing to draw: show the
+/// camera's own. One thread at a time.
+CVPixelBufferRef sc_faces_frame(sc_faces *f, CVPixelBufferRef camera) CF_RETURNS_RETAINED;
+
+#ifdef __cplusplus
+}
+#endif

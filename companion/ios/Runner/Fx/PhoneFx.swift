@@ -1,7 +1,9 @@
-// Go Live, Camera: the voice changer and the sound board (channel "sprigcast/phoneLive": effects, fx, soundPlay,
+// Go Live, Camera: the voice changer, the sound board and the Face tab (channel "sprigcast/phoneLive": effects, fx, soundPlay,
 // soundStop; Dart: companion/lib/golive). Only the app has these: the ScreenShare extension doesn't build this file.
 // Everything here but [PhoneSounds.open] runs on the stream's own work queue (PhoneLiveStream.onWork).
 import AVFoundation
+import Flutter
+import UIKit
 
 /// The mic through a voice recipe, the PC's own: {pitch, formant, mix, level, blocks: [{block, ...}]} (voices.py).
 final class PhoneVoice {
@@ -161,4 +163,114 @@ final class PhoneSounds {
     playing.removeAll { p in over.contains { $0 === p } }
     for p in over where !playing.contains(where: { $0.id == p.id }) { onChange?(p.id, false, p.ms) }
   }
+}
+
+/// The Face tab: beauty and face paint on the camera's picture (PhoneFaces.h). Dart sends asset names; the pictures are
+/// read here, off the main thread.
+final class PhoneFace {
+  private let faces: OpaquePointer = {
+    sc_faces_log_to { words in if let words { PhoneLog.write("go live: " + String(cString: words)) } }
+    return sc_faces_new()
+  }()
+  private let reading = DispatchQueue(label: "sprigcast.golive.face", qos: .userInitiated)
+  private var shown: [String] = ["", "", "", ""]  // on [reading]: makeup, its deep copy, paint, its deep copy
+  private var fruitShown = ""  // on [reading]
+
+  /// A face was found, or has been lost for a moment. Called on the camera's queue.
+  var onSeen: ((Bool) -> Void)?
+
+  init() {
+    sc_faces_on_seen(
+      faces,
+      { with, found in
+        guard let with else { return }
+        Unmanaged<PhoneFace>.fromOpaque(with).takeUnretainedValue().onSeen?(found == 1)
+      }, Unmanaged.passUnretained(self).toOpaque())
+  }
+
+  static let can = sc_faces_can() == 1
+
+  deinit { sc_faces_free(faces) }
+
+  /// `beauty` {smooth, eyes, under, glow, makeup?, makeupDeep?, makeupOpacity}, `face` {paint, deep?, opacity, light}
+  /// or {fruit: {id, box, fit, tall, face, body, skin "#rrggbb", turnMost, pictures: [{file, yaw, nod, row?}]}}; nil: off.
+  func set(beauty: [String: Any]?, face: [String: Any]?) {
+    func number(_ of: [String: Any]?, _ key: String, _ usual: Double, most: Double = 1) -> Float {
+      Float(max(0, min(most, (of?[key] as? NSNumber)?.doubleValue ?? usual)))
+    }
+    sc_faces_touch(
+      faces, number(beauty, "smooth", 0), number(beauty, "eyes", 0), number(beauty, "under", 0),
+      number(beauty, "glow", 0))
+    sc_faces_strength(
+      faces, number(beauty, "makeupOpacity", 1), number(face, "opacity", 1), number(face, "light", 0.4, most: 2))
+    let names = [beauty?["makeup"], beauty?["makeupDeep"], face?["paint"], face?["deep"]].map { $0 as? String ?? "" }
+    reading.async { [self] in
+      for (i, name) in names.enumerated() where name != shown[i] {
+        shown[i] = name
+        put(name, slot: Int32(i / 2), deep: Int32(i % 2))
+      }
+      let fruit = face?["fruit"] as? [String: Any], id = fruit?["id"] as? String ?? ""
+      if id != fruitShown {
+        fruitShown = id
+        put(fruit: fruit, id: id)
+      }
+    }
+  }
+
+  private func put(_ asset: String, slot: Int32, deep: Int32) {
+    guard !asset.isEmpty, let into = Self.read(asset) else { return sc_faces_picture(faces, slot, deep, nil, 0, 0) }
+    sc_faces_picture(
+      faces, slot, deep, into.data?.assumingMemoryBound(to: UInt8.self), Int32(into.width), Int32(into.height))
+  }
+
+  private func put(fruit: [String: Any]?, id: String) {
+    guard let fruit else { return sc_faces_fruit_use(faces, 0) }
+    func number(_ v: Any?, _ usual: Float = 0) -> Float { (v as? NSNumber)?.floatValue ?? usual }
+    func pair(_ key: String) -> [Float] {
+      let list = (fruit[key] as? [Any] ?? []).map { number($0) }
+      return list.count == 2 ? list : [0, 0]
+    }
+    let skin = UInt32((fruit["skin"] as? String ?? "").replacingOccurrences(of: "#", with: ""), radix: 16) ?? 0xFFFFFF
+    var about: [Float] = pair("box")
+    about += [number(fruit["fit"]), number(fruit["tall"])]
+    about += pair("face")
+    about.append(number(fruit["body"]))
+    for shift: UInt32 in [16, 8, 0] { about.append(Float((skin >> shift) & 255) / 255) }
+    about.append(number(fruit["turnMost"], 90))
+    sc_faces_fruit(faces, about)
+    var count = 0
+    for picture in fruit["pictures"] as? [[String: Any]] ?? [] {
+      guard let file = picture["file"] as? String, let into = Self.read(file) else { continue }
+      let row = (picture["row"] as? [Any])?.map { number($0) } ?? []
+      sc_faces_fruit_picture(
+        faces, into.data?.assumingMemoryBound(to: UInt8.self), Int32(into.width), Int32(into.height),
+        Int32(number(picture["yaw"])), Int32(number(picture["nod"])), row.count == 2 ? row[0] : -1,
+        row.count == 2 ? row[1] : -1)
+      count += 1
+    }
+    sc_faces_fruit_use(faces, 1)
+    PhoneLog.write("go live: face fruit \(id) (\(count) pictures)")
+  }
+
+  /// A picture's pixels: premultiplied RGBA, the top row first, no gaps between rows.
+  private static func read(_ asset: String) -> CGContext? {
+    let path = Bundle.main.path(forResource: FlutterDartProject.lookupKey(forAsset: asset), ofType: nil)
+    guard let picture = path.flatMap(UIImage.init(contentsOfFile:))?.cgImage,
+      let space = CGColorSpace(name: CGColorSpace.sRGB),
+      let into = CGContext(
+        data: nil, width: picture.width, height: picture.height, bitsPerComponent: 8, bytesPerRow: picture.width * 4,
+        space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    else {
+      PhoneLog.write("go live: face picture not read (\(asset))")
+      return nil
+    }
+    into.draw(picture, in: CGRect(x: 0, y: 0, width: picture.width, height: picture.height))
+    return into
+  }
+
+  /// The app is about to leave the screen, or the stream ended: nothing may be drawn after this returns.
+  func rest(_ on: Bool) { sc_faces_rest(faces, on ? 1 : 0) }
+
+  /// The camera's picture with the look on it, or as it came.
+  func run(_ picture: CVPixelBuffer) -> CVPixelBuffer { sc_faces_frame(faces, picture) ?? picture }
 }
