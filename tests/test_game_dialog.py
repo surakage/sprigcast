@@ -95,7 +95,7 @@ def test_display_capture_dialog(app):
     d = DisplayCaptureDialog({"monitor": 2, "cursor": True}, monitors)
     assert d.values() == {"monitor": 2, "cursor": True, "sprigcast": False} and d.monitor().width == 2560
     d.cursor.setChecked(False)
-    d.screen.setCurrentIndex(0)
+    d.screens.setCurrentIndex(0)
     assert d.values() == {"monitor": 1, "cursor": False, "sprigcast": False}
     gone = DisplayCaptureDialog({"monitor": 3}, monitors)  # unplugged: kept, pointer on by default
     assert gone.values() == {"monitor": 3, "cursor": True, "sprigcast": False} and gone.monitor() is None
@@ -254,3 +254,17 @@ def test_game_dialog_lists_games_until_show_all(app):
     assert d.mode() == "hotkey" and d.values()[0]["mode"] == "hotkey"  # the pick stayed
     kept = GameCaptureDialog({"mode": "window", "title": "RetroArch", "process": "retroarch.exe"}, windows, True)
     assert kept.capture.currentData() == ("window", "RetroArch", "retroarch.exe")
+
+
+def test_the_screen_pop_up_keeps_qt_screen():
+    """(b16 size check, Windows) its monitor list was named .screen, which hid QWidget.screen(): code that asks a
+    pop-up which screen it is on failed with "QComboBox object is not callable"."""
+    from PySide6.QtGui import QScreen
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    from sprigcast.app.capture_dialog import DisplayCaptureDialog
+    from sprigcast.sources.win32_enum import MonitorInfo
+
+    d = DisplayCaptureDialog({"monitor": 1}, [MonitorInfo(1, "a", 1920, 1080, True)])
+    assert isinstance(d.screen(), QScreen)

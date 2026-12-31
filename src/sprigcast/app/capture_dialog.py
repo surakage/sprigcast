@@ -71,23 +71,24 @@ class DisplayCaptureDialog(CardDialog):
         from sprigcast.app.pick_rows import ComboRows
 
         self.monitors = list(monitors)
-        self.screen = _combo(QComboBox())
+        # (not .screen: that hid QWidget.screen(), and pop-up code calling it failed on Windows)
+        self.screens = _combo(QComboBox())
         current = int(settings.get("monitor", 1))
         screen_icon = icon("monitor", theme.TEXT, 16)
         sizes: dict[int, str] = {}
         for m in self.monitors:
-            self.screen.addItem(screen_icon, tr(m.label), m.index)
+            self.screens.addItem(screen_icon, tr(m.label), m.index)
             sizes[m.index] = f"{m.width}×{m.height}"
         if current not in [m.index for m in self.monitors]:
-            self.screen.addItem(screen_icon, tr("Monitor {current}", current=current), current)  # unplugged now: kept
+            self.screens.addItem(screen_icon, tr("Monitor {current}", current=current), current)  # unplugged now: kept
             sizes[current] = tr("Not plugged in")
-        self.screen.setCurrentIndex(max(0, self.screen.findData(current)))
-        self.screen.setAccessibleName(tr("Screen"))
+        self.screens.setCurrentIndex(max(0, self.screens.findData(current)))
+        self.screens.setAccessibleName(tr("Screen"))
         # (mockup 46) each screen as a tile, two side by side: its number, and its size under it
-        self.screen_tiles = ComboRows(self.screen, lambda i: (tr("Monitor {current}", current=self.screen.itemData(i)),
-                                                              sizes.get(self.screen.itemData(i), "")), columns=2)
+        self.screen_tiles = ComboRows(self.screens, lambda i: (tr("Monitor {current}", current=self.screens.itemData(i)),
+                                                              sizes.get(self.screens.itemData(i), "")), columns=2)
         tiles = shell.note(self.screen_tiles)  # the screens first, edge to edge in the rows
-        tiles.layout().addWidget(self.screen)  # (hidden: the tiles stand for it)
+        tiles.layout().addWidget(self.screens)  # (hidden: the tiles stand for it)
         tiles.layout().setContentsMargins(14, 10, 14, 10)
         self.cursor = Switch()
         self.cursor.setChecked(bool(settings.get("cursor", True)))
@@ -111,7 +112,7 @@ class DisplayCaptureDialog(CardDialog):
         shell.preview(add_preview(self, grab, lambda: {**settings, **self.values()}))
 
     def values(self) -> dict[str, Any]:
-        return {"monitor": int(self.screen.currentData() or 1), "cursor": self.cursor.isChecked(),
+        return {"monitor": int(self.screens.currentData() or 1), "cursor": self.cursor.isChecked(),
                 "sprigcast": self.show_own.isChecked()}
 
     def monitor(self):
