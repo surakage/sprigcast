@@ -60,12 +60,13 @@ from sprigcast.plugin_hooks import register_hotkeys
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "text_to_speech", "name": "Text to Speech", "version": 75, "adds": "Source",
+PLUGIN = {"id": "text_to_speech", "name": "Text to Speech", "version": 76, "adds": "Source",
           "works_with": "Chat, channel point rewards and alerts; free voices or your own ElevenLabs, Polly, Azure, "
                         "Google, Watson, Gemini, Acapela, CereProc or TTS Monster key",
           "needs": ("Your Own Key voices: a key from your own account", "Piper voices: Piper and a voice file (both free)",),
           "about": "Reads chat, channel point rewards and alert messages out loud, in a free voice or your own.",
-          "new": "A Kick reward can be read out loud too: pick it beside the Twitch one. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Simpler settings: one Quick Start with what you set first, the rest under More."}
+          "new": "The Voice step shows only when your voice service needs something. "
+                 "Before: it was empty for the built-in voices."}
 
 KIND = "text_to_speech"
 CHAT_READERS.add(KIND)  # a bloom with Text to Speech keeps chat read
@@ -832,6 +833,7 @@ class TextToSpeechSource(Source):
     # (user 2026-12-27 "Looks good" on Petal's plugins12) Quick Start holds what you set first; the rest is under More
     joined = {"chat_on": ("Read", (("chat_on", "Chat"), ("reward_on", "A Reward")))}  # both can be on
     number_only = ("speed",)
+    steps_when_filled = ("Voice",)
     steps = (("Quick Start", ("chat_on", "engine", "voice", "speed")),
              ("Who and What", ("chat_who", "chat_mode", "chat_command", "say_name", "make_reward", "reward_id",
                                "kick_reward_id", "reward", "alerts_on", "min_bits")),

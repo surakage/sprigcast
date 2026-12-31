@@ -169,7 +169,8 @@ def test_its_settings_follow_the_shared_pop_up():
     cls = _plugin("doodle_patch").DoodlePatchSource
     steps = dict(plugin_steps.plan(cls, list(cls.defaults)))
     assert list(steps) == ["Quick Start", "On Stream"]
-    assert cls.step_bars == {"corner": "Drawings", "sound": "Sounds"} and steps["On Stream"][0] == "corner"
+    assert cls.step_bars == {"corner_on": "Small Corner", "card_on": "Big Card", "spotlight_on": "Spotlight",
+                             "corner": "Drawings", "sound": "Sounds"} and steps["On Stream"][0] == "corner"
     assert steps["Quick Start"] == ["corner_on", "corner_cost", "card_on", "card_bits", "spotlight_on", "spotlight_bits"]
     assert sorted(k for keys in steps.values() for k in keys) == sorted(cls.defaults)
     assert not getattr(cls, "hints", None) and not any("(" in words for words in cls.labels.values())

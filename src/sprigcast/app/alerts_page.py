@@ -240,6 +240,29 @@ def told(box: QWidget, fn) -> None:
         box.textChanged.connect(lambda _t: fn())
 
 
+_SHEET: tuple[str, str] | None = None  # (the theme it's for, the sheet)
+
+
+def cards_sheet() -> str:
+    """The alert cards' look, set once on each page of cards (worked out once per theme)."""
+    global _SHEET
+    if _SHEET is None or _SHEET[0] != theme.RAISED:
+        _SHEET = (theme.RAISED, f"#alertCard {{ background: {theme.RAISED}; border: 1px solid {theme.EDGE_STRONG};"
+                  f" border-radius: 12px; }} #alertCard:hover, #alertCard:focus {{ border-color: {theme.ACCENT}; }}"
+                  f"#alertPic {{ background: {theme.PANE_FILL}; border: 1px solid {theme.PANE_LINE};"
+                  " border-radius: 8px; }"
+                  f"#alertName {{ color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: 14px;"
+                  " background: transparent; border: none; }"
+                  f"#alertNote {{ color: {theme.LABEL}; font-weight: 700; font-size: 12px; background: transparent;"
+                  " border: none; }"
+                  f'#alertNote[warn="true"] {{ color: {theme.WARN}; }}')
+    return _SHEET[1]
+
+
+def play_sheet() -> str:
+    return theme.button_style(13, "0px") + theme.APPLY_COLORS
+
+
 class AlertCard(QFrame):
     """One alert: its icon, a round Test, its switch, its name and a short word at the right."""
 
@@ -256,9 +279,8 @@ class AlertCard(QFrame):
         self.setMinimumWidth(96)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-        self.setStyleSheet(f"#alertCard {{ background: {theme.RAISED}; border: 1px solid {theme.EDGE_STRONG};"
-                           f" border-radius: 12px; }} #alertCard:hover, #alertCard:focus {{ border-color:"
-                           f" {theme.ACCENT}; }}")
+        # (Dew, build 16: Alerts' settings held 292 ms coming up) its look is one sheet on the page of cards
+        # (CARDS_SHEET), not five of its own: 22 cards were 110 sheets read on every opening
         box = QVBoxLayout(self)
         box.setContentsMargins(12, 11, 11, 10)
         box.setSpacing(0)
@@ -269,14 +291,12 @@ class AlertCard(QFrame):
         picture.setPixmap(icons.pixmap(icon, theme.TEXT_BRIGHT, 16, 2.0))
         picture.setAlignment(Qt.AlignmentFlag.AlignCenter)
         picture.setFixedSize(30, 30)
-        picture.setStyleSheet(f"background: {theme.PANE_FILL}; border: 1px solid {theme.PANE_LINE};"
-                              " border-radius: 8px;")
+        picture.setObjectName("alertPic")
         self.play = QPushButton()
         self.play.setFixedSize(26, 28)
         self.play.setIcon(icons.icon("pack:play", PLAY_INK, 11))
         self.play.setIconSize(QSize(11, 11))
-        self.play.setStyleSheet(theme.button_style(13, "0px")
-                                + theme.APPLY_COLORS)
+        self.play.setStyleSheet(play_sheet())  # (its own: the 3D finish is laid on by the button's own sheet, lift)
         self.play.setAutoDefault(False)
         self.play.setCursor(Qt.CursorShape.PointingHandCursor)
         self.play.setToolTip(tt("Test"))
@@ -294,11 +314,9 @@ class AlertCard(QFrame):
         foot = QVBoxLayout() if under else QHBoxLayout()
         foot.setSpacing(1 if under else 8)
         self.name = Short(name)
-        self.name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: 14px;"
-                                " background: transparent; border: none;")
+        self.name.setObjectName("alertName")
         self.note = QLabel()
-        self.note.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; font-size: 12px; background: transparent;"
-                                " border: none;")
+        self.note.setObjectName("alertNote")
         for label in (self.name, self.note):
             label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         foot.addWidget(self.name, 1)
@@ -314,8 +332,10 @@ class AlertCard(QFrame):
         self.note.setText(note)
         if warn != self.warned:
             self.warned = warn
-            self.note.setStyleSheet(self.note.styleSheet().replace(theme.LABEL, theme.WARN) if warn else
-                                    self.note.styleSheet().replace(theme.WARN, theme.LABEL))
+            self.note.setProperty("warn", warn)
+            if self.note.testAttribute(Qt.WidgetAttribute.WA_WState_Polished):
+                self.note.style().unpolish(self.note)
+                self.note.style().polish(self.note)
         self.note.setVisible(bool(note))
         self.setAccessibleName(f"{self.words}, {note}" if note else self.words)
 
@@ -558,7 +578,7 @@ class Step:
 
         self.cards_page, self.tiles_page = QWidget(), QWidget()
         for part in (self.cards_page, self.tiles_page):
-            part.setStyleSheet("background: transparent;")
+            part.setStyleSheet("* { background: transparent; }" + cards_sheet())  # (a bare rule can't be followed by more)
             grid = QGridLayout(part)
             grid.setContentsMargins(0, 8, 0, 8)
             grid.setSpacing(10)

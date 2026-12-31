@@ -135,3 +135,21 @@ def test_a_rows_words_open_it_too(window, monkeypatch):
     QTest.mouseClick(window.windowHandle(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, at)
     _settle()
     assert opened == ["filters"]
+
+
+def test_a_slow_switch_between_screens_is_logged_part_by_part(window, qapp, monkeypatch, caplog):
+    """(Dew, build 16: the switch to Main held 342 and 922 ms, with no line saying where) a slow switch names its
+    parts and how long the window took to lay out and draw after."""
+    import logging
+
+    from sprigcast.app import main_window
+
+    monkeypatch.setattr(main_window, "MODE_SLOW_MS", 0)
+    with caplog.at_level(logging.INFO, logger="sprigcast.app.main_window"):
+        window._set_mode("live")
+        for _ in range(5):
+            qapp.processEvents()
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("mode: the switch to")]
+    assert len(lines) == 1, lines
+    assert lines[0].startswith("mode: the switch to Live held")
+    assert "panels" in lines[0] and "canvas view" in lines[0] and "laying out and drawing" in lines[0]

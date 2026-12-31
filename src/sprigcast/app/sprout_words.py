@@ -20,7 +20,7 @@ STEP_ICONS = {"glide": "move", "brightness": "bulb", "blur": "drops", "pixelate"
               "spin": "redo", "flip": "mirror", "shake": "shot", "tint": "palette", "picture": "picture", "video": "film",
               "text": "type", "leaf": "eye", "sound": "sound", "mute": "mute", "read": "ear", "volume": "mixer",
               "bloom": "bloom", "clip": "clip", "say": "chat", "chat_mode": "lock", "live": "live", "record": "record",
-              "shoutout": "star", "wait": "clock", "lights": "bulb", "punishment": "skull", "alert": "bulb", "api": "wrench",
+              "shoutout": "star", "wait": "clock", "lights": "bulb", "punishment": "skull", "alert": "bell", "api": "wrench",
               "if": "split", "switch": "list", "while": "loop", "value": "equal", "get": "search", "until": "hourglass",
               "each": "people", "try": "shield", "leave": "out", "next": "skip", "signal": "signal",
               "wait_signal": "ear", "line": "file", "add_line": "filep", "notify": "bell", "key": "hotkey",

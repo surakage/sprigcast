@@ -288,16 +288,15 @@ def planned_kbps(collection: SceneCollection) -> int:
 
 def usable_upload(settings) -> int | None:
     """The upload to check against: the test's result with headroom, or what a clean stream carried."""
-    from sprigcast.app.optimize import MEASURED, UPLOAD_SHARE, load_history, load_proven, trouble_limit
+    from sprigcast.app.optimize import MEASURED, UPLOAD_SHARE, load_proven
 
     try:
         measured = int(settings.value(MEASURED, 0) or 0)
     except (TypeError, ValueError):
         measured = 0
     best = max(int(measured * UPLOAD_SHARE), load_proven(settings))
-    limit = trouble_limit(load_history(settings))  # real streams that kept losing frames on the network say less
-    if best and limit:
-        best = min(best, limit)
+    # (No stream-history limit here: it only guides Optimize. As a check it stopped the 24/7 going live, "your upload
+    # carries about 3.3 Mbps" on a line that carried 9.9 for 32 hours; Maple, Mac, build 16.)
     return best or None
 
 

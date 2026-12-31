@@ -573,7 +573,18 @@ def _tag(p, cx, cy, r, colour) -> None:
     p.drawEllipse(QPointF(cx + r * 0.12, cy), r * 0.07, r * 0.07)
 
 
-_GLYPHS = {"drop": _drop, "cup": _cup, "clip": _clip, "hourglass": _hourglass, "bubble": _bubble,
+def _ban(p, cx, cy, r, colour) -> None:
+    """A circle with a line through it (Streamer Punishments, as its icon in the Plugin Store)."""
+    from PySide6.QtCore import QPointF, Qt
+
+    p.setPen(_pen(colour, r))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    side = r * 0.46
+    p.drawEllipse(QPointF(cx, cy), side, side)
+    p.drawLine(QPointF(cx - side * 0.7, cy - side * 0.7), QPointF(cx + side * 0.7, cy + side * 0.7))
+
+
+_GLYPHS = {"ban": _ban, "drop": _drop, "cup": _cup, "clip": _clip, "hourglass": _hourglass, "bubble": _bubble,
            "calendar": _calendar, "gamepad": _gamepad, "pin": _pin, "tag": _tag}
 
 

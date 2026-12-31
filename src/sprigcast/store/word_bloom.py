@@ -57,7 +57,7 @@ from sprigcast.word_bloom_words import card_words
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 88, "adds": "Source",
+PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 89, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "needs": ("The Chat Bot with Points on, for Leaves and hints (optional)",
@@ -65,8 +65,8 @@ PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 88, "adds": "Sour
                     "The internet, for the Global Board (optional)"),
           "about": "A word game chat plays together: find the words in the flower's letters, earn Leaves, "
                    "climb this month's board.",
-          "new": "Viewers are told in chat when their word isn't one of the words, or was found already. "
-                 "Before: Slower computer? Set Overlay to Hide, Chat Only: nothing is drawn or played, and the whole game goes on in chat."}
+          "new": "Buyer's Head Start is how long a word waits for the viewer who bought its hint. "
+                 "Before: it was called Word Is Theirs For."}
 
 KIND = "word_bloom"
 CHAT_READERS.add(KIND)
@@ -2007,7 +2007,7 @@ class WordBloomSource(Source):
               "when_failed": "When a Level Isn't Passed",
               "duels": "Duels in Chat", "duel_s": "Duel Time", "duel_most": "Most Points to Put Up",
               "buy_hints": "Hints for Points", "bits_hint": "One Letter for Bits", "hint_cost": "Hint Cost",
-              "hint_lock_s": "Word Is Theirs For",
+              "hint_lock_s": "Buyer's Head Start",
               "pass_bonus": "Pass Bonus", "idle_s": "Quiet For",
               "new_viewer_tip": "How to Play, for New Viewers", "say_milestones": "Milestones", "theme": "Look", "play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick",
               "give_leaves": "Give Leaves", "monthly_reset": "Reset Board Each Month",

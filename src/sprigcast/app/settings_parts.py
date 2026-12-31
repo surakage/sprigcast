@@ -90,6 +90,16 @@ def _control(field) -> QWidget:
     return holder
 
 
+def rule_reads(rule: tuple) -> tuple[str, ...]:
+    """The settings a `shows_when` rule reads: one, or several of which any one is enough (Acorn Toss's two storms)."""
+    return rule[0] if isinstance(rule[0], tuple) else (rule[0],)
+
+
+def rule_met(rule: tuple, value_of) -> bool:
+    """Whether a `shows_when` rule's row shows. Its values None: while the setting has anything at all."""
+    return any(bool(value_of(k)) if rule[1] is None else value_of(k) in rule[1] for k in rule_reads(rule))
+
+
 class SetRow(QFrame):
     """One setting on a rounded line: its name, then its control at the right (or under the name when it's wide)."""
 
