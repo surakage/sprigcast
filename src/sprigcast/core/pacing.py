@@ -1044,9 +1044,18 @@ def old_stall_switches(environ=None) -> list[str]:
 _last_stall = {"at": float("-inf"), "ms": 0.0}  # the stall watch's last long wait (monotonic end, how long)
 
 
+_stood_still = [0.0]  # seconds the whole of SprigCast stood still (waits of LONG_WAIT_MS or more), this run
+
+
 def note_stall(late_ms: float, at: float | None = None) -> None:
     """The whole of SprigCast waited this long just now (the stall watch; tests)."""
     _last_stall.update(at=time.monotonic() if at is None else at, ms=late_ms)
+    _stood_still[0] += late_ms / 1000.0
+
+
+def stood_still_s() -> float:
+    """How long SprigCast has stood still this run, all told: the computer hung or slept, nothing could draw."""
+    return _stood_still[0]
 
 
 def stalled_within(seconds: float, min_ms: float = 1000.0, now: float | None = None) -> bool:

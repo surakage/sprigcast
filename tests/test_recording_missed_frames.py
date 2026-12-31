@@ -215,3 +215,23 @@ def test_two_frames_in_an_hour_long_recording_are_not_called_a_pc_behind():
                                            "short_share": lambda: 150 / 7200})
     main_window.MainWindow._refresh_recording_status(w)
     assert len(said) == 1 and "150 frames left out" in said[0]
+
+
+def test_time_the_computer_stood_still_isnt_counted_as_missing(monkeypatch):
+    """Lichen, build 13 soak: the VM stood still 108 s mid-recording, the stop said 73% missing and the next
+    recording was stepped down from 480p 4,000 kbps to 360p 2,500 kbps for good."""
+    from pathlib import Path
+
+    from sprigcast.core import pacing
+    from sprigcast.output.shared import SharedRecording
+
+    monkeypatch.setattr(pacing, "_stood_still", [12.0])  # earlier in the run: not this recording's
+    encoder = SimpleNamespace(fps=30, dropped=0, eased=0, gaps=0, error=None, frames=0)
+    session = SharedRecording(SimpleNamespace(engine=SimpleNamespace(late_ticks=0)), [("horizontal", encoder)],
+                              [Path("a.mkv")])
+    session.started_at -= 148
+    pacing.note_stall(108_000)
+    encoder.frames = 40 * 30  # every frame of the 40 s it could run
+    assert 107.9 < session.stood_still < 108.1
+    assert session.missing_share() < 0.01
+    assert session.missing_share() < 0.25  # (main_window.RECORD_STEP_DOWN: no step down)
