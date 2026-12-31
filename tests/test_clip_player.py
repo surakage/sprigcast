@@ -408,3 +408,17 @@ def test_the_frames_settings_open_the_clip_players(tmp_path, monkeypatch, caplog
         assert "clip_frame has none of its own, its clip_player's open" in caplog.text
     finally:
         w.close()
+
+
+def test_a_small_clips_title_is_drawn_bigger_and_never_past_two_lines(qapp):
+    """(Petal 12-31) the title's words were too small to read on a clip shown small."""
+    from PySide6.QtGui import QFont
+
+    from sprigcast.store import clip_player as cp
+
+    assert cp.title_grow(1.0, "strip") == 1.0 and 1.6 < cp.title_grow(0.5, "strip") <= 1.7
+    assert cp.title_grow(0.2, "caption") == 1.4  # its tab stays in the room under the clip
+    font = QFont()
+    font.setPixelSize(20)
+    words, lines = cp._two_lines("one very long clip name " * 6, font, 300)
+    assert lines == 2 and words.endswith("\u2026")

@@ -4634,6 +4634,8 @@
  "On Screen named a step, a card and a switch.": "À l'écran désignait une étape, une carte et un interrupteur.",
  "Each moment has its own step, and long words show whole.": "Chaque moment a sa propre étape et les longues phrases s'affichent en entier.",
  "the small words were in one list under More.": "les petits mots étaient dans une liste sous Plus.",
+ "The clip's title stays readable when the clip is shown small.": "Le titre du clip reste lisible quand le clip est affiché en petit.",
+ "its words shrank with the clip.": "ses mots rétrécissaient avec le clip.",
  "1st Place": "1re place",
  "2nd Place": "2e place",
  "3rd Place": "3e place",
