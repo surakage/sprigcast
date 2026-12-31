@@ -5,7 +5,11 @@
 #include "face_finder.h"
 #include "shader_face.h"
 
+#if defined(__APPLE__)
+#include <OpenGLES/ES3/gl.h>
+#else
 #include <GLES3/gl3.h>
+#endif
 
 #include <algorithm>
 #include <atomic>

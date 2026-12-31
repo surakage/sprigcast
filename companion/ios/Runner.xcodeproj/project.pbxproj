@@ -49,6 +49,10 @@
 		EB207B5F0C5A173A0A88E566 /* FindChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C000ADF63A675AD638F35AF /* FindChannel.swift */; };
 		F4A1033705A5333B8EF009F3 /* VideoEncoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7707CB4E69C2D5E1EF61DDD0 /* VideoEncoder.swift */; };
 		FC64E2D8CC797CB16B38462D /* PhoneLiveStream.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2E57CAFFB44DA0E593A6028 /* PhoneLiveStream.swift */; };
+		F5C0A11E00000000000000B4 /* PhoneFaces.mm in Sources */ = {isa = PBXBuildFile; fileRef = F5C0A11E00000000000000A4 /* PhoneFaces.mm */; settings = {COMPILER_FLAGS = "-std=gnu++17 -O2 -DGLES_SILENCE_DEPRECATION -iquote \"$(SRCROOT)/../android/app/src/main/cpp\""; }; };
+		F5C0A11E00000000000000B6 /* facefx.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F5C0A11E00000000000000A6 /* facefx.cpp */; settings = {COMPILER_FLAGS = "-std=gnu++17 -O2 -DGLES_SILENCE_DEPRECATION -iquote \"$(SRCROOT)/../../native/core/src\" -iquote \"$(SRCROOT)/../../native/core/include\""; }; };
+		F5C0A11E00000000000000B7 /* face_finder.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F5C0A11E00000000000000A7 /* face_finder.cpp */; settings = {COMPILER_FLAGS = "-std=gnu++17 -O2 -DGLES_SILENCE_DEPRECATION -iquote \"$(SRCROOT)/../../native/core/src\" -iquote \"$(SRCROOT)/../../native/core/include\" -iquote \"$(DERIVED_FILE_DIR)\""; }; };
+		F5C0A11E00000000000000B8 /* OpenGLES.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F5C0A11E00000000000000A8 /* OpenGLES.framework */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -148,6 +152,11 @@
 		DABB22D96B84E6DCA1E498F7 /* LiveCardShared.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LiveCardShared.swift; sourceTree = "<group>"; };
 		E7835CCDF212F580CC75EF9D /* Nunito-Bold.ttf */ = {isa = PBXFileReference; includeInIndex = 1; name = "Nunito-Bold.ttf"; path = "../../assets/fonts/Nunito-Bold.ttf"; sourceTree = "<group>"; };
 		EC322521FB1FEFFAB37A6114 /* LiveCard.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = LiveCard.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		F5C0A11E00000000000000A4 /* PhoneFaces.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = PhoneFaces.mm; sourceTree = "<group>"; };
+		F5C0A11E00000000000000A5 /* PhoneFaces.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PhoneFaces.h; sourceTree = "<group>"; };
+		F5C0A11E00000000000000A6 /* facefx.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = facefx.cpp; path = ../android/app/src/main/cpp/facefx.cpp; sourceTree = SOURCE_ROOT; };
+		F5C0A11E00000000000000A7 /* face_finder.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = face_finder.cpp; path = ../../native/core/src/face_finder.cpp; sourceTree = SOURCE_ROOT; };
+		F5C0A11E00000000000000A8 /* OpenGLES.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = OpenGLES.framework; path = System/Library/Frameworks/OpenGLES.framework; sourceTree = SDKROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -163,6 +172,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				78A318202AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage in Frameworks */,
+				F5C0A11E00000000000000B8 /* OpenGLES.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -308,6 +318,11 @@
 				F5C0A11E00000000000000A1 /* PhoneFx.swift */,
 				F5C0A11E00000000000000A2 /* VoiceFx.cpp */,
 				F5C0A11E00000000000000A3 /* VoiceFx.h */,
+				F5C0A11E00000000000000A4 /* PhoneFaces.mm */,
+				F5C0A11E00000000000000A5 /* PhoneFaces.h */,
+				F5C0A11E00000000000000A6 /* facefx.cpp */,
+				F5C0A11E00000000000000A7 /* face_finder.cpp */,
+				F5C0A11E00000000000000A8 /* OpenGLES.framework */,
 			);
 			path = Fx;
 			sourceTree = "<group>";
@@ -354,6 +369,7 @@
 			buildConfigurationList = 97C147051CF9000F007C117D /* Build configuration list for PBXNativeTarget "Runner" */;
 			buildPhases = (
 				9740EEB61CF901F6004384FC /* Run Script */,
+				F5C0A11E00000000000000D1 /* Face models */,
 				97C146EA1CF9000F007C117D /* Sources */,
 				97C146EB1CF9000F007C117D /* Frameworks */,
 				97C146EC1CF9000F007C117D /* Resources */,
@@ -509,6 +525,24 @@
 			shellPath = /bin/sh;
 			shellScript = "/bin/sh \"$FLUTTER_ROOT/packages/flutter_tools/bin/xcode_backend.sh\" build";
 		};
+		F5C0A11E00000000000000D1 /* Face models */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/tools/face_models.sh",
+				"$(SRCROOT)/../../native/core/models/face-detect.scface",
+				"$(SRCROOT)/../../native/core/models/face-mesh.scface",
+			);
+			name = "Face models";
+			outputPaths = (
+				"$(DERIVED_FILE_DIR)/face_models.h",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "/bin/sh \"$SRCROOT/tools/face_models.sh\" \"$DERIVED_FILE_DIR/face_models.h\"\n";
+		};
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -566,6 +600,9 @@
 				DE9EE7912AD6AFBD5F2094FC /* DeviceChannel.swift in Sources */,
 				F5C0A11E00000000000000B1 /* PhoneFx.swift in Sources */,
 				F5C0A11E00000000000000B2 /* VoiceFx.cpp in Sources */,
+				F5C0A11E00000000000000B4 /* PhoneFaces.mm in Sources */,
+				F5C0A11E00000000000000B6 /* facefx.cpp in Sources */,
+				F5C0A11E00000000000000B7 /* face_finder.cpp in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

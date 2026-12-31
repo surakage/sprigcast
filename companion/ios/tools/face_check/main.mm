@@ -1,0 +1,148 @@
+// Draws the Face tab's looks on a picture with the iPhone's own code (Runner/Fx/PhoneFaces.mm), in the iOS simulator,
+// without a phone or a camera. run.sh builds and runs it (GitHub's Macs have a simulator).
+//   face_check <picture> <assets/face> <out folder>
+#import <CoreVideo/CoreVideo.h>
+#import <UIKit/UIKit.h>
+
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <thread>
+
+#import "PhoneFaces.h"
+
+static int g_bad = 0;
+static void check(bool ok, const char *what) {
+    printf("%s %s\n", ok ? "ok  " : "BAD ", what);
+    if (!ok) ++g_bad;
+}
+
+static CGContextRef canvas(void *at, size_t w, size_t h, size_t row, uint32_t how) {
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef c = CGBitmapContextCreate(at, w, h, 8, row, space, how);
+    CGColorSpaceRelease(space);
+    return c;
+}
+static const uint32_t BGRA = (uint32_t)kCGImageAlphaPremultipliedFirst | (uint32_t)kCGBitmapByteOrder32Little;
+
+static CVPixelBufferRef camera(CGImageRef image) {
+    const size_t w = CGImageGetWidth(image) & ~1, h = CGImageGetHeight(image) & ~1;
+    CVPixelBufferRef out = nullptr;
+    NSDictionary *want = @{(id)kCVPixelBufferIOSurfacePropertiesKey : @{}, (id)kCVPixelBufferOpenGLESCompatibilityKey : @YES};
+    CVPixelBufferCreate(nullptr, w, h, kCVPixelFormatType_32BGRA, (__bridge CFDictionaryRef)want, &out);
+    CVPixelBufferLockBaseAddress(out, 0);
+    CGContextRef c = canvas(CVPixelBufferGetBaseAddress(out), w, h, CVPixelBufferGetBytesPerRow(out), BGRA);
+    CGContextDrawImage(c, CGRectMake(0, 0, w, h), image);
+    CGContextRelease(c);
+    CVPixelBufferUnlockBaseAddress(out, 0);
+    return out;
+}
+
+static void save(CVPixelBufferRef p, NSString *path) {
+    CVPixelBufferLockBaseAddress(p, kCVPixelBufferLock_ReadOnly);
+    CGContextRef c = canvas(CVPixelBufferGetBaseAddress(p), CVPixelBufferGetWidth(p), CVPixelBufferGetHeight(p),
+                            CVPixelBufferGetBytesPerRow(p), BGRA);
+    CGImageRef image = CGBitmapContextCreateImage(c);
+    [UIImagePNGRepresentation([UIImage imageWithCGImage:image]) writeToFile:path atomically:YES];
+    CGImageRelease(image);
+    CGContextRelease(c);
+    CVPixelBufferUnlockBaseAddress(p, kCVPixelBufferLock_ReadOnly);
+}
+
+// The share of pixels more than 6 steps apart, in the picture's part (0..1).
+static double apart(CVPixelBufferRef a, CVPixelBufferRef b, CGRect part) {
+    CVPixelBufferLockBaseAddress(a, kCVPixelBufferLock_ReadOnly);
+    CVPixelBufferLockBaseAddress(b, kCVPixelBufferLock_ReadOnly);
+    const size_t w = CVPixelBufferGetWidth(a), h = CVPixelBufferGetHeight(a);
+    auto *pa = (const uint8_t *)CVPixelBufferGetBaseAddress(a), *pb = (const uint8_t *)CVPixelBufferGetBaseAddress(b);
+    size_t far = 0, all = 0;
+    for (size_t y = h * part.origin.y; y < h * CGRectGetMaxY(part); ++y)
+        for (size_t x = w * part.origin.x; x < w * CGRectGetMaxX(part); ++x, ++all)
+            for (int i = 0; i < 3; ++i)
+                if (abs(pa[y * CVPixelBufferGetBytesPerRow(a) + x * 4 + i] - pb[y * CVPixelBufferGetBytesPerRow(b) + x * 4 + i]) > 6) {
+                    ++far;
+                    break;
+                }
+    CVPixelBufferUnlockBaseAddress(a, kCVPixelBufferLock_ReadOnly);
+    CVPixelBufferUnlockBaseAddress(b, kCVPixelBufferLock_ReadOnly);
+    return all ? (double)far / all : 0;
+}
+
+static void wear(sc_faces *f, int slot, NSString *path) {
+    if (!path) return sc_faces_picture(f, slot, 0, nullptr, 0, 0);
+    CGImageRef image = [UIImage imageWithContentsOfFile:path].CGImage;
+    if (!image) return check(false, path.UTF8String);
+    const size_t w = CGImageGetWidth(image), h = CGImageGetHeight(image);
+    CGContextRef c = canvas(nullptr, w, h, w * 4, (uint32_t)kCGImageAlphaPremultipliedLast);
+    CGContextDrawImage(c, CGRectMake(0, 0, w, h), image);
+    sc_faces_picture(f, slot, 0, (const uint8_t *)CGBitmapContextGetData(c), (int)w, (int)h);
+    CGContextRelease(c);
+}
+
+// A second of camera at 30 a second: the last picture out.
+static CVPixelBufferRef second(sc_faces *f, CVPixelBufferRef cam, double *ms) {
+    CVPixelBufferRef last = nullptr;
+    double spent = 0;
+    for (int i = 0; i < 45; ++i) {
+        const auto from = std::chrono::steady_clock::now();
+        CVPixelBufferRef out = sc_faces_frame(f, cam);
+        spent += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
+        if (last) CVPixelBufferRelease(last);
+        last = out;
+        std::this_thread::sleep_for(std::chrono::milliseconds(33));
+    }
+    if (ms) *ms = spent / 45;
+    return last;
+}
+
+int main(int argc, char **argv) {
+    @autoreleasepool {
+        setvbuf(stdout, nullptr, _IONBF, 0);
+        if (argc < 4) return 2;
+        NSString *art = @(argv[2]), *out = @(argv[3]);
+        sc_faces_log_to([](const char *words) { printf("log: %s\n", words); });
+        check(sc_faces_can() == 1, "OpenGL ES 3 here");
+        CGImageRef image = [UIImage imageWithContentsOfFile:@(argv[1])].CGImage;
+        if (!image) return check(false, "the picture opens"), 1;
+        CVPixelBufferRef cam = camera(image);
+        save(cam, [out stringByAppendingPathComponent:@"plain.png"]);
+        sc_faces *f = sc_faces_new();
+        check(sc_faces_frame(f, cam) == nullptr, "nothing on: the camera's own picture");
+        const CGRect corner = CGRectMake(0, 0, 0.1, 0.1), whole = CGRectMake(0, 0, 1, 1);
+        double ms = 0;
+        const auto look = [&](const char *name, double least) {
+            CVPixelBufferRef p = second(f, cam, &ms);
+            check(p != nullptr, name);
+            if (!p) return;
+            const double changed = apart(cam, p, whole);
+            printf("     %s: %.1f%% of the picture changed, %.1f ms a picture\n", name, changed * 100, ms);
+            check(changed > least && changed < 0.5, "     drawn on the face only");
+            check(apart(cam, p, corner) == 0, "     the corner is the camera's own, the right way up");
+            save(p, [out stringByAppendingPathComponent:[NSString stringWithFormat:@"%s.png", name]]);
+            CVPixelBufferRelease(p);
+        };
+        const auto paint = [&](const char *name) {
+            return [art stringByAppendingPathComponent:[NSString stringWithFormat:@"paint-%s.webp", name]];
+        };
+        for (const char *name : {"skull", "glasses", "stache"}) {
+            wear(f, 1, paint(name));
+            look(name, 0.002);
+        }
+        wear(f, 1, nil);
+        sc_faces_touch(f, 1, 1, 1, 1);
+        wear(f, 0, paint("glam"));
+        look("glam", 0.002);
+        wear(f, 0, nil);
+        look("fresh", 0.001);
+        sc_faces_rest(f, 1);
+        check(sc_faces_frame(f, cam) == nullptr, "off the screen: nothing drawn");
+        sc_faces_rest(f, 0);
+        look("fresh-again", 0.001);
+        sc_faces_touch(f, 0, 0, 0, 0);
+        check(sc_faces_frame(f, cam) == nullptr, "all off again");
+        sc_faces_free(f);
+        CVPixelBufferRelease(cam);
+        printf(g_bad ? "%d BAD\n" : "ALL GOOD\n", g_bad);
+    }
+    return g_bad ? 1 : 0;
+}
