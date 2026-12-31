@@ -12,6 +12,9 @@ plugin's own on_key), no made-up numbers. The store's list is read on a worker a
 
 from __future__ import annotations
 
+import logging
+import time
+
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
                                QVBoxLayout, QWidget)
@@ -19,6 +22,8 @@ from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEd
 from sprigcast.app import theme
 from sprigcast.app.rail_window import RailWindow
 from sprigcast.core.lang import tr, tt
+
+log = logging.getLogger(__name__)
 
 CARD_W = 268  # a card's least width: three across in the usual window, fewer when narrow, never cut
 GAP = 14  # (Petal) between cards
@@ -297,7 +302,11 @@ class PluginsWindow(RailWindow):
         # app over a second on the PC); later (a plugin added or removed), all of them at once.
         make = [(lambda p=p: [self._card(p)]) for p in sorted(self.added(), key=lambda p: tt(p.name).lower())]
         make += [self._own_cards, lambda: [self._more_card()]]
-        now = len(make) if whole else self._first_screen()
+        # (Dew, build 17 trial 2: saving a new plugin held the window 396 ms making every card again) once you're
+        # back at the top, a refresh makes one screen now and the rest a row a tick, as on the way in
+        scrolled = self._scroll.verticalScrollBar().value() if getattr(self, "_scroll", None) is not None else 0
+        now = len(make) if whole and scrolled > 0 else min(len(make), self._first_screen())
+        began = time.perf_counter()
         self._cards, self._cards_waiting = [], make[now:]
         try:
             for one in make[:now]:
@@ -306,6 +315,10 @@ class PluginsWindow(RailWindow):
             self._placed = self._by_module = None  # (kept only while the cards are made: later reads see the garden)
         self._columns = 0
         self._lay_cards()
+        took = 1000 * (time.perf_counter() - began)
+        if took >= 100:
+            log.info("plugins: %d of %d cards made at once in %.0f ms (%s)", now, len(make), took,
+                     "a refresh, scrolled down" if whole and scrolled > 0 else "the rest a row a tick")
         if self._cards_waiting:
             QTimer.singleShot(0, self, self._more_cards)
 
