@@ -11534,5 +11534,8 @@
  "That name can't be used.": "Ese nombre no se puede usar.",
  "That picture can't be used.": "Esa imagen no se puede usar.",
  "This backup is from an older version and misses some gardens. Back up again, then restore the new one.": "Esta copia es de una versión anterior y le faltan algunos jardines. Haz otra copia y restaura la nueva.",
- "Already backed up {n} min ago. The next backup can be made at {time}.": "Ya se hizo una copia hace {n} min. La próxima se puede hacer a las {time}."
+ "Already backed up {n} min ago. The next backup can be made at {time}.": "Ya se hizo una copia hace {n} min. La próxima se puede hacer a las {time}.",
+ "{garden} · {blooms} blooms · {plugins} plugins": "{garden} · {blooms} blooms · {plugins} plugins",
+ "All gardens · {blooms} blooms · {plugins} plugins": "Todos los gardens · {blooms} blooms · {plugins} plugins",
+ "This PC's setup is saved as a file first. Other gardens stay as they are.": "Lo de este equipo se guarda antes en un archivo. Los demás gardens se quedan como están."
 }
