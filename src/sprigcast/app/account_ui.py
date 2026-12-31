@@ -353,12 +353,18 @@ def _platform_sign_in(service: str, parent: QWidget | None) -> bool:
     usual "Approve It in Your Browser" pop-up, then the account call again."""
     from sprigcast.app import message as msgbox
 
-    if service == "discord":  # (Root) Discord is the SlothBloom membership sign-in, made in its own place
-        msgbox.information(parent, tr("Sign In"), tr("Sign in with Discord in SlothBloom AI first, then try again."))
-        return False
     from sprigcast.app.signin_dialog import SignInDialog
 
-    dialog = SignInDialog(service, parent, label=tt(account.NAMES[service]))
+    if service == "discord":  # (Root) Discord is the SlothBloom membership sign-in: the same one SlothBloom AI uses
+        try:
+            from sprigcast import slothbloom_ai
+        except ImportError:
+            msgbox.information(parent, tr("Sign In"), tr("Sign in with Discord in SlothBloom AI first, then try again."))
+            return False
+        # (user's build 14 try, 2026-12-31) Link said "Check your connection": now Discord's own sign-in, right here
+        dialog = SignInDialog("discord", parent, begin=slothbloom_ai.begin, label="Discord")
+    else:
+        dialog = SignInDialog(service, parent, label=tt(account.NAMES[service]))
     try:
         return bool(dialog.exec())
     finally:
@@ -485,8 +491,39 @@ class AccountCards:
                 row.layout().setStretchFactor(button, 1)
                 sign.add(row)
             return [[sign], [privacy]]
+        if not state.get("loaded", True):  # signed in, the account not read yet: nothing to press until it is
+            if not state.get("seen"):
+                return [[self.loading_card(state)], [privacy]]
+            # (user 2026-12-31 "the account load is not instant") the last account seen on this PC, at once, locked
+            # until the service answers (pressing on old details is how the 400 came about)
+            cards = [self.profile_card(state), self.safety_card(state), self.linked_card(state),
+                     self.security_card(state)]
+            for card in cards:
+                card.setEnabled(False)
+            QTimer.singleShot(0, cards[0], account.load_in_background)
+            if state.get("load_failed"):
+                return [[self.loading_card(state), cards[0], cards[1]], [cards[2], cards[3]], [privacy]]
+            return [[cards[0], cards[1]], [cards[2], cards[3]], [privacy]]
         return [[self.profile_card(state), self.safety_card(state)], [self.linked_card(state), self.security_card(state)],
                 [privacy]]
+
+    def loading_card(self, state: dict):
+        """(user's build 14 try, 2026-12-31) the page before the account is read: no blank name, no Link, no two-step
+        switch to press (pressing one then is how the 400 came about)."""
+        from sprigcast.app.settings_cards import SetCard, line
+
+        card = SetCard("person", "Your Account")
+        if state.get("load_failed"):
+            again = _pill("Try Again")
+            again.clicked.connect(account.load_in_background)
+            card.add(line("Couldn't reach SprigCast accounts.", again))
+        else:
+            card.add(line("Loading your account…", QWidget()))
+            QTimer.singleShot(0, card, account.load_in_background)
+        out = _pill("Sign Out", theme.CANCEL_COLORS)
+        out.clicked.connect(account.sign_out)
+        card.add(line("Signed In on This PC", out))
+        return card
 
     def _sign_in_with(self, service: str) -> None:
         if sign_in_with(service, self.window) is None:  # I Have One: the whole Sign In pop-up
@@ -622,7 +659,7 @@ class AccountCards:
                     press.clicked.connect(lambda _=False, s=service: self._unlink(s))
             else:
                 press = _pill("Link||account", theme.SAVE_COLORS)
-                press.clicked.connect(lambda _=False, s=service: _try(self.window, lambda: account.link(s)))
+                press.clicked.connect(lambda _=False, s=service: link_service(s, self.window))
             row = CardRow(tt(account.NAMES[service]), press, lead=mark,
                           say=_cut(str(item.get("name") or ""), 13, 150) if item is not None else "")
             if item is not None and row.say.text() != str(item.get("name") or ""):
@@ -713,8 +750,8 @@ def account_page(window: QWidget, busy: Callable[[], bool] = lambda: False) -> Q
             """(Petal) on two columns: Profile, Safety Net and Security left (Safety Net is the main thing),
             Linked Sign-Ins and Privacy right."""
             if count == 2 and len(self.columns) == 3:
-                (profile, safety), (linked, security), (privacy,) = self.columns
-                return [[c for c in (profile, safety, security) if not hidden(c)],
+                first, (linked, security), (privacy,) = self.columns  # first: (a Try Again,) Profile, Safety Net
+                return [[c for c in (*first, security) if not hidden(c)],
                         [c for c in (linked, privacy) if not hidden(c)]]
             return super()._shared(count)
 
@@ -1389,7 +1426,7 @@ class TurnOnTwoStep(CardDialog):
 
     def _send(self) -> None:
         code = self.boxes.code()
-        if len(code) != 6:
+        if len(code) != 6 or self.codes:  # filling the boxes and Turn On both send: only the first one counts
             return
         try:
             self.codes = account.two_step_confirm(code)
@@ -1411,9 +1448,31 @@ def _clip(text: str) -> None:
     QGuiApplication.clipboard().setText(text)
 
 
+def link_service(service: str, parent: QWidget | None) -> bool:
+    """Link: that platform's own sign-in first when SprigCast keeps none (Discord too), then the two-step code when
+    two-step is on (linking is a careful action). (User's build 14 try, 2026-12-31: Discord's Link only said "Check
+    your connection".)"""
+    try:
+        _with_sign_in(service, parent, lambda: account.link(service))
+    except _Stopped:
+        return False
+    except account.CodeNeeded as exc:
+        if (account.state() or {}).get("two_step"):
+            return ask_code(parent, tt("Link {name}?", name=account.NAMES[service]), "Link||account",
+                            lambda code: account.link(service, code))
+        _say(parent, exc)  # two-step off: a careful action wants a sign-in in the last 15 minutes
+        return False
+    except Exception as exc:  # noqa: BLE001
+        _say(parent, exc)
+        return False
+    return True
+
+
 def turn_on_two_step(parent: QWidget | None) -> bool:
     from sprigcast.app.modal import modal
 
+    if (account.state() or {}).get("two_step"):
+        return True  # already on (the page caught up): nothing to set up again
     setup: dict = {}
     if not _try(parent, lambda: setup.update(account.two_step_setup() or {})):
         return False

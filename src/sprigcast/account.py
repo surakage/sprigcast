@@ -22,7 +22,10 @@ account, the session or the backups change; the screen re-reads state() on the w
 
 from __future__ import annotations
 
+import base64
 import gzip
+import hashlib
+import hmac
 import json
 import logging
 import os
@@ -40,13 +43,19 @@ log = logging.getLogger(__name__)
 ACCOUNT_URL = "https://account.slothbloom.com"  # SPRIGCAST_ACCOUNT_URL overrides it for testing
 IDENTITY_PATH = "/v1/identity"  # on the sign-in helper (service_signin.helper_url() is its /v1/token)
 SESSION_REF = "account/session"  # output/keys.py: {"session", "expires_at"}
+# (user 2026-12-31 "the account load is not instant") the last account seen and its picture, kept on this PC so the
+# page and the top bar show them at once while the service is read again. Sealed with a key from the password store
+# (user 2026-12-30: "encrypt the data make sure nothing can be leaked"): the file alone says nothing.
+SEEN_REF = "account/seen_key"
+SEEN_FILE = "account-seen.bin"
 AUTO_KEY = "account/auto_backup"  # QSettings: back up after a change (on unless turned off)
+MADE_KEY = "account/backup_version"  # QSettings: the backup version this PC last made (1 left out Main: make a new one)
 TIMEOUT = 20
 SERVICES = ("twitch", "youtube", "kick", "tiktok", "discord")  # Discord: the SlothBloom membership sign-in
 BACKUP_GAP_S = 600.0  # the service takes one backup per 10 minutes (429 too_soon)
 BACKUP_MAX = 256 * 1024
 PICTURE_PX = 256
-FORMAT, VERSION = "sprigcast-backup", 1
+FORMAT, VERSION = "sprigcast-backup", 2  # 2: follows gardens.json (Main and paths too)
 # plugins-data files that are settings only (no viewers, counts or chat in them)
 SETTINGS_FILES = ("auto-mod.json", "bot-defense.json", "chat-bot.json", "chat-bot-extras.json",
                   "chat-bot-helpers.json", "chat-bot-emote-games.json", "chat-ai.json", "extension-perks.json",
@@ -109,6 +118,14 @@ WORDS = {  # the service's error words, for the streamer
     "too_big": "That's too big to keep.",
     "not_set_up": "SprigCast accounts aren't open yet.",
     "rate_limited": "Too many tries. Wait a minute.",
+    "slow_down": "Too many tries. Wait a minute.",
+    # (user's build 14 try, 2026-12-31) the screen had old details: say what's true, never a bare number
+    "already_on": "Two-step sign-in is already on.",
+    "not_on": "Two-step sign-in is already off.",
+    "no_setup": "Start turning on two-step sign-in again.",
+    "too_many_links": "That's as many sign-ins as an account can have.",
+    "invalid_name": "That name can't be used.",
+    "invalid_picture": "That picture can't be used.",
 }
 
 
@@ -232,6 +249,7 @@ class Account:
         self._clock = clock
         self._lock = threading.Lock()
         self.account: dict | None = None  # the last account the service sent
+        self._seen: tuple[dict | None, bytes] | None = None  # what remembered() gave, read once
         self.problem = ""
         self.busy: Callable[[], bool] = lambda: False  # live or recording (the window sets it)
         self.changed: Callable[[], None] = lambda: None
@@ -280,28 +298,111 @@ class Account:
                                                                                       "wrong_code"):
             self._keep_session("", 0)
             self.account = None
+            self._seen = None
+            self.forget_seen()
             self.changed()
         if status >= 400:
+            # (Dew, build 14 log) the step, the status and the service's word (never a code, a token or a name)
+            word = str(answer.get("error") or "") if isinstance(answer, dict) else ""
+            log.info("account: %s /v1/me%s said %d %s", method, re.sub(r"/[0-9a-f]{16,}|/\d{6,}", "/…", path), status,
+                     word if re.fullmatch(r"[a-z_]{1,32}", word) else "?")
+            if isinstance(answer, dict) and answer.get("error") in ("already_on", "not_on", "no_setup"):
+                self._reread()  # the screen showed old details: read them again so it shows the truth
             raise _refusal(status, answer)
         if isinstance(answer, dict):
             if answer.get("session"):  # renewed in its last week, or a fresh one after two-step changes
                 self._keep_session(answer["session"], answer.get("session_expires_in"))
             if "links" in answer:
                 self.account = answer
+                self.remember(view=answer)
         return answer
+
+    # The last account seen, kept on this PC (sealed) ---------------------------------------------------------
+
+    def _seen_key(self, make: bool) -> bytes:
+        raw = self._store().get_key(SEEN_REF) or ""
+        try:
+            key = bytes.fromhex(raw)
+        except ValueError:
+            key = b""
+        if len(key) != 32 and make:
+            key = os.urandom(32)
+            self._store().set_key(SEEN_REF, key.hex())
+        return key if len(key) == 32 else b""
+
+    def remembered(self) -> tuple[dict | None, bytes]:
+        """(the account last seen, its picture's bytes) from this PC, or (None, b"") when there's none or it can't
+        be opened (another PC's file, a lost key)."""
+        try:
+            sealed = (self._config_dir() / SEEN_FILE).read_bytes()
+        except OSError:
+            return None, b""
+        key = self._seen_key(False)
+        opened = _open_sealed(key, sealed) if key else None
+        try:
+            kept = json.loads(opened) if opened else {}
+        except ValueError:
+            kept = {}
+        view = kept.get("account") if isinstance(kept, dict) and isinstance(kept.get("account"), dict) else None
+        try:
+            picture = base64.b64decode(str(kept.get("picture") or "")) if isinstance(kept, dict) else b""
+        except ValueError:
+            picture = b""
+        return view, picture
+
+    def remember(self, view: dict | None = None, picture: bytes | None = None) -> None:
+        """Keep the account just read and/or its picture (None: keep what's kept; b"": no picture)."""
+        old_view, old_picture = self._seen if self._seen is not None else self.remembered()
+        keep_view = view if view is not None else old_view
+        keep_picture = old_picture if picture is None else picture
+        if self._seen is not None and (keep_view, keep_picture) == self._seen:
+            return  # nothing new: no write
+        self._seen = (keep_view, keep_picture)
+        body = {"account": keep_view, "picture": base64.b64encode(keep_picture).decode()}
+        path = self._config_dir() / SEEN_FILE
+        try:
+            part = path.with_name(path.name + ".part")
+            part.write_bytes(_seal(self._seen_key(True), json.dumps(body, separators=(",", ":")).encode()))
+            os.replace(part, path)
+        except OSError:
+            log.info("account: the last account seen couldn't be kept on this PC")
+
+    def forget_seen(self) -> None:
+        try:
+            (self._config_dir() / SEEN_FILE).unlink(missing_ok=True)
+        except OSError:
+            pass
+        self._store().set_key(SEEN_REF, "")
 
     # What the screen reads ------------------------------------------------------------------------------
 
     def state(self) -> dict:
         """For the screen (no network): signed in or not, the last account seen, auto backup, any problem."""
-        return {"signed_in": self.signed_in(), "account": self.account, "auto_backup": self.auto_backup(),
+        signed = self.signed_in()
+        if signed and self._seen is None:
+            self._seen = self.remembered()
+        seen = self._seen if signed and self._seen else (None, b"")
+        return {"signed_in": signed, "account": self.account, "seen": seen[0] if self.account is None else None,
+                "seen_picture": seen[1],
+                "auto_backup": self.auto_backup(),
                 "problem": self.problem, "services": list(SERVICES)}
 
     def refresh(self) -> dict:
         """Read the account again (worker)."""
         answer = self._me("GET")
+        if answer.get("backups") and str(self._q().value(MADE_KEY, 1)) != str(VERSION) and self.auto_backup():
+            self._backup_due = self._clock()  # (Dew) the last one is the old kind, without Main: a whole one soon
         self.changed()
         return answer
+
+    def _reread(self) -> None:
+        """After a change whose answer isn't the whole account (two-step, recovery codes, a refusal that shows the
+        screen was out of date): read it again, so two_step and recovery_codes_left are what the service holds.
+        (User's build 14 try, 2026-12-31: two-step went on but the page still said off and "None yet".)"""
+        try:
+            self._me("GET")
+        except AccountError:
+            log.info("account: couldn't read the account again after a change")
 
     # Signing in -----------------------------------------------------------------------------------------
 
@@ -351,6 +452,8 @@ class Account:
         self._keep_session("", 0)
         self.account = None
         self._note = None
+        self._seen = None
+        self.forget_seen()
         log.info("account: signed out here")
         self.changed()
 
@@ -397,16 +500,21 @@ class Account:
 
     def two_step_confirm(self, code: str) -> dict:
         answer = self._me("POST", "/two-step/confirm", {"code": code.strip()})
+        self._reread()
         self.changed()
         return answer  # recovery_codes: show once
 
     def two_step_off(self, code: str) -> dict:
         answer = self._me("POST", "/two-step/off", {"code": code.strip()})
+        self._reread()
         self.changed()
         return answer
 
     def new_recovery_codes(self, code: str = "") -> list[str]:
-        return list(self._me("POST", "/recovery-codes", {"code": code} if code else {}).get("recovery_codes") or [])
+        codes = list(self._me("POST", "/recovery-codes", {"code": code} if code else {}).get("recovery_codes") or [])
+        self._reread()
+        self.changed()
+        return codes
 
     # Backups --------------------------------------------------------------------------------------------
 
@@ -464,6 +572,7 @@ class Account:
             self._lock.release()
         self._backup_due = 0.0
         self._last_backup = self._clock()
+        self._q().setValue(MADE_KEY, VERSION)
         self.problem = ""
         log.info("account: backed up (%d KB, %d blooms, %d plugin files)", len(data) // 1024, counts["blooms"],
                  counts["plugins"])
@@ -573,13 +682,54 @@ def _options(settings) -> dict:
     return options
 
 
+# (Dew, user's build 14 backup, 2026-12-31) version 1 read only gardens/*.json: the first garden (Main) lives in
+# scenes.json beside that folder, and the folder also holds old copies (.bak, .before-...). Version 2 follows
+# gardens.json, the list of gardens and paths: every garden wherever its file is, the list itself (names), and each
+# path's output settings (scrubbed: no stream address or key), and nothing the list doesn't name.
+SHELF_INDEX = "gardens.json"
+
+
+def _shelf_name(rel: Any) -> bool:
+    """A file a backup may hold or write: the list, the first garden, or one file in gardens/ or paths/."""
+    if not isinstance(rel, str):
+        return False
+    if rel in (SHELF_INDEX, "scenes.json"):
+        return True
+    folder, _, name = rel.partition("/")
+    return folder in ("gardens", "paths") and _plain_file(name, ".json")
+
+
+def _shelf_files(config: Path) -> tuple[list[str], list[str]]:
+    """(garden files, path files) the list names, relative to the config folder, that exist."""
+    from sprigcast.core import gardens as shelf
+
+    try:
+        index = json.loads((config / SHELF_INDEX).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        index = {}
+    index = index if isinstance(index, dict) else {}
+
+    def named(kind: str) -> list[str]:
+        files = [str(e.get("file") or "") for e in index.get(kind) or [] if isinstance(e, dict)]
+        return [f for f in dict.fromkeys(files) if _shelf_name(f) and f != SHELF_INDEX and (config / f).is_file()
+                and not shelf._spare(f.rpartition("/")[2])]
+
+    found_gardens, found_paths = named("gardens"), named("paths")
+    if not index:  # no list yet (a first run): the first garden and the folder's own, as Shelf would find them
+        found_gardens = [f for f in [shelf.FIRST_GARDEN_FILE] + [f"gardens/{file.name}" for file in
+                         sorted((config / "gardens").glob("*.json"))] if (config / f).is_file()
+                         and not shelf._spare(f.rpartition("/")[2])]
+    return found_gardens, found_paths
+
+
 def make_backup(config: Path, settings) -> tuple[bytes, dict]:
-    gardens, plugins = {}, {}
-    for file in sorted((config / "gardens").glob("*.json")):
+    files, plugins = {}, {}
+    garden_files, path_files = _shelf_files(config)
+    for rel in ([SHELF_INDEX] if (config / SHELF_INDEX).is_file() else []) + garden_files + path_files:
         try:
-            gardens[file.name] = _scrub(json.loads(file.read_text(encoding="utf-8")))
+            files[rel] = _scrub(json.loads((config / rel).read_text(encoding="utf-8")))
         except (OSError, ValueError):
-            log.info("account: a garden file couldn't be read for the backup")
+            log.info("account: %s couldn't be read for the backup", rel)
     for name in SETTINGS_FILES:
         file = config / "plugins-data" / name
         if file.is_file():
@@ -587,11 +737,10 @@ def make_backup(config: Path, settings) -> tuple[bytes, dict]:
                 plugins[name] = _scrub(json.loads(file.read_text(encoding="utf-8")))
             except (OSError, ValueError):
                 log.info("account: a plugin settings file couldn't be read for the backup")
-    blooms = sum(len(g.get("scenes") or []) for g in gardens.values() if isinstance(g, dict))
-    body = {"format": FORMAT, "version": VERSION, "gardens": gardens, "plugins": plugins,
-            "options": _options(settings)}
+    blooms = sum(len(files[f].get("scenes") or []) for f in garden_files if isinstance(files.get(f), dict))
+    body = {"format": FORMAT, "version": VERSION, "files": files, "plugins": plugins, "options": _options(settings)}
     data = gzip.compress(json.dumps(body, separators=(",", ":")).encode(), mtime=0)
-    return data, {"blooms": blooms, "plugins": len(plugins)}
+    return data, {"blooms": blooms, "plugins": len(plugins), "gardens": len(garden_files)}
 
 
 def put_backup(data: bytes, config: Path, settings, now: float) -> Path:
@@ -601,6 +750,9 @@ def put_backup(data: bytes, config: Path, settings, now: float) -> Path:
         raise AccountError("That backup couldn't be read.") from exc
     if not isinstance(body, dict) or body.get("format") != FORMAT:
         raise AccountError("That isn't a SprigCast backup.")
+    if body.get("version") == 1:  # (build 14) it left out the Main garden: never put it in place as if it were whole
+        raise AccountError("This backup is from an older version and misses some gardens. Back up again, then "
+                           "restore the new one.")
     stamp = time.strftime("%Y-%m-%d-%H%M%S", time.localtime(now))
     kept = config / "account-restores" / f"before-{stamp}"
     (kept / "gardens").mkdir(parents=True, exist_ok=True)
@@ -608,15 +760,20 @@ def put_backup(data: bytes, config: Path, settings, now: float) -> Path:
     gardens_dir, plugins_dir = config / "gardens", config / "plugins-data"
     for file in gardens_dir.glob("*.json"):
         (kept / "gardens" / file.name).write_bytes(file.read_bytes())
+    for rel in [SHELF_INDEX, "scenes.json"] + [f"paths/{f.name}" for f in (config / "paths").glob("*.json")]:
+        if (config / rel).is_file():
+            (kept / rel).parent.mkdir(parents=True, exist_ok=True)
+            (kept / rel).write_bytes((config / rel).read_bytes())
     for name in SETTINGS_FILES:
         if (plugins_dir / name).is_file():
             (kept / "plugins-data" / name).write_bytes((plugins_dir / name).read_bytes())
     (kept / "options.json").write_text(json.dumps(_options(settings), indent=1), encoding="utf-8")
     gardens_dir.mkdir(parents=True, exist_ok=True)
     plugins_dir.mkdir(parents=True, exist_ok=True)
-    for name, garden in (body.get("gardens") or {}).items():
-        if _plain_file(name, ".json") and isinstance(garden, dict):
-            _write(gardens_dir / name, garden)
+    for rel, saved in (body.get("files") or {}).items():
+        if _shelf_name(rel) and isinstance(saved, dict):
+            (config / rel).parent.mkdir(parents=True, exist_ok=True)
+            _write(config / rel, saved)
     for name, saved in (body.get("plugins") or {}).items():
         if name in SETTINGS_FILES and isinstance(saved, dict):
             here = plugins_dir / name
@@ -633,6 +790,38 @@ def put_backup(data: bytes, config: Path, settings, now: float) -> Path:
                 and not _SECRET.search(key):
             settings.setValue(key, value)
     return kept
+
+
+def _xor(data: bytes, pad: bytes) -> bytes:
+    return (int.from_bytes(data, "big") ^ int.from_bytes(pad, "big")).to_bytes(len(data), "big") if data else b""
+
+
+def _stream(key: bytes, nonce: bytes, size: int) -> bytes:
+    out = bytearray()
+    block = 0
+    while len(out) < size:
+        out += hmac.new(key, nonce + block.to_bytes(8, "big"), hashlib.sha256).digest()
+        block += 1
+    return bytes(out[:size])
+
+
+def _seal(key: bytes, data: bytes) -> bytes:
+    """Encrypt-then-MAC with the standard library only (no AES on every platform): HMAC-SHA256 as the keystream
+    (counter mode) and as the tag, with their own keys made from `key`."""
+    enc, mac = (hmac.new(key, label, hashlib.sha256).digest() for label in (b"seen-enc", b"seen-mac"))
+    nonce = os.urandom(16)
+    body = _xor(data, _stream(enc, nonce, len(data)))
+    return b"SCS1" + nonce + body + hmac.new(mac, b"SCS1" + nonce + body, hashlib.sha256).digest()
+
+
+def _open_sealed(key: bytes, sealed: bytes) -> bytes | None:
+    if len(sealed) < 4 + 16 + 32 or not sealed.startswith(b"SCS1"):
+        return None
+    enc, mac = (hmac.new(key, label, hashlib.sha256).digest() for label in (b"seen-enc", b"seen-mac"))
+    nonce, body, tag = sealed[4:20], sealed[20:-32], sealed[-32:]
+    if not hmac.compare_digest(tag, hmac.new(mac, sealed[:-32], hashlib.sha256).digest()):
+        return None
+    return _xor(body, _stream(enc, nonce, len(body)))
 
 
 def _plain_file(name: Any, ending: str) -> bool:
