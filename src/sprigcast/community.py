@@ -967,7 +967,7 @@ def gate_clear() -> None:
 # overlaps with other channel redemptions, add the option to wait until another redeem is done"). A plugin showing or
 # saying something for a redemption holds the stage for as long as it takes; another plugin with "Wait for Other
 # Redeems" on waits until it's free. A redemption of a reward SprigCast didn't make (Streamer.bot, StreamBridge, your
-# own) can't say how long it plays, so it holds the stage for the waiting plugin's "Wait After Other Redeems" seconds.
+# own) can't say how long it plays, so it holds the stage for the waiting plugin's "Wait for Other Apps' Rewards" seconds.
 # Queues (user 2026-12-08, from Streamer.bot's): each redemption plugin picks a queue, or None. A Blocking queue shows
 # one redemption at a time, in turn; one that isn't lets them overlap; a Paused one holds everything in it. The
 # Redemptions queue is always there (Blocking). Critter Catch and other things that aren't redemptions use None, so
@@ -992,7 +992,8 @@ def managed_by_plugin(platform: str, reward_id: str) -> bool:
 WAIT_KEYS = (QUEUE_KEY, "other_redeem_wait")  # the settings each waiting plugin has
 WAIT_DEFAULTS = {QUEUE_KEY: MAIN_QUEUE, "other_redeem_wait": 10}
 WAIT_RANGES = {"other_redeem_wait": (0, 120, 1, "s")}
-WAIT_LABELS = {QUEUE_KEY: "Queue", "other_redeem_wait": "Wait After Other Redeems"}
+# (Petal 12-31) "Queue: Redemptions" and "Wait After Other Redeems" didn't say what they do
+WAIT_LABELS = {QUEUE_KEY: "Redeem Queue", "other_redeem_wait": "Wait for Other Apps' Rewards"}
 
 
 def _queues_file() -> Path | None:
@@ -1092,7 +1093,7 @@ def queue_of(settings: dict[str, Any]) -> str:
 
 def stage_busy(who: str, settings: dict[str, Any], now: float | None = None) -> bool:
     """True while `who` should wait in its queue: the queue is paused; or it's Blocking and another plugin's
-    redemption is on screen in it, or a reward SprigCast didn't make was redeemed less than Wait After Other Redeems
+    redemption is on screen in it, or a reward SprigCast didn't make was redeemed less than Wait for Other Apps' Rewards
     seconds ago. None never waits."""
     name = queue_of(settings)
     if not name:
@@ -1134,7 +1135,7 @@ def take_turn(who: str, seconds: float, settings: dict[str, Any] | None = None,
               now: float | None = None, simulated: bool = False) -> tuple[float, float]:
     """A redemption card's turn on screen in its queue: (start, end) in time.monotonic(). In a Blocking queue it
     starts TURN_GAP_S after whatever is on screen or booked there ends (another plugin's, or this one's own last
-    card), and after a reward SprigCast didn't make has had its Wait After Other Redeems; the queue is then held
+    card), and after a reward SprigCast didn't make has had its Wait for Other Apps' Rewards; the queue is then held
     until it ends. None, or a queue that isn't Blocking: now. The claim itself (points, chat, board) happens at once;
     only the card waits. simulated: a Simulate press (Trial), booked like a real one so streamers can watch the queue
     work (Dew, 0.6 build 3: Roll Call and Fan Crown simulated together overlapped), but not counted as shown."""

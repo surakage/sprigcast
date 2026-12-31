@@ -2140,6 +2140,9 @@ def test_tiktok_chat_can_catch_with_few_lines(cc, monkeypatch):
     s["tiktok_typed"] = False
     monkeypatch.setattr(cc, "shop_open", lambda settings, key: key.startswith("tiktok:"))  # Points count on TikTok
     assert cc.tiktok_typed(s)
+    assert cc._plays("tiktok_typed", s) == "!catch"  # and the settings card says so (Violet 12-31: it said "Off")
+    monkeypatch.setattr(cc, "_tiktok_chat", lambda: False)
+    assert cc._plays("tiktok_typed", {**s, "tiktok_typed": True}) == "Off"  # its chat isn't connected
 
 
 def test_a_picked_reward_keeps_its_own_name_and_cost(cc, monkeypatch):

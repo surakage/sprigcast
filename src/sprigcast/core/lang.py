@@ -255,7 +255,9 @@ def use_for_qt(app) -> None:
         return
     from PySide6.QtCore import QLibraryInfo, QLocale, QTranslator
 
-    QLocale.setDefault(QLocale(LOCALES[code]))
+    here = QLocale(LOCALES[code])
+    QLocale.setDefault(here)
+    log.info("language %s: a number box shows %s and %s", code, here.toString(12000), here.toString(2.5))
     translator = QTranslator(app)
     if translator.load(f"qtbase_{code}", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
         app.installTranslator(translator)

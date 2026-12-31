@@ -283,6 +283,10 @@ KIND.update(person="teal", signout="slate", shield="teal")  # shield: Security (
 PATHS["expand"] = ('<path T_ d="M14 4h6v6"/><path T_ d="M20 4l-6.5 6.5"/>'
                    '<path T_ d="M10 20H4v-6"/><path T_ d="M4 20l6.5-6.5"/>')
 KIND["expand"] = "slate"
+# (Petal 12-31) Alerts: a bell, not a bulb (Lights keep theirs)
+PATHS["bell"] = ('<path T_ d="M12 3.8a5.6 5.6 0 0 0-5.6 5.6c0 4.4-1.9 5.6-1.9 7.1h15c0-1.5-1.9-2.7-1.9-7.1A5.6 5.6 0 0 0 12 3.8z"/>'
+                 '<path d="M10 19.6a2.2 2.2 0 0 0 4 0"/>')
+KIND.update(bell="amber")
 PATHS["dots"] = "".join(f'<circle S_ cx="{x}" cy="12" r="1.1"/>' for x in (5.5, 12, 18.5))
 PATHS["heart"] = '<path T_ d="M12 20S3.5 15 3.5 9.2A4.7 4.7 0 0 1 12 6.6a4.7 4.7 0 0 1 8.5 2.6C20.5 15 12 20 12 20z"/>'
 

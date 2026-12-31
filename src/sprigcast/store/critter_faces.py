@@ -90,15 +90,15 @@ from sprigcast.events import EVENTS
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 83, "adds": "Tool",
+PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 84, "adds": "Tool",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
+          "sign_in": False,  # (Petal 12-31) those are for viewer picks: the filters need only a webcam
           "works_with": "A webcam sprig (pick it in the settings)",
           "needs": ("A webcam", "SprigCast's new engine",
                     "Channel points, the Chat Bot's Leaves or TikTok gifts for viewer picks (optional)"),
           "about": "Face filters of our own that follow your face: critters, hats, shades, beauty looks and talking fruit.",
-          "new": "A Kick reward can put a filter on too: one to type a filter with, and one for each filter. "
-                 "Before: A TikTok gift can put a filter on, through the TikFinity app on Windows (pick it in Filter Rewards). "
-                 "Before: Now a tool linked to your webcam: no sprig to add, it stays inside the camera's frame and under your overlay."}
+          "new": "Works with only a webcam: no sign-in needed to add it. "
+                 "Before: the Plugin Store asked you to sign in first."}
 
 KIND = "critter_faces"
 W, H = 1920, 1080

@@ -47,6 +47,7 @@ from sprigcast.app import sprout_look as look
 from sprigcast.app import sprout_words as words
 from sprigcast.app.card import ElideCombo, keep_list_on_screen
 from sprigcast.app.live_stage import Switch
+from sprigcast.app.number_text import DecimalBox
 from sprigcast.core.lang import tr, tt
 
 BOX_W, NUMBER_W, ROOM, NAME_GAP = 150, 70, 46, 14
@@ -101,8 +102,8 @@ def pick_box(rows: list[tuple[Any, str]], value: Any, on: Callable[[Any], None],
     return box
 
 
-class _Number(QDoubleSpinBox):
-    def textFromValue(self, value: float) -> str:
+class _Number(DecimalBox):
+    def plain(self, value: float) -> str:
         return words.number(value)  # (no ".00")
 
 

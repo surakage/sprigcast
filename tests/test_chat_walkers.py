@@ -384,7 +384,7 @@ def test_the_settings_only_say_where_the_extension_pairs(monkeypatch):
 
 def test_the_settings_are_steps_as_tabs_and_keep_every_choice(monkeypatch):
     """(user 2026-12-27 22:10Z, Petal's card drawing) Quick Start: the command, how many walk, then where chat plays
-    as place cards; Walkers and Fights are switch cards with their numbers in panels under them; then House Walkers,
+    as place cards; Walkers and Fights are switch cards with their numbers in panels under them, House Walkers in Walkers; then
     Leaderboard and Pick a Look. Every setting has one place, none is lost, no row has a grey line, and what's set
     comes back as it was."""
     from PySide6.QtWidgets import QApplication
@@ -399,7 +399,7 @@ def test_the_settings_are_steps_as_tabs_and_keep_every_choice(monkeypatch):
     monkeypatch.setattr("sprigcast.app.shown_places.signed_in", set)  # (nowhere: every platform shows)
     cls = chat_walkers.ChatWalkersSource
     steps = dict(plugin_steps.plan(cls, [k for k in cls.defaults if k not in cls.unshown]))
-    assert list(steps) == ["Quick Start", "Walkers", "Fights", "House Walkers", "Leaderboard", "Pick a Look"]
+    assert list(steps) == ["Quick Start", "Walkers", "Fights", "Leaderboard", "Pick a Look"]
     assert steps["Quick Start"] == ["who_walks", "command", "most_walkers", "idle_minutes", "play_twitch", "play_youtube",
                                     "play_kick", "play_tiktok"]
     assert not getattr(cls, "hints", None)  # (no grey lines under rows)
