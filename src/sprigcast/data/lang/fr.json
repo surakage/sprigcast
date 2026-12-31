@@ -2571,6 +2571,7 @@
  "Web Pages \u00b7 {value}\u00d7{value2}\nAdd a link in its settings": "Pages web · {value}×{value2}\nAjoutez un lien dans ses réglages",
  "On Once Connected": "Actif une fois connecté",
  "Try {fps}: {target} is too much for this computer": "Essayez {fps} : {target} est trop pour cet ordinateur",
+ "The picture stopped: a file is missing. Install SprigCast again": "L'image s'est arrêtée : un fichier manque. Réinstallez SprigCast",
  "Starting Preview…": "Démarrage de l’aperçu…",
  "Waiting for the renderer…": "En attente du moteur de rendu…",
  "Waiting for you to approve on Twitch…": "En attente de votre accord sur Twitch…",

@@ -4,7 +4,7 @@ import pytest
 from PySide6.QtWidgets import QApplication, QMainWindow
 
 from sprigcast import sprigcore
-from sprigcast.app import engine_warning
+from sprigcast.app import engine_warning, theme
 
 
 @pytest.fixture(autouse=True)
@@ -34,3 +34,18 @@ def test_the_label_shows_only_while_the_warning_holds():
     sprigcore.note_engine_works()
     label.refresh()
     assert label.isHidden()
+
+
+def test_a_missing_engine_file_says_install_again_with_a_red_mark():
+    """(Petal, build 16) the line said "Restart SprigCast to bring it back" with the blue info mark, which can't help
+    when the engine's file is missing or damaged."""
+    QApplication.instance() or QApplication([])
+    window = QMainWindow()
+    label = engine_warning.install(window)
+    sprigcore.note_engine_failed(sprigcore.MISSING)
+    try:
+        label.refresh()
+        assert label.text() == "The picture stopped: a file is missing. Install SprigCast again"
+        assert theme.BAD.lower() in label.styleSheet().lower()
+    finally:
+        sprigcore.note_engine_works()

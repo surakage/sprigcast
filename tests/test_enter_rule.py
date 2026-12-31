@@ -108,3 +108,15 @@ def test_holiday_effects_start_off_when_the_computer_asks_for_less_motion(monkey
     monkeypatch.setattr(he, "_MOTION", [True])
     assert he.chosen() != he.OFF
     QSettings().remove(he.ON_KEY)
+
+
+def test_an_empty_windows_green_button_is_saves_light_green():
+    """(Petal, build 16) the empty Sprouts window's "+ New Sprout" wore the accent's dark green in Light."""
+    from sprigcast.app.card import SAVE_PILL
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.empty import EmptyState
+
+    QApplication.instance() or QApplication([])
+    state = EmptyState("Start with one of your own.", "+ New Sprout", lambda: None, green=True)
+    assert state.button.styleSheet() == SAVE_PILL
