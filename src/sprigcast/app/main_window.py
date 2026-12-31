@@ -822,6 +822,15 @@ def _page_sound_listed(settings: dict) -> bool:
     return sound_to_mixer(settings)
 
 
+def _settings_elsewhere(config) -> bool:
+    """A leaf with no settings of its own, added by its plugin beside another leaf (menu_hidden, no defaults): the
+    clip player's frame. Its settings are that other leaf's."""
+    from sprigcast.core.source import source_class
+
+    cls = source_class(getattr(config, "kind", ""))
+    return bool(cls is not None and getattr(cls, "menu_hidden", False) and not getattr(cls, "defaults", None))
+
+
 class StartWatch(QObject):
     """(user, build 14: "the blinking screen bug again", then "update the logs to track those blinking across the
     app") a line in the log for what blinks:
@@ -12685,10 +12694,31 @@ class MainWindow(QMainWindow):
         if part is None:
             return None
         layout = self.collection.shape_for(part, canvas_id)
-        if layout is None or len(layout.items) != 1:
+        if layout is None:
             return None
-        inner = next((c for c in self.collection.sources if c.id == layout.items[0].source), None)
-        return inner if inner is not None and inner.kind != PART_KIND else None
+        inner = [c for i in layout.items for c in self.collection.sources if c.id == i.source]
+        own = [c for c in inner if not _settings_elsewhere(c)]  # (a clip's frame: the clip player's settings)
+        if len(layout.items) != 1 and not (len(own) == 1 and len(inner) == len(layout.items)):
+            return None
+        one = own[0] if own else None
+        return one if one is not None and one.kind != PART_KIND else None
+
+    def _settings_owner(self, config: SourceConfig) -> SourceConfig:
+        """The leaf whose settings this one's are: itself, or for a leaf with none of its own that its plugin put
+        in a sprig with another (Random Clip Player's frame, on top so a double-click picks it), that other leaf.
+        (Lichen, Linux build 15: the clip player's settings opened empty, the frame's.)"""
+        if not _settings_elsewhere(config):
+            return config
+        for part in self.collection.scenes:
+            if part.kind != "part":
+                continue
+            for shape in self.collection.shapes(part):
+                if any(i.source == config.id for i in shape.items):
+                    others = [c for i in shape.items if i.source != config.id for c in self.collection.sources
+                              if c.id == i.source and c.kind != PART_KIND and not _settings_elsewhere(c)]
+                    if len(others) == 1:
+                        return others[0]
+        return config
 
     def _edit_source_settings(self, config: SourceConfig | None = None) -> bool:
         """Double-click or Properties: the leaf's pop-up (config: another leaf's, such as the one inside a
@@ -12724,6 +12754,7 @@ class MainWindow(QMainWindow):
                 self._open_part_item()
                 return False
             config = inner
+        config = self._settings_owner(config)
         if self._is_sound_file(config):  # (user 2026-12-19) a sound file has one settings window: its Sound one
             self._open_sound_pop(config.id)
             return False
@@ -13537,14 +13568,20 @@ class MainWindow(QMainWindow):
         return tuple(dict.fromkeys(tracks))
 
     def _clip_stream_encoders(self) -> dict:
-        """Canvas id -> the live stream's encoder clips may keep their seconds in ("Same as stream" on, and the
+        """Canvas id -> the stream's encoder clips may keep their seconds in ("Same as stream" on, and the
         clips track hearing exactly what the stream hears, and every other track clips keep encoded there too);
         empty when they keep their own encoder."""
         rec = self.collection.recording
         if not rec.same_as_stream or os.environ.get("SPRIGCAST_OWN_CLIP_ENCODER"):
             return {}
         streaming = self.streaming
-        if streaming is None or not hasattr(streaming, "encoders_by_canvas"):
+        # A recording that went on after its stream ended still runs that stream's encoders. Clips leaving a later
+        # stream go to those: a third set for them held the card's encoder at 98% for half a minute and the recording
+        # lost 1,909 frames (PC, 2026-12-31).
+        kept = {cid: enc for cid, enc in (getattr(self.recording, "borrowed", None) or {}).items()
+                if getattr(enc, "running", False)}
+        live = streaming is not None and hasattr(streaming, "encoders_by_canvas")
+        if not live and not kept:
             return {}
         wanted = rec.clip_track_ids()
         if "clips" in wanted:  # the Clips mix comes from the stream's own sound: only while they hear the same
@@ -13553,13 +13590,14 @@ class MainWindow(QMainWindow):
             if same is None or not same("stream", "clips"):
                 return {}
         try:
-            found = getattr(streaming, "clip_encoders", streaming.encoders_by_canvas)()
+            found = getattr(streaming, "clip_encoders", streaming.encoders_by_canvas)() if live else {}
         except Exception:  # clips keep their own encoder
             log.exception("clips: asking the stream for its encoders failed")
             return {}
         # Tracks picked after going live aren't in the stream's encoder: clips keep their own then, all tracks kept
         own = [t for t in wanted if t != "clips"]
-        return {cid: enc for cid, enc in found.items() if all(t in getattr(enc, "tracks", ()) for t in own)}
+        return {cid: enc for cid, enc in [*kept.items(), *found.items()]
+                if all(t in getattr(enc, "tracks", ()) for t in own)}
 
     def _follow_stream_with_clips(self) -> None:
         """About once a second: clips move to the stream's encoder while live and back after (SharedReplay.follow)."""
@@ -13835,9 +13873,17 @@ class MainWindow(QMainWindow):
         enough = seconds >= 10 and (dropped / due >= RECORD_DROPPED_SAY or
                                     getattr(session, "short_share", lambda: 0.0)() >= RECORD_SHORT_SAY)
         notes = [f"{short} frames left out: the encoder is behind"] if short and enough else []
-        if seconds >= 10 and getattr(session, "missed_share", lambda: 0.0)() >= RECORD_MISSED_SAY:
+        # What it missed as it started isn't this computer being behind: going live with a recording said so, with the
+        # advice to pick a smaller size, for 58 frames of its first second (user's PC, build 16; 1 more in 570 s).
+        if session.elapsed <= START_S + 1:  # the engine's count comes once a second
+            self._rec_early = (session, int(getattr(session, "missed", 0)))
+        early = getattr(self, "_rec_early", None)
+        early = early[1] if early is not None and early[0] is session else 0
+        missed = int(getattr(session, "missed", 0)) - early
+        if seconds >= 10 and missed > 0 and \
+                getattr(session, "missed_share", lambda: 0.0)() * missed / (missed + early) >= RECORD_MISSED_SAY:
             # This computer draws slower than the frame rate: the file is the right length but not as smooth.
-            notes.append(f"{session.missed} frames not drawn in time: this {systems.MACHINE} is behind")
+            notes.append(f"{missed} frames not drawn in time: this {systems.MACHINE} is behind")
         warn = bool(notes)
         if notes and getattr(self, "_rec_note_for", None) is not session:
             # Said once per recording as a note over the window, in every mode: the running count sits in Live's
@@ -15958,7 +16004,9 @@ class MainWindow(QMainWindow):
             out.update(recording=True,
                        record_due=max(0.0, now["rec_s"] - before.get("rec_s", now["rec_s"])) * sum(rates),
                        record_lost=max(0, now["lost"] - before.get("lost", now["lost"])),
-                       record_start=now["rec_s"] <= START_S)
+                       # The whole second a recording's start reaches into: at 3.04 s it was past the start, and the
+                       # frames missed at 2.5 s said Struggling (PC, build 15: 0 of 44,487 lost over that stream)
+                       record_start=now["rec_s"] <= START_S or before.get("rec_s", START_S) < START_S)
         self._out_before = now
         return out
 
@@ -16838,7 +16886,8 @@ class MainWindow(QMainWindow):
                     "(Garden check says when it doesn't)")
         # No graphics-card encoder is how this PC is, not something going wrong: quiet, not a warning that kept
         # Garden check at "A few bumps" for good on PCs without one. An encoder that can't keep up is said above.
-        checks.append(("GPU encoder", True if gpu else None, tip))
+        # (Lichen, Linux build 15) named for what it is: "GPU Encoder" with a grey dot read as if there were one
+        checks.append(("GPU encoder", True, tip) if gpu else ("CPU encoding", None, tip))
         return checks
 
     def _recording_kbps(self) -> int | None:
@@ -16852,14 +16901,22 @@ class MainWindow(QMainWindow):
         return len(canvases) * (rec.bitrate_kbps + rec.encoder.audio_kbps * tracks)
 
     def _encode_sessions(self) -> int:
-        """Video encodes running now: one per canvas for recording and clips, one per shared stream group,
-        one per other destination."""
-        count = len(getattr(getattr(self, "encoders", None), "encoders", {}) or {})
+        """Video encodes running now, each once: recording and clips, shared stream groups, other destinations,
+        each quality of Twitch Enhanced Broadcasting, and a stream's encoder that a recording or the clips kept
+        running after it ended (six ran where the log said 2: PC, 2026-12-31)."""
+        found = list((getattr(getattr(self, "encoders", None), "encoders", None) or {}).values())
         if self.streaming is not None:
             shared = getattr(self.streaming, "shared", [])
             linked = {id(link) for enc in shared for link in enc.links}
-            count += len(shared) + sum(1 for _, st in self.streaming.streamers if id(st) not in linked)
-        return count
+            found += shared
+            for _, st in self.streaming.streamers:
+                if id(st) not in linked:
+                    found += [t.encoder for t in getattr(st, "tracks", None) or () if hasattr(t, "encoder")] or [st]
+        found += (getattr(getattr(self, "recording", None), "borrowed", None) or {}).values()
+        replay = getattr(self, "replay", None)
+        found += getattr(replay, "buffers", None) or []
+        found += [enc for enc, _borrowed in (getattr(replay, "_next", None) or {}).values()]
+        return len({id(enc) for enc in found if getattr(enc, "running", True)})
 
     def _open_logs(self) -> None:
         from sprigcast.app.logbook import log_dir

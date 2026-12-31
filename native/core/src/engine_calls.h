@@ -354,7 +354,7 @@ SC_API int sc_engine_canvas_take(sc_engine *engine, int index, uint8_t *out, int
 
 SC_API int sc_engine_debug_fault(sc_engine *engine, int kind) {
     return engine_call(engine, "sc_engine_debug_fault", [&]() -> int {
-        if (kind < 1 || kind > 4) return fail(SC_ERR_ARGUMENT, "sc_engine_debug_fault: kind 1 to 4");
+        if (kind < 1 || kind > 5) return fail(SC_ERR_ARGUMENT, "sc_engine_debug_fault: kind 1 to 5");
         {
             std::lock_guard<std::mutex> lock(engine->state);
             engine->fault = kind;

@@ -1,0 +1,13 @@
+- Settings opens quicker, without a pause and without stray windows flashing up.
+- Tier Vote no longer makes the picture engine restart when a vote starts or ends, and the Tier Board says why it's off when no Tier Vote is added.
+- A recording that keeps going into a second stream no longer loses frames when that stream ends with Clips on.
+- Going live while recording no longer says Struggling for the first frames.
+- If the picture engine gets stuck, it frees what it held and starts again by itself.
+- Accounts: Discord's profile picture shows after linking.
+- A redeem that its plugin refunds, like a second Roll Call in one day, no longer shows a Points alert.
+- Test in Doodle Patch, Death Count and Critter Bingo settings shows the event you pick.
+- Removing a sprig frees its hotkeys, and a linked sprig keeps the hotkeys set on the vertical sprig.
+- Random Clip Player: Add makes the player, and its settings open from its frame and its sprig.
+- Garden Check says CPU Encoding when there's no graphics card encoder.
+- Linux: the status pill's bars stay still where the CPU draws the window.
+- Fixes from the build 15 window check: Brand Kit Lights, Settings search, Hotkeys keys, Loudness words. Pip's tour matches the changes.

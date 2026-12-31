@@ -235,3 +235,27 @@ def test_time_the_computer_stood_still_isnt_counted_as_missing(monkeypatch):
     assert 107.9 < session.stood_still < 108.1
     assert session.missing_share() < 0.01
     assert session.missing_share() < 0.25  # (main_window.RECORD_STEP_DOWN: no step down)
+
+
+def test_frames_missed_as_a_recording_starts_arent_called_a_slow_computer():
+    """User's PC, build 16: 58 frames in the first second of going live, 1 in the other 570 s; at 10 s it said "your PC
+    is behind" and to pick a smaller size."""
+    __import__("pytest").importorskip("PySide6.QtWidgets")
+    import types
+
+    from sprigcast.app import main_window
+
+    said = []
+    session = types.SimpleNamespace(errors=[], recorders=[("horizontal", types.SimpleNamespace(codec="x", fps=60))],
+                                    dropped=0, eased=0, short_share=lambda: 0.0)
+    session.missed_share = lambda: session.missed / (session.elapsed * 60)
+    w = types.SimpleNamespace(
+        recording=session, _space_watch=None, live_panel=types.SimpleNamespace(set_recording=lambda text: None),
+        mode_clock=types.SimpleNamespace(setToolTip=lambda text: None),
+        _side_status=lambda *a: None, _warn_note=lambda text, ms: said.append(text))
+    for session.elapsed, session.missed in ((1.0, 20), (3.5, 58), (10.2, 58), (11.2, 59)):
+        main_window.MainWindow._refresh_recording_status(w)
+    assert said == []
+    session.elapsed, session.missed = 20.0, 158  # and one that goes on missing them is told, with those only
+    main_window.MainWindow._refresh_recording_status(w)
+    assert len(said) == 1 and "100 frames not drawn in time" in said[0]

@@ -394,7 +394,7 @@ class LightsWindow(CardDialog):
         self.rule_note.hide()
         self.rules_frame_box.addWidget(self.rule_note)
         self.rules_frame_box.addWidget(pop_look.text(
-            tr("Also by right-clicking a bloom, then Lights. Hotkeys for your lights are in Settings › Hotkeys."),
+            tr("Also in Build, by right-clicking a bloom, then Lights. Hotkeys for your lights are in Settings › Hotkeys."),
             pop_look.NOTE))
 
         self.viewers = ViewersPage(self)
@@ -745,8 +745,9 @@ class ViewersPage:
             box_.setToolTip(tr("{place}: a reward that asks viewers for text, made in Tools › Chat › Rewards", place=tr(name)))
             box_.activated.connect(lambda _i, b=box_, k=f"{place}_reward": self._save(**{k: b.currentData()}))
             rewards += [mark, box_]
-            for widget in (mark, box_):
-                widget.setHidden(place in gone)
+            if place in gone:  # (only hidden: setHidden(False) before it's in its line showed it as a window of
+                mark.hide()  # its own, build 15)
+                box_.hide()
         self.twitch_reward, self.kick_reward = rewards[1], rewards[3]
         line("Rewards", *rewards, tip="A reward viewers type a color into (Tools › Chat › Rewards: turn on Viewer Types Text)")
 

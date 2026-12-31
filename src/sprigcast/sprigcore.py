@@ -366,7 +366,7 @@ _UNIX_ONLY = frozenset({"sc_engine_source_shared_frame"})
 
 # Functions an older library may lack: only what they are for is missing then (core/drawn.py FACES).
 _MAY_LACK = frozenset({"sc_source_draws_faces", "sc_engine_source_draws_faces", "sc_face_draw_kinds",
-                       "sc_mixer_source_filters_latency", "sc_debug_frame", "sc_preview_keep"})
+                       "sc_mixer_source_filters_latency", "sc_debug_frame", "sc_preview_keep", "sc_engines_left_behind"})
 
 
 def shader_cache_folder() -> Path | None:
@@ -455,6 +455,7 @@ def _lib():
         "sc_move_frame": (c_int, [ctypes.POINTER(MoveSpec), c_float, c_int, c_int, ctypes.POINTER(MovePiece), c_int]),
         "sc_engine_create": (c_int, [c_int, c_int, out]),
         "sc_engine_destroy": (None, [vp]),
+        "sc_engines_left_behind": (c_int, []),
         "sc_engine_set_rate": (c_int, [vp, c_int, c_int]),
         "sc_engine_canvas_set": (c_int, [vp, c_int, c_int, c_int]),
         "sc_engine_canvas_show": (c_int, [vp, c_int, ctypes.c_uint64]),
@@ -592,6 +593,12 @@ _engine_trying = False  # ...and whether another start is on its way
 def note_engine_failed(why: str, trying: bool = False) -> None:
     global _engine_failed, _engine_trying
     _engine_failed, _engine_trying = str(why) or "it stopped", trying
+
+
+def engines_left_behind() -> int | None:
+    """Stopped engines whose stuck frame hasn't ended yet; each is freed once it does. None: this build can't say."""
+    lib = _lib()
+    return int(lib.sc_engines_left_behind()) if lib is not None and hasattr(lib, "sc_engines_left_behind") else None
 
 
 def note_engine_works() -> None:

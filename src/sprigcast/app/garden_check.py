@@ -193,7 +193,7 @@ CHECK_COLUMNS = 4
 NAME_COLUMN = 132  # Stream Health: the places' names ("Instagram Live" and the like fit)
 # The Stream Doctor area each check belongs to: its tile when the check fails.
 CHECK_AREAS = {"Mic heard": "Audio", "Mic quiet": "Audio", "Mic muted": "Audio", "Desktop sound": "Audio", "Disk has room": "Disk", "Upload has room": "Upload",
-               "Encoder has room": "Encoder", "GPU encoder": "Encoder", "Camera on": "Sources"}
+               "Encoder has room": "Encoder", "GPU encoder": "Encoder", "CPU encoding": "Encoder", "Camera on": "Sources"}
 # Failed checks the doctor says in full itself (the same reading: app/ready.py for mics, the free space for the
 # disk): its row stands for both. The others stay their own row, as the doctor's row may be about something else.
 SAME_AS_DOCTOR = ("Mic heard", "Disk has room")
@@ -454,6 +454,8 @@ class GardenCheckPage(QWidget):
         if key == self._needs_key:
             return
         self._needs_key = key
+        if getattr(self, "_chips_from", None) is not None:  # (what the doctor found decides some of All Good too)
+            self._make_chips(self._chips_from)
         for box in (self._needs_box, self._tips_box):
             while box.count():
                 widget = box.takeAt(0).widget()
@@ -696,8 +698,13 @@ class GardenCheckPage(QWidget):
             if widget is not None:
                 widget.setParent(None)
                 widget.deleteLater()
+        self._chips_from = s
         # A check that failed is a row under "Needs a Look" (or the doctor's own row for it): never under "All Good".
-        passed = [(label, ok, tip) for label, ok, tip in s.checks if ok is not False]
+        # Nor a quiet one the doctor has a problem with: "Mic Quiet" sat under All Good while Needs a Look said the
+        # mic had heard nothing (Lichen, Linux build 15).
+        trouble = {f.area for f in getattr(self, "_findings", ()) or () if f.level in ("bad", "warning")}
+        passed = [(label, ok, tip) for label, ok, tip in s.checks if ok is not False
+                  and not (ok is None and CHECK_AREAS.get(label) and {CHECK_AREAS[label], tr(CHECK_AREAS[label])} & trouble)]
         for i, (label, ok, tip) in enumerate(passed):
             state = "ok" if ok else "quiet"
             mark, colour = CHECK_MARKS[state]

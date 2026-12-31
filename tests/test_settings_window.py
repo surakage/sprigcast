@@ -1701,7 +1701,17 @@ def test_enter_in_the_search_goes_there_and_keeps_settings_open(app):
     QTest.keyClick(w.search, Qt.Key.Key_Return)
     assert w.isVisible() and w.result() == 0
     assert w.current_tab() == "Sound"
-    assert [c.title() for c in w.stack.currentWidget().findChildren(SetCard) if c.found] == ["Ducking"]
+
+    def lit():
+        return [c.title() for c in w.stack.currentWidget().findChildren(SetCard) if c.found]
+
+    import time
+
+    end = time.time() + 1.0  # (the page's last parts are made a tick apart first: Dew, build 15)
+    while not lit() and time.time() < end:
+        app.processEvents()
+    assert lit() == ["Ducking"]
+    assert w.isVisible() and w.result() == 0
     QTest.keyClick(w, Qt.Key.Key_Escape)
 
 

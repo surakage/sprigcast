@@ -48,6 +48,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <time.h>
 #include <unordered_map>
@@ -1122,6 +1123,7 @@ void draw_frame(sc_engine &e, double seconds, int64_t now) {
     if (fault == 1 || fault == 2) throw std::runtime_error("a deliberate fault (crash gate check)");
     if (fault == 3) throw Gone("a pretend broken device (crash gate check)");
     if (fault == 4) std::this_thread::sleep_for(std::chrono::seconds(3));  // a stuck frame: the watchdog says it
+    if (fault == 5) std::this_thread::sleep_for(std::chrono::seconds(8));  // outlasts sc_engine_destroy's wait
 
     at(e, "making the OpenGL device");
     if (!e.dev && !build(e)) return;
@@ -1706,9 +1708,11 @@ SC_API void sc_engine_destroy(sc_engine *engine) {
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
         if (!stopped) {
-            log_line(SC_LOG_ERROR, "engine: the frame thread didn't stop in 5 s; it is left behind");
-            for (std::thread &t : engine->threads)
-                if (t.joinable()) t.detach();
+            leave_behind([engine] {
+                for (std::thread &t : engine->threads)
+                    if (t.joinable()) t.join();
+                delete engine;
+            });
             return;
         }
         for (std::thread &t : engine->threads)
@@ -1719,6 +1723,8 @@ SC_API void sc_engine_destroy(sc_engine *engine) {
         log_line(SC_LOG_ERROR, "engine: a fault while stopping");
     }
 }
+
+SC_API int sc_engines_left_behind(void) { return g_left_behind.load(); }
 
 #include "engine_calls.h"
 

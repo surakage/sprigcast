@@ -271,3 +271,17 @@ def test_start_up_hitches_say_nothing_but_a_stream_losing_frames_still_does():
     word, cause = judge.feed(Second(fps=60, target=60, live=True, stream_frames=30, stream_dropped=30,
                                     stream_backlog=4.0))
     assert word == "Struggling" and "connection" in cause
+
+
+def test_the_second_a_recordings_start_reaches_into_counts_as_its_start():
+    """PC, build 15: frames missed at 2.5 s, read at 3.04 s, said "Struggling (the recording is missing 6%)"."""
+    import types
+
+    from sprigcast.app.main_window import MainWindow
+
+    window = types.SimpleNamespace(streaming=None, _out_before={"rec_s": 2.04, "lost": 0}, recording=None)
+    for elapsed, lost, start in ((3.04, 22, True), (4.04, 44, False)):
+        window.recording = types.SimpleNamespace(elapsed=elapsed, dropped=lost, eased=0, missed=0,
+                                                 recorders=[("horizontal", types.SimpleNamespace(fps=60))])
+        out = MainWindow._output_second(window)
+        assert out["record_lost"] == 22 and out["record_start"] is start

@@ -179,3 +179,26 @@ def test_its_settings_follow_the_shared_pop_up():
     assert pick.count() == 16 and pick.currentText() == "1,500 Bits"
     assert dialog.values()["card_bits"] == "1500"
     dialog.close()
+
+
+def test_the_settings_test_plays_the_card_picked(doodles):
+    """(Dew, build 15) "A Small Corner" showed the Big Card. Each pick plays its own card where it lands, its time
+    running down, and nothing goes in line, on screen or in chat."""
+    d, *_ = doodles
+    cls = d.DoodlePatchSource
+    widths = []
+    for style in ("corner", "card", "spotlight"):
+        film = cls.film({"corner": "top_left"}, f"twitch:{style}")
+        assert film.steady and film.seconds == d.FILM_S
+        picture = film.picture(2.0)
+        assert (picture.width(), picture.height()) == (480, 270)
+        drawn_at = [x for x in range(3, picture.width() - 3) if picture.pixelColor(x, 135 if style == "spotlight" else 40).alpha()]
+        widths.append(len(drawn_at))
+        assert picture.pixelColor(1, 200).alpha()  # the canvas's edge
+        assert (drawn_at[0] < 15) == (style != "spotlight")
+        assert film.picture(1.0) != film.picture(3.0)  # the time bar
+        assert (film.sound() is None) == (style == "corner")
+        assert cls.film({"sound": False}, f"twitch:{style}").sound() is None
+    assert widths[0] < widths[1] < widths[2]
+    assert cls.film({}, "twitch:nothing") is None
+    assert not d.QUEUE and not d.showing()
