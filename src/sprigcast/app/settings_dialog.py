@@ -1272,6 +1272,9 @@ class SettingsDialog(CardDialog):
             if self.stepped:  # (Petal) the Preview fills its column, dark, and stays in view
                 plugin_steps.fit_preview(self, grab)
                 plugin_steps.place_test(self)  # (Petal plugins6) a sky Test under it, its play menu
+                from sprigcast.app import big_preview
+
+                big_preview.add_expand(self)  # (Petal, row 38) its expand mark: the Larger Preview
         if self.listed:
             alert_list.finish(self)
         if self.stepped and getattr(self, "preview", None) is None:

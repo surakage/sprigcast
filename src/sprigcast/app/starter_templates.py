@@ -10,7 +10,7 @@ with the camera filling the screen and chat on the side, a game or screen bloom 
 side-by-side bloom for two people (podcasts, casters), and lower thirds for names and topics.
 
     Bloom "Podcast"                      (Main Scenes: what you switch to)
-      └ sprig "Podcast"                  (Nested Scenes: the bloom's own sprig, where its parts are edited)
+      └ sprig "Podcast"                  (Nested Blooms: the bloom's own sprig, where its parts are edited)
           ├ Background                   leaf
           ├ Webcam  (left half)          shared sprig ┐
           ├ Guest   (right half)         shared sprig │ Shared Sprigs: made once, placed in every bloom that
@@ -31,7 +31,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from sprigcast.core.edit import cover
-from sprigcast.core.scene import PART_KIND, Scene, SceneCollection, SceneItem, SourceConfig
+from sprigcast.core.scene import NESTED_FOLDER, PART_KIND, Scene, SceneCollection, SceneItem, SourceConfig
 
 Box = tuple[float, float, float, float]  # x, y, width, height as shares of the canvas
 
@@ -297,8 +297,8 @@ def build_show(collection: SceneCollection, choice, canvases, main, camera_src: 
     cam_size = (int(choice.camera.get("width", 1280)), int(choice.camera.get("height", 720))) \
         if choice.camera else (1280, 720)
     b = _Builder(collection, main, choice.show, camera_src, cam_size, choice.live, choice.places)
-    nested = next((f for f in collection.part_folders() if f.name == "Nested Scenes"), None) \
-        or collection.add_folder(main.id, "Nested Scenes", holds="part")
+    nested = next((f for f in collection.part_folders() if f.name == NESTED_FOLDER), None) \
+        or collection.add_folder(main.id, NESTED_FOLDER, holds="part")
     made: list[str] = []
     sprigs: dict[str, Scene] = {}  # bloom -> its own sprig (main shape)
     first_ids: dict[str, str] = {}

@@ -64,7 +64,7 @@ from PySide6.QtWidgets import (
 from sprigcast.core import systems
 from sprigcast.app import message as msgbox
 from sprigcast.app.lift import RAISED_PICK
-from sprigcast.app.menu_look import ROW_ICON, V1Menu, line_icon, row_icon
+from sprigcast.app.menu_look import PLAIN, ROW_ICON, V1Menu, line_icon, row_icon
 from sprigcast.app.modal import modal
 from sprigcast.app.open_folder import open_folder
 from sprigcast.app.labels import literal
@@ -2560,6 +2560,7 @@ class MainWindow(QMainWindow):
             return
         into = menu.addMenu(icons.icon("leaf", theme.MUTED), tt("Comes in with"))
         into.setToolTipsVisible(True)
+        into.setProperty(PLAIN, True)  # (Petal, build 16 row 26) a list of transitions: no icons on any row
         rule = next((r for r in self.collection.transition_rules
                      if r.from_scene == ANY and r.to_scene == scene_id), None)
         usual = into.addAction(tt("Usual ({value})", value=self.collection.transition.kind.capitalize()))
@@ -3362,7 +3363,8 @@ class MainWindow(QMainWindow):
                 stack.extend(item.child(k) for k in range(item.childCount()))
 
     def _fill_move_menu(self, menu: QMenu, scene: Scene) -> None:
-        loose = menu.addAction(tt("No folder"))
+        # (Petal, build 16 row 26) every row a dot or a line icon: No Folder an empty dot, New Folder a plus
+        loose = menu.addAction(_dot(theme.MUTED, 14), tt("No folder"))
         loose.setCheckable(True)
         loose.setChecked(scene.folder is None)
         loose.triggered.connect(lambda: self._move_to_folder(scene.id, None))
@@ -3375,7 +3377,8 @@ class MainWindow(QMainWindow):
             action.setChecked(scene.folder == folder.id)
             action.triggered.connect(lambda _=False, fid=folder.id: self._move_to_folder(scene.id, fid))
         menu.addSeparator()
-        menu.addAction(tt("New folder…")).triggered.connect(lambda: self._add_folder(move=scene.id, holds=scene.kind))
+        menu.addAction(line_icon("add"), tt("New folder…")).triggered.connect(
+            lambda: self._add_folder(move=scene.id, holds=scene.kind))
 
     def _add_folder(self, move: str | None = None, holds: str = "show") -> None:
         example = "Browser Scenes" if holds == "part" else f"Main {cap(SHOWS)}"
@@ -5193,8 +5196,11 @@ class MainWindow(QMainWindow):
         none.triggered.connect(lambda: self._link_pair(scene.id, None))
         if others:
             menu.addSeparator()
+        from sprigcast.app.menu_look import twin_names
+
+        names = twin_names(others, scene.canvas, always=True)  # (Petal, build 16 row 24: "(vertical) (vertical)")
         for other in others:
-            action = menu.addAction(tr("{value}   ({canvas})", value=literal(other.name), canvas=other.canvas))
+            action = menu.addAction(literal(names[other.id]))
             action.setCheckable(True)
             action.setChecked(partner == other.id)
             action.triggered.connect(lambda _=False, oid=other.id: self._link_pair(scene.id, oid))
@@ -5434,9 +5440,8 @@ class MainWindow(QMainWindow):
         one(("sprig", "amber"), tt("Sprouts"), self.open_sprouts)
         # (user 2026-12-15) the extension's setup page on Twitch says "Tools → Twitch Extension": it stays right here
         one(("people", None), tt("Twitch Extension"), self.open_twitch_extension)
-
-        tools.heading(words(tt("Phone & Guests")))
-        # (0.7 batch 2) one Phone & Guests window: Your Phones, Add a Phone, Guest Link
+        # (0.7 batch 2) one Phone & Guests window: Your Phones, Add a Phone, Guest Link. (Petal, build 16 row 28) under
+        # Chat & Viewers: its own heading stood over one row of the same name
         one(("phone", "teal"), tt("Phone & Guests"), self.open_phone_guests)
 
         tools.heading(words(tt("Look & Sound")))
@@ -12365,7 +12370,7 @@ class MainWindow(QMainWindow):
             ("back", "Send to back", "Ctrl+Shift+Down", lambda: self._to_edge(False)),
             ("hide", "Hide", "Ctrl+H", self._toggle_item_visible),
             ("lock", "Lock", "Ctrl+L", lambda: self.prop_locked.setChecked(not self.prop_locked.isChecked())),
-            ("settings", "Properties…", "Ctrl+Return", self._edit_source_settings),
+            ("settings", "Settings…", "Ctrl+Return", self._edit_source_settings),  # (Petal b16 row 25: one word)
             ("filters", "Filters…", "Ctrl+Shift+E", self._edit_filters),
             ("rename", "Rename…", "F2", self._rename_selected),
             ("copy", "Copy", "Ctrl+C", self._copy_leaves),

@@ -192,12 +192,13 @@ class LightRow(QWidget):
         self._mark(color)
 
     def _pick_color(self) -> None:
-        from PySide6.QtGui import QColor
-        from PySide6.QtWidgets import QColorDialog
+        from sprigcast.app.color_picker import pick_color
 
         st = key_lights.known(self.light_id)
-        picked = QColorDialog.getColor(QColor(st.color if st and st.color else "#ff0000"), self.lights_window,
-                                       tt("Light Color"))
+        # (Petal, build 16 row 30) SprigCast's own Color pop-up, not the computer's color window; a light has no
+        # see-through, so no alpha
+        picked = pick_color(st.color if st and st.color else "#ff0000", self.lights_window, tt("Light Color"),
+                            alpha=False)
         if picked.isValid():
             self._color(picked.name())
 
@@ -281,11 +282,12 @@ class LightRow(QWidget):
     def _more(self, button: QPushButton) -> None:
         # (user 2026-12-21: the menu's background was see-through) owned by the window, not the row: the row's card
         # clears backgrounds for what's inside it, and a menu inside it took that too
-        menu = QMenu(self.lights_window)
-        theme.rounded_menus(menu)
+        from sprigcast.app.menu_look import V1Menu, danger
+
+        menu = V1Menu("", self.lights_window)  # (Petal, build 16 row 22) the shared menu: line icons, a red Remove
         menu.addAction(tt("Rename…")).triggered.connect(lambda: QTimer.singleShot(0, self, self._rename))
         # after the menu has closed: the row (the menu's owner) goes with the light
-        menu.addAction(tt("Remove")).triggered.connect(
+        danger(menu.addAction(tt("Remove"))).triggered.connect(
             lambda: QTimer.singleShot(0, lambda lid=self.light_id: key_lights.remove_light(lid)))
         menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
         menu.deleteLater()

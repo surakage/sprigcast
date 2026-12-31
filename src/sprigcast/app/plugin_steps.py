@@ -21,7 +21,7 @@ from __future__ import annotations
 import logging
 import time
 
-from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtCore import QObject, QSize, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
@@ -42,6 +42,61 @@ log = logging.getLogger(__name__)
 LOOK_KEYS = ("text_color", "card_color", "accent_color", "font", "text_scale", "corners")
 COLOR_LOOK = ("text_color", "card_color", "accent_color")
 MORE_ALWAYS = ("custom_look",)  # Style Rules: for those who want them, folded away
+
+
+def _advanced_fold(dialog, inner, rows: list) -> None:
+    """(Petal, build 16 row 35) Pick a Look's Font File and Style Rules under one Advanced line, folded: Style Rules,
+    a box for typed codes, took a third of the step in most plugins. Open from the start when either is in use."""
+    from PySide6.QtWidgets import QFrame
+
+    from sprigcast.app import icons
+
+    head = QFrame()
+    head.setObjectName("setRow")
+    line = QHBoxLayout(head)
+    line.setContentsMargins(2, 0, 0, 0)
+    head.setFixedHeight(40)
+    name = QLabel(tt("Advanced"))
+    name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
+    line.addWidget(name, 1)
+    fold = QPushButton()
+    fold.setObjectName("advancedFold")
+    fold.setFixedSize(30, 30)
+    fold.setIconSize(QSize(16, 16))
+    fold.setAutoDefault(False)
+    fold.setCursor(Qt.CursorShape.PointingHandCursor)
+    fold.setAccessibleName(tt("Advanced"))
+    fold.setStyleSheet("QPushButton { background: transparent; border: none; min-height: 0; padding: 0; }")
+    line.addWidget(fold)
+    inner.addWidget(head)
+    # (Petal) the folded rows sit in one holder, and the holder is what's hidden: SettingsDialog._show_rows sets
+    # every row's own visibility as the pop-up is built and on each change, which showed Style Rules again
+    holder = QWidget()
+    holder.setObjectName("advancedRows")
+    holder.setStyleSheet("#advancedRows { background: transparent; }")
+    box = QVBoxLayout(holder)
+    box.setContentsMargins(0, 0, 0, 0)
+    box.setSpacing(inner.spacing() if inner.spacing() >= 0 else 0)
+    for row in rows:
+        box.addWidget(row)
+    inner.addWidget(holder)
+    edit = dialog.fields.get("custom_look") if hasattr(dialog, "fields") else None
+    font = getattr(getattr(getattr(dialog, "extras", None), "font_file", None), "path", "")
+    in_use = bool((edit.toPlainText().strip() if edit is not None and hasattr(edit, "toPlainText") else "") or font)
+
+    def show(on: bool) -> None:
+        holder.setVisible(on)
+        fold.setIcon(icons.icon("chevron-up" if on else "chevron-down", theme.TEXT_BRIGHT, 16))
+        fold.setToolTip(tt("Hide") if on else tt("Show"))
+        fold.setProperty("open", on)
+
+    fold.clicked.connect(lambda: show(not fold.property("open")))
+    head.mousePressEvent = lambda _e: show(not fold.property("open"))
+    show(in_use)
+    dialog.advanced_fold = fold
+    dialog.advanced_rows = holder
+    log.debug("plugin steps: Advanced %s, %d rows in its holder (%s)", "open" if not holder.isHidden() else "shut",
+              len(rows), ", ".join(r.objectName() or type(r).__name__ for r in rows))
 LOOK_TITLE = "Pick a Look"
 MORE_TITLE = "More"
 NARROW_LEFT = 270  # the Preview's column on a screen under 1600 wide (TAB_LEFT, 340, on bigger ones)
@@ -332,8 +387,8 @@ def _board_bottom(dialog, board, made: dict) -> QWidget:
         button.setAutoDefault(False)
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.setObjectName("boardReset")
-        button.setStyleSheet(f"QPushButton#boardReset {{ background: {theme.CLOSE_RED}; color: #ffffff;"
-                             " border: none; border-radius: 14px; padding: 6px 16px; font-weight: 700; }")
+        # (Petal, build 16 row 41) the same red as Clear Data beside it, not a second red
+        button.setStyleSheet(theme.REMOVE_PILL.replace("QPushButton", "QPushButton#boardReset"))
         _ask_twice(button, "Reset Now", board.reset_now)
         line.addWidget(button)
         lay.addWidget(row)
@@ -1134,6 +1189,7 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
                 pick.setMinimumWidth(widest)
         own_page = more and bool(tab_names)  # (user 12-27) More is its own page from the Steps list, no Show bar
         font_here = title == LOOK_TITLE or (more and not any(t == LOOK_TITLE for t, _m in steps))
+        advanced = []  # (Petal, build 16 row 35) Font File and Style Rules, folded under one Advanced line
         if font_here:  # (Petal check 421) Font File at the foot of Pick a Look, with Style Rules
             if dialog.extras is not None:  # Font File: a card plugin's own font from a file
                 from PySide6.QtWidgets import QFrame
@@ -1143,9 +1199,11 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
                 file_row = dialog.extras.font_file_row()
                 file_row.setContentsMargins(2, 8, 0, 10)  # (on the other rows' left edge)
                 line.setLayout(file_row)
-                inner.addWidget(line)
+                advanced.append(line)
         for key in last_rows:
-            inner.addWidget(_row(dialog, key, made[key], _label, inner.parentWidget()))
+            advanced.append(_row(dialog, key, made[key], _label, inner.parentWidget()))
+        if advanced:
+            _advanced_fold(dialog, inner, advanced)
         if more and not own_page:
             toggle = QPushButton(tt("Show"))
             toggle.setCheckable(True)
@@ -1505,6 +1563,7 @@ class _MidScroll(QScrollArea):
         self.cap = cap
         self.stack = stack
         self.steady = 0
+        self._over: int | None = None
         self.keeps_room = False  # the scroll bar's room is always kept (a page that grows and shrinks as it's used)
         self.setWidgetResizable(True)
         self.setFrameShape(QScrollArea.Shape.NoFrame)
@@ -1551,7 +1610,12 @@ class _MidScroll(QScrollArea):
         tall = page.sizeHint().height() if page is not None else 0
         if self.stack is not None and self.stack.count():
             heights = [self.stack.widget(i).sizeHint().height() for i in range(self.stack.count())]
-            tall = self.steady = max(self.steady, min(self.cap, tall + max(heights) - self.stack.sizeHint().height()))
+            # what the page holds besides its steps: the least seen, since the page's own hint can be a turn behind
+            # the stack's as a step opens (Petal row 35: Pick a Look shrank 63 px as it opened, and the pop-up grew
+            # by that much, its old height counted as room round the steps)
+            over = tall - self.stack.sizeHint().height()
+            self._over = over if self._over is None else min(self._over, over)
+            tall = self.steady = max(self.steady, min(self.cap, self._over + max(heights)))
         took = 1000 * (time.perf_counter() - began)
         if took >= 50:  # (Dew, build 16: Alerts' pop-up held 292 ms coming up; every step measured once is part of it)
             import logging
@@ -1565,6 +1629,21 @@ class _MidScroll(QScrollArea):
 
         hint = self.sizeHint()
         return QSize(hint.width(), min(hint.height(), 160))
+
+
+def _give_back(mid: "_MidScroll", over: int) -> None:
+    """(Petal, build 16 row 36) the whole pop-up scrolled a little (Acorn Toss, Clip Player, Live Captions, PNGtuber:
+    48 px at 1920 x 1080), so the steps and the Preview moved and two scroll bars showed: the head and foot took more
+    than MID_CHROME. The middle gives that room back and scrolls on its own instead."""
+    from shiboken6 import isValid
+
+    if over <= 0 or not isValid(mid) or mid.cap <= 240:
+        return
+    was = mid.cap
+    mid.cap = max(240, mid.cap - over)
+    mid.steady = min(mid.steady, mid.cap)
+    mid.updateGeometry()
+    log.info("plugin steps: the pop-up would scroll %d px: its middle is %d tall, not %d", over, mid.cap, was)
 
 
 def _mid_well(dialog, page: QWidget) -> "_MidScroll":
@@ -1596,6 +1675,9 @@ def _middle_scrolls(dialog, row: QHBoxLayout, page: QWidget, mid: "_MidScroll") 
     mid.setMinimumWidth(least)
     row.insertWidget(at, mid, 1)
     dialog.mid_scroll = mid
+    outer = getattr(dialog, "_scroll", None)
+    if outer is not None:  # (Petal, build 16 row 36) only the middle scrolls, never the whole pop-up
+        outer.verticalScrollBar().rangeChanged.connect(lambda _lo, hi, m=mid: _give_back(m, hi))
     _even_rows(page)
     _even_units(page)
     holder = getattr(dialog, "step_left", (None, None))[0]
@@ -1891,7 +1973,9 @@ def place_test(dialog) -> None:
         from sprigcast.app.source_preview import SIMULATE_S
 
         # (a menu says a pick was made before the pick itself is told: what plays is known a moment later)
-        QTimer.singleShot(0, view, lambda: view.play(getattr(view.fetch, "seconds", lambda: SIMULATE_S)()))
+        # (row 38) with the Larger Preview open, the pick plays there
+        QTimer.singleShot(0, view, lambda: (getattr(dialog, "big_preview", None) or view).play(
+            getattr(view.fetch, "seconds", lambda: SIMULATE_S)()))
     grab = view.fetch
     if alerts_page.of(dialog) is not None:  # the open alert, as it's set now
         test.clicked.connect(lambda _=False: alerts_page.of(dialog).test())

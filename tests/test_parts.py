@@ -552,7 +552,7 @@ def test_wrap_blooms_keeps_the_look_and_shares_one_sprig_across_shapes():
     made = col.wrap_blooms()
     assert [p.name for p in made] == ["Starting soon"]
     sprig = made[0]
-    assert sprig.folder == next(f.id for f in col.part_folders() if f.name == "Nested Scenes")
+    assert sprig.folder == next(f.id for f in col.part_folders() if f.name == "Nested Blooms")
     assert [(i.source, i.x, i.scale) for i in sprig.items] == [("bg", 0, 1.0), ("pp", 10, 0.5)]  # untouched
     show = col.scene("ss")
     assert len(show.items) == 1 and (show.items[0].x, show.items[0].scale) == (0, 1.0)  # full canvas

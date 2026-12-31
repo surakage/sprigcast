@@ -209,6 +209,9 @@ def fill(window, menu: V1Menu) -> dict:
     holder = QWidgetAction(menu)
     holder.setDefaultWidget(room)
     menu.addAction(holder)
+    # (Petal, build 16 row 27) the menu as wide as the card from the start: while it said "Looking…" the card made
+    # the menu 330 px wide, but the rows, their lines and the › kept their own 301
+    menu.least_wide = max(getattr(menu, "least_wide", 0), room.sizeHint().width())
     menu.addSeparator()
     parts["card"] = card
     play = menu.addAction(line_icon("play"), tt("Play"))
