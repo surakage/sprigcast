@@ -11,6 +11,7 @@
 #include "late_steps.h"
 #include "power.h"
 #include "internal.h"
+#include "compose_math.h"  // after internal.h, as compositor.cpp
 #include "marquee.h"
 #include "still_pack.h"  // after internal.h: it says the library is being built (SC_API exports)
 #include "phone_turn.h"  // after internal.h, as turn_hold.h
