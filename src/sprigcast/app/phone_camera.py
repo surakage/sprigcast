@@ -320,6 +320,9 @@ class LiveView(QWidget):
             self.timer.setInterval(wanted)
 
     PLAY_IN, PLAY_OUT = 0.45, 0.4  # a Test: the card slides and fades in, holds, then fades out
+    # (Dew, build 15: a Test looked as if it did nothing) a still picture is gone for a moment first, so the same
+    # card coming in is seen; one that moves by itself (a film) starts right away
+    PLAY_GAP = 0.35
 
     def play(self, seconds: float = 5.0) -> None:
         """A Test in the Preview: the card comes in as it does on stream, stays, and goes, then the plain picture is
@@ -350,11 +353,15 @@ class LiveView(QWidget):
         if not self.playing():
             return 1.0, 0.0
         t = time.monotonic() - self._play_at
+        gap = 0.0 if getattr(self.fetch, "film", None) is not None else self.PLAY_GAP
+        if t < gap:
+            return 0.0, 1.0
+        t -= gap
         if t < self.PLAY_IN:
             k = t / self.PLAY_IN
             ease = 1 - (1 - k) ** 3
             return ease, 1 - ease
-        left = self._play_s - t
+        left = self._play_s - gap - t
         if left < self.PLAY_OUT:
             return max(0.0, left / self.PLAY_OUT), 0.0
         return 1.0, 0.0
