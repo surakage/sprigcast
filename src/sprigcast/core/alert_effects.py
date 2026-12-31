@@ -334,21 +334,30 @@ def g_of(kind: str, s: float) -> float:
     return (0.16 if kind == "willow" else 0.12) * s
 
 
-def _fireworks(d, t, w, h, lasts, seed, spot, amount) -> None:
-    s = min(w, h)
+VOLLEY = 6
+
+
+def rockets(lasts: float, seed: int) -> list[tuple[float, float, float, float]]:
+    """Fireworks' rockets: (when it leaves, where it leaves from and bursts, 0 to 1 across, how high it bursts, 0 to
+    1 of its room, seconds up). From the seed alone: the pictures and the sound go by the same list."""
     rnd = random.Random(seed or 2027)
-    ups = []  # (leaves at, from x, burst x, burst y, seconds up)
-    volley = max(4, round(7 * w / max(w, h)))
-    for i in range(volley):  # the opening: rockets go up together, as at midnight
-        x = w * (i + rnd.uniform(0.25, 0.75)) / volley
-        ups.append((rnd.uniform(0, 0.12), x, x + rnd.uniform(-0.03, 0.03) * w, rnd.uniform(0.0, 0.3), rnd.uniform(0.75, 0.95)))
+    ups = []
+    for i in range(VOLLEY):  # the opening: rockets go up together, as at midnight
+        x = (i + rnd.uniform(0.25, 0.75)) / VOLLEY
+        ups.append((rnd.uniform(0, 0.12), x, x + rnd.uniform(-0.03, 0.03), rnd.uniform(0.0, 0.3), rnd.uniform(0.75, 0.95)))
     at = 1.0
     while at < lasts - TAIL_S:
         for _ in range(rnd.choice((1, 1, 2, 3))):
-            x = rnd.uniform(0.0, 1.0) * w
-            ups.append((at + rnd.uniform(0, 0.2), x + rnd.uniform(-0.05, 0.05) * w, x, rnd.uniform(0.0, 0.45),
+            x = rnd.uniform(0.0, 1.0)
+            ups.append((at + rnd.uniform(0, 0.2), x + rnd.uniform(-0.05, 0.05), x, rnd.uniform(0.0, 0.45),
                         rnd.uniform(0.7, 1.0)))
         at += rnd.uniform(0.28, 0.6)
+    return ups
+
+
+def _fireworks(d, t, w, h, lasts, seed, spot, amount) -> None:
+    s = min(w, h)
+    ups = [(leave, fx * w, bx * w, high, up) for leave, fx, bx, high, up in rockets(lasts, seed)]
     for n, (leave, fx, bx, high, up) in enumerate(ups):
         k = (t - leave) / up
         burst = random.Random(seed * 1009 + n)
@@ -617,3 +626,161 @@ def _hearts(d, t, w, h, lasts, seed, spot, amount) -> None:
 
 _DRAW = {"fireworks": _fireworks, "confetti": _confetti, "sparkles": _sparkles, "gems": _gems,
          "balloons": _balloons, "coins": _coins, "hearts": _hearts}
+
+
+# Sound: made here from nothing (no recordings), as acorn_weather's. track() lays an effect's sounds out over its
+# alert: one short stereo sound, made once per alert on a helper, mixed under the alert's own sound.
+
+LOUD = 0.55  # an effect's sound sits under the alert's own
+
+
+def cues(effect: str, lasts: float, seed: int = 0) -> list[tuple[float, str, float]]:
+    """(when, which sound, where across: 0 left to 1 right) for one effect."""
+    lasts = max(2.5, lasts)
+    out: list[tuple[float, str, float]] = []
+    if effect == "fireworks":
+        for n, (leave, fx, bx, _high, up) in enumerate(rockets(lasts, seed)):
+            kind = random.Random(seed * 1009 + n).choice(BURST_KINDS)
+            if n % 2 == 0:  # (a whistle for every other: a dozen at once is a screech)
+                out.append((leave, "whistle", fx))
+            out.append((leave + up, "boom", bx))
+            if kind in ("crackle", "willow"):
+                out.append((leave + up + 0.3, "crackle", bx))
+    elif effect == "confetti":
+        pops = [0.0] + ([lasts * 0.5] if lasts > 6 else [])
+        for at in pops:
+            out += [(at, "popper", 0.15), (at + 0.06, "popper", 0.85), (at + 0.25, "flutter", 0.5)]
+    elif effect == "sparkles":
+        waves = [0.0, 0.5] + [1.4 + 1.1 * k for k in range(int(max(0, lasts - TAIL_S - 1.4) / 1.1) + 1)]
+        out += [(at, "shimmer" if n == 0 else "twinkle", 0.5) for n, at in enumerate(waves)]
+    elif effect in ("gems", "coins"):
+        rnd = random.Random(seed * 3 + len(effect))
+        at = 0.5
+        while at < lasts - 0.3:
+            out.append((at, "clink" if effect == "gems" else "coin", rnd.random()))
+            at += rnd.uniform(0.08, 0.3)
+    elif effect == "balloons":
+        out.append((0.0, "squeak", 0.5))
+        rnd = random.Random(seed * 3 + 5)
+        at = 1.6
+        while at < lasts:
+            out.append((at, "balloonpop", rnd.random()))
+            at += rnd.uniform(0.9, 1.8)
+    elif effect == "hearts":
+        rnd = random.Random(seed * 3 + 9)
+        at, notes = 0.1, (0, 2, 4, 7, 9, 12, 14)
+        k = 0
+        while at < lasts - 0.5:
+            out.append((at, f"pluck{notes[k % len(notes)]}", rnd.random()))
+            at += rnd.uniform(0.35, 0.7)
+            k += rnd.choice((1, 2, -1, 3))
+    return out
+
+
+def track(effect: str, lasts: float, rate: int = 48000, seed: int = 0):
+    """The effect's sound for an alert this long: stereo float32, (n, 2). None for no effect."""
+    import numpy as np
+
+    laid = cues(effect, lasts, seed)
+    if not laid:
+        return None
+    sounds = {name: sfx(name, rate) for name in {n for _a, n, _x in laid}}
+    end = max(at + len(sounds[n]) / rate for at, n, _x in laid if sounds[n] is not None)
+    out = np.zeros((int(end * rate) + 1, 2), np.float32)
+    for at, name, x in laid:
+        part = sounds[name]
+        if part is None:
+            continue
+        i = int(at * rate)
+        part = part[:len(out) - i]
+        pan = 0.2 + 0.6 * min(1.0, max(0.0, x))
+        out[i:i + len(part), 0] += part * math.sqrt(1 - pan)
+        out[i:i + len(part), 1] += part * math.sqrt(pan)
+    return (np.tanh(out * 1.2) * LOUD).astype(np.float32)
+
+
+_SFX: dict[tuple[str, int], Any] = {}
+
+
+def sfx(name: str, rate: int):
+    """One sound (mono float32), made once."""
+    if (name, rate) not in _SFX:
+        _SFX[(name, rate)] = _made(name, rate)
+    return _SFX[(name, rate)]
+
+
+def _made(name: str, R: int):
+    import numpy as np
+
+    rnd = np.random.default_rng(sum(map(ord, name)) * 7 + 3)
+
+    def tt(seconds: float):
+        return np.arange(int(R * seconds), dtype=np.float32) / R
+
+    def noise(n: int):
+        return rnd.standard_normal(n).astype(np.float32)
+
+    def smooth(x, k: int):
+        c = np.cumsum(np.concatenate((np.zeros(k), x.astype(np.float64))))
+        return ((c[k:] - c[:-k]) / k).astype(np.float32)
+
+    def tone(f, t):
+        return np.sin(2 * np.pi * np.cumsum(np.broadcast_to(np.asarray(f, np.float32), (len(t),))) / R).astype(np.float32)
+
+    def env(t, attack: float, release: float):
+        return np.minimum(1.0, t / max(1e-3, attack)) * np.exp(-np.maximum(0.0, t - attack) / max(1e-3, release))
+
+    def bell(f: float, seconds: float, ring: float, bright: float = 0.3):
+        t = tt(seconds)
+        return (tone(f, t) + tone(f * 2.76, t) * bright + tone(f * 5.4, t) * bright * 0.4) * env(t, 0.002, ring)
+
+    if name == "whistle":  # a rocket going up
+        t = tt(0.8)
+        mono = tone(900 + 1400 * (t / 0.8) ** 1.6 + 25 * np.sin(2 * np.pi * 22 * t), t) * (t / 0.8) * \
+            np.minimum(1, (0.8 - t) / 0.06) * 0.18
+    elif name == "boom":  # a deep thump, a puff of air, a far echo
+        t = tt(1.6)
+        mono = tone(90 * np.exp(-3.2 * t) + 36, t) * env(t, 0.004, 0.35) + smooth(noise(len(t)), 14) * env(t, 0.002, 0.15)
+        mono = mono + np.concatenate([np.zeros(int(R * 0.22), np.float32), mono[:-int(R * 0.22)] * 0.25])
+    elif name == "crackle":  # glittering fizz as the sparks die
+        t = tt(1.4)
+        ticks = (rnd.random(len(t)) < 0.006).astype(np.float32) * rnd.uniform(0.4, 1.0, len(t)).astype(np.float32)
+        mono = (smooth(ticks, 3) * 3 - smooth(ticks, 14) * 3) * np.minimum(1, t / 0.08) * np.minimum(1, (1.4 - t) / 0.8)
+    elif name == "popper":  # a party popper: a sharp crack with a little thump
+        t = tt(0.5)
+        crack = smooth(noise(len(t)), 3) * env(t, 0.001, 0.03) * 1.6
+        mono = crack + tone(160 * np.exp(-8 * t) + 60, t) * env(t, 0.002, 0.07) * 0.8
+    elif name == "flutter":  # paper fluttering down
+        t = tt(2.4)
+        paper = noise(len(t)) - smooth(noise(len(t)), 6)
+        mono = paper * (0.15 + 0.85 * np.abs(smooth(noise(len(t)), 600)) * 40) * env(t, 0.1, 0.9) * 0.18
+    elif name in ("twinkle", "shimmer"):  # glassy notes running up (a long sweep to start)
+        notes = (1568.0, 1760.0, 1975.5, 2349.3, 2637.0, 3136.0) if name == "twinkle" else \
+            (1046.5, 1318.5, 1568.0, 2093.0, 2637.0, 3136.0, 4186.0)
+        mono = np.zeros(int(R * 1.8), np.float32)
+        for k, f in enumerate(notes):
+            part = bell(f, 1.0, 0.25, 0.2) * 0.35 * (1 - k * 0.06)
+            i = int(k * 0.07 * R)
+            mono[i:i + len(part)] += part[:len(mono) - i]
+    elif name == "clink":  # a gem landing: a bright glassy tick
+        mono = bell(float(rnd.uniform(2400, 3600)), 0.35, 0.06, 0.5) * 0.32
+    elif name == "coin":  # a coin: a metal ring with a quick second hit
+        f = float(rnd.uniform(1800, 2600))
+        one = bell(f, 0.45, 0.09, 0.7) * 0.3
+        mono = one.copy()
+        i = int(R * 0.05)
+        mono[i:] += one[:-i] * 0.5
+    elif name == "squeak":  # balloons rubbing as they go up
+        t = tt(0.9)
+        mono = (np.sign(tone(420 + 160 * np.sin(2 * np.pi * 3 * t), t)) * 0.3 + tone(840, t) * 0.2) * env(t, 0.05, 0.25) * 0.25
+        mono = smooth(mono, 6)
+    elif name == "balloonpop":
+        t = tt(0.4)
+        mono = smooth(noise(len(t)), 2) * env(t, 0.001, 0.025) * 1.4 + smooth(noise(len(t)), 30) * env(t, 0.002, 0.08) * 2
+    elif name.startswith("pluck"):  # a soft harp note (A major pentatonic, from A5)
+        f = 880.0 * 2 ** (int(name[5:]) / 12)
+        t = tt(1.2)
+        mono = (tone(f, t) * 0.8 + tone(f * 2, t) * 0.25 + tone(f * 3, t) * 0.08) * env(t, 0.004, 0.35) * 0.45
+    else:
+        return None
+    return np.asarray(mono, np.float32)
