@@ -144,7 +144,10 @@ def test_live_shows_the_banner_and_the_garden_check_opens_the_last_stream(app, t
         assert garden.values["cpu"].text() == "4.6%" and garden.values["ram"].text() == "209 MB"
         assert garden.values["recording"].text() == "Off" and garden.values["upload"].text() == "Not live"
         labels = [garden.checks.itemAt(i).widget().text() for i in range(garden.checks.count())]
-        assert any("GPU Encoder" in t for t in labels) and any("Disk Has Room" in t for t in labels)
+        from sprigcast.output.recorder import is_hardware, pick_codec
+
+        encoding = "GPU Encoder" if is_hardware(pick_codec()) else "CPU Encoding"  # (no "GPU Encoder" without one)
+        assert any(encoding in t for t in labels) and any("Disk Has Room" in t for t in labels)
         garden.history.click()
         assert garden.stack.currentWidget().widget() is pop.garden.page
         garden.done.click()
@@ -602,6 +605,27 @@ def test_the_garden_check_pill_keeps_its_width_as_the_numbers_change():
     wide, numbers = pill.minimumWidth(), pill.numbers.minimumWidth()
     pill.set_numbers("CPU 4%  ·  209 MB  ·  0 dropped", "warning", 4.0)
     assert pill.minimumWidth() == wide and pill.numbers.minimumWidth() == numbers
+
+
+def test_all_good_never_lists_what_needs_a_look_says_or_a_gpu_encoder_there_is_not(app):
+    """(Lichen, Linux build 15) "Mic Quiet" sat under All Good while Needs a Look said the mic had heard nothing, and
+    "GPU Encoder" was listed (with a grey dot) on a computer with none."""
+    from types import SimpleNamespace
+
+    from sprigcast.app.garden_check import GardenCheckPage, GardenSnapshot
+
+    checks = [("Mic quiet", None, "Your mic heard nothing in the last two minutes."),
+              ("Disk has room", True, "200 GB free"), ("CPU encoding", None, "No graphics-card encoder")]
+    page = GardenCheckPage(lambda: GardenSnapshot(checks=checks), [])
+
+    def chips():
+        return [page.checks.itemAt(i).widget().accessibleName() for i in range(page.checks.count())
+                if page.checks.itemAt(i).widget().accessibleName()]
+
+    assert chips() == ["Mic quiet", "Disk has room", "CPU encoding"]
+    page._findings = [SimpleNamespace(level="warning", area="Audio", title="Mic", text="heard nothing", fix="", act=None)]
+    page._make_needs()
+    assert chips() == ["Disk has room", "CPU encoding"]
 
 
 def test_the_pill_bars_stay_still_where_the_cpu_draws(monkeypatch):

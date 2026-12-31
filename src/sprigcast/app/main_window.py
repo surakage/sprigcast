@@ -16847,7 +16847,8 @@ class MainWindow(QMainWindow):
                     "(Garden check says when it doesn't)")
         # No graphics-card encoder is how this PC is, not something going wrong: quiet, not a warning that kept
         # Garden check at "A few bumps" for good on PCs without one. An encoder that can't keep up is said above.
-        checks.append(("GPU encoder", True if gpu else None, tip))
+        # (Lichen, Linux build 15) named for what it is: "GPU Encoder" with a grey dot read as if there were one
+        checks.append(("GPU encoder", True, tip) if gpu else ("CPU encoding", None, tip))
         return checks
 
     def _recording_kbps(self) -> int | None:

@@ -931,6 +931,7 @@
  "Full screen, {size}. Press Esc to close it.": "Plein écran, {size}. Appuyez sur Échap pour le fermer.",
  "GOOD TO KNOW": "BON À SAVOIR",
  "GPU encoder": "Encodeur GPU",
+ "CPU encoding": "Encodage par CPU",
  "GPU · light on your game": "GPU · léger pour votre jeu",
  "GPU → CPU copies": "Copies GPU → processeur",
  "Game": "Jeu",
