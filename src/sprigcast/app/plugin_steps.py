@@ -2103,7 +2103,7 @@ def _pair_row(dialog, key: str, other: str, made: dict[str, QWidget]) -> QWidget
 def _row(dialog, key: str, widget: QWidget, label, home: QWidget | None = None) -> QWidget:
     """One setting's row. home: where it goes, so it's made there and its boxes are styled once, not once more when
     the whole row moves in."""
-    from PySide6.QtWidgets import QComboBox, QLineEdit, QPlainTextEdit
+    from PySide6.QtWidgets import QAbstractSpinBox, QComboBox, QLineEdit, QPlainTextEdit
 
     dialog.breathe()
     if getattr(widget, "own_row", False):  # a list of rows: the whole width, no name beside it (Petal's spec)
@@ -2112,6 +2112,10 @@ def _row(dialog, key: str, widget: QWidget, label, home: QWidget | None = None) 
     if key == "folder" or key.endswith("_folder"):  # (Petal 12-27) one plain "Choose a Folder", as Choose a File
         widget = event_list.choose_file(key, widget) or widget
     unit = (getattr(dialog._cls, "units", None) or {}).get(key) or ("%" if key == "text_scale" else None)
+    if unit is None and isinstance(widget, QAbstractSpinBox):
+        from sprigcast.app.settings_dialog import _label_unit
+
+        unit = _label_unit(key)  # (Petal 12-31) the shared one: Sound Level's "%"
     if unit and key not in dialog.ranges:  # units outside the box (user 2026-12-03)
         holder = QWidget()
         line = QHBoxLayout(holder)
