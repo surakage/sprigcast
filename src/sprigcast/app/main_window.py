@@ -6485,6 +6485,7 @@ class MainWindow(QMainWindow):
             self._remember_for_undo()
         self._send_to_engine()
         self._sync_push_key()
+        self._keys_follow()
         if getattr(self, "_audio_on_air", None) != self.collection.active_scenes:
             self._audio_shown = None  # another bloom on air: Live's Sound card lists its sounds
         # Every edit: a leaf with sound added or taken out of a bloom brings or takes its strip (Dew, 0.6 test
@@ -6495,6 +6496,14 @@ class MainWindow(QMainWindow):
         control = getattr(self, "control", None)
         if control is not None:
             control.soon()  # apps connected to the control server hear what changed
+
+    def _keys_follow(self) -> None:
+        """The listener takes the garden's keys whenever they changed: linking lends a sprig's keys, removing a
+        sprig drops them, Undo brings them back, an app's edit... (Dew, build 16: a lent Freeze key said "That
+        hotkey's plugin isn't added any more" until Settings was applied, as the listener still had the old one)."""
+        if getattr(self, "hotkeys", None) is not None and self.collection.live_hotkeys() != getattr(
+                self, "_keys_applied", None):
+            self._apply_hotkeys()
 
     def _settings_changed(self, sources) -> None:
         """Only these sources' settings changed, as a plugin keeps its own state (a stream timer started from a
@@ -6630,6 +6639,8 @@ class MainWindow(QMainWindow):
         if saved:
             self.collection.save(self.scenes_path, text)  # the text it was read from: not written out again
         self._send_whole(another_garden)
+        if not another_garden:  # Undo or Redo: keys a step brought back or took away (a garden switch applies its own)
+            self._keys_follow()
         if another_garden and hasattr(self, "sound_strips"):
             self.sound_strips.start_later = True  # Sound's rows from the next turn on, not in this one's redraw
         if another_garden:  # the next rest looks through everything: the old garden's cycles were frozen
@@ -14494,12 +14505,11 @@ class MainWindow(QMainWindow):
         self._wake_up()
         try:
             from sprigcast.app.output_page import stream_delay
-            from sprigcast.render import gpu_share
 
             # A recording that runs already keeps its own encoders beside Twitch's, and so does one that doesn't use
-            # the stream's settings: then Twitch's get a graphics device of their own (about 350 MB more).
+            # the stream's settings.
             rec = self.collection.recording
-            gpu_share.encoders_apart = self.recording is not None or not rec.same_as_stream and (
+            two_sets = self.recording is not None or not rec.same_as_stream and (
                 rec.record_when_live or self.replay is not None)
             self.streaming = StreamSession.start(self.engine, targets,
                                                  resolve_codec(self.collection.stream_encoder, streaming=True),
@@ -14539,7 +14549,7 @@ class MainWindow(QMainWindow):
                                    getattr(services.get(t.output_id), "twitch_account", False) for t in targets)
         self._stream_status_at = 0.0
         self._refresh_stream_status()
-        if gpu_share.encoders_apart and any(getattr(t, "enhanced", None) is not None for t in targets):
+        if two_sets and any(getattr(t, "enhanced", None) is not None for t in targets):
             self.encoders.make_room()
         self._record_with_stream()
         self._replay_with_stream()
@@ -15031,7 +15041,8 @@ class MainWindow(QMainWindow):
             push.apply(audio.push_key, active=audio.push_mode != "off")
 
     def _apply_hotkeys(self) -> None:
-        self.hotkeys.apply(self.collection.hotkeys)
+        self._keys_applied = live = self.collection.live_hotkeys()
+        self.hotkeys.apply(live)
         if self.collection.hotkeys and self.hotkeys.mode == "window":
             self.statusBar().showMessage(tr("Global hotkeys aren't available here; they work while SprigCast is focused."), 10000)
 

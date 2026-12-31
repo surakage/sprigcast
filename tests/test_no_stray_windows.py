@@ -212,3 +212,16 @@ def test_garden_check_redraws_its_checks_with_no_stray_window(monkeypatch):
     finally:
         page.close()
         page.deleteLater()
+
+
+def test_a_picture_sprigs_settings_open():
+    """(Petal, build 16) opening a Picture sprig's settings failed: "CardDialog" wasn't imported in by_bloom.py."""
+    from PySide6.QtWidgets import QApplication, QDialog
+
+    from sprigcast.app.by_bloom import PictureCard
+
+    QApplication.instance() or QApplication([])
+    dialog = PictureCard({"path": ""}, [("b1", "Main"), ("b2", "Break")])
+    assert isinstance(dialog, QDialog)
+    dialog.close()
+    dialog.deleteLater()

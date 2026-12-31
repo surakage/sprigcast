@@ -12,6 +12,7 @@ Turning one on while the other runs joins the running encoder; the encoder stops
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import time
 from datetime import datetime
@@ -637,7 +638,8 @@ class SharedReplay:
     While live with "Same as stream" on (and clips hearing what the stream hears), a canvas's clips come from
     the stream's own encoder instead of a second one: on an NVIDIA card that is one NVENC session (about
     160 MB) less for the whole stream. Moving over (follow) keeps the old encoder until the new one holds as many
-    seconds, so a clip saved meanwhile is never shorter; the stream ending moves clips back the same way.
+    seconds, so a clip saved meanwhile is never shorter. The stream ending moves clips back the same way, but the
+    stream's encoder rests meanwhile (_rest_old) and only keeps what it holds.
     """
 
     def __init__(self, pool: EncoderPool, encoders: list, folder: Path, container: str, canvases=None,
@@ -735,6 +737,7 @@ class SharedReplay:
                 log.info("clips of %s moving to %s", canvas_id,
                          "the stream's encoder (Same as stream)" if nxt[1] else "their own encoder")
             enc, enc_borrowed = nxt
+            self._rest_old(canvas_id, current, borrowed, enc)
             have = current.buffered_seconds if current.running else 0.0
             enough = min(self.seconds, have)
             if getattr(enc, "clips_move_at_once", False):
@@ -754,6 +757,29 @@ class SharedReplay:
                      "the stream's encoder (Same as stream)" if enc_borrowed else "their own encoder")
         if mine and ending:
             self._end_later(ending)
+
+    @staticmethod
+    def _rest_old(canvas_id: str, old, borrowed: bool, new) -> None:
+        """An ended stream's encoder that only clips still hold encodes no more once the new one has pictures: it keeps
+        the seconds up to the stream's end. Both sets at once drew 49 to 55 of 60 frames a second for the clip length
+        (PC, build 16, 2026-12-31). SPRIGCAST_CLIPS_BOTH_ENCODE=1: both, as before."""
+        if borrowed and getattr(old, "holders", None) == {"replay"} and not old.clips_rest and old.running \
+                and new.running and new.buffered_seconds > 0 and not os.environ.get("SPRIGCAST_CLIPS_BOTH_ENCODE"):
+            old.clips_rest = True
+            old.pause()
+            log.info("clips of %s: the stream's encoder rests, its last seconds are kept meanwhile", canvas_id)
+
+    def _saved_from(self) -> list:
+        """Each canvas's encoder a clip is saved from now. While an ended stream's rests that is the stream's last
+        seconds, until the new one holds half as many: then what happened since is worth more."""
+        found = []
+        for canvas_id, enc in zip(self.canvas_ids, self.buffers):
+            new = self._next.get(canvas_id, (None,))[0]
+            if new is not None and getattr(enc, "clips_rest", False) and new.running and \
+                    new.buffered_seconds >= min(self.seconds, enc.buffered_seconds) / 2:
+                enc = new
+            found.append(enc)
+        return found
 
     def _let_go(self, canvas_id: str, enc, borrowed: bool, ending: list) -> None:
         enc.seconds = 0.0  # whoever still uses it needn't keep the seconds
@@ -779,7 +805,7 @@ class SharedReplay:
         """Save every canvas's last seconds, each to its own file, named with the same time."""
         when = datetime.now()
         return [enc.save(replay_path(self.folder, canvas_id, when, self.container), container=self.container)
-                for canvas_id, enc in zip(self.canvas_ids, self.buffers)]
+                for canvas_id, enc in zip(self.canvas_ids, self._saved_from())]
 
     def save_later(self, done) -> list[Path]:
         """As save(), without waiting for the files: returns their names at once and writes them on a thread of
@@ -787,7 +813,7 @@ class SharedReplay:
         the clip holds (between two frames); it goes on encoding while the file is written."""
         when = datetime.now()
         jobs = [(canvas_id, enc, replay_path(self.folder, canvas_id, when, self.container), enc.clip_snapshot())
-                for canvas_id, enc in zip(self.canvas_ids, self.buffers)]
+                for canvas_id, enc in zip(self.canvas_ids, self._saved_from())]
 
         def write() -> None:
             written, problems = [], []

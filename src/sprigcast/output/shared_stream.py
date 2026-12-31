@@ -151,6 +151,7 @@ class SharedStreamEncoder(FileTap, ReplayBuffer):
     keeps running until the recording lets go, then `on_last_let_go` takes it off the picture and stops it.
     """
 
+    clips_rest = False  # the stream ended and the clips' next encoder fills up: this one only keeps (SharedReplay)
     eases = False  # a stream steers its bitrate instead (auto-pilot, backlog)
 
     def __init__(self, canvas, fps: int, bitrate_kbps: int, codec: str, start_time: float, out_size=None,
@@ -273,6 +274,8 @@ class SharedStreamEncoder(FileTap, ReplayBuffer):
         """A link connected or dropped. With no destination taking the packets and nobody else using them (a
         "Same as stream" recording, clips), encoding is wasted work: the encoder rests (paused) until a link is
         back. The 3-way test on 2026-11-18 kept an encoder busy for 10 min for a Kick that never connected."""
+        if self.clips_rest:
+            return
         with self._hold_lock:
             wanted = any(link._ready for link in self.links) or self.holders != {"stream"} or self.seconds > 0 \
                 or self.file_path is not None or self._templates is None  # not open yet: links wait for it
