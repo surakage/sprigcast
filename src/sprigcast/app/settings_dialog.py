@@ -1823,6 +1823,8 @@ class SettingsDialog(CardDialog):
         QTimer.singleShot(0, self, self._align_sliders)  # once the boxes are polished too
         if not getattr(self, "_room_made", False):
             self._room_made = True
+            if getattr(getattr(self, "_cls", None), "tab_samples", None):
+                self._focus_preview()  # the first step's own sample from the start (Tier Vote's close-ups)
             self._one_top()
             self._room_for_tallest_tab()
             if self.tabs is not None and self.tabs.count() > 1:  # then one steady size for every tab
@@ -2051,6 +2053,8 @@ class SettingsDialog(CardDialog):
             loose = [sid for sid, label, _p in sims if name in label.split() or label in name]
             focus = (exact or loose or [None])[0]
         if focus != self.preview_focus:
+            # a step that never reaches its sample shows here (Tier Vote: a click in the Steps list changed nothing)
+            log.debug("plugin steps: %s picks sample %s", path[-1] if path else "?", focus)
             self.preview_focus = focus
             if hasattr(self._grab, "focus"):
                 self._grab.focus = focus

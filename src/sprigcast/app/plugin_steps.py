@@ -371,6 +371,8 @@ def _go_to_step(dialog, index: int, frame: QWidget) -> None:
         if getattr(dialog, "step_pill", None) is not None:
             dialog.step_pill.set_value(stack.indexOf(page))
         _mark_step(dialog, index)
+        if getattr(dialog._cls, "tab_samples", None):
+            dialog._focus_preview()  # (Aster 2026-12-31) only the pill's own click did: the Steps list never did
         return
     toggle = getattr(dialog, "more_toggle", None)
     if frame is dialog.step_cards.get(MORE_TITLE) and toggle is not None and not toggle.isChecked():
