@@ -174,7 +174,7 @@ final class PhoneFace {
   }()
   private let reading = DispatchQueue(label: "sprigcast.golive.face", qos: .userInitiated)
   private var shown: [String] = ["", "", "", ""]  // on [reading]: makeup, its deep copy, paint, its deep copy
-  private var fruitShown = ""  // on [reading]
+  private var fruitShown = "", critterShown = ""  // on [reading]
 
   /// A face was found, or has been lost for a moment. Called on the camera's queue.
   var onSeen: ((Bool) -> Void)?
@@ -192,7 +192,9 @@ final class PhoneFace {
 
   deinit { sc_faces_free(faces) }
 
-  /// `beauty` {smooth, eyes, under, glow, makeup?, makeupDeep?, makeupOpacity}, `face` {paint, deep?, opacity, light}
+  /// `beauty` {smooth, eyes, under, glow, makeup?, makeupDeep?, makeupOpacity}, `face` {paint, deep?, opacity, light,
+  /// critter?: {id, ears: [{file, w, h, pivot, boxH, side, size, spread, lift}], bounce, flick, mane?: {file, w, h,
+  /// eyes, gap, snug}}}
   /// or {fruit: {id, box, fit, tall, face, body, skin "#rrggbb", turnMost, pictures: [{file, yaw, nod, row?}]}}; nil: off.
   func set(beauty: [String: Any]?, face: [String: Any]?) {
     func number(_ of: [String: Any]?, _ key: String, _ usual: Double, most: Double = 1) -> Float {
@@ -214,6 +216,11 @@ final class PhoneFace {
         fruitShown = id
         put(fruit: fruit, id: id)
       }
+      let critter = face?["critter"] as? [String: Any], animal = critter?["id"] as? String ?? ""
+      if animal != critterShown {
+        critterShown = animal
+        put(critter: critter, id: animal)
+      }
     }
   }
 
@@ -223,17 +230,45 @@ final class PhoneFace {
       faces, slot, deep, into.data?.assumingMemoryBound(to: UInt8.self), Int32(into.width), Int32(into.height))
   }
 
+  private func number(_ v: Any?, _ usual: Float = 0) -> Float { (v as? NSNumber)?.floatValue ?? usual }
+
+  private func pair(_ of: [String: Any], _ key: String) -> [Float] {
+    let list = (of[key] as? [Any] ?? []).map { number($0) }
+    return list.count == 2 ? list : [0, 0]
+  }
+
+  private func put(critter: [String: Any]?, id: String) {
+    guard let critter else { return sc_faces_critter_use(faces, 0) }
+    sc_faces_critter(faces, number(critter["bounce"], 3), critter["flick"] as? Bool == true ? 1 : 0)
+    var ears = 0
+    for ear in critter["ears"] as? [[String: Any]] ?? [] {
+      guard let file = ear["file"] as? String, let into = Self.read(file) else { continue }
+      var about: [Float] = [number(ear["w"]), number(ear["h"])]
+      about += pair(ear, "pivot")
+      for key in ["boxH", "side", "size", "spread", "lift"] { about.append(number(ear[key])) }
+      sc_faces_critter_ear(
+        faces, into.data?.assumingMemoryBound(to: UInt8.self), Int32(into.width), Int32(into.height), about)
+      ears += 1
+    }
+    var mane = false
+    if let worn = critter["mane"] as? [String: Any], let file = worn["file"] as? String, let into = Self.read(file) {
+      var about: [Float] = [number(worn["w"]), number(worn["h"])]
+      about += pair(worn, "eyes")
+      about += [number(worn["gap"]), number(worn["snug"], 1)]
+      sc_faces_critter_mane(
+        faces, into.data?.assumingMemoryBound(to: UInt8.self), Int32(into.width), Int32(into.height), about)
+      mane = true
+    }
+    sc_faces_critter_use(faces, 1)
+    PhoneLog.write("go live: face: critter \(id) (\(ears) ears\(mane ? ", a mane" : ""))")
+  }
+
   private func put(fruit: [String: Any]?, id: String) {
     guard let fruit else { return sc_faces_fruit_use(faces, 0) }
-    func number(_ v: Any?, _ usual: Float = 0) -> Float { (v as? NSNumber)?.floatValue ?? usual }
-    func pair(_ key: String) -> [Float] {
-      let list = (fruit[key] as? [Any] ?? []).map { number($0) }
-      return list.count == 2 ? list : [0, 0]
-    }
     let skin = UInt32((fruit["skin"] as? String ?? "").replacingOccurrences(of: "#", with: ""), radix: 16) ?? 0xFFFFFF
-    var about: [Float] = pair("box")
+    var about: [Float] = pair(fruit, "box")
     about += [number(fruit["fit"]), number(fruit["tall"])]
-    about += pair("face")
+    about += pair(fruit, "face")
     about.append(number(fruit["body"]))
     for shift: UInt32 in [16, 8, 0] { about.append(Float((skin >> shift) & 255) / 255) }
     about.append(number(fruit["turnMost"], 90))
@@ -249,7 +284,10 @@ final class PhoneFace {
       count += 1
     }
     sc_faces_fruit_use(faces, 1)
-    PhoneLog.write("go live: face fruit \(id) (\(count) pictures)")
+    PhoneLog.write(
+      count > 0
+        ? "go live: face: fruit \(id) (\(count) pictures)"
+        : "go live: face: fruit \(id) has none of its pictures in the app, so it isn't drawn")
   }
 
   /// A picture's pixels: premultiplied RGBA, the top row first, no gaps between rows.
