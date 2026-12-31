@@ -391,8 +391,8 @@ class CardRow(QFrame):
         row.addLayout(names, 1)
         self.say = QLabel(say)
         self.say.setObjectName("cardRowSay")
+        row.addWidget(self.say)  # (in its row before it's shown: shown first, it was a window of its own, build 15)
         self.say.setVisible(bool(say))
-        row.addWidget(self.say)
         self.control = control
         if control is not None:
             if not control.accessibleName():

@@ -185,8 +185,8 @@ class EffectRow(CardRow):
         trash.setAutoDefault(False)
         trash.setToolTip(tr("Remove {name}", name=f"{effect.name}: {effect.line}"))
         trash.setAccessibleName(trash.toolTip())
+        self.layout().addWidget(trash)  # (in its row first: shown before, it was a window of its own, build 15)
         trash.setVisible(self.kept)
-        self.layout().addWidget(trash)
 
 
 class SoundRow(CardRow):

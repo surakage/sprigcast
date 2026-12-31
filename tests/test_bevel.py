@@ -125,3 +125,28 @@ def test_only_the_picked_side_of_live_and_build_is_raised(app):
     host.show()
     app.processEvents()
     assert lift._lifted(sides[0]) and not lift._lifted(sides[1])
+
+
+def test_the_shadows_never_ask_a_window_that_makes_its_parts_when_asked(app):
+    """(Dew, build 15) the shadows' look for a flat section's bar, getattr(window, "flat_title"), went to Settings'
+    __getattr__, which made every page to find it: the window held 2.4 s as it first painted."""
+    from PySide6.QtGui import QPaintEvent
+
+    from sprigcast.app import lift
+
+    asked = []
+
+    class Makes(QWidget):
+        def __getattr__(self, name):
+            asked.append(name)
+            raise AttributeError(name)
+
+    host = Makes()
+    host.resize(120, 60)
+    button = QPushButton(host)
+    button.setProperty("liftRadius", 8)
+    lifter = lift._Lifter()
+    lifter.mode = "dark"
+    lifter.hosts[id(host)] = [button]
+    lifter.eventFilter(host, QPaintEvent(host.rect()))
+    assert "flat_title" not in asked and "paint_bar" not in asked, asked
