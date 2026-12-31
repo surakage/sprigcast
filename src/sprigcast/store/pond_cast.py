@@ -64,13 +64,13 @@ from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 120, "adds": "Source",
+PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 121, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Chat on Twitch, YouTube, Kick and TikTok (through TikFinity)",
           "about": "Viewers !cast at five fishing spots, buy rods and bait with Leaves, fill a Fish Book, set records "
                    "and fish in tournaments.",
-          "new": "Day times read as 6 AM and 7 PM, and Leaves and Shop is a card under Casting. "
-                 "Before: hours were bare numbers, and it was a step of its own."}
+          "new": "Day times read as 6 AM and 7 PM, each site's card says how its viewers cast, and Leaves and Shop is a "
+                 "card under Casting. Before: hours were bare numbers, and it was a step of its own."}
 
 KIND = "pond_cast"
 CHAT_READERS.add(KIND)
@@ -598,6 +598,13 @@ def _chat_may_cast(place: str, settings: dict[str, Any]) -> bool:
     if place == "kick" and settings.get("kick_reward_id"):
         return bool(settings.get("twitch_chat_too", True))
     return True
+
+
+def _plays(place: str, settings: dict[str, Any]) -> str:
+    """How a place's viewers cast, on its card in the settings (Dew 12-31: they said nothing under the name)."""
+    if not settings.get(f"play_{place}", True):
+        return "Off"
+    return "!" + _word(settings).lstrip("!") if _chat_may_cast(place, settings) else "By Rewards"
 
 
 def paid_cast(key: str, name: str, place: str, now: float, settings: dict[str, Any], why: str, count: int = 1) -> int:
@@ -4080,6 +4087,7 @@ class PondCastSource(Source):
                  "sound": "Sound", "say_catches": "Chat Lines",
                  "card_size": "On Screen", "cast_views": "Extras", "title": "Title and Colors"}
     place_cards = ("play_twitch", "play_youtube", "play_kick", "play_tiktok")
+    place_notes = {f"play_{p}": (lambda s, p=p: _plays(p, s)) for p in ("twitch", "youtube", "kick", "tiktok")}
     switch_cards = {"bits_many": "bolt", "bits_pond": "people",
                     "cast_views": "eye", "idle_life": "leaf", "hide_idle": "eye-off"}
     pick_cards = {"card_size": {"full": ("monitor", "The Whole Pond"), "small": ("menu", "One Thin Line")}}

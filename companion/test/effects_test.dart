@@ -109,6 +109,20 @@ void main() {
     expect((fx['beauty'] as Map)['smooth'], 0.45);
     expect((fx['beauty'] as Map)['glow'], 0.2);
     expect(fx['face'], isNotNull);
+    // a fruit goes whole, every picture with its turn and nod (user 12-31: banana and three more)
+    await live.fun.setFace('banana');
+    fx = calls.last.arguments as Map;
+    final fruit = (fx['face'] as Map)['fruit'] as Map;
+    expect((fruit['pictures'] as List).length, 19);
+    for (final p in fruit['pictures'] as List) {
+      expect(File('${(p as Map)['file']}').existsSync(), isTrue);
+    }
+    expect(live.fun.faces.where((f) => f.fruit != null).map((f) => f.id), [
+      'banana',
+      'apple',
+      'strawberry',
+      'pineapple',
+    ]);
     // makeup goes with the touch-up, and has a copy for deep skin
     await live.fun.setFace('glam');
     fx = calls.last.arguments as Map;
@@ -196,6 +210,7 @@ void main() {
         });
         await tester.pump();
         expect(find.byKey(const Key('faceSmooth')), findsOneWidget);
+        expect(find.text('Looking for your face…'), findsOneWidget);
         await shot('fx-face');
         await tester.tap(find.byKey(const Key('effectsTab-voice')));
         await tester.pump();
@@ -244,6 +259,14 @@ void main() {
         expect(find.byKey(const Key('effectsChip')), findsOneWidget);
         expect(find.byKey(const Key('effectsOnDot')), findsOneWidget);
         await shot('fx-on');
+        expect(live.fun.onWords, 'Sugar Skull · Deep Voice');
+        // the face lost with a filter on: the chip says so (Petal: a filter is never let go quietly)
+        live.onEvent({'type': 'face', 'seen': false});
+        await tester.pump();
+        expect(live.fun.onWords, 'No face seen · Sugar Skull · Deep Voice');
+        await shot('fx-on-face-lost');
+        live.onEvent({'type': 'face', 'seen': true});
+        await tester.pump();
         await tester.tap(find.byKey(const Key('effectsChip')));
         await tester.pump();
         expect(find.byKey(const Key('effectsPanel')), findsOneWidget);

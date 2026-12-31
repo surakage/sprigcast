@@ -30,6 +30,17 @@ void sc_faces_strength(sc_faces *f, float makeup, float paint, float light);
 /// top row first, or NULL for none.
 void sc_faces_picture(sc_faces *f, int slot, int deep, const uint8_t *rgba, int width, int height);
 
+/// A fruit to become, in place of all the above (facefx::Fruit). `about`: box w, h, fit, tall, face x, y, body, skin r,
+/// g, b (0 to 1), degrees it turns at most. Then each of its pictures: the turn and nod it was drawn at, and its own
+/// edges at the face's height (-1: not known). `use` 1 puts it on, 0 takes any fruit off.
+void sc_faces_fruit(sc_faces *f, const float about[11]);
+void sc_faces_fruit_picture(sc_faces *f, const uint8_t *rgba, int width, int height, int yaw, int nod, float left,
+                            float right);
+void sc_faces_fruit_use(sc_faces *f, int use);
+
+/// Told, from inside sc_faces_frame, when a face is found (1), or has been lost for 0.4 s (0).
+void sc_faces_on_seen(sc_faces *f, void (*seen)(void *with, int found), void *with);
+
 void sc_faces_rest(sc_faces *f, int on);
 
 /// The camera's picture (upright, 32BGRA) with the face drawn on it, or NULL when there's nothing to draw: show the

@@ -1966,10 +1966,16 @@
  "Rosy": "Rosado",
  "Bold Lip": "Labios intensos",
  "Smoky Eye": "Ojos ahumados",
- "Sunkissed": "Besado por el sol",
+ "Sunkissed": "Bronceado",
  "Groomed": "Arreglado",
  "Stubble": "Barba de tres días",
- "Smooth Skin": "Piel suave",
+ "Smooth Skin": "Alisar la piel",
  "Brighten": "Iluminar",
- "Round Specs": "Gafas redondas"
+ "Round Specs": "Gafas redondas",
+ "Looking for your face…": "Buscando tu cara…",
+ "No face seen": "No se ve tu cara",
+ "Apple": "Manzana",
+ "Banana": "Plátano",
+ "Pineapple": "Piña",
+ "Strawberry": "Fresa"
 }
