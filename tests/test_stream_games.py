@@ -3409,3 +3409,29 @@ def test_tier_vote_settings_preview_shows_each_step_close_up():
         assert len(seen) == len(tv.CLOSE_UPS)
     half = cls.sample(dict(cls.defaults), 0.5, "tab:tiers")
     assert half.width() == tv.W // 2
+
+
+def test_tier_vote_words_fit_their_chip_in_low_tiers():
+    """(Petal 2026-12-31) With ten tiers the chips got lower but their words did not get smaller: "Cookies" touched
+    its chip's edge, top and bottom. A low chip takes its tier's height first, then its words follow it."""
+    from PySide6.QtGui import QImage, QPainter
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.store import tier_vote as tv
+
+    _app = QApplication.instance() or QApplication([])
+    canvas = QImage(8, 8, QImage.Format.Format_ARGB32_Premultiplied)
+    p = QPainter(canvas)
+    pen = tv.sg.Pen(p, dict(tv.TierVoteSource.defaults))
+    try:
+        for many in range(2, 11):
+            for own in (False, True):
+                (_top, tall, _step), wide = tv.rows_of({"mine": own, "tray": ["x"], "tiers": [("T", "#fff")] * many})
+                for items in (["Spaghetti"], ["Spaghetti", "Jalapeño Poppers", "Egg", "Gummy Frogs", "Yogurt"]):
+                    for _words, size, _x, y, _w, h in tv.layout(pen, items, wide - 20, tall):
+                        assert size <= h * tv.CHIP_WORDS + 0.01, (many, own, size, h)
+                        assert y >= 0 and y + h <= tall + 0.01
+        (_top, tall, _step), wide = tv.rows_of({"tiers": [("T", "#fff")] * 6})
+        assert tv.layout(pen, ["Cookies"], wide - 20, tall)[0][1] == 24  # six tiers: as before
+    finally:
+        p.end()

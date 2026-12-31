@@ -1180,11 +1180,18 @@ def view(now: float) -> dict[str, Any]:
     return out
 
 
+LOW_CHIP = 34.0  # a chip lower than this grows toward its tier's height before its words get smaller
+CHIP_WORDS = 0.6  # the most of a chip's height its words take (ten tiers: "Cookies" touched its chip's edge)
+
+
 def layout(pen, items: list[str], room: float, tall: float) -> list[tuple[str, float, float, float, float, float]]:
     """Where a tier's items go: (words, size, x, y, width, height), as big as lets every one of them fit."""
     for size, lines in ((24, 1), (21, 1), (18, 2), (16, 2), (14, 2), (13, 3), (11, 3)):
         gap = 6.0
         h = min(tall - 20, 44.0) if lines == 1 else (tall - 8 - gap * (lines - 1) * 0.6) / lines
+        if lines == 1 and h < LOW_CHIP:  # (Petal 2026-12-31) a low tier: its chips take the tier's height first
+            h = max(h, min(LOW_CHIP, tall - 6))
+        size = min(size, h * CHIP_WORDS)  # and the words follow the chip, with room over and under them
         out, x, line = [], 0.0, 0
         for item in items:
             width = min(room, pen.width(item, size) + (28 if lines == 1 else 18))
