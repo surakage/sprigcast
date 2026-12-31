@@ -11537,5 +11537,7 @@
  "Already backed up {n} min ago. The next backup can be made at {time}.": "Ya se hizo una copia hace {n} min. La próxima se puede hacer a las {time}.",
  "{garden} · {blooms} blooms · {plugins} plugins": "{garden} · {blooms} blooms · {plugins} plugins",
  "All gardens · {blooms} blooms · {plugins} plugins": "Todos los gardens · {blooms} blooms · {plugins} plugins",
- "This PC's setup is saved as a file first. Other gardens stay as they are.": "Lo de este equipo se guarda antes en un archivo. Los demás gardens se quedan como están."
+ "This PC's setup is saved as a file first. Other gardens stay as they are.": "Lo de este equipo se guarda antes en un archivo. Los demás gardens se quedan como están.",
+ "Walkers move in even steps, also during and after a fight.": "Los paseantes se mueven a pasos parejos, también durante y después de una pelea.",
+ "Before: a walk or run could stutter on the 24/7 stream.": "Antes: al caminar o correr podían dar tirones en el directo 24/7."
 }

@@ -11521,5 +11521,7 @@
  "Already backed up {n} min ago. The next backup can be made at {time}.": "Déjà sauvegardé il y a {n} min. La prochaine sauvegarde sera possible à {time}.",
  "{garden} · {blooms} blooms · {plugins} plugins": "{garden} · {blooms} blooms · {plugins} plugins",
  "All gardens · {blooms} blooms · {plugins} plugins": "Tous les gardens · {blooms} blooms · {plugins} plugins",
- "This PC's setup is saved as a file first. Other gardens stay as they are.": "Cet ordinateur est d'abord sauvegardé en fichier. Les autres gardens restent tels quels."
+ "This PC's setup is saved as a file first. Other gardens stay as they are.": "Cet ordinateur est d'abord sauvegardé en fichier. Les autres gardens restent tels quels.",
+ "Walkers move in even steps, also during and after a fight.": "Les promeneurs avancent à pas réguliers, aussi pendant et après un combat.",
+ "Before: a walk or run could stutter on the 24/7 stream.": "Avant : une marche ou une course pouvait saccader sur le direct 24/7."
 }
