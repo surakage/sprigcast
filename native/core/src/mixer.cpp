@@ -87,16 +87,16 @@ bool filter_rest_on() {
 }
 
 // SPRIGCAST_MIXER_HOLD_MS (tests): the clocked mixer's thread stops that long once, after its 20th block, as a busy
-// PC holds it.
-int hold_for_tests_ms() {  // read each time (once a mixer): a test sets it after others made theirs
+// PC holds it. SPRIGCAST_MIXER_LOST_MS: its clock goes on by that much there, as when the computer slept.
+int for_tests_ms(const char *name) {  // read each time (once a mixer): a test sets it after others made theirs
 #ifdef _MSC_VER
     char *text = nullptr;
     size_t n = 0;
-    const int got = _dupenv_s(&text, &n, "SPRIGCAST_MIXER_HOLD_MS") == 0 && text ? std::atoi(text) : 0;
+    const int got = _dupenv_s(&text, &n, name) == 0 && text ? std::atoi(text) : 0;
     std::free(text);
     return got;
 #else
-    const char *text = std::getenv("SPRIGCAST_MIXER_HOLD_MS");
+    const char *text = std::getenv(name);
     return text ? std::atoi(text) : 0;
 #endif
 }
@@ -689,6 +689,13 @@ struct Tap {
     int sink_tracks = 0;
     bool held = false, paused = false, over = false;
 
+    void silence(int64_t blocks) {
+        for (int t = 0; !paused && !over && t < sink_tracks; ++t) {
+            if (what.size() != 1 && t >= static_cast<int>(what.size())) break;
+            over = sink(t, nullptr, static_cast<int>(blocks * BLOCK)) != SC_OK;
+        }
+    }
+
     void send(const std::vector<float> &out) {
         if (paused || over) return;
         const int entries = static_cast<int>(what.size());
@@ -1189,8 +1196,9 @@ struct sc_mixer {
             }
             ticked.notify_all();
             if (tick == 20) {
-                const int hold_ms = hold_for_tests_ms();
+                const int hold_ms = for_tests_ms("SPRIGCAST_MIXER_HOLD_MS");
                 if (hold_ms > 0) std::this_thread::sleep_for(std::chrono::milliseconds(hold_ms));
+                next -= std::chrono::milliseconds(std::max(0, for_tests_ms("SPRIGCAST_MIXER_LOST_MS")));
             }
             next += period;
             const auto now = clock::now();
@@ -1203,7 +1211,7 @@ struct sc_mixer {
                 const int64_t blocks = static_cast<int64_t>(missed_s * RATE / BLOCK);
                 const int64_t filled = std::min<int64_t>(blocks, static_cast<int64_t>(MAX_FILL_S * RATE / BLOCK));
                 fill_silence(filled);
-                silence_said(missed_s, filled);
+                silence_said(static_cast<double>(filled) * BLOCK / RATE, filled);
                 next += period * filled;
                 if (clock::now() - next > std::chrono::milliseconds(500)) next = clock::now() + period;
             }
@@ -1212,17 +1220,21 @@ struct sc_mixer {
 
     // Blocks of silence into every tap, numbered on (tick), as if they had been mixed: outputs keep their sound as
     // long as their pictures. Taps for Python are capped as ever (TAP_QUEUE).
-    static constexpr double MAX_FILL_S = 60.0;
+    // A minute at most, before: a computer that stood still for 108 s while recording had its sound 48 s ahead of the
+    // picture from then on (Lichen, 0.7 test build 13).
+    static constexpr double MAX_FILL_S = 12 * 3600.0;  // (a night's sleep; in samples it still fits an int)
     void fill_silence(int64_t blocks) {
         if (blocks <= 0) return;
         for (auto &[tap_id, tap] : taps) {
             (void)tap_id;
             const std::vector<float> out(tap.what.size() * BLOCK * 2, 0.0f);
-            for (int64_t k = 0; k < blocks; ++k) {
-                if (tap.sink && !tap.held) {
-                    tap.send(out);
-                    continue;
-                }
+            if (tap.sink && !tap.held) {
+                tap.silence(blocks);
+                continue;
+            }
+            const int64_t from = std::max<int64_t>(0, blocks - static_cast<int64_t>(TAP_QUEUE));
+            tap.dropped += static_cast<uint64_t>(from);  // (more than it keeps)
+            for (int64_t k = from; k < blocks; ++k) {
                 if (tap.blocks.size() >= TAP_QUEUE) {
                     tap.blocks.pop_front();
                     ++tap.dropped;
