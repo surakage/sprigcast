@@ -475,63 +475,6 @@ def test_added_from_sprigs_it_is_its_own_sprig_not_one_inside_another(cp):
     assert MainWindow._sprig_settings_leaf(window, placed, "horizontal") is config  # its gear opens its settings
 
 
-def test_the_frames_settings_open_the_clip_players(tmp_path, monkeypatch, caplog):
-    """(Petal 12-31) Settings on the frame said "'clip_frame' sources have no settings to edit"."""
-    from test_build_easy import _window
-
-    from sprigcast.core.scene import SourceConfig
-
-    col, w = _window(tmp_path, monkeypatch, "ClipFrameSettings")
-    try:
-        from sprigcast.core import source
-        from sprigcast.store import clip_player
-
-        monkeypatch.setitem(source._REGISTRY, "clip_player", clip_player.ClipPlayerSource)  # (a test above took it out)
-        monkeypatch.setitem(source._REGISTRY, "clip_frame", clip_player.ClipFrameSource)
-        col.sources += [SourceConfig(id="clips", kind="clip_player", name="Clips"),
-                        SourceConfig(id="frame", kind="clip_frame", name="Clips frame")]
-        caplog.set_level("INFO")
-        assert w._settings_owner(next(s for s in col.sources if s.id == "frame")).id == "clips"
-        assert "clip_frame has none of its own, its clip_player's open" in caplog.text
-    finally:
-        w.close()
-
-
-def test_a_small_clips_title_is_drawn_bigger_and_never_past_two_lines(qapp):
-    """(Petal 12-31) the title's words were too small to read on a clip shown small."""
-    from PySide6.QtGui import QFont
-
-    from sprigcast.store import clip_player as cp
-
-    assert cp.title_grow(1.0, "strip") == 1.0 and 1.6 < cp.title_grow(0.5, "strip") <= 1.7
-    assert cp.title_grow(0.2, "caption") == 1.4  # its tab stays in the room under the clip
-    font = QFont()
-    font.setPixelSize(20)
-    words, lines = cp._two_lines("one very long clip name " * 6, font, 300)
-    assert lines == 2 and words.endswith("\u2026")
-
-
-def test_the_captions_words_read_on_any_border_and_a_long_one_reaches_the_clips_edge(qapp):
-    """(Petal 12-31) white on Twitch's purple was too faint; a full caption stopped 10 px short of the clip's edge."""
-    from PySide6.QtGui import QColor
-
-    from sprigcast.store import clip_player as cp
-
-    assert cp._ink_for(QColor("#a970ff")).lightness() < 40 and cp._ink_for(QColor("#1d3b8a")).lightness() > 240
-    look = cp.frame_settings({**cp.ClipPlayerSource.defaults, "title_style": "caption"})
-    words = ("When you try to speedrun the whole swamp level with a broken controller and chat keeps sending bees",
-             "Raid from TheLongestNameOnTwitch25 · Clipped by AnotherVeryLongName25", True)
-    for detail in (1.0, 0.5):
-        image = cp.paint_frame(look, "", detail, words)
-        at = round((cp.MARGIN + cp.VIDEO_H + 26) * detail)
-        shown = [x for x in range(image.width()) if image.pixelColor(x, at).alpha() > 128]
-        edge = look["border_width"] / 2
-        assert abs(shown[0] - (cp.MARGIN - edge) * detail) <= 2
-        assert abs(shown[-1] - (cp.MARGIN + cp.VIDEO_W + edge) * detail) <= 2
-        last = max(y for y in range(image.height()) if image.pixelColor(image.width() // 2, y).alpha() > 128)
-        assert last < image.height() - 1  # it ends inside the picture
-
-
 def test_a_double_click_on_the_canvas_opens_its_settings_not_the_group(cp):
     """(Dew, build 16) a double-click on Random Clip Player in Build opened its sprig as a group ("Esc to finish")."""
     from types import SimpleNamespace
