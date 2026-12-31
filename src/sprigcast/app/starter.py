@@ -484,7 +484,8 @@ class StarterDialog(CardDialog):
         if monitors:
             self.screen_box.setCurrentIndex(1 + next((i for i, m in enumerate(monitors) if m.primary), 0))
         self.mic = box()
-        self.mic.addItem(tt(systems.on_windows("Default mic (follows Windows)", "Default mic (follows the system)")),
+        # (Petal, build 16) the line already says Mic: "Default Mic (Follows the System)" was cut in its box
+        self.mic.addItem(tt(systems.on_windows("Default (follows Windows)", "Default (follows the system)")),
                          "default")
         for name in mics:
             self.mic.addItem(sound_label(name), name)
@@ -609,7 +610,7 @@ class StarterDialog(CardDialog):
         self.desktop.setCursor(Qt.CursorShape.PointingHandCursor)
         self.desktop.setAccessibleName(tr("Desktop sound"))
         self.desktop.addItem(tt("Mac sound (all apps)" if systems.is_mac() else systems.on_windows(
-            "Default speakers (follows Windows)", "Default speakers (follows the system)")), "default")
+            "Default (follows Windows)", "Default (follows the system)")), "default")
         for name in speakers:
             self.desktop.addItem(sound_label(name), name)
         self.desktop.addItem(tr("No desktop sound"), None)

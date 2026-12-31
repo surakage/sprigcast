@@ -13,7 +13,6 @@ from PySide6.QtWidgets import (
     QPushButton,
     QSizePolicy,
     QStyledItemDelegate,
-    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -71,15 +70,16 @@ class _StateRow(QWidget):
         row.addWidget(self.name, 1)
         self.buttons = []
         for icon, tip, job in (("pencil", "Rename state", dialog._rename), ("trash", "Remove state", dialog._remove)):
-            button = QToolButton()
-            button.setIcon(icons.icon(icon, theme.PICK_TEXT, 16))  # (Petal, build 16) 16 px, still 32 to press
-            button.setIconSize(QSize(16, 16))
+            button = QPushButton()  # (a style-sheeted QToolButton drew its icon at about 10 px whatever its icon size)
+            button.setIcon(icons.icon(icon, theme.PICK_TEXT, 18))  # (Petal, build 16) drawn about 14 px, 32 to press
+            button.setIconSize(QSize(18, 18))
+            button.setAutoDefault(False)
             button.setFixedSize(ICON_HIT, ICON_HIT)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setToolTip(tt(tip))
             button.setAccessibleName(tt(tip))
-            button.setStyleSheet("QToolButton { background: transparent; border: none; border-radius: 8px; }"
-                                 "QToolButton:hover { background: rgba(0, 0, 0, 0.10); }")
+            button.setStyleSheet("QPushButton { background: transparent; border: none; border-radius: 8px; padding: 0px; min-height: 0px; }"
+                                 "QPushButton:hover { background: rgba(0, 0, 0, 0.10); }")
             button.clicked.connect(job)
             button.hide()
             row.addWidget(button)
