@@ -5721,7 +5721,7 @@ Resume a queue by name (none given: every queue).
 
 #### `events.test`
 
-Send a made-up stream event to every plugin and app, to try alerts without waiting for a real one. Apps hear it as alert.<kind> with test true.
+Send a made-up stream event to every plugin and app, to try alerts without waiting for a real one. Apps hear it as alert.<kind> with test true. Nothing is said in chat.
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |

@@ -605,15 +605,38 @@ class FitScroll(QScrollArea):
         want = Qt.ScrollBarPolicy.ScrollBarAlwaysOff if fits else Qt.ScrollBarPolicy.ScrollBarAsNeeded
         if self.verticalScrollBarPolicy() != want:
             self.setVerticalScrollBarPolicy(want)
+        if not fits and not self.hosted:
+            QTimer.singleShot(0, self, self._room_for_bar)
         self.updateGeometry()
         window = self.window()
         if window is not None and window.isVisible() and window.layout() is not None:
             window.layout().activate()
 
+    def _room_for_bar(self) -> None:
+        """(size check, Acorn Toss under the shared top) a pop-up of a set width that starts to scroll: its scroll
+        bar took 18 px and the rows were cut 4 px at their right. The card and window grow by what's missing."""
+        inner = self.widget()
+        if inner is None or not self.verticalScrollBar().isVisible():
+            return
+        short = inner.minimumSizeHint().width() - self.viewport().width()
+        if short <= 0:
+            return
+        grown = False
+        for part in (self.parentWidget(), self.window()):
+            if part is not None and part.minimumWidth() == part.maximumWidth() and part.minimumWidth() > 0:
+                part.setFixedWidth(part.minimumWidth() + short)
+                grown = True
+        if grown:
+            self.window().adjustSize()
+
     def _room(self) -> int:
-        room = screen_room(self.window())
+        window = self.window()
+        room = screen_room(window)
         if room is None or room.isEmpty():
             return 100_000
+        top = getattr(window, "kept_top", None)  # (a plugin's pop-up: its top stays where the others' are)
+        if top is not None and room.top() <= top < room.bottom():
+            return room.bottom() + 1 - top - self.around()
         return room.height() - self.around()
 
     def around(self) -> int:
@@ -967,13 +990,13 @@ class CardDialog(QDialog):
 BOX_HEIGHT = 36  # a field or drop-down on a card: the pill radius (17) stays under half of it
 
 
-def combo(min_chars: int = 12, cls: type[QComboBox] = QComboBox) -> QComboBox:
+def combo(min_chars: int = 12, cls: type[QComboBox] = QComboBox, more: str = "") -> QComboBox:
     """A rounded drop-down that fits the card: a long item is cut short with … instead of widening the card
     (Window capture's drop-down ran past the pop-up's right edge and cut off its green focus ring)."""
     from sprigcast.app.starter import combo_style
 
     box = cls()
-    box.setStyleSheet(combo_style())
+    box.setStyleSheet(combo_style() + more)  # (more: rules of the caller's, said once with these)
     box.setFixedHeight(BOX_HEIGHT)
     box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
     box.setMinimumContentsLength(min_chars)

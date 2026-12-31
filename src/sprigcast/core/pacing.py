@@ -20,6 +20,7 @@ from sprigcast.core.systems import MACHINE
 
 import contextlib
 import gc
+import itertools
 import logging
 import os
 import re
@@ -228,7 +229,7 @@ def tidy() -> tuple[int, float]:
         if ms >= SLOW_GC_MS:
             freed = "; freed " + ", ".join(f"{n} {kind}" for kind, n in counts.most_common(12))
     if _may_put_aside():
-        _note_kept(gc.get_objects())
+        _note_kept(kinds_now())
         gc.freeze()
     if ms >= SLOW_GC_MS:
         _say_tidy(ms, freed)
@@ -266,14 +267,20 @@ _kept_kinds: dict = {}
 _kept_since: tuple[float, int] | None = None
 
 
-def _note_kept(objects: list, now: float | None = None) -> str | None:
+def kinds_now() -> list[type]:
+    """The type of every object Python's collector follows now (those kept aside aren't). In one step of C, so no
+    other thread runs while they're listed: gc.get_objects() also hands out tuples another thread is still making,
+    and holding one makes that thread's tuple(...) fail with "SystemError: tupleobject.c:909: bad argument to
+    internal function" (Chat Walkers on the 24/7 Mac, 0.7 build 8; the tidy looks every 10 s)."""
+    return list(map(type, itertools.chain.from_iterable(map(gc.get_objects, (None,)))))
+
+
+def _note_kept(kinds: list[type], now: float | None = None) -> str | None:
     """Count the kinds of the objects about to be frozen; once an hour, log what piled up. Returns the line."""
     global _kept_since
     now = time.monotonic() if now is None else now
-    for o in objects:
-        kind = type(o)
+    for kind in kinds:
         _kept_kinds[kind] = _kept_kinds.get(kind, 0) + 1
-    del objects
     count = gc.get_freeze_count()
     if _kept_since is None:
         _kept_since = (now, count)
@@ -725,7 +732,7 @@ def watch_memory(now: float | None = None) -> str | None:
     traced = python_memory_growth()
     if traced:
         log.info("%s", traced)
-    from sprigcast.core.memory_map import _weak_pc, log_memory_map
+    from sprigcast.core.memory_map import MAP_GAP_S, _weak_pc, log_memory_map
 
     if SHOW_ON and not reason.startswith("grew"):
         # The walks wait for the next line after the show, or for memory that grew. Slowly counts too: the 24/7 show
@@ -739,7 +746,7 @@ def watch_memory(now: float | None = None) -> str | None:
             _map_was, _map_at = _memory_was, now
         return line
     _map_was, _map_at = _memory_was, now
-    log_memory_map(reason)  # and what holds the committed memory, from a thread of its own
+    log_memory_map(reason, gap_s=MAP_GAP_S)  # and what holds the committed memory, from a thread of its own
     log_helper_memory(reason)
     return line
 
@@ -1049,6 +1056,38 @@ def stalled_within(seconds: float, min_ms: float = 1000.0, now: float | None = N
     return _last_stall["ms"] >= min_ms and now - _last_stall["at"] <= seconds
 
 
+# Everything standing still for good (Python's lock held and never let go) stops the stall watch and the log too: the
+# 24/7 Mac went silent at 11:34 on 2026-12-30 and nothing said why. A thread of the engine's own, which needs no lock,
+# then has every thread's place written to crash.log. Mac and Linux. SPRIGCAST_NO_FREEZE_NOTE=1 turns it off.
+FREEZE_S = 60
+_freeze_beat = [None]
+
+
+def note_freezes(file, lib=None, seconds: int = FREEZE_S) -> bool:
+    """Start that watch, writing to `file` (crash.log, open for the whole run). True once it watches."""
+    if sys.platform == "win32" or file is None or os.environ.get("SPRIGCAST_NO_FREEZE_NOTE"):
+        return False
+    import faulthandler
+    import signal
+
+    try:
+        if lib is None:
+            from sprigcast import sprigcore
+
+            lib = sprigcore._media_lib()
+        if lib is None or not hasattr(lib, "sc_freeze_watch"):
+            return False
+        lib.sc_freeze_beat.restype, lib.sc_freeze_beat.argtypes = None, []
+        faulthandler.register(signal.SIGUSR2, file=file, all_threads=True, chain=False)
+        if lib.sc_freeze_watch(file.fileno(), int(seconds), int(signal.SIGUSR2)) != 0:
+            return False
+    except (OSError, RuntimeError, ValueError, AttributeError) as exc:
+        log.info("a freeze won't be noted in crash.log: %s", exc)
+        return False
+    _freeze_beat[0] = lib.sc_freeze_beat
+    return True
+
+
 def watch_stalls(clock=time.perf_counter, interval: float = 0.05) -> None:
     """Start the stall watch (once). Logs at most one line every STALL_EVERY_S."""
     import threading
@@ -1067,6 +1106,8 @@ def watch_stalls(clock=time.perf_counter, interval: float = 0.05) -> None:
         while True:
             time.sleep(interval)
             try:  # nothing here may ever stop the watch
+                if _freeze_beat[0] is not None:
+                    _freeze_beat[0]()
                 now = clock()
                 late = 1000 * (now - last - interval)
                 last = now
@@ -1456,8 +1497,8 @@ def memory_line() -> str:
             parts.append(f"committed {committed / 1e6:.0f} MB")
     except Exception:
         pass
-    objects = gc.get_objects()
-    kinds = collections.Counter(map(type, objects)).most_common(5)
+    objects = kinds_now()
+    kinds = collections.Counter(objects).most_common(5)
     # Only what was made since the last tidy (every 10 s): the rest is kept aside and counted there. "python
     # objects 199" beside the usual thousands read as something lost (PC test 2026-11-21).
     parts.append(f"python objects since the last tidy {len(objects):,} (" + ", ".join(f"{k.__name__} {n:,}" for k, n in kinds) + ")")

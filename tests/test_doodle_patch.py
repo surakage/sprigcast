@@ -139,8 +139,15 @@ def test_the_leaf_shows_a_drawing_in_turn_and_take_down_clears_it(doodles):
         assert source.simulate("twitch:card")
         _settle(d.QUEUE[-1])
         frame = source.video_frame()
-        assert frame is not None and d.showing() and said[-1] == "MossyMarshmallow's drawing is on screen!"
+        assert frame is not None and d.showing() and not said  # (Dew 12-31) a Preview never reaches the real chat
         assert d.take_down() and not d.showing()
+        with d._LOCK:
+            d._PICS["real"] = d.sample_drawing()
+        assert d.show({"pic": "real", "style": "card", "name": "Fern", "bits": 250})
+        _settle(d.QUEUE[-1])
+        source.video_frame()
+        assert said == ["Fern's drawing is on screen!"]  # a viewer's is still said
+        assert d.take_down()
         assert source.video_frame() is not None  # the clear frame
         assert source.read_block(256).shape == (256, 2)
         assert d.DoodlePatchSource.sample({}).width() > 0

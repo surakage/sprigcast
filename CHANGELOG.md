@@ -7,7 +7,7 @@ full release plus decimals (Beta 0.4). Each new section is grouped as Added, Cha
 
 ## Beta 0.7 (not released yet)
 
-Everything merged after Beta 0.6.1. Goes to testers as 0.7 test builds (0.7 test build 1 has #2144 to #2170; build 2 adds #2171 and #2177 to #2183; build 3 adds #2184 to #2280; build 4 adds #2281 to #2540; build 5 adds #2541 to #2654; build 6 adds #2655 to #2789; build 7 adds #2790 to #2831; build 8 adds #2832 to #2872; build 9 adds #2873 to #2878; build 10 adds #2879 and #2880; build 11 adds #2881; build 12 adds #2882 to #2992; build 13 adds #2993 to #3021).
+Everything merged after Beta 0.6.1. Goes to testers as 0.7 test builds (0.7 test build 1 has #2144 to #2170; build 2 adds #2171 and #2177 to #2183; build 3 adds #2184 to #2280; build 4 adds #2281 to #2540; build 5 adds #2541 to #2654; build 6 adds #2655 to #2789; build 7 adds #2790 to #2831; build 8 adds #2832 to #2872; build 9 adds #2873 to #2878; build 10 adds #2879 and #2880; build 11 adds #2881; build 12 adds #2882 to #2992; build 13 adds #2993 to #3021; build 14 adds #3022 to #3056).
 
 In 0.7 test build 12, connect Twitch again once if you want Chat Walkers' "Everyone in Chat", which needs a new
 Twitch permission (#2968). Five games now fetch their pictures when you add them, so the downloads are smaller (#2896).
@@ -25,6 +25,12 @@ In 0.7 test build 7, connect Twitch again once for the moderation permissions (#
 become one Blooms list, with a ".before-one-list" copy kept (#2809).
 
 ### Added
+
+- An optional SprigCast account (Settings > Account, or the picture in the top bar). Sign in with Twitch,
+  YouTube, Kick, TikTok or Discord to get a profile picture and a safety net that backs up your blooms, plugin
+  settings and Look, and brings them back on another PC (Restore From My Account in Get Started). Everything is
+  encrypted, and stream keys and sign-ins never leave your PC. Optional two-step sign-in with any authenticator
+  app, plus recovery codes. Accounts are for 13 and up (#3042, #3047, #3051, #3053, #3055, #3056).
 
 - Holiday Effects: small pieces drift through the top bar, a different mix for each of 14 holidays and seasons
   (snowflakes, candy canes, clovers, butterflies, fireworks, pumpkins...), by the calendar or one you pick. They rest
@@ -138,6 +144,14 @@ become one Blooms list, with a ".before-one-list" copy kept (#2809).
 
 ### Changed
 
+- Warnings and Optimize follow what really happened: no Busy at start-up, no "PC is behind" note for a frame or
+  two, no "encoder overloaded" or "can't keep up" during a network hang, and Optimize remembers real stream
+  outcomes (#3045, #3033, #3039, #3036).
+- Plugin settings open about a quarter faster (#3050). Plugin games tell viewers in chat if they were right or
+  wrong (#3048). Critter Battles work with one or two critters (#3054). Lucky Leaf Wheel: the engine turns the
+  wheel (#3046) and a Bible category of 109 puzzles (#3052).
+- Linked sprigs: only a changed filter carries over, and unlink keeps placements and the old name (#3027).
+
 - The older engine is gone: Sapwood draws and mixes everything on every system, also on Windows PCs with no
   working graphics card, in safe mode and on software-drawn Macs (#2998, #2999, #3003, #3004, #3006). After
   Sapwood starts again, encoders go back on the graphics card and sound keeps its time (#3005).
@@ -222,6 +236,20 @@ become one Blooms list, with a ".before-one-list" copy kept (#2809).
 
 ### Fixed
 
+- Build 13 window check: plugin pop-ups' top edge, Brand Kit's menu on Lights, Ducking search, Optimize while
+  Clips is on (#3041); holds from the hotkey listener and memory maps (#3040) and Picture Peek at go-live (#3049).
+- Sound: a file's sound is back on its clock after a gap (#3025), a leaving sound isn't handed back first (#3026),
+  no jolt in desktop sound about every 6 minutes (#3028), App Sound taken from an output is read by the engine
+  (#3029), and a muted, off-air or sleeping copy of Pond Cast, Acorn Toss, Critter Memes or Doodle Patch no
+  longer takes the sounds from the one you hear (#3031, #3032).
+- Chat Walkers: house walkers don't pile up, wide critters stay on screen, no flat critter after the picture
+  download (#3044). Tier Vote's Test plays and ends (#3038). Offline Lock keeps Shield Mode across a restart
+  (#3043). Holiday Effects: more stars in quiet months, pieces stay off the SprigCast name (#3037).
+- Mac and Linux: a freeze writes where every thread was to crash.log (#3035). A tidy no longer breaks another
+  thread's work (#3034). API: item.add, sound settings, plugins.simulate (#3024). Spanish and French (#3023).
+
+- Holiday Effects stay still on a computer without a graphics driver, where moving them took over half a CPU core.
+- Holiday Effects: more stars for Black History Month and Veterans Day, and nothing drifts over the SprigCast name.
 - Build 12: once a plugin had used a redemption queue, Critter Catch catches, Baskets, critter health and Acorn
   Toss extras stopped being saved and were lost at close; a redeem right after a restart could be missed (#3000).
 - Phone & Guests > Guest Link no longer starts a guest link by itself; a plugin's Settings button opens the right

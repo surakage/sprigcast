@@ -32,6 +32,7 @@ from sprigcast import community
 log = logging.getLogger(__name__)
 
 FILE = "bot-defense.json"
+LOCKED_KEY = "offline_locked"  # beside the settings in FILE: Offline Lock's Shield Mode is still on
 DEFAULTS: dict[str, Any] = {
     "hate_raid": False,
     "raid_accounts": 5,
@@ -91,7 +92,8 @@ class BotDefense:
         self._path = community.data_file(FILE) if path == "file" else path
         self._clock = clock
         self._lock = threading.Lock()
-        self.settings = tidy(community.load_json(self._path) if self._path is not None else {})
+        saved = community.load_json(self._path) if self._path is not None else {}
+        self.settings = tidy(saved)
         self._buckets: dict[tuple[str, str], deque] = {}  # (place, line) -> (when, message) of first-time chatters
         self.raids: dict[tuple[str, str], Raid] = {}
         self._friendly: dict[str, float] = {}  # place -> when a raid landed there
@@ -99,7 +101,9 @@ class BotDefense:
         self.counts = {"raids": 0, "banned": 0}
         self._was_live: bool | None = None  # None: not looked yet (SprigCast opening offline locks nothing)
         self._ended_at: float | None = None
-        self.locked = False  # Offline Lock's Shield Mode is on (ours to turn off)
+        # Offline Lock's Shield Mode is on (ours to turn off). Kept in the file: SprigCast closed (or updated) while
+        # locked would otherwise start with Shield Mode on and nobody to turn it off at the next go-live
+        self.locked = isinstance(saved, dict) and saved.get(LOCKED_KEY) is True
         self.run = _on_worker  # tests swap this to see the jobs
         self.channel = _channel
 
@@ -107,9 +111,14 @@ class BotDefense:
         with self._lock:
             self.settings = tidy({**self.settings, **(data if isinstance(data, dict) else {})})
             kept = dict(self.settings)
+            unlock = self.locked and not kept["offline_lock"]  # Offline Lock turned off while it had chat locked
+            if unlock:
+                self.locked = False
+        if unlock:
+            self.run(self._shield, False, "offline lock turned off")
+        if save or unlock:
+            self._save()
         if save:
-            if self._path is not None:
-                community.save_json(self._path, kept)
             log.info("bot defense saved: hate raids %s, offline lock %s", "on" if kept["hate_raid"] else "off",
                      "on" if kept["offline_lock"] else "off")
             try:  # the stream events link follows Hate Raids (a raid landing excuses its guests)
@@ -119,6 +128,20 @@ class BotDefense:
             except Exception:
                 log.debug("bot defense: the events link couldn't be asked for", exc_info=True)
         return kept
+
+    def _save(self) -> None:
+        if self._path is None:
+            return
+        with self._lock:
+            kept = {**self.settings, **({LOCKED_KEY: True} if self.locked else {})}
+        try:
+            community.save_json(self._path, kept)
+        except Exception as exc:  # noqa: BLE001
+            log.info("bot defense: couldn't save (%s)", type(exc).__name__)
+
+    def _set_locked(self, on: bool) -> None:
+        self.locked = on
+        self._save()
 
     def get(self) -> dict[str, Any]:
         return dict(self.settings)
@@ -233,21 +256,21 @@ class BotDefense:
                 log.info("bot defense: hate raid on %s over, %d banned", raid.platform, raid.banned)
                 if raid.shield and not self.locked:
                     self.run(self._shield, False, "hate raid over")
+        if live and self.locked:  # also the first look after a start that found the lock kept from before
+            self._set_locked(False)
+            self.run(self._shield, False, "offline lock: live again")
         if self._was_live is None:
             self._was_live = live
             return
         if live and not self._was_live:
             self._ended_at = None
-            if self.locked:
-                self.locked = False
-                self.run(self._shield, False, "offline lock: live again")
         elif self._was_live and not live:
             self._ended_at = now
         self._was_live = live
         if (s["offline_lock"] and not live and not self.locked and self._ended_at is not None
                 and now - self._ended_at >= s["offline_after_s"]):
             self._ended_at = None
-            self.locked = True
+            self._set_locked(True)
             self.run(self._shield, True, "offline lock")
 
     def _shield(self, on: bool, why: str) -> None:

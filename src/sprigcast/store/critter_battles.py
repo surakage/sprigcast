@@ -1,4 +1,4 @@
-"""Critter Battles: viewer against viewer, three critters a side, on a small battle screen.
+"""Critter Battles: viewer against viewer, up to three critters a side (one or two fight too), on a small battle screen.
 
 Add Critter Battles (+ → Plugins → Critter Battles): it gets a sprig of its own, a 960 x 450 battle screen in the
 middle of your bloom. Move or resize it like anything else. It shows only while a battle is on.
@@ -62,12 +62,12 @@ from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_battles", "name": "Critter Battles", "version": 7, "adds": "Source",
+PLUGIN = {"id": "critter_battles", "name": "Critter Battles", "version": 8, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Chat Walkers' Starter Critters",
           "needs": ("Starter Critters (Chat Walkers), so viewers have a team",
                     "Chat Bot Points, for Win Points (optional)"),
-          "about": "Viewers battle each other in chat, three critters a side, on a small battle screen.",
+          "about": "Viewers battle each other in chat with up to three critters each, on a small battle screen.",
           "new": "A test battle with no Critter Battles sprig showing now says there's nowhere to show it."}
 
 KIND = "critter_battles"
@@ -402,7 +402,7 @@ def lines_at(battle: team_battle.Battle, t: float) -> tuple[str, str]:
             gone, sent = battle.teams[viewer][slot - 1], battle.teams[viewer][slot]
             return f"{_name(gone)} is out!", f"{battle.names.get(viewer, '?')} sends in {_name(sent)}."
     if not blows and t < bout["opened"]:
-        return f"{a} vs {b}!", "Three critters a side. Type 1 to 4 to pick your critter's move."
+        return f"{a} vs {b}!", "Type 1 to 4 to pick your critter's move."
     if bout["loser"] and bout["end"] is not None and t >= bout["end"]:
         return f"{_name(fighters[bout['loser']])} is knocked out!", ""
     left = walker_battle.waiting(bout, t)

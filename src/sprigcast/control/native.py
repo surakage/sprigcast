@@ -990,7 +990,9 @@ class NativeApi:
         if getattr(source, "asleep", False):  # running, but no bloom on screen shows it: nobody sees or hears it
             raise ApiError("not_allowed", f"{source_id} isn't on screen in any bloom, so nobody would see or hear "
                                           "the Preview: show a bloom it's in first.", reason="not_on_screen")
-        if not source.simulate(simulation):
+        from sprigcast.core import previews
+
+        if not previews.play(source, simulation):
             # simulate() says False both for an id it doesn't have and for one it can't show now (Pond Cast while
             # another Preview shows, Random Clip Player off its bloom): told apart here (Dew, build 12)
             try:

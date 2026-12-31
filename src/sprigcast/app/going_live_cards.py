@@ -31,6 +31,9 @@ def upload_about_kbps() -> int | None:
         measured = 0
     proven = optimize.load_proven(q)
     best = max(measured, math.ceil(proven / optimize.UPLOAD_SHARE) if proven else 0)
+    limit = optimize.trouble_limit(optimize.load_history(q))  # what real streams said, as Optimize plans
+    if best and limit:
+        best = min(best, math.ceil(limit / optimize.UPLOAD_SHARE))
     return best or None
 
 def upload_words(outputs, audio_kbps: int) -> tuple[str, bool]:

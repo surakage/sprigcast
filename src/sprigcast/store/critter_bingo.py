@@ -70,15 +70,15 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_bingo", "name": "Critter Bingo", "version": 77, "adds": "Source",
+PLUGIN = {"id": "critter_bingo", "name": "Critter Bingo", "version": 79, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "The SprigCast Twitch extension, or chat on Twitch, YouTube and Kick",
           "needs": ("The SprigCast Twitch extension, for cards under the video (optional: cards also work in chat)",
                     "Chat Bot points (Leaves), for prizes (optional)",),
           "about": "Free critter bingo cards in the Twitch extension and in chat: SprigCast calls critters, the first "
                    "Bingo wins points.",
-          "new": "Slower computer? Set Overlay to Hide, Chat Only: nothing is drawn or played, and the whole game goes on in chat. "
-                 "Before: Its settings come as short steps of cards: your own squares are tiles with an Add, and Add Pictures gives squares their pictures."}
+          "new": "A Preview no longer starts a real game or says one in your chat. "
+                 "Before: !bingo says so when a card has no Bingo yet."}
 
 KIND = "critter_bingo"
 CHAT_READERS.add(KIND)
@@ -735,7 +735,7 @@ def chat_command(text: str, name: str, key: str, platform: str, mod: bool, setti
         elif platform == "youtube" or not settings.get("say_chat", True):
             _tell(key, platform, f"@{name} {told}", now, always=True)  # YouTube doesn't hear the game's own lines
         return "claim"
-    _tell(key, platform, f"@{name} your card: {_names(card, called)}", now)
+    _tell(key, platform, f"@{name} {'no Bingo yet. Your' if sub != 'card' else 'your'} card: {_names(card, called)}", now)
     return "shown"
 
 
@@ -1053,21 +1053,20 @@ class CritterBingoSource(Source):
         return [("twitch:bingo", "A Game With a Winner", "twitch")]
 
     def simulate(self, simulation: str) -> bool:
-        if simulation != "twitch:bingo":
+        """A made-up game with a winner on this sprig for a few seconds: no game starts or stops, no card is dealt and
+        nothing is said in chat (it used to start a real one, which chat was told of)."""
+        if simulation != "twitch:bingo" or showing.chat_only(self.settings):
             return False
-        start(self.settings)
-        with _LOCK:
-            GAME["called"] = list(GAME["pool"][:8])
-            GAME["times"] = [time.monotonic()] * 8
-            GAME["called_at"] = GAME["won_at"] = time.monotonic()
-            GAME["winners"] = [("test:1", "Fern", 8, 1)]
-        _cue("bingo")
+        self._trial.show(SAMPLE_VIEW, WON_S + 2.0)
+        if self.settings.get("sounds", True) and "bingo" in _SOUNDS:
+            self._playing.append([_SOUNDS["bingo"] * (_n(self.settings, "sound_level", 80, 0, 200) / 100), 0])
         return True
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
         self._frame = painted.Frame()
         self._card = painted.Aside(self._frame)
+        self._trial = community.Trial()  # a Preview's made-up game (simulate)
         self.status = "no game yet"
         self._heard = CUES[-1][0] if CUES else 0  # a moment from before this leaf came isn't played
         self._playing: list[list] = []  # [sound, at] playing now (mixer thread)
@@ -1124,7 +1123,14 @@ class CritterBingoSource(Source):
             return showing.nothing(self, W, H)
         now = time.monotonic()
         _SEEN[0] = now
-        view = board_view(now)
+        view = self._trial.now() or board_view(now)
+        if self._trial.what is not None:
+            since = now - self._trial.start
+            view = {**view, "win": GAME["win"] if self.settings.get("win") == "mix" else self.settings.get("win", "line")}
+            if since < WON_S:
+                view["banner"] = view["winners"][-1]
+                if since < POP_S:
+                    view["banner_pop"] = round(int(since / POP_STEP_S) * POP_STEP_S / POP_S, 3)
         self.status = "no game yet" if not view["round"] else "game over" if view["over"] else "playing"
         key = (view["round"], len(view["called"]), tuple(view["winners"]), view["over"], view["win"],
                view.get("pop"), view.get("banner"), view.get("banner_pop"), self.settings.get("card_color"),

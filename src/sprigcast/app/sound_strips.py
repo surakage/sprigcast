@@ -80,7 +80,8 @@ MEDIA_TICK_MS, MEDIA_READ_S, MEDIA_IDLE_S = 250, 1.5, 3.0  # a sound file's line
 SHORT_STRIP_H = 150
 SNUG_SEARCH = 124  # Sound's search in a short window's one-line title row: "Find a sound" still whole
 STRIPS_AT_ONCE = 4  # new strips made there and then when sounds are added; the rest wait for the next turns
-STRIPS_A_TURN = 2  # and this many on each of those (a garden switch makes them all)
+STRIPS_A_TURN = 1  # and this many on each of those (a garden switch makes them all): each new strip going into the
+# row held the window 180-230 ms on the PC (Dew, build 14), so one a turn
 PAUSE_INK = "#e0901c"  # Live's paused amber (live_stage.PAUSED_INK): a sound file's Pause
 BUTTON_PX, ICON_PX = 28, 16  # the round mute and gear buttons, and their icons
 FOLD_KEY = "build/sound_strips_open"
@@ -541,6 +542,16 @@ class Strip(QFrame):
         self.show_sound(sound)
         self.row_mode = None  # laid out as a Slimmest column now: SoundStrips lays it out as a row if wanted
         self.set_row(row, grid)
+
+    def take(self, sound) -> None:
+        """Show another sound of the same type (a garden switch): cheaper than a new strip."""
+        self.sound_id = sound.id
+        self._shown = None
+        self.fader.level = 0.0
+        self.fader.update()
+        self.more.setAccessibleName(tr("Settings for {name}", name=sound.name))
+        self.set_selected(False)
+        self.show_sound(sound)
 
     def set_selected(self, on: bool) -> None:
         if getattr(self, "_selected", None) == on:
@@ -1899,6 +1910,10 @@ class SoundStrips(QFrame):
             self._fit_head()  # what fits now that the search and its pills show again
         if on and self._media_strips():
             self._media_soon()
+        if self.on_fold is not None:
+            self.on_fold()
+
+    on_fold: Callable[[], None] | None = None  # Build's stage gives the room to the canvas, or back to Sound
 
     def _pick(self, key: str) -> None:
         self.showing = key
@@ -2028,6 +2043,19 @@ class SoundStrips(QFrame):
             kinds_now = getattr(self, "_kinds", {})
             kept = {sid: strip for sid, strip in self.strips.items()
                     if sid in shape and kinds_now.get(sid) == kinds.get(sid)}
+            # A strip going away whose type a new sound has takes that sound instead: a garden switch swaps
+            # every sound, and making each strip again held the window 367-456 ms a turn (Dew, PC build 14)
+            new = [s for s in sounds if s.id not in kept]
+            for sid, strip in list(self.strips.items()):
+                if sid in kept or strip is self._docked or strip.kind == "media" or strip.editor is not None:
+                    continue
+                sound = next((s for s in new if kinds.get(s.id, "") == strip.kind), None)
+                if sound is not None:
+                    new.remove(sound)
+                    strip.take(sound)
+                    kept[sound.id] = strip
+                    del self.strips[sid]
+                    self.strips[sound.id] = strip
             for sid, strip in self.strips.items():
                 if sid not in kept:
                     if strip is self._docked:  # its line comes home before it goes

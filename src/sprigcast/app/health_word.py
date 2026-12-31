@@ -134,8 +134,8 @@ def _level(seconds: list[Second], least: int = LEAST_S, holding: bool = False,
     # While live or recording, only what viewers or the file lose says Struggling (user 2026-12-03, accurate
     # information): the drawing alone is Busy at most. Mikedog151's build 39 said Struggling with 0 of 46,525 stream
     # frames dropped, from late-drawn frames.
-    # Settling (the first SETTLE_S after start or a wake): the drawing alone is Busy at most too.
-    worst_drawing = 1 if settling or any(s.live or s.recording for s in seconds) else 2
+    worst_drawing = 1 if any(s.live or s.recording for s in seconds) else 2
+    drawing_from = len(causes)  # the causes from here on are the drawing's own
     if fps < target * (VERY_SLOW_CLEAR if struggling else VERY_SLOW) and enough:
         causes.append((worst_drawing, f"drawing {fps:.0f} of {target:.0f} frames a second"))
     elif fps < target * (SLOW_CLEAR if holding else SLOW):
@@ -171,6 +171,12 @@ def _level(seconds: list[Second], least: int = LEAST_S, holding: bool = False,
             causes.append((1, f"{late} frames drawn late in the last {span}"))
     if render > budget * (HEAVY_CLEAR if holding else HEAVY):
         causes.append((1, f"each frame takes {render:.1f} ms of its {budget:.1f}"))
+    if settling:
+        # Settling (the first SETTLE_S after start or a wake): the drawing alone says nothing. It said Busy in the
+        # first 3 to 7 s of 30 of 138 start-ups on the user's PC (Dec 16 to 30: "drawing 56 of 60", "each frame
+        # takes 11 ms of its 16.7"), gone a second or two later, with nothing live and nothing lost (user
+        # 2026-12-30: a report that turns out false costs their trust). What viewers or a file lose still counts.
+        causes = causes[:drawing_from]
     if not causes:
         return 0, ""
     worst = max(level for level, _ in causes)
@@ -212,7 +218,7 @@ class HealthJudge:
         self.seconds.append(second)
         level, cause = _level(list(self.seconds), settling=settling)
         if self.word == "Busy" and level == 0:
-            held, why = _level(list(self.seconds), holding=True)
+            held, why = _level(list(self.seconds), holding=True, settling=settling)
             if held:
                 return self.word, why  # still more than a hitch: Busy holds, with today's why
         if self.word == "Struggling" and level < 2:

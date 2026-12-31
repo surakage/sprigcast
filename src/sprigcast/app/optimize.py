@@ -640,7 +640,8 @@ def _measure_upload(p: PcProfile) -> str:
         return f"{twitch / 1000:.1f} Mbps (Twitch test stream)"
     p.upload_kbps = line
     p.extra["upload_source"] = "Cloudflare" if line else None
-    return f"{line / 1000:.1f} Mbps" if line else "Couldn't test: type it in on the next page"
+    # (Dew, build 13: the line said Twitch when Twitch's key couldn't be used) the result says which test it was
+    return f"{line / 1000:.1f} Mbps (speed test)" if line else "Couldn't test: type it in on the next page"
 
 
 for _check in (
@@ -676,8 +677,35 @@ def _cpu_cost(ms_720: float, step: tuple[int, int]) -> float:
 
 
 PROVEN = "upload/proven_kbps"  # QSettings: the upload (bitrates + audio) the last clean stream carried
+PROVEN_AT = "upload/proven_at"  # QSettings: when (time.time()) that was last carried cleanly
+PROVEN_DAYS = 30  # a proof older than this proves nothing: the line, the router or what else uses it changes
 PROVEN_MIN_S = 60  # a stream must run this long, untroubled, to count
 CARRIED_CLOSE = 0.8  # a stream that averaged at least this much of its set bitrate proves the set bitrate
+HISTORY = "upload/history"  # QSettings: the last streams' outcomes, JSON [{"when", "kbps", "ok"}], newest last
+HISTORY_KEEP = 20
+HISTORY_DAYS = 14  # Optimize reads the streams of the last two weeks
+TROUBLE_LEAST = 2  # this many streams lost to the network, and at least as many as ran clean, lower the plan
+TROUBLE_SHARE = 0.8  # then the plan stays under this share of the lightest stream that had trouble
+
+
+def _carried_kbps(streamers, audio_kbps: int, seconds: float) -> int:
+    """The upload these places used, bitrates and sound: what each was set to, or what it really carried when that
+    was much less (a still "Starting soon" bloom averaged 204 kbps of a 6000 set; Maple, build 9 Mac, 2026-12-11)."""
+    total = 0
+    for st in streamers:
+        planned = int(st.bitrate_kbps) + audio_kbps
+        sent_bytes = getattr(st, "bytes_out", None)
+        if isinstance(sent_bytes, (int, float)) and sent_bytes > 0 and seconds > 0:
+            carried = int(sent_bytes * 8 / 1000 / seconds)
+            if carried < planned * CARRIED_CLOSE:
+                planned = carried
+        total += planned
+    return total
+
+
+def _network_troubled(st) -> bool:
+    pilot = _pilot(st)
+    return bool(st.dropped > st.frames * 0.001 or st.reconnects or (pilot is not None and pilot.steps_down))
 
 
 def proven_kbps(streamers, audio_kbps: int, seconds: float) -> int | None:
@@ -689,25 +717,21 @@ def proven_kbps(streamers, audio_kbps: int, seconds: float) -> int | None:
     sent = [st for st in streamers if st.frames]  # a place that never connected proves nothing, the others still do
     if not sent or pc_was_the_trouble(sent):
         return None
-    total = 0
-    for st in sent:
-        pilot = getattr(st, "autopilot", None)
-        if pilot is None:  # a place on a shared encoder: that encoder's auto-pilot steered it (live 2026-11-21 it
-            # halved four places and the stream still "proved" 33,800 kbps fits)
-            pilot = getattr(getattr(st, "shared", None), "autopilot", None)
-        if st.dropped > st.frames * 0.001 or st.reconnects or (pilot is not None and pilot.steps_down):
-            return 0
-        planned = int(st.bitrate_kbps) + audio_kbps
-        # What it really carried: a still "Starting soon" bloom averaged 204 kbps of a 6000 set, and the stream
-        # "proved 6160 kbps fits" (Maple, build 9 Mac, 2026-12-11). Only a stream that came close to what was set
-        # proves that; a lighter one proves what it carried.
-        sent_bytes = getattr(st, "bytes_out", None)
-        if isinstance(sent_bytes, (int, float)) and sent_bytes > 0:
-            carried = int(sent_bytes * 8 / 1000 / seconds)
-            if carried < planned * CARRIED_CLOSE:
-                planned = carried
-        total += planned
-    return total
+    # (a place on a shared encoder: that encoder's auto-pilot steered it; live 2026-11-21 it halved four places and
+    # the stream still "proved" 33,800 kbps fits)
+    if any(_network_troubled(st) for st in sent):
+        return 0
+    return _carried_kbps(sent, audio_kbps, seconds)
+
+
+def stream_outcome(streamers, audio_kbps: int, seconds: float) -> dict | None:
+    """One line of the stream history: {"when", "kbps", "ok"}, or None when the stream says nothing about the
+    upload (too short, nothing connected, or the PC was the trouble)."""
+    proven = proven_kbps(streamers, audio_kbps, seconds)
+    if proven is None:
+        return None
+    sent = [st for st in streamers if st.frames]
+    return {"when": time.time(), "kbps": proven or _carried_kbps(sent, audio_kbps, seconds), "ok": bool(proven)}
 
 
 def _pilot(st):
@@ -763,21 +787,96 @@ def network_trouble(streamers, started: float) -> list[str]:
     return lines
 
 
-def remember_proven(settings, value: int | None) -> None:
-    """Keep the most a clean stream has carried: a lighter clean stream proves nothing new, trouble forgets it."""
+def remember_proven(settings, value: int | None, outcome: dict | None = None) -> None:
+    """Keep the most a clean stream has carried: a lighter clean stream proves nothing new, trouble forgets it.
+    `outcome` (stream_outcome) joins the stream history Optimize reads."""
+    if outcome is not None:
+        remember_outcome(settings, outcome)
     if value is None:
         return
     if value:
         settings.setValue(PROVEN, max(value, load_proven(settings)))
+        settings.setValue(PROVEN_AT, time.time())
     else:
         settings.remove(PROVEN)
+        settings.remove(PROVEN_AT)
 
 
-def load_proven(settings) -> int:
+def load_proven(settings, now: float | None = None) -> int:
+    """The most a clean stream carried, while that's recent: a month-old proof counted as today's upload, though
+    the line or what else uses it may have changed (user 2026-12-30: Optimize should follow what is really
+    happening). A proof saved before its time was kept counts until the next stream."""
     try:
-        return int(settings.value(PROVEN, 0) or 0)
+        value = int(settings.value(PROVEN, 0) or 0)
     except (TypeError, ValueError):
         return 0
+    try:
+        at = float(settings.value(PROVEN_AT, 0) or 0)
+    except (TypeError, ValueError):
+        at = 0.0
+    if value and at and (now if now is not None else time.time()) - at > PROVEN_DAYS * 86400:
+        return 0
+    return value
+
+
+def load_history(settings) -> list[dict]:
+    import json
+
+    try:
+        found = json.loads(str(settings.value(HISTORY, "") or "[]"))
+    except (TypeError, ValueError):
+        return []
+    return [h for h in found if isinstance(h, dict) and h.get("when") and h.get("kbps")] if isinstance(found, list) else []
+
+
+def remember_outcome(settings, outcome: dict) -> None:
+    import json
+
+    settings.setValue(HISTORY, json.dumps((load_history(settings) + [outcome])[-HISTORY_KEEP:]))
+
+
+def recent_streams(history: list[dict], now: float | None = None) -> list[dict]:
+    now = time.time() if now is None else now
+    return [h for h in history or () if 0 <= now - float(h.get("when", 0)) <= HISTORY_DAYS * 86400]
+
+
+def trouble_limit(history: list[dict], now: float | None = None) -> int | None:
+    """The upload (kbps, bitrates and sound) the last two weeks of streams say not to plan past, or None.
+
+    An upload test is 8 s to a nearby server; a stream is an hour to the site. When at least TROUBLE_LEAST streams
+    lost frames or reconnected on the network, and no fewer ran clean at that rate or more, the plan stays under
+    TROUBLE_SHARE of the lightest one that had trouble. One bad evening among many clean streams changes nothing."""
+    recent = recent_streams(history, now)
+    troubled = [int(h["kbps"]) for h in recent if not h.get("ok")]
+    if len(troubled) < TROUBLE_LEAST:
+        return None
+    lightest = min(troubled)
+    clean_at = [h for h in recent if h.get("ok") and int(h["kbps"]) >= lightest]
+    if len(clean_at) > len(troubled):
+        return None
+    return int(lightest * TROUBLE_SHARE)
+
+
+def history_note(history: list[dict], now: float | None = None) -> str:
+    """What the last two weeks of streams showed, for Optimize's notes: the real numbers behind the plan."""
+    recent = recent_streams(history, now)
+    if not recent:
+        return ""
+    clean = [int(h["kbps"]) for h in recent if h.get("ok")]
+    troubled = [int(h["kbps"]) for h in recent if not h.get("ok")]
+    n = len(recent)
+    text = f"Your last {n} stream{'s' if n != 1 else ''} (2 weeks): "
+    bits = []
+    if clean:
+        bits.append(f"{len(clean)} ran clean at up to {max(clean) / 1000:.1f} Mbps")
+    if troubled:
+        bits.append(f"{len(troubled)} lost frames or reconnected on the network (at {min(troubled) / 1000:.1f}"
+                    + (f" to {max(troubled) / 1000:.1f}" if max(troubled) != min(troubled) else "") + " Mbps)")
+    text += " and ".join(bits) + "."
+    limit = trouble_limit(history, now)
+    if limit:
+        text += f" So streams are planned under {limit / 1000:.1f} Mbps in all, whatever the speed test reads."
+    return text
 
 
 def usable_upload(p: PcProfile) -> int | None:
@@ -788,7 +887,11 @@ def usable_upload(p: PcProfile) -> int | None:
     proven = int(p.extra.get("proven_kbps") or 0)
     if not p.upload_kbps and not proven:
         return None
-    return max(p.upload_kbps or 0, math.ceil(proven / UPLOAD_SHARE))
+    usable = max(p.upload_kbps or 0, math.ceil(proven / UPLOAD_SHARE))
+    limit = trouble_limit(p.extra.get("stream_history") or [])
+    # Real streams that lost frames on the network outweigh a speed test: the user's PC read 36 Mbps on the test
+    # while three streams at 13.7 Mbps to Twitch dropped frames and reconnected the same day (0.7 build 13).
+    return min(usable, math.ceil(limit / UPLOAD_SHARE)) if limit else usable
 
 QUALITY = "quality"  # PcProfile.extra key: the quality picked by hand in the wizard, overriding the suggestion
 
@@ -1295,6 +1398,10 @@ def plan(p: PcProfile, c: SceneCollection, waiting_fps: dict[str, int] | None = 
                      "Stream, or pick a bigger stage here.")
     if any(o.enhanced for o in c.outputs if o.type == "stream"):
         notes.append("Enhanced Broadcasting streams are left alone: Twitch picks their settings.")
+    if p.wants_stream:
+        seen = history_note(p.extra.get("stream_history") or [])
+        if seen:
+            notes.append(seen)
     recommended = recommended_step(p, c)
     quality = tuple(p.extra.get(QUALITY) or recommended)
     if LADDER.index(quality) < LADDER.index(recommended):

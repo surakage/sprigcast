@@ -12,6 +12,8 @@ routes = [{ pattern = "signin.slothbloom.com", custom_domain = true }]
 #   npx wrangler secret put KICK_CLIENT_SECRET
 #   npx wrangler secret put TIKTOK_CLIENT_SECRET
 #   npx wrangler secret put VIEWER_PASS_SECRET   (any long random text; the extension helper gets the same one)
+#   npx wrangler secret put ACCOUNT_PASS_SECRET  (SprigCast accounts: 48+ random characters, its OWN value, never the
+#                                                 viewer one; the account Worker, ../account, gets the same one)
 [vars]
 YOUTUBE_CLIENT_ID = "497399863565-mmjhhrvqkdqvhvucg38orn04sa0cnobp.apps.googleusercontent.com"
 KICK_CLIENT_ID = "01M7JQPKVG11WQPN9YZDNZV8KW"

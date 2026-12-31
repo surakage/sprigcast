@@ -11,6 +11,7 @@ remembered "none" are told through tell(). The window's side (what to fetch and 
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import logging
@@ -41,8 +42,14 @@ _one_at_a_time = threading.Lock()
 
 
 def _listed() -> dict[str, dict]:
+    """The build's list, read once: folder() asks for it with every picture, often on the window's thread."""
+    return _read_list(ASSETS / LIST)
+
+
+@functools.lru_cache(maxsize=2)
+def _read_list(file: Path) -> dict[str, dict]:
     try:
-        said = json.loads((ASSETS / LIST).read_text("utf-8"))
+        said = json.loads(file.read_text("utf-8"))
         return said if isinstance(said, dict) else {}
     except (OSError, ValueError):
         return {}

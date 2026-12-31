@@ -47,6 +47,7 @@ import numpy as np
 
 from sprigcast import canopy_quiz as cq
 from sprigcast import canopy_quiz_sound as cqs
+from sprigcast import stream_games as sg
 from sprigcast import community
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.control.native import ApiError, register_action
@@ -56,14 +57,15 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "canopy_quiz", "name": "Canopy Quiz", "version": 79, "adds": "Source",
+PLUGIN = {"id": "canopy_quiz", "name": "Canopy Quiz", "version": 80, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "needs": ("The internet, to fetch questions from the Open Trivia Database (kept on your computer after)",
                     "Chat Bot points (Leaves), for paying out scores (optional)",),
           "about": "A quiz-board game show chat plays together: real trivia questions, you host, viewers answer in "
                    "chat and earn Leaves.",
-          "new": "Your own question packs, written in its settings or imported from a spreadsheet (CSV), 10 themes "
+          "new": "After each clue, chat hears who got it right and who got it wrong. "
+                 "Before: Your own question packs, written in its settings or imported from a spreadsheet (CSV), 10 themes "
                  "of official questions to turn on or off, and chat votes for a category before each game."}
 
 KIND = "canopy_quiz"
@@ -446,6 +448,8 @@ def _happened(events: list[dict], settings: dict[str, Any]) -> None:
                 got = f"{event['first'][0]} got it!" if n else "Nobody got it."
                 if event.get("along"):
                     got += f" {event['along']} playing along got it too."
+            if event.get("wrong") and event.get("special") != "acorn":  # told now: any sooner would help the others
+                got += f" Not this time: {sg.named(event['wrong'])}."
             if settings.get("say_answers", True):
                 _say(community.words(str(settings.get("reveal_words") or REVEAL_WORDS), answer=event["answer"],
                                      got=got), settings)

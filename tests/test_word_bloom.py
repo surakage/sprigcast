@@ -1617,3 +1617,27 @@ def test_a_practice_rounds_results_name_no_level_and_say_nothing_was_saved(plugi
         assert ("Reached level {number}" in said) is not practice
         assert ("Practice round: nothing was saved" in said) is practice
         assert ("A new game starts when the streamer says" in said) is not practice
+
+
+def test_a_wrong_word_is_answered_and_talk_is_not(plugin, monkeypatch):
+    """User 2026-12-30: "all plugin games give feed back if right or wrong"."""
+    told = []
+    monkeypatch.setattr(plugin.sg, "say", lambda text, settings, where=None, what="": told.append((text, where)))
+    monkeypatch.setattr(plugin, "VERDICTS", plugin.sg.Verdicts())
+    settings = {**plugin.WordBloomSource.defaults, "only_live": False}
+    plugin.tick(settings, 0.0)
+    level = plugin.GAME.level
+    level.hiddens.clear()
+    wrong = next(w for w in (level.root[i:] + level.root[:i] for i in range(1, len(level.root))) if w not in level.rows)
+    plugin._missed(wrong, "twitch:1", "Fern", "twitch")
+    plugin._missed("zzzq", "kick:2", "Ivy", "kick")
+    plugin._missed("hello there", "kick:2", "Ivy", "kick")
+    plugin._tell_missed(settings, 1.0)
+    assert told == [("Not one of the words, @Fern.", ("twitch",))]  # and the word itself is never said back
+    level.found[level.root] = {"key": "kick:2", "at": 0.0, "also": []}
+    plugin._missed(level.root, "twitch:1", "Fern", "twitch")
+    plugin._tell_missed(settings, 9.0)
+    assert told[-1][0] == f"@Fern {wb.shown(level.root).upper()} was found already."
+    plugin._missed(wrong, "twitch:1", "Fern", "twitch")
+    plugin._tell_missed({**settings, "say_finds": False}, 20.0)
+    assert len(told) == 2
