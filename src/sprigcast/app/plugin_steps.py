@@ -18,9 +18,10 @@ pop-up opens, no timers of its own; More's rows are made with the rest but stay 
 
 from __future__ import annotations
 
+import logging
 import time
 
-from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtCore import QLocale, QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
@@ -35,6 +36,8 @@ from PySide6.QtWidgets import (
 from sprigcast.app import alerts_page, event_list, settings_parts, step_cards, theme
 from sprigcast.app.card import section
 from sprigcast.core.lang import tr, tt
+
+log = logging.getLogger(__name__)
 
 LOOK_KEYS = ("text_color", "card_color", "accent_color", "font", "text_scale", "corners")
 COLOR_LOOK = ("text_color", "card_color", "accent_color")
@@ -371,6 +374,7 @@ def _go_to_step(dialog, index: int, frame: QWidget) -> None:
         if getattr(dialog, "step_pill", None) is not None:
             dialog.step_pill.set_value(stack.indexOf(page))
         _mark_step(dialog, index)
+        _rest_on_step(dialog, index, page)
         return
     toggle = getattr(dialog, "more_toggle", None)
     if frame is dialog.step_cards.get(MORE_TITLE) and toggle is not None and not toggle.isChecked():
@@ -379,6 +383,17 @@ def _go_to_step(dialog, index: int, frame: QWidget) -> None:
     if scroll is not None and scroll.widget() is not None and scroll.widget().isAncestorOf(frame):
         scroll.verticalScrollBar().setValue(frame.mapTo(scroll.widget(), frame.rect().topLeft()).y() - 8)
     _mark_step(dialog, index)
+
+
+def _rest_on_step(dialog, index: int, page: QWidget) -> None:
+    """(Petal 12-31) hiding a page hands the keyboard to the next box, whose words were then selected: a key pressed
+    by mistake wiped them. The step itself keeps it; Tab goes on into the page."""
+    held = dialog.focusWidget()
+    lines = getattr(dialog, "step_lines", [])
+    if held is not None and page.isAncestorOf(held) and 0 <= index < len(lines):
+        log.info("settings %r: step %d kept the keyboard, not its %s", dialog.windowTitle(), index + 1,
+                 type(held).__name__)
+        lines[index][0].setFocus(Qt.FocusReason.OtherFocusReason)
 
 
 def _mark_step(dialog, index: int) -> None:
@@ -2459,7 +2474,12 @@ def _thing_grid(dialog, leads: list[str], groups: dict, made: dict[str, QWidget]
                 if any(c.isdigit() for c in words):
                     return words, True
             elif isinstance(waiting[key], int) and not isinstance(waiting[key], bool) and spec and spec[3] != "%":
-                return str(waiting[key]), True
+                from sprigcast.app.settings_dialog import takes_commas
+
+                here = QLocale()  # (as its box will write it: with_commas)
+                none = QLocale.NumberOption.OmitGroupSeparator
+                here.setNumberOptions(here.numberOptions() & ~none if takes_commas(spec[1], spec[3]) else none)
+                return here.toString(waiting[key]), True
         return "", True
 
     def value_of(lead: str) -> tuple[str, bool]:

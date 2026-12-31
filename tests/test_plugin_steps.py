@@ -198,7 +198,7 @@ def test_the_grids_prices_are_right_from_the_start(monkeypatch):
     d.fields["pay_sp_peck"].setCurrentIndex(d.fields["pay_sp_peck"].findData("leaves"))  # and follow Paid With
     QApplication.processEvents()
     now = {k: c.value.text() for g in d.thing_grids for k, c in g.grid_cells.items()}
-    assert now["on_sp_peck"] == str(cls.defaults["cost_sp_peck"])
+    assert now["on_sp_peck"] == f"{cls.defaults['cost_sp_peck']:,}"
     for grid in d.thing_grids:
         next(iter(grid.grid_cells.values())).click()
     assert {k: c.value.text() for g in d.thing_grids for k, c in g.grid_cells.items()} == now  # a press changes nothing
@@ -489,3 +489,43 @@ def test_a_speed_saved_as_a_number_stays(pop_up_for, caplog, stem, key, old):
 def test_instant_replay_hides_the_corner_rows_while_nothing_is_there(pop_up_for):
     d = pop_up_for("instant_replay", {})
     assert d.rows["corner_at"].isHidden() and d.rows["corner_size"].isHidden() and not d.rows["corner"].isHidden()
+
+
+def test_a_step_opens_without_its_words_selected(pop_up_for, caplog):
+    """(Petal 12-31) Hydration's reminder words were selected as its step opened: one key would have wiped them. The
+    same when hiding a page hands the keyboard on (a Mac's click doesn't take it)."""
+    from PySide6.QtWidgets import QApplication
+
+    caplog.set_level("INFO")
+    d = pop_up_for("hydration", {})
+    d.show()
+    QApplication.processEvents()
+    d.step_lines[1][0].click()
+    QApplication.processEvents()
+    words = d.fields["text"]
+    assert not words.textCursor().hasSelection() and not words.hasFocus()
+    d.step_lines[0][0].click()
+    d.fields["every"].setFocus()
+    from sprigcast.app import plugin_steps
+
+    plugin_steps._go_to_step(d, 1, d.step_lines[1][2])
+    assert not d.step_lines[1][2].isAncestorOf(d.focusWidget())
+
+
+def test_numbers_read_well(pop_up_for):
+    """(Petal 12-31, row 39) every count says its unit, no needless ".0", and 10,000 has its comma."""
+    from PySide6.QtWidgets import QLabel
+
+    crown = pop_up_for("fan_crown", {})
+    assert crown.fields["highest_cost"].text().replace("\u202f", ",").replace(".", ",") == "10,000"
+    assert crown.values()["highest_cost"] == 10000
+    assert "points" in [w.text() for w in crown.rows["highest_cost"].findChildren(QLabel)]
+    assert pop_up_for("critter_battles", {}).fields["accept_s"].text() == "30"
+    assert pop_up_for("slide_show", {}).fields["width"].text() == "1920"
+    deaths = pop_up_for("death_count", {"seconds": 2.5})
+    assert deaths.fields["seconds"].text() == "2.5"
+
+
+def test_the_monthly_reset_has_one_name(pop_up_for):
+    for stem in ("letter_race", "punishments", "roll_call"):
+        assert pop_up_for(stem, {})._name("monthly_reset") == "Reset Each Month"

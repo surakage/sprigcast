@@ -575,6 +575,20 @@ TYPED_UNITS = ("s", "sec", "secs", "seconds", "min", "mins", "minutes", "ms", "h
                "leaves", "reps", "rounds", "emotes", "viewers", "times", "letters", "words", "lines", "messages")
 
 
+def takes_commas(most: float, unit: str = "") -> bool:
+    return most >= 10_000 and (unit or "").strip().lower() not in ("px", "s", "min", "ms", "h", "db", "%", "kbps")
+
+
+def with_commas(box: QAbstractSpinBox, unit: str = "") -> QAbstractSpinBox:
+    """(Petal 12-31) a count or a price that can reach 10,000 reads with its comma; times, sizes and dB stay plain."""
+    if isinstance(box, QSpinBox) and takes_commas(box.maximum(), unit):
+        box.setGroupSeparatorShown(True)
+        wide = box.fontMetrics().horizontalAdvance(box.textFromValue(max(box.value(), min(box.maximum(), 100_000)))) + 34
+        if box.minimumWidth() == box.maximumWidth() and box.width() < wide:
+            box.setFixedWidth(wide)
+    return box
+
+
 def wants_slider(cls, key: str, suffix: str = "") -> bool:
     """(Petal 12-27 rule) whether a plugin's number gets a slider beside its box (True) or is a typed box alone."""
     if key in (getattr(cls, "typed", None) or ()):
@@ -1277,7 +1291,8 @@ class SettingsDialog(CardDialog):
         if self.stepped and getattr(self, "preview", None) is None:
             plugin_steps.no_preview(self)  # (Lichen, 0.7-3) no Preview here: no empty column where it would be
         text = self.fields.get("text")
-        if isinstance(text, (QLineEdit, QPlainTextEdit)):  # a text source: type straight away
+        # a text source: type straight away. (Petal 12-31) not a plugin's words, selected on a step nobody opened yet
+        if isinstance(text, (QLineEdit, QPlainTextEdit)) and not self.stepped:
             text.selectAll()
             text.setFocus()
         # (Dew, PC 0.7-3) what the form shows as it opens: Save says (and writes) only what was really changed
@@ -2496,6 +2511,8 @@ class SettingsDialog(CardDialog):
 
     def _name(self, key: str) -> str:
         """A field's name: the plugin's own for it (labels: "Words" in the Follow card), else the shared one."""
+        if key == "monthly_reset":  # (Petal 12-31) it had three names: one in every plugin
+            return _title_label(key)
         return tt(self.labels[key]) if key in self.labels else _title_label(key)
 
     def _value_of(self, key: str) -> Any:
@@ -2867,10 +2884,14 @@ class SettingsDialog(CardDialog):
                 layout.addStretch(1)  # (user 12-27) a number you'd type: the box alone, still in the boxes' line
                 slider.setParent(row)
                 slider.hide()
+                if isinstance(box, _TidyNumber):  # (Petal 12-31) typed alone it's 30, not 30.0
+                    box.tidy = True
+                    box.setDecimals(box.decimals())  # (Qt writes its number again)
             else:
                 layout.addWidget(slider, 1)
             box_w, unit_w = self._slider_widths()
             box.setFixedWidth(max(box.width(), box_w))  # (Dew's sweep 48) every slider's box one width, in line
+            with_commas(box, suffix)
             self._slider_boxes.append(box)  # (and again once shown: the app may give a box more room as it polishes)
             layout.addWidget(box)
             unit = QLabel(tr(suffix.strip()) if suffix.strip() else "")  # an empty one keeps the boxes in line
@@ -2889,6 +2910,7 @@ class SettingsDialog(CardDialog):
             box.setValue(int(value))
             # (a typed box's 4th part: its widest likely number, so a big one fits as it's typed in)
             _snug_number(box, str(box.value()), *(str(typed[3]) for _ in typed[3:4]) if typed else ())
+            with_commas(box, (getattr(self._cls, "units", None) or {}).get(key) or _label_unit(key))
             self.fields[key] = box
             return box
         if isinstance(default, float):

@@ -285,7 +285,7 @@ class LineRows(QWidget):
 
 def number_row(dialog, key: str, default, value) -> QWidget:
     """A number box inside the setting's own range, its unit beside it."""
-    from sprigcast.app.settings_dialog import _snug_number, _TidyNumber
+    from sprigcast.app.settings_dialog import _snug_number, _TidyNumber, with_commas
 
     least, most, step, unit = dialog.ranges[key]
     if isinstance(default, float):
@@ -300,6 +300,7 @@ def number_row(dialog, key: str, default, value) -> QWidget:
     except (TypeError, ValueError):
         box.setValue(default)
     _snug_number(box, box.textFromValue(most), "")
+    with_commas(box, unit)
     dialog.fields[key] = box
     if not unit.strip():
         return box
@@ -310,7 +311,7 @@ def number_row(dialog, key: str, default, value) -> QWidget:
 
 def plus_minus_row(dialog, key: str, default: int, value) -> QWidget:
     """A count you nudge: - and + round its number box."""
-    from sprigcast.app.settings_dialog import _snug_number
+    from sprigcast.app.settings_dialog import _snug_number, with_commas
 
     box = QSpinBox()
     box.setRange(0, 100000)
@@ -319,6 +320,7 @@ def plus_minus_row(dialog, key: str, default: int, value) -> QWidget:
     except (TypeError, ValueError):
         box.setValue(default)
     _snug_number(box, str(box.value()))
+    with_commas(box)
     dialog.fields[key] = box
     ends = []
     for sign, tip, nudge in (("\u2212", "One Less", box.stepDown), ("+", "One More", box.stepUp)):
