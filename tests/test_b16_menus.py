@@ -258,3 +258,28 @@ def test_the_larger_preview_draws_the_whole_card_and_the_small_one_waits():
         d.close()
     finally:
         card.screen_room = real
+
+
+def test_the_larger_preview_keeps_a_step_that_is_a_whole_moment():
+    """(Thyme, Petal) Ending Cards' Ad Break step is a whole card on stream: the Larger Preview shows it; Tier Vote's
+    "tab:tiers" is a close-up of part of the card: it doesn't."""
+    from sprigcast.app.big_preview import WholeGrab
+
+    class Grab:
+        cls = type("Moments", (), {"simulations": staticmethod(lambda _s: [("moment:ad", "Ad Break", ""),
+                                                                           ("vote", "Vote", "")])})
+        _settings: dict = {}
+        focus = None
+        seen: list = []
+
+        def __call__(self, _sid, back, _raw, _limit, **_more):
+            self.seen.append(self.focus)
+            back(None)
+
+    grab = Grab()
+    whole = WholeGrab(grab)
+    for focus in ("ad", "moment:ad", "vote", "tab:tiers"):
+        grab.focus = focus
+        whole("x", lambda _p: None, False, 480)
+        assert grab.focus == focus  # the small Preview's own step is kept for it
+    assert grab.seen == ["ad", "moment:ad", "vote", None]

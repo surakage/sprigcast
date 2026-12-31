@@ -3,7 +3,8 @@ click on the picture) opens a card over the same settings window, the rest dimme
 large as fits. The small Preview stops drawing while it is open. Spec: petal/pc-08/big-preview/BIG-PREVIEW-SPEC.md.
 
 What it draws is the plugin's whole card, sample(settings, Test pick or None), never a step's own close-up
-(tab_samples): that is the small Preview's job (Aster, Petal)."""
+(tab_samples): that is the small Preview's job (Aster, Petal). A step whose sample is one of the plugin's own moments
+(Ending Cards' Ad Break) shows that moment: it is a whole card too (Thyme, Petal)."""
 
 from __future__ import annotations
 
@@ -32,6 +33,7 @@ class WholeGrab:
 
     def __init__(self, grab):
         self.grab = grab
+        self._moments: set[str] | None = None  # the plugin's own moments (its made-up events), read once
         self._cut: tuple[int, Any] | None = None  # (the picture, cut to its card): cut again only when it changes
 
     def _cut_to_card(self, picture):
@@ -52,7 +54,7 @@ class WholeGrab:
             back(self._cut_to_card(picture))
 
         focus = getattr(self.grab, "focus", None)
-        if focus is None:
+        if focus is None or self.whole(focus):
             self.grab(source_id, cut, raw, limit, **more)
             return
         self.grab.focus = None
@@ -61,6 +63,16 @@ class WholeGrab:
         finally:
             self.grab.focus = focus
 
+    def whole(self, focus: str) -> bool:
+        """(Thyme, Petal: Ending Cards) a step's sample that is one of the plugin's own moments, a whole card as it
+        shows on stream ("ad", "raid"), is kept; a close-up of part of the card (Tier Vote's "tab:tiers") is not."""
+        if self._moments is None:
+            from sprigcast.app.source_preview import simulations_of
+
+            self._moments = {sim[0] for sim in simulations_of(getattr(self.grab, "cls", None),
+                                                               getattr(self.grab, "_settings", None))}
+        return focus in self._moments or f"moment:{focus}" in self._moments  # (Ending Cards names "ad" or "moment:ad")
+
     def size(self, settings: dict | None) -> QSize | None:
         """The whole card's own size (it never grows past it)."""
         picture = getattr(self.grab, "picture", None)
@@ -68,7 +80,8 @@ class WholeGrab:
             return None
         focus, playing = getattr(self.grab, "focus", None), getattr(self.grab, "simulation", None)
         try:
-            self.grab.focus = None
+            if focus is not None and not self.whole(focus):
+                self.grab.focus = None
             rgba = self._cut_to_card(picture(settings)) if playing is None else None
         except Exception:  # noqa: BLE001 (a preview never stops the pop-up)
             log.debug("larger preview: the card's size couldn't be read", exc_info=True)
