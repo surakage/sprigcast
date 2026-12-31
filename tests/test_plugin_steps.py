@@ -312,7 +312,7 @@ def test_a_live_list_follows_the_other_settings_and_a_row_button_calls_the_plugi
 
 
 @pytest.mark.parametrize(("stem", "wide", "tall"), [("video_requests", 1366, 728), ("video_requests", 1920, 1040),
-                                                     ("tier_vote", 1366, 728), ("sponsors", 1920, 1040)])
+                                                     ("tier_vote", 1366, 728), ("clip_player", 1920, 1040)])
 def test_every_step_is_one_size_and_save_stays_on_the_screen(stem, wide, tall, monkeypatch):
     """(Dew, 0.7 build 6) the pop-up changed height on each step: the Steps list moved under the mouse, so the wrong
     step was clicked, and a tall step put Cancel and Save under the screen."""
@@ -394,6 +394,8 @@ def test_a_hidden_rows_unit_takes_no_room(monkeypatch):
     from sprigcast.app.settings_dialog import SettingsDialog
 
     cls = _plugin("break_guard").BreakGuardSource
+    # (the ads have a step of their own since: the two on one card again, as they were)
+    monkeypatch.setattr(cls, "steps", (("Quick Start", ("no_ad_wait", "viewer_raid_picks", "raid_pick_cost")),))
     d = SettingsDialog("Break & End Guard", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
     units = {key: next(u for u in d.rows[key].findChildren(QLabel) if u.text() == words)
              for key, words in (("no_ad_wait", "s"), ("raid_pick_cost", "points"))}
@@ -529,3 +531,37 @@ def test_numbers_read_well(pop_up_for):
 def test_the_monthly_reset_has_one_name(pop_up_for):
     for stem in ("letter_race", "punishments", "roll_call"):
         assert pop_up_for(stem, {})._name("monthly_reset") == "Reset Each Month"
+
+
+def test_a_size_is_picked_by_name_and_another_one_stays(pop_up_for, caplog):
+    """(Petal 12-31) Slide Show and Sponsors asked for a width and a height in px."""
+    from PySide6.QtWidgets import QComboBox
+
+    caplog.set_level("INFO")
+    d = pop_up_for("slide_show", {})
+    pick = d.rows["width"].findChild(QComboBox)
+    assert pick.currentText() == "Full Screen" and "height" not in dict.keys(d.rows)
+    pick.setCurrentIndex(pick.findText("Vertical"))
+    assert (d.values()["width"], d.values()["height"]) == (1080, 1920)
+    odd = pop_up_for("sponsors", {"width": 777, "height": 111})
+    assert (odd.values()["width"], odd.values()["height"]) == (777, 111)
+    assert "settings: 777 by 111 isn't one of its sizes: kept" in caplog.text
+
+
+def test_an_empty_step_leaves_the_list(pop_up_for):
+    """(Petal 12-31) Text to Speech's Voice step was blank for the built-in voices."""
+    d = pop_up_for("text_to_speech", {})
+    names = list(d.step_cards)
+    line = d.step_lines[names.index("Voice")][0]
+    assert line.isHidden()
+    shown = [li.number.text() for li, _t, _f in d.step_lines if not li.isHidden()]
+    assert shown == [str(n + 1) for n in range(len(shown))]
+    box = d.fields["engine"]
+    box.setCurrentIndex(box.findData("azure"))
+    assert not line.isHidden()
+
+
+def test_the_clip_player_shows_only_what_a_clip_uses(pop_up_for):
+    d = pop_up_for("clip_player", {"loop": True})
+    assert "More" not in d.step_cards and not {"path", "loop", "hw_decode"} & set(dict.keys(d.rows))
+    assert d.values()["loop"] is True  # kept as saved

@@ -2516,6 +2516,8 @@ class SettingsDialog(CardDialog):
         """A field's name: the plugin's own for it (labels: "Words" in the Follow card), else the shared one."""
         if key == "monthly_reset":  # (Petal 12-31) it had three names: one in every plugin
             return _title_label(key)
+        if key in (getattr(self._cls, "size_picks", None) or {}):
+            return tt(self._cls.size_picks[key][1])
         return tt(self.labels[key]) if key in self.labels else _title_label(key)
 
     def _value_of(self, key: str) -> Any:
@@ -2617,12 +2619,11 @@ class SettingsDialog(CardDialog):
             else:
                 frame.setVisible(want)
         if getattr(self, "stepped", False):
-            from sprigcast.app import step_cards
+            from sprigcast.app import plugin_steps, step_cards
 
             step_cards.sync(self)
+            plugin_steps.sync_steps(self, shown)
             if getattr(self, "step_page", None) is not None:
-                from sprigcast.app import plugin_steps
-
                 plugin_steps.fit_units(self.step_page, tuple(
                     row for key, row in dict.items(self.rows) if row is not None and not shown.get(key, True)))
         self._sync_tabs()

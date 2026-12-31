@@ -396,6 +396,23 @@ def _rest_on_step(dialog, index: int, page: QWidget) -> None:
         lines[index][0].setFocus(Qt.FocusReason.OtherFocusReason)
 
 
+def sync_steps(dialog, shown: dict) -> None:
+    """(Petal 12-31) `steps_when_filled = ("Voice",)`: a step whose settings are all hidden leaves the list, and the
+    ones after it count on without a gap. The step you're on stays."""
+    asked = tuple(getattr(dialog._cls, "steps_when_filled", None) or ())
+    lines = getattr(dialog, "step_lines", None)
+    if not asked or not lines:
+        return
+    titles = {frame: title for title, frame in dialog.step_cards.items()}
+    n = 0
+    for line, _tick, frame in lines:
+        empty = titles.get(frame) in asked and not any(shown.get(k, True) for k in frame.step_keys)
+        line.setVisible(not empty or line.isChecked())
+        if not line.isHidden():
+            n += 1
+            line.number.setText(str(n))
+
+
 def _mark_step(dialog, index: int) -> None:
     lines = getattr(dialog, "step_lines", [])
     for i, (line, tick, frame) in enumerate(lines):
@@ -476,7 +493,8 @@ def _steps_card(dialog, numbered: list[tuple[str, QWidget]], tabs: bool) -> QWid
         row.setContentsMargins(8, 4, 10, 4)
         row.setSpacing(10)
         n += 1  # (Petal spec) More is a numbered step like the rest
-        row.addWidget(_number(n))
+        line.number = _number(n)
+        row.addWidget(line.number)
         words = QLabel(tt(title))
         words.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
         # (Thyme's plugin check 2026-12-25) a long step name ("Where Emotes Come From") wraps on a small screen's

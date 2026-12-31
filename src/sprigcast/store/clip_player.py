@@ -54,13 +54,14 @@ from sprigcast.sources.media import MediaSource
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "clip_player", "name": "Random Clip Player", "version": 76, "adds": "Source",
+PLUGIN = {"id": "clip_player", "name": "Random Clip Player", "version": 77, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch clips (your own channel)",
           "needs": ("The internet, to fetch your clips",),
           "about": "Your own Twitch clips, played one after another by SprigCast, in a border joined with the "
                    "game's cover art, with a title card.",
-          "new": "A see-through border keeps its color. Before: it turned into another color."}
+          "new": "Its settings are in cards, and only the ones a clip uses. "
+                 "Before: twenty sat under More, with some that did nothing."}
 
 KIND = "clip_player"
 TITLE_KIND = "clip_title"
@@ -354,10 +355,17 @@ class ClipPlayerSource(MediaSource):
     units = {"shortest": "s", "longest": "s", "gap": "s", "speed": "×", "title_seconds": "s"}
     labels = {"title_style": "Title Style", "title_seconds": "Show Title For", "count": "Clips to Pick From",
               "shortest": "Shortest Clip", "longest": "Longest Clip", "gap": "Gap Between Clips",
-              "raid_clips": "Play a Raider's Clip", "only_live": "Only While Live", "border": "Border"}
+              "raid_clips": "Play a Raider's Clip", "only_live": "Only While Live", "border": "Show Border",
+              "cover_at": "Corner", "monitor": "You Hear It Too"}
     # (user 2026-12-22 "with this style") the 3-step page; file path and decoding stay under More
     # (user 2026-12-27 "Looks good" on Petal's plugins12) Quick Start holds what you set first; the rest is under More
-    steps = (("Quick Start", ("count", "gap")),)
+    steps = (("Quick Start", ("count", "shortest", "longest", "gap", "raid_clips", "only_live")),
+             ("Title and Cover", ("title_style", "title_seconds", "cover_at", "cover_place", "cover_size", "border",
+                                  "border_width", "border_color")),
+             ("Playing", ("speed", "monitor")))
+    step_bars = {"title_style": "Title", "cover_at": "Cover Art", "border": "Border"}
+    # (Petal 12-31) a clip player picks its own file and always plays it once: these do nothing here, kept as saved
+    unshown = ("path", "loop", "restart_on_show", "clear_on_end", "play_on_start", "hw_decode")
     step_platforms = {"Quick Start": "twitch"}
     hints = {"count": "Picked From Your Most Watched Clips", "raid_clips": "When Someone Raids, One of Their Clips Plays"}
     place_new = staticmethod(lambda collection, scene, config: place_clip_player(collection, scene, config))
@@ -819,6 +827,7 @@ class ClipFrameSource(Source):
     label = "Clip Frame"
     menu_hidden = True  # the clip player adds it; it isn't added by itself
     defaults: dict[str, Any] = {}
+    settings_in = KIND  # (Petal 12-31) its Settings opens the clip player's, not "no settings to edit"
     sleeps = True
     keeps_picture = True
     sharp = True

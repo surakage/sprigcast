@@ -84,11 +84,12 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 84, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 85, "adds": "Source",
           "platforms": ("twitch", "kick", "tiktok"),
           "works_with": "Twitch channel points, Kick rewards, chat commands and the Twitch extension; TikTok gifts through TikFinity",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "A Freeze, Spin or Flip filter plays only where the sprig has that filter, and goes the same way on both canvases. Before: A Kick reward can play a punishment too: pick it on each card. Before: The choice to play in chat only is now called Hide, Chat Only, as in the games. Before: TikTok gifts can play a punishment, through the TikFinity app on Windows (pick it on each card). Before: One list of filters: the sprig's own, then ready-made ones SprigCast adds for you, with the names the Filters window uses. Before: Every effect plays on a whole sprig too. A Freeze, Spin or Flip filter lasts the punishment's seconds. An effect ends even if SprigCast closes in the middle of it, and one still waiting gives the points back. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Each punishment is a card. Turn on any filter a sprig has, for a while, and let viewers type !punish."}
+          "new": "The settings under More are in cards, an effect is called a filter everywhere, and the card has its own icon. "
+                 "Before: they were one list, with two words for the same thing, and the card showed a sprout."}
 
 KIND = "punishments"
 EVENT_READERS.add(KIND)
@@ -997,7 +998,7 @@ def paint_fitted(big: str, small: str, settings: dict[str, Any], detail: float =
                            ("ring", share, ring or str(waiting or "")), what if ring else big,
                            small=small[:1].upper() + small[1:], foot=("bar", share))
         return family.paint(card, look, H, detail)
-    shown = cards.Words(big, small, eyebrow=EYEBROW, chip=f"{waiting} Waiting" if waiting else "")
+    shown = cards.Words(big, small, badge="ban", eyebrow=EYEBROW, chip=f"{waiting} Waiting" if waiting else "")
     return cards.paint(cards.house(shown, look, 18, 24), shown, detail=detail, look=look)  # one box size (user 2026-12-08)
 
 
@@ -1021,9 +1022,9 @@ class PunishmentsSource(Source):
     # (user 2026-12-12 "make sure the entire plugin is up to standard") the month's reset names what starts again,
     # the bloom box says what empty does, and Just Numbers (no words, no card) is left out: a punishment is words
     labels = {**community.WAIT_LABELS, "monthly_reset": "Reset Totals Each Month", "on_screen": on_screen.LABEL,
-              "waiting_effects": "Most Effects Waiting", "effect_gap": "Gap Between Effects", "grace": "Time to Get Ready",
+              "waiting_effects": "Most Filters Waiting", "effect_gap": "Gap Between Filters", "grace": "Time to Get Ready",
               "most_exercises": "Most Exercises", "exercise_bloom": "Go to Bloom", "switch_back": "Come Back After",
-              "chat_replies": "Chat Replies", "ext_effect_bits": "Bits for an Effect",
+              "chat_replies": "Chat Replies", "ext_effect_bits": "Bits for a Filter",
               "ext_exercise_bits": "Bits for an Exercise"}
     placeholders = {"exercise_bloom": "Stay on This Bloom"}
     unlooks = ("Just Numbers",)
@@ -1041,14 +1042,15 @@ class PunishmentsSource(Source):
     # (Petal's plugins12, user "Looks good" 2026-12-27) the punishments in Quick Start, a card each (plugins13); the
     # gaps, limits, Extension prices and queue are under More
     steps = (("Quick Start", ("effects", "exercises")),
-             ("On Screen", ("on_screen", "show_tracker", "chat_replies", "grace", "exercise_bloom", "switch_back")),
+             ("On Screen", ("on_screen", "show_tracker", "show_badge", "chat_replies", "grace", "exercise_bloom", "switch_back")),
              ("This Month", ("monthly_reset",)))  # (user 2026-12-27) the exercise totals, as a leaderboard
+    step_bars = {"most_exercises": "Limits", "ext_effect_bits": "Bits", community.QUEUE_KEY: "Queue"}
     punishment_cards = ("Quick Start", "effects", "exercises")  # each line a card (app/punishment_cards.py)
     step_platforms = {"Quick Start": ("twitch", "kick")}  # their rewards: greyed with Sign In
     hints = {"grace": "Before the Exercise Starts", "ext_effect_bits": "For Filters Set to Bits",
              "ext_exercise_bits": "Built-In Exercises Only"}
     # (user 2026-12-27 "it ask for numbers so having off makes no sense") a switch, the number under it while it's on
-    off_at_zero = {"most_exercises": ("Limit Exercises", 5), "ext_effect_bits": ("Effects for Bits", 100),
+    off_at_zero = {"most_exercises": ("Limit Exercises", 5), "ext_effect_bits": ("Filters for Bits", 100),
                    "ext_exercise_bits": ("Exercises for Bits", 250)}
     number_only = ("grace", "most_exercises", "waiting_effects", "effect_gap", "ext_effect_bits", "ext_exercise_bits")
     bloom_keys = ("exercise_bloom",)

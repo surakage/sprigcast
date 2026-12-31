@@ -11,12 +11,16 @@ A plugin names them on its Source class; the setting keeps the same saved value 
   off_at_zero = {"unpin_after": ("Unpin on Its Own", 5)}
                                                  a number whose 0 means off: a switch with these words, and the
                                                  number under it only while it's on (it starts there at 5)
+  size_picks = {"width": ("height", "Picture Size", (("Full Screen", 1920, 1080), ...))}
+                                                 two sizes as one pick by name; another size saved before stays
   plus_minus = ("count",)                        a whole number with a - and a + button beside it
 
 The text ones have text(), setText() and textChanged, so the form reads them like a text box.
 """
 
 from __future__ import annotations
+
+import logging
 
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QIcon
@@ -34,6 +38,8 @@ from PySide6.QtWidgets import (
 
 from sprigcast.app import theme
 from sprigcast.core.lang import tr, tt
+
+log = logging.getLogger(__name__)
 
 DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
@@ -309,6 +315,54 @@ def number_row(dialog, key: str, default, value) -> QWidget:
     return _line(box, words, spacing=8)
 
 
+def size_pick(dialog, key: str) -> QWidget:
+    """(Petal 12-31) a width and a height as one pick by name. The two numbers stay the saved settings, unseen."""
+    from sprigcast.app.settings_dialog import combo
+
+    second, _name, sizes = dialog._cls.size_picks[key]
+    holder = QWidget()
+    boxes = []
+    for k in (key, second):
+        box = QSpinBox(dialog)  # (not in the row: a card's number boxes stand in one column)
+        box.setRange(0, 100000)
+        try:
+            box.setValue(int(dialog._opened_with.get(k, dialog.defaults[k])))
+        except (TypeError, ValueError):
+            box.setValue(int(dialog.defaults[k]))
+        box.hide()
+        dialog.fields[k] = box
+        boxes.append(box)
+    pick = combo()
+    for name, wide, tall in sizes:
+        pick.addItem(tt(name), (wide, tall))
+
+    def now(*_a) -> None:  # (set from elsewhere too: Start Over, an app)
+        size = (boxes[0].value(), boxes[1].value())
+        at = next((i for i in range(pick.count()) if tuple(pick.itemData(i)) == size), -1)
+        if at < 0:
+            log.info("settings: %s by %s isn't one of its sizes: kept", *size)
+            pick.addItem(tt("Your Own Size"), size)
+            at = pick.count() - 1
+        pick.setCurrentIndex(at)
+
+    def picked(at: int) -> None:
+        for box, value in zip(boxes, pick.itemData(at)):
+            box.blockSignals(True)  # (one after the other: the first alone is no size)
+            box.setValue(value)
+            box.blockSignals(False)
+        boxes[1].valueChanged.emit(boxes[1].value())
+
+    now()
+    pick.currentIndexChanged.connect(picked)
+    for box in boxes:
+        box.valueChanged.connect(now)
+    line = QHBoxLayout(holder)
+    line.setContentsMargins(0, 0, 0, 0)
+    line.addWidget(pick)
+    holder.pick = pick
+    return holder
+
+
 def plus_minus_row(dialog, key: str, default: int, value) -> QWidget:
     """A count you nudge: - and + round its number box."""
     from sprigcast.app.settings_dialog import _snug_number, with_commas
@@ -357,6 +411,8 @@ def field_for(dialog, key: str, default, value, field_style: str) -> QWidget | N
         return joined_row(pills)
     if key in tuple(getattr(cls, "number_only", None) or ()) and key in dialog.ranges:
         return number_row(dialog, key, default, value)
+    if key in dict(getattr(cls, "size_picks", None) or {}):
+        return size_pick(dialog, key)
     if key in tuple(getattr(cls, "plus_minus", None) or ()):
         return plus_minus_row(dialog, key, default, value)
     if key in tuple(getattr(cls, "pick_pills", None) or ()):
@@ -420,4 +476,5 @@ def off_switch(dialog, key: str, row: QWidget) -> QWidget:
 def joined_under(cls) -> set[str]:
     """The settings shown on another one's row (`joined`), which get no row of their own."""
     joined = dict(getattr(cls, "joined", None) or {})
-    return {k for lead, (_name, pairs) in joined.items() for k, _words in pairs if k != lead}
+    return {k for lead, (_name, pairs) in joined.items() for k, _words in pairs if k != lead} | {
+        spec[0] for spec in dict(getattr(cls, "size_picks", None) or {}).values()}

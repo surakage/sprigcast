@@ -386,3 +386,26 @@ def test_no_store_plugin_adds_a_hidden_part_from_its_card(tmp_path):
             plugin_store.remove(tmp_path / "plugins", plugin.id)
             sys.modules.pop(f"sprigcast_plugin_{plugin.id}", None)
     assert checked >= 5
+
+
+def test_the_frames_settings_open_the_clip_players(tmp_path, monkeypatch, caplog):
+    """(Petal 12-31) Settings on the frame said "'clip_frame' sources have no settings to edit"."""
+    from test_build_easy import _window
+
+    from sprigcast.app import main_window
+    from sprigcast.core.scene import SourceConfig
+
+    col, w = _window(tmp_path, monkeypatch, "ClipFrameSettings")
+    try:
+        from sprigcast.store import clip_player  # noqa: F401  (its two sources are known)
+
+        col.sources += [SourceConfig(id="clips", kind="clip_player", name="Clips"),
+                        SourceConfig(id="frame", kind="clip_frame", name="Clips frame")]
+        caplog.set_level("INFO")
+        opened = []
+        w._edit_leaf_now = lambda config: opened.append(config.id) or True  # (the one it hands over to)
+        assert main_window.MainWindow._edit_leaf_now(w, next(s for s in col.sources if s.id == "frame"))
+        assert opened == ["clips"]
+        assert "clip_frame has none of its own, its clip_player's open" in caplog.text
+    finally:
+        w.close()
