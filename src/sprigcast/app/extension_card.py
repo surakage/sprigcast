@@ -228,10 +228,13 @@ class PerksCard(BadgedGroup):
             spin = QSpinBox()
             spin.setRange(0, 50)
             spin.setAccessibleName(tr("Tier {n}: percent back").format(n=tier))
-            spin.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
             spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
             spin.setProperty("snug", True)
-            spin.setStyleSheet("QSpinBox { padding: 0px 4px; }")  # (room for "50" in a snug box)
+            # (room for "50" in a snug box; Petal, build 16: the app's sheet kept room for arrows that aren't there, so
+            # the number had 1 px and the boxes looked empty)
+            # (NoButtons can't be used with the app's sheet: it left the number 1 px, see audio_page)
+            spin.setStyleSheet("QSpinBox { padding: 0px 4px; } QSpinBox::up-button, QSpinBox::down-button"
+                               " { subcontrol-origin: margin; width: 0px; height: 0px; border: none; }")
             spin.setFixedWidth(56)
             spin.valueChanged.connect(self._changed)
             tiers.addWidget(spin, tier - 1, 1)

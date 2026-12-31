@@ -163,6 +163,19 @@ def snug_width(title: str, text: str) -> int:
     return max(360, min(600 if heading + 80 > 420 else 480, want))
 
 
+def _two_ways(card: "MessageCard", go: str, stay: str, danger: bool) -> tuple[QPushButton, QPushButton]:
+    """confirm()'s buttons: the way back always slate, as Cancel (Petal, build 16: Keep was grey-green in Dark and
+    cream in Light), the step green, or red when it ends something; then the "?" is red beside it too."""
+    from sprigcast.app import notice
+
+    no = card.add_button(stay)
+    no.setStyleSheet(CANCEL_PILL)
+    yes = card.add_button(go, primary=not danger, danger=danger)
+    if danger:
+        card.mark.setStyleSheet(notice.disc_style("ask", 28).replace(notice.colour("ask"), notice.colour("bad")))
+    return no, yes
+
+
 def confirm(parent: QWidget | None, title: str, text: str, go: str, stay: str, danger: bool = True,
             log_as: str = "") -> bool:
     """A yes/no card with its own words on the buttons: the way back (slate) left, the step (red when it ends
@@ -170,8 +183,7 @@ def confirm(parent: QWidget | None, title: str, text: str, go: str, stay: str, d
     from sprigcast.app.modal import modal
 
     card = MessageCard(tr(title), tr(text), parent, "ask")
-    no = card.add_button(stay)
-    yes = card.add_button(go, primary=not danger, danger=danger)
+    no, yes = _two_ways(card, go, stay, danger)
     if danger:
         card.set_default(no)  # (Petal, build 16) Enter keeps: it never removes, deletes or ends anything
     log.info("asked: %s", log_as or title)
@@ -213,8 +225,7 @@ def prepare_confirm(parent: QWidget | None, title: str, text: str, go: str, stay
                     log_as: str = "") -> Prepared:
     """confirm()'s card built ahead (End the Stream?, made while the stream settles): ask() it, Yes = the step."""
     card = MessageCard(tr(title), tr(text), parent, "ask")
-    no = card.add_button(stay)
-    yes = card.add_button(go, primary=not danger, danger=danger)
+    no, yes = _two_ways(card, go, stay, danger)
     return Prepared(card, {Button.No: no, Button.Yes: yes}, log_as or title, title, "ask")
 
 
