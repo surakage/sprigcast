@@ -77,3 +77,7 @@ once in N ms (…)`.
 
 Build 17 trial 3 (Dew, first garden switch after start, 376 ms in `_refresh_properties` on Live): Build's inspector
 refreshes once it shows; `inspector: the refresh put off until it showed took N ms` (INFO at 50 ms or more).
+
+From the PC's log on 2026-12-31 (Dew): a plugin whose settings differ in the garden just switched to says `plugin <kind>
+<id>: settings loaded with another garden (...)`; `settings changed (...)` is only for a change in the same garden. A
+local page that is only listening (Video Requests' player) is no longer named in `everything waited N ms; busy then: ...`.

@@ -59,7 +59,7 @@ def _engine(monkeypatch, make):
                           scenes=[Scene(id="a", name="A", canvas="h", items=[SceneItem(source="pic")])],
                           active_scenes={"h": "a"})
     engine = Engine(col)
-    monkeypatch.setattr(engine, "_sync_sources", lambda pictures: None)
+    monkeypatch.setattr(engine, "_sync_sources", lambda pictures, *_: None)
     engine._sources = {"pic": Source("pic"), "once": Source("once"), "live": Source("live")}
     first = Native()
     engine._use_native(first)
