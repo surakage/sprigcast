@@ -10,11 +10,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {tag: test-0.7-15, set: "", n: 1}
-          - {tag: test-0.7-15, set: "", n: 2}
-          - {tag: test-0.7-15, set: "SPRIGCAST_ONE_SHADER=1", n: 1}
-          - {tag: test-0.7-15, set: "SPRIGCAST_ONE_SHADER=1", n: 2}
-          - {tag: test-0.7-14, set: "", n: 1}
+          - {tag: test-0.7-15, n: 1}
+          - {tag: test-0.7-15, n: 2}
+          - {tag: test-0.7-14, n: 1}
+          - {tag: test-0.7-14, n: 2}
     runs-on: macos-15-intel
     timeout-minutes: 45
     env:
@@ -33,8 +32,16 @@ jobs:
           hdiutil attach "$dmg" -mountpoint "$RUNNER_TEMP/vol" -nobrowse -quiet
           cp -R vol/SprigCast.app app.app
           PY="$PWD/app.app/Contents/Resources/python/bin/python3.12"
-          if [ -n "${{ matrix.set }}" ]; then export "${{ matrix.set }}"; fi
-          mkdir -p soak
-          "$PY" "$GITHUB_WORKSPACE/.github/sanity/soak.py" --python "$PY" --out "$PWD/soak" --minutes 15 --cores "" --launch "$PWD/app.app/Contents/MacOS/SprigCast" || true
-          echo "=== FILES"; find soak -type f | xargs ls -la
-          echo "=== APPLOG"; find soak -name '*.log*' -type f | sort | while read f; do echo "--- $f"; cat "$f"; done
+          mkdir -p soak look
+          ( for want in 2 5; do
+              until grep -q "cycle $((want-1))/6" run.txt 2>/dev/null; do sleep 2; done
+              sleep 128
+              pid=$(pgrep -f 'app.app/Contents' | while read p; do echo "$(ps -o rss= -p $p) $p"; done | sort -n | tail -1 | awk '{print $2}')
+              ps -M -p $pid > look/threads$want.txt 2>&1 || true
+              sudo sample $pid 4 -file "$PWD/look/sample$want.txt" > /dev/null 2>&1 || true
+              sudo vmmap -summary $pid > look/vm$want.txt 2>&1 || true
+            done ) &
+          "$PY" "$GITHUB_WORKSPACE/.github/sanity/soak.py" --python "$PY" --out "$PWD/soak" --minutes 15 --cores "" --launch "$PWD/app.app/Contents/MacOS/SprigCast" 2>&1 | tee run.txt || true
+          for f in look/vm2.txt look/vm5.txt; do echo "=== $f"; cat "$f" || true; done
+          for f in look/sample2.txt look/sample5.txt; do echo "=== $f"; sudo grep -v "^ *[|+! :]*1 " "$f" | head -1500 || true; done
+          echo "=== APPLOG"; cat soak/app-output.txt || true
