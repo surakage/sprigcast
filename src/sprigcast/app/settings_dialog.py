@@ -2725,8 +2725,9 @@ class SettingsDialog(CardDialog):
             from sprigcast.app import shown_places
 
             gone = shown_places.hidden() if len(shown_places.made_for(self._cls)) > 1 else ()
+            named = dict(getattr(self._cls, "labels", None) or {})  # the plugin's own name for it wins, as on its row
             editor = TableEditor(str(value), tables[key], self.collection, field_style=FIELD_STYLE, gone=gone,
-                                 add_tip=tr("Add to {name}", name=_title_label(key)))
+                                 add_tip=tr("Add to {name}", name=tt(named.get(key) or _title_label(key))))
             self.fields[key] = editor
             return editor
         if key == "socials" and self.kind == "socials" and isinstance(default, str):  # (user 2026-12-03) rows
