@@ -992,7 +992,7 @@ class Step:
             self.write({part: value, "text_color": ""})
         else:
             self.write({part: value})
-        if part in ("media", "layout", "scene", "text_shadow_size", "sub_shadow_size"):
+        if part in ("media", "layout", "scene", "text_shadow_size", "sub_shadow_size", "effect"):
             self._show_rows()
             self._refit()
 
@@ -1050,6 +1050,9 @@ class Step:
         self.boxes["show_for"] = stay = _spin(2, int(al.SOUND_MOST_S))
         self._row("show_for", "Stays Up", _line(stay, _unit("s"), gap=12))
         told(stay, self._stay_changed)
+        # (user 2026-12-31) a celebration over the whole canvas while it shows, drawn by the Alert Effects sprig
+        self._row("effect", "Effect", self._part("effect"))
+        self._row("effect_sound", "Effect Sound", self._part("effect_sound"))
 
     # Plays When
 
@@ -1404,7 +1407,8 @@ class Step:
                  "text_place": staged and layout == "over", "picture_xy": media and layout == "manual",
                  "text_xy": staged and layout == "manual", "text_shadow_soft": _whole(parts["text_shadow_size"]) > 0,
                  **{r: own for r in ("sub_font", "sub_size", "sub_fill_color", "sub_edge", "sub_shadow")},
-                 "sub_shadow_soft": own and _whole(parts["sub_shadow_size"]) > 0}
+                 "sub_shadow_soft": own and _whole(parts["sub_shadow_size"]) > 0,
+                 "effect_sound": bool(parts.get("effect"))}
         if not staged:  # the card: only what changes it
             shown.update(dict.fromkeys((r for r in self.rows if r.startswith("sub_") and r != "sub_text"), False),
                          text_shadow_soft=False)

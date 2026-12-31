@@ -31,6 +31,7 @@ EFFECTS = (
     ("hearts", "Heart Rain"),
 )
 EFFECT_NAMES = (("", "None"), *EFFECTS)
+KNOWN = frozenset(e for e, _name in EFFECTS)
 TAIL_S = 1.6  # nothing new starts this long before the alert ends: what's in the air finishes
 COLOURS = ("#ff5a6e", "#ffb23e", "#ffe45c", "#6fe36a", "#4fd6e8", "#6a8cff", "#c77dff", "#ff7ad1")
 GEM_TIERS = ((10000, "#ff3b4e"), (5000, "#3d8bff"), (1000, "#2fd38a"), (100, "#a970ff"), (0, "#c9c9d4"))
@@ -396,7 +397,7 @@ def _fireworks(d, t, w, h, lasts, seed, spot, amount) -> None:
             dx, dy = math.cos(ang), math.sin(ang)
             colour = first
             if kind == "ring":
-                dx, dy = dx, dy * tilt
+                dy *= tilt
                 dx, dy = dx * math.cos(spin) - dy * math.sin(spin), dx * math.sin(spin) + dy * math.cos(spin)
             elif kind == "double" and j % 3 == 0:
                 dx, dy, colour = dx * 0.5, dy * 0.5, second
@@ -420,7 +421,6 @@ def _fireworks(d, t, w, h, lasts, seed, spot, amount) -> None:
 
 def _confetti(d, t, w, h, lasts, seed, spot, amount) -> None:
     s = min(w, h)
-    rnd = random.Random(seed or 7)
     pops = [0.0] + ([lasts * 0.5] if lasts > 6 else [])
     for p_n, pop in enumerate(pops):
         for side in (0, 1):
