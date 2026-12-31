@@ -654,6 +654,7 @@ class GettingStartedDialog(QDialog):
                               + theme.SAVE_COLORS)
         self.go.setCursor(Qt.CursorShape.PointingHandCursor)
         self.go.setDefault(True)
+        self.go.setProperty("enterPresses", True)  # (card.EnterRule: Enter presses it)
         self.go.clicked.connect(self._next)
         buttons.addWidget(self.go)
         root.addWidget(foot_bar)

@@ -245,6 +245,7 @@ class ImportWindow(cards.CardDialog):
         self.go = self.add_buttons("Import", cancel="Cancel", close=False)
         self.cancel = self.button_row.itemAt(1).widget()  # (after the stretch)
         self.go.setDefault(True)
+        self.go.setProperty("enterPresses", True)  # (card.EnterRule: Enter presses it)
         try:
             self.go.clicked.disconnect()
         except (RuntimeError, TypeError):
@@ -459,6 +460,7 @@ class ImportWindow(cards.CardDialog):
         self.go.hide()
         self.done_button.show()
         self.done_button.setDefault(True)
+        self.done_button.setProperty("enterPresses", True)  # (card.EnterRule: Enter presses it)
 
     def _done_page(self) -> QWidget:
         page = QWidget()

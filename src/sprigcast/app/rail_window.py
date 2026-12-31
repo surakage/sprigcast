@@ -103,6 +103,9 @@ class RailWindow(QDialog):
 
         theme.ui_burst()
         super().__init__(parent)
+        from sprigcast.app.card import enter_rule
+
+        enter_rule(self)  # (Petal, build 16) Enter does Save or nothing
         self.setWindowTitle(tt(self.TITLE))
         self.setObjectName("settingsWindow")  # Settings' one style sheet
         self._short = self._size_to_screen(parent)

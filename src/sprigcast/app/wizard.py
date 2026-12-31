@@ -524,6 +524,7 @@ class OptimizeWizard(CardWindow):
         self.go = QPushButton(tt("Check my PC"))
         self.go.setStyleSheet(theme.PRIMARY_STYLE)
         self.go.setDefault(True)
+        self.go.setProperty("enterPresses", True)  # (card.EnterRule: Enter presses it)
         self.go.clicked.connect(self._next)
         # (Petal 0.7 opt-result) Test Again in the footer; (Petal set 5) sky blue: it runs a test, as Optimize Again
         self.test_again = QPushButton(tt("Test again"))

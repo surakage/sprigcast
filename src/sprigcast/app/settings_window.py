@@ -1112,6 +1112,7 @@ class SettingsWindow(SimplePages, QDialog):
             button.clicked.connect(slot)
             foot.addWidget(button)
         self.save_button.setDefault(True)
+        self.save_button.setProperty("enterPresses", True)  # (card.EnterRule: Enter presses it)
         short = getattr(self, "_short", False)
         # (0.8 flat, user 12-23 "Flat style everywhere"): a header bar and a footer bar, the page rail as a flat pane,
         # the page on the well shade; one hairline between each (the window's own colour behind them)

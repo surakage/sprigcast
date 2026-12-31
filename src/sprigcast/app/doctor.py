@@ -866,6 +866,7 @@ class DoctorDialog(CardWindow):
         self.again.clicked.connect(self.start)
         done = self.done_button = pop_look.button("Done", pop_look.CLOSE_PILL)
         done.setDefault(True)
+        done.setProperty("enterPresses", True)  # (card.EnterRule: Enter presses it)
         done.clicked.connect(self.accept)
         buttons.addWidget(self.again)
         buttons.addWidget(done)

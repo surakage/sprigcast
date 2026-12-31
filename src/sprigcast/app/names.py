@@ -280,6 +280,7 @@ class NameDialog(CardDialog):
         use = QPushButton(tt("Use this name"))
         use.setStyleSheet(PRIMARY_PILL)
         use.setDefault(True)
+        use.setProperty("enterPresses", True)  # (card.EnterRule: Enter presses it)
         use.clicked.connect(self.accept)
         for button in (keep, use):
             button.setCursor(Qt.CursorShape.PointingHandCursor)

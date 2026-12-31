@@ -682,6 +682,38 @@ def placed_in(layout, style: str):
         _place.clear()
 
 
+class EnterRule(QObject):
+    """(Petal, build 16) Enter in a pop-up's text box pressed whichever button Qt picked (New Folder in Rewards, Mute
+    in Video, Apps in App Sound): Enter presses the pop-up's own default button (Save), or a button that has the
+    focus, and otherwise nothing."""
+
+    def eventFilter(self, dialog, event) -> bool:  # noqa: N802
+        if event.type() != QEvent.Type.KeyPress or event.key() not in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            return False
+        if event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier:
+            return False
+        from PySide6.QtWidgets import QApplication, QPushButton, QToolButton
+
+        focus = QApplication.focusWidget()
+        if focus is None or focus.window() is not dialog:
+            return False
+        if isinstance(focus, (QPushButton, QToolButton)) and not focus.isCheckable():
+            if focus.isEnabled():
+                focus.click()
+            return True
+        # (only a button the pop-up named its default: Qt makes any button default that once had the focus)
+        default = next((b for b in dialog.findChildren(QPushButton) if b.property("enterPresses")
+                        and b.isEnabled() and b.isVisibleTo(dialog)), None)
+        if default is not None:
+            default.click()
+        return True
+
+
+def enter_rule(dialog: QDialog) -> None:
+    rule = EnterRule(dialog)
+    dialog.installEventFilter(rule)
+
+
 class CardDialog(QDialog):
     _placed = False  # its card is a page of another window (placed_in)
     GIVES_BACK = False  # a big one (Rewards) gives its memory back when it closes (pacing.popup_closed)
@@ -692,6 +724,7 @@ class CardDialog(QDialog):
         super().__init__(parent, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
         self.setWindowTitle(tt(title))
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        enter_rule(self)
         self._drag = None
         outer = QVBoxLayout(self)
         outer.setContentsMargins(20, 14, 20, 26)  # room for the shadow
@@ -941,6 +974,7 @@ class CardDialog(QDialog):
                           else SAVE_PILL if primary in ("Save", tr("Save")) or self._flat  # (Petal 409) flat: light green, dark words
                           else PRIMARY_PILL)
         yes.setDefault(True)
+        yes.setProperty("enterPresses", True)  # (card.EnterRule: Enter presses it)
         self._main_button = yes
         yes.clicked.connect(self.accept)
         buttons.append(yes)
@@ -1145,6 +1179,7 @@ class CardWindow(QDialog):
         super().__init__(parent, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
         self.setWindowTitle(tt(title))
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        enter_rule(self)
         self._drag = None
         outer = QVBoxLayout(self)
         outer.setContentsMargins(*self.MARGINS)
