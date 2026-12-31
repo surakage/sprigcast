@@ -63,3 +63,16 @@ for Sound strips. 3119's hold showed in the stall watch.
 Build 17 trial 2 (Dew, switch to Main): `sound: N new strips took N ms (making N, placing N of which N into the row), N
 still to make, hidden|on screen` now says whether the row was on screen and how much of the placing was the row itself;
 hidden strips wait 120 ms from the first one on, not only between turns.
+Build 17 trial 2 (Dew, window list): `hotkeys: the search 'words' took N ms (cards moved into the one list | cards moved
+back | the same layout, N cards shown, N rows)` when a Hotkeys search holds 100 ms or more. The Voices mic box no longer
+shows before it has a parent, so `blink: a stray window shows: QComboBox ... voices_window._fill_mics` should not come back.
+
+Build 17 trial 2 (Dew, window list part 2): `larger preview: the expand mark was pressed (kind, enabled …)` and
+`larger preview: a click on the mark came to the picture under it` show whether a press on the mark arrives;
+`menu: moved to fit the screen, N rows N px tall, from y N to N (pointer at N, room N-N)` when a menu is moved;
+`plugin steps: the pop-up would scroll N px while still N tall of N: its middle keeps N` when the middle is not shrunk
+because the pop-up is still growing; `build: fitting the lists to their rows took N ms`; `plugins: N of N cards made at
+once in N ms (…)`.
+
+Build 17 trial 3 (Dew, first garden switch after start, 376 ms in `_refresh_properties` on Live): Build's inspector
+refreshes once it shows; `inspector: the refresh put off until it showed took N ms` (INFO at 50 ms or more).

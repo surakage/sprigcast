@@ -842,6 +842,23 @@ def _settings_elsewhere(config) -> bool:
     return bool(cls is not None and getattr(cls, "menu_hidden", False) and not getattr(cls, "defaults", None))
 
 
+_WATCHED_EVENTS = frozenset((QEvent.Type.Show, QEvent.Type.Hide, QEvent.Type.ParentChange,
+                             QEvent.Type.WindowStateChange))
+
+
+class _ShownThen(QObject):
+    """Runs `then` as the widget it watches is shown."""
+
+    def __init__(self, parent, then):
+        super().__init__(parent)
+        self._then = then
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if event.type() == QEvent.Type.Show:
+            self._then()
+        return False
+
+
 class StartWatch(QObject):
     """(user, build 14: "the blinking screen bug again", then "update the logs to track those blinking across the
     app") a line in the log for what blinks:
@@ -881,7 +898,7 @@ class StartWatch(QObject):
 
     def eventFilter(self, obj, event) -> bool:  # noqa: N802
         kind = event.type()
-        if kind not in (QEvent.Type.Show, QEvent.Type.Hide, QEvent.Type.ParentChange, QEvent.Type.WindowStateChange):
+        if kind not in _WATCHED_EVENTS:  # (every event in the app comes through here: kept as light as it can be)
             return False
         if not isinstance(obj, QWidget):
             return False
@@ -8134,6 +8151,32 @@ class MainWindow(QMainWindow):
         return "" if re.fullmatch(r"\d+×\d+", text) else text
 
     def _refresh_properties(self) -> None:
+        scroll = getattr(self, "prop_scroll", None)
+        if scroll is not None and self.isVisible() and not scroll.isVisible():
+            # (Dew, build 17 trial 3: the first garden switch after start held 376 ms here, on Live, where Build's
+            # inspector isn't seen) put off until the inspector shows
+            if not getattr(self, "_props_owed", False):
+                self._props_owed = True
+                watch = getattr(self, "_props_watch", None)
+                if watch is None:
+                    watch = self._props_watch = _ShownThen(self, self._owed_properties)
+                    scroll.installEventFilter(watch)
+                log.debug("inspector: its refresh waits until Build's inspector shows")
+            return
+        self._props_owed = False
+        self._refresh_properties_main()
+
+    def _owed_properties(self) -> None:
+        if not getattr(self, "_props_owed", False):
+            return
+        began = time.perf_counter()
+        self._props_owed = False
+        self._refresh_properties_main()
+        took = 1000 * (time.perf_counter() - began)
+        log.log(logging.INFO if took >= 50 else logging.DEBUG, "inspector: the refresh put off until it showed took %.0f ms",
+                took)
+
+    def _refresh_properties_main(self) -> None:
         self._refresh_properties_now()
         # (the inspector's rows settle in this call, not a turn of the loop later: the right column was measured
         # with the old rows' width, 350 for 310, test_lichen_06_5_layout)
