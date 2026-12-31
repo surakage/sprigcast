@@ -53,10 +53,11 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "stream_timer", "name": "Stream Timer", "version": 74, "adds": "Source",
+PLUGIN = {"id": "stream_timer", "name": "Stream Timer", "version": 75, "adds": "Source",
           "works_with": "Works on its own",
           "about": "How long you've been live, a countdown or a stopwatch, in a small card on stream.",
-          "new": "The words at zero stay on one line. Before: long words broke in two."}
+          "new": "All its settings are on one page. "
+                 "Before: they were on three."}
 
 KIND = "stream_timer"
 H = cards.H
@@ -341,13 +342,15 @@ class StreamTimerSource(Source):
         ("Options", ("restart_on_show", "hide_when_stopped")),
     )
     shows_when = {"count_from": ("mode", ("uptime",)), "minutes": ("mode", ("countdown",)),
-                  "until": ("mode", ("countdown",)), "done_text": ("mode", ("countdown",))}
+                  "until": ("mode", ("countdown",)), "done_text": ("mode", ("countdown",)),
+                  "restart_on_show": ("mode", ("countdown", "stopwatch"))}
     units = {"minutes": "min"}
     # (user 2026-12-22 "with this style") the step page
-    # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start holds what you set first; the rest is under More
+    # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start; (Petal 12-31) no step for a lone row
     pick_pills = ("mode",)
-    steps = (("Quick Start", ("mode",)),
-             ("Counting", ("count_from", "minutes", "until")))
+    steps = (("Quick Start", ("mode", "count_from", "minutes", "until", "label", "done_text", "restart_on_show",
+                              "hide_when_stopped")),)
+    step_bars = {"label": "Options"}
     labels = {"mode": "Timer", "count_from": "Count From", "minutes": "Count Down From", "until": "Or Until",
               "label": "Words Above the Time", "done_text": "Words at Zero", "restart_on_show": "Start Over When Shown",
               "hide_when_stopped": "Hide When Stopped"}

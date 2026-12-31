@@ -279,6 +279,10 @@ PATHS["person"] = '<circle T_ cx="12" cy="8" r="4"/><path T_ d="M4.5 20c0-4.2 3.
 PATHS["signout"] = ('<path T_ d="M13.5 4H6a1.5 1.5 0 0 0-1.5 1.5v13A1.5 1.5 0 0 0 6 20h7.5"/>'
                     '<path d="M10.5 12h9.5M16.5 8.5L20 12l-3.5 3.5"/>')
 KIND.update(person="teal", signout="slate", shield="teal")  # shield: Security (Petal)
+# (Petal 12-31) Alerts: a bell, not a bulb (Lights keep theirs)
+PATHS["bell"] = ('<path T_ d="M12 3.8a5.6 5.6 0 0 0-5.6 5.6c0 4.4-1.9 5.6-1.9 7.1h15c0-1.5-1.9-2.7-1.9-7.1A5.6 5.6 0 0 0 12 3.8z"/>'
+                 '<path d="M10 19.6a2.2 2.2 0 0 0 4 0"/>')
+KIND.update(bell="amber")
 PATHS["dots"] = "".join(f'<circle S_ cx="{x}" cy="12" r="1.1"/>' for x in (5.5, 12, 18.5))
 PATHS["heart"] = '<path T_ d="M12 20S3.5 15 3.5 9.2A4.7 4.7 0 0 1 12 6.6a4.7 4.7 0 0 1 8.5 2.6C20.5 15 12 20 12 20z"/>'
 

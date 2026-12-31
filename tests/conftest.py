@@ -86,6 +86,14 @@ def _no_link_watch():
 _no_link_watch()
 
 
+@pytest.fixture
+def qapp():
+    """The app, for a test that makes widgets (pytest-qt has one too, but the check machines don't have pytest-qt)."""
+    from PySide6.QtWidgets import QApplication
+
+    return QApplication.instance() or QApplication([])
+
+
 @pytest.fixture(autouse=True)
 def _rewards_on_any_account(monkeypatch, request):
     """Plugin rewards are per Twitch account (community.on_this_account, user 2026-12-16); tests that aren't about

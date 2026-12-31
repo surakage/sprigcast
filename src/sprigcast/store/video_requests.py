@@ -59,14 +59,14 @@ from sprigcast.plugin_hooks import live_for_viewers, output_since, register_hotk
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "video_requests", "name": "Video Requests", "version": 76, "adds": "Source",
+PLUGIN = {"id": "video_requests", "name": "Video Requests", "version": 77, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch, YouTube and Kick chat, Twitch and Kick channel rewards",
           "needs": ("The internet, to play YouTube videos",),
           "about": "Viewers ask for songs and videos from YouTube, and they play on stream one after another. You play, "
                    "pause, skip and reorder the list.",
-          "new": "Requests by YouTube link only (YouTube's rules don't allow searching by a song's name), and a video's "
-                 "length and backup playlists read through your YouTube sign-in."}
+          "new": "Points Back If Removed shows only when requests cost points. "
+                 "Before: it showed for free requests too."}
 
 KIND = "video_requests"
 EVENT_READERS.add(KIND)
@@ -1040,7 +1040,8 @@ class VideoRequestsSource(Source):
               "points_cost": "Points Each", "reward_id": "Twitch Reward", "kick_reward_id": "Kick Reward",
               "backup_on": "Play When Nobody Asks", "backup_list": "YouTube Links", "backup_shuffle": "Shuffle",
               "volume": "Volume", "show_for": "Show Card For", "now_words": "Card Words"}
-    shows_when = {"backup_list": ("backup_on", (True,)), "backup_shuffle": ("backup_on", (True,))}
+    shows_when = {"backup_list": ("backup_on", (True,)), "backup_shuffle": ("backup_on", (True,)),
+                  "refund_removed": ("points_cost", None)}
     # (user 2026-12-27) short steps of cards. Quick Start: where chat asks, and your list.
     step_tabs = {"Quick Start": "Start", "The List": "List", "Points Cost": "Points", "Backup Playlist": "Backup",
                  "Playing": "Playing"}

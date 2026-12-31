@@ -175,14 +175,20 @@ class LookTiles(QWidget):
         self._mark(next((n for n, v in self.looks.items() if str(v.get(self.key)) == str(value)), None))
 
 
+def tiles(dialog, cls, key: str, value: Any, use: Callable[[dict], None]) -> LookTiles:
+    """The tiles, with the plugin's default look first."""
+    made = LookTiles(cls, dialog.looks, key, first=getattr(cls, "defaults", {}).get(key))
+    made.pick(value)
+    made.picked.connect(lambda name: use(dialog.looks[name]))
+    return made
+
+
 def tiles_card(dialog, cls, key: str, value: Any, use: Callable[[dict], None]):
     """The Looks card for a pop-up's Style page: the tiles, with the plugin's default look first."""
     from sprigcast.app.card import section as card_section
     from sprigcast.core.lang import tt
 
     frame, box = card_section(tt("Looks"), 10)
-    tiles = LookTiles(cls, dialog.looks, key, first=getattr(cls, "defaults", {}).get(key))
-    tiles.pick(value)
-    tiles.picked.connect(lambda name: use(dialog.looks[name]))
-    box.addWidget(tiles)
-    return frame, tiles
+    made = tiles(dialog, cls, key, value, use)
+    box.addWidget(made)
+    return frame, made

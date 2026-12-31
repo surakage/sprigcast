@@ -1,4 +1,4 @@
-"""The PNGtuber's settings, in the one plugin pop-up: Quick Start, Moves (its six pictures) and More.
+"""The PNGtuber's settings, in the one plugin pop-up: Quick Start, Moves (its six pictures), Voice and Motion.
 
 values() gives the settings, the same keys as store/pngtuber.py PngtuberSource.defaults.
 The plugin's own module is used (tuber_module), so its rules for pictures are the ones the card shows.
@@ -359,8 +359,8 @@ class PngtuberDialog(SettingsDialog):
     the one on screen; ask_name(title, label, suggested) asks for the name of a new outfit or expression.
 
     Quick Start is the pictures' folder and who it listens to; Moves is the six pictures (of the expression picked over
-    them), click or drop to pick your own; More is Voice (the level, with the talk and yell marks on it), Motion,
-    Outfits and Guests."""
+    them), click or drop to pick your own; Voice has the level (the talk and yell marks on it) and Guests; Motion has
+    Outfits under it."""
 
     PERCENT = {"bounce_strength": 100, "hold": 1000}  # shown as % and ms, kept as they were (1.0, seconds)
     NUMBERS = {"talk_at": (-60, -5, 1, "dB"), "yell_at": (-40, 0, 1, "dB"), "hold": (0, 500, 10, "ms"),
@@ -409,7 +409,7 @@ class PngtuberDialog(SettingsDialog):
         if self.guest_tile is not None or self.discord is not None:
             from sprigcast.app import plugin_steps
 
-            frame = self.step_cards["More"]
+            frame = self.step_cards["Voice"]
             rows = plugin_steps._next_panel(self, frame.parentWidget().layout(), frame, "Guests")
             self.guests = self.step_panels[frame][-1]
             plugin_steps.panel_card(self.guests.panel)

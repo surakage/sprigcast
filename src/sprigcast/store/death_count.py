@@ -41,11 +41,11 @@ _SANS = system_fonts.sans()  # each system's own (Segoe UI, Helvetica Neue, Noto
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "death_count", "name": "Death Count", "version": 73, "adds": "Source",
+PLUGIN = {"id": "death_count", "name": "Death Count", "version": 74, "adds": "Source",
           "works_with": "Works on its own",
           "about": "A gravestone grows out of the ground, ticks the death count over and sinks back down.",
-          "new": "Test in the settings plays the stone coming up and its number flipping, once or three times. "
-                 "Before: Simpler settings: one Quick Start with what you set first, the rest under More."}
+          "new": "All its settings are on one page. "
+                 "Before: one of them sat alone under More."}
 
 KIND = "death_count"
 W, H = 800, 1000  # the box (same as Snap's, so it sits the same way on both shapes)
@@ -182,9 +182,9 @@ class DeathCountSource(Source):
     units = {"seconds": "s"}
     ranges = {"seconds": (0.5, 15.0, 0.5, "s")}  # (user 2026-12-24) decimal sliders
     # (user 2026-12-22, Petal's step pages)
-    # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start holds what you set first; the rest is under More
+    # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start; (Petal 12-31) no step for a lone row
     plus_minus = ("count",)
-    steps = (("Quick Start", ("label", "count")),)
+    steps = (("Quick Start", ("label", "count", "seconds")),)
     labels = {"count": "Count Now", "label": "Words on the Stone", "seconds": "Shows For"}
     sleeps = False  # a death can come while it's hidden; it costs nothing until then
     holds_still = False  # Snap's freeze leaves it moving: a death while a polaroid is up rises then, not after

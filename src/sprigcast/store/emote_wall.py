@@ -48,13 +48,14 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "emote_wall", "name": "Emote Wall", "version": 72, "adds": "Source",
+PLUGIN = {"id": "emote_wall", "name": "Emote Wall", "version": 73, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube, Kick and TikTok chat (TikTok through TikFinity; 7TV, BetterTTV, "
                         "FrankerFaceZ too)",
           "needs": ("The internet, to fetch the emote pictures",),
           "about": "Every emote your chat posts floats across your stream, drawn by SprigCast: light, no web page.",
-          "new": "TikTok emotes too, through TikFinity, and simpler settings: one Quick Start, the rest under More."}
+          "new": "Speed is Slow, Medium or Fast, and each place is a card with its logo. "
+                 "Before: Speed was a number, and seven settings sat under More."}
 
 KIND = "emote_wall"
 CHAT_READERS.add(KIND)  # a bloom with an Emote Wall keeps your chats read, as a Chat leaf does
@@ -311,8 +312,9 @@ class EmoteWallSource(Source):
                 "platform_twitch": True, "platform_youtube": True, "platform_kick": True, "platform_tiktok": True,
                 "plain_emoji": True}
     ranges = {"per_message": (1, 30, 1, ""), "on_screen": (1, 200, 1, "emotes"), "show_for": (2, 60, 1, "s"),
-              "size": (20, 400, 5, "px"), "speed": (1, 30, 1, "")}
-    choices = {"movement": MOVEMENTS}
+              "size": (20, 400, 5, "px")}
+    choices = {"movement": MOVEMENTS, "speed": ((3, "Slow"), (6, "Medium"), (12, "Fast"))}
+    kept_choices = {"speed": {n: "Your Own Speed" for n in range(1, 31)}}  # (a number saved before stays as it is)
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes;
     # (user 2026-12-06 "single selection or random selection, make it neater") Movement is one drop-down
     cards = (
@@ -328,7 +330,10 @@ class EmoteWallSource(Source):
               "on_screen": "Most On Screen", "show_for": "Each Stays For", "plain_emoji": "Plain Emoji Too"}
     # (user 2026-12-27 "Looks good" on Petal's plugins12) Quick Start: the four places and how many at once
     number_only = ("on_screen",)
-    steps = (("Quick Start", ("platform_twitch", "platform_youtube", "platform_kick", "platform_tiktok", "on_screen")),)
+    steps = (("Quick Start", ("platform_twitch", "platform_youtube", "platform_kick", "platform_tiktok", "on_screen")),
+             ("Emotes", ("per_message", "show_for", "size", "plain_emoji", "animate", "movement", "speed")))
+    step_bars = {"on_screen": "How Many", "animate": "Movement"}
+    place_cards = ("platform_twitch", "platform_youtube", "platform_kick", "platform_tiktok")
     sleeps = True
     own_sprig = (W, H)  # added from + → Plugins, it gets its own sprig filling the canvas, on top
     tall_twin = (TALL_W, TALL_H)  # on a vertical canvas: a twin with its leader's settings, the canvas's shape

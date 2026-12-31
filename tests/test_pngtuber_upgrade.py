@@ -215,7 +215,7 @@ def test_the_window_opens_the_pngtuber_card(tuber, tmp_path, monkeypatch):  # no
     try:
         w._last_levels = (__import__("time").monotonic(), {"mic": (-18.0, -24.0)})
         d = w._pngtuber_dialog("PNGtuber", {"listen_to": "auto"}, None, primary="Add")
-        assert isinstance(d, PngtuberDialog) and list(d.step_cards) == ["Quick Start", "Moves", "More"]
+        assert isinstance(d, PngtuberDialog) and list(d.step_cards) == ["Quick Start", "Moves", "Voice", "Motion"]
         assert d.meter.level_now() == -18.0  # Auto follows the mic
         d.close()
     finally:

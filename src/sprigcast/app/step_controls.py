@@ -2,8 +2,6 @@
 
 A plugin names them on its Source class; the setting keeps the same saved value either way:
   pick_pills = ("mode",)                         a short fixed list as one pill, not a drop-down
-  day_pills = ("week",)                          days of the week as pills, kept as "Wed, Sat"
-  day_time = ("when",)                           a day to pick and a time to type, kept as "Friday 7 PM"
   line_rows = {"messages": "Add a Message"}      one line each: a box and a bin per line, and an Add button
   joined = {"chat_on": ("Read", (("chat_on", "Chat"), ("reward_on", "A Reward")))}
                                                  on/offs side by side on one row, each its own setting
@@ -11,12 +9,19 @@ A plugin names them on its Source class; the setting keeps the same saved value 
   off_at_zero = {"unpin_after": ("Unpin on Its Own", 5)}
                                                  a number whose 0 means off: a switch with these words, and the
                                                  number under it only while it's on (it starts there at 5)
+  size_picks = {"width": ("height", "Picture Size", (("Full Screen", 1920, 1080), ...))}
+                                                 two sizes as one pick by name; another size saved before stays
+  as_percent = ("smoothing",)                    a share kept as 0 to 1, typed and shown as 0 to 100 with "%"
+  days_times = {"when": "week"}                  a list of days and times, one row each: the first is kept as "when",
+                                                 the others as "week" ("Sat 2 PM, Sun 5 PM")
   plus_minus = ("count",)                        a whole number with a - and a + button beside it
 
 The text ones have text(), setText() and textChanged, so the form reads them like a text box.
 """
 
 from __future__ import annotations
+
+import logging
 
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QIcon
@@ -33,7 +38,10 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import theme
+from sprigcast.app.number_text import CountBox
 from sprigcast.core.lang import tr, tt
+
+log = logging.getLogger(__name__)
 
 DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
@@ -79,52 +87,6 @@ def _day_of(text: str) -> int | None:
     """0 for Monday to 6 for Sunday when the text starts with a day ("Wed", "wednesday 8 PM"), else None."""
     word = str(text or "").strip().split(" ")[0].rstrip(".").lower()
     return next((i for i, day in enumerate(DAYS) if len(word) >= 3 and day.lower().startswith(word)), None)
-
-
-class DayPills(QWidget):
-    """Seven day pills. A day typed before with a time of its own ("Sat 2 PM") keeps it while its pill stays on, and
-    anything that isn't a day stays as it was typed."""
-
-    textChanged = Signal(str)  # noqa: N815 (Qt's name)
-
-    def __init__(self, text: str = ""):
-        super().__init__()
-        row = QHBoxLayout(self)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(4)
-        self.pills = [PillCheck(day[:3]) for day in DAYS]
-        for day, pill in zip(DAYS, self.pills, strict=True):
-            pill.setStyleSheet(_pill_style().replace("5px 11px", "5px 8px"))
-            pill.setToolTip(tt(day))
-            pill.setAccessibleName(tt(day))
-            pill.toggled.connect(lambda _on: self._changed())
-            row.addWidget(pill)
-        self._typed: dict[int, list[str]] = {}
-        self._other: list[str] = []
-        self.setText(text)
-
-    def setText(self, text: str) -> None:  # noqa: N802
-        self._kept = str(text or "")
-        self._typed, self._other = {}, []
-        for part in (p.strip() for p in self._kept.replace(";", ",").split(",")):
-            day = _day_of(part)
-            if day is not None:
-                self._typed.setdefault(day, []).append(part)
-            elif part:
-                self._other.append(part)
-        for i, pill in enumerate(self.pills):
-            pill.blockSignals(True)
-            pill.setChecked(i in self._typed)
-            pill.blockSignals(False)
-
-    def _changed(self) -> None:
-        days = [part for i, pill in enumerate(self.pills) if pill.isChecked()
-                for part in self._typed.get(i, [DAYS[i][:3]])]
-        self._kept = ", ".join(days + self._other)
-        self.textChanged.emit(self._kept)
-
-    def text(self) -> str:
-        return self._kept
 
 
 class DayTime(QWidget):
@@ -285,14 +247,14 @@ class LineRows(QWidget):
 
 def number_row(dialog, key: str, default, value) -> QWidget:
     """A number box inside the setting's own range, its unit beside it."""
-    from sprigcast.app.settings_dialog import _snug_number, _TidyNumber
+    from sprigcast.app.settings_dialog import _snug_number, _TidyNumber, with_commas
 
     least, most, step, unit = dialog.ranges[key]
     if isinstance(default, float):
         box = _TidyNumber()
         box.setDecimals(2)
     else:
-        box, least, most, step = QSpinBox(), int(least), int(most), int(step)
+        box, least, most, step = CountBox(), int(least), int(most), int(step)
     box.setRange(least, most)
     box.setSingleStep(step)
     try:
@@ -300,6 +262,7 @@ def number_row(dialog, key: str, default, value) -> QWidget:
     except (TypeError, ValueError):
         box.setValue(default)
     _snug_number(box, box.textFromValue(most), "")
+    with_commas(box, unit)
     dialog.fields[key] = box
     if not unit.strip():
         return box
@@ -308,17 +271,209 @@ def number_row(dialog, key: str, default, value) -> QWidget:
     return _line(box, words, spacing=8)
 
 
+def percent_row(dialog, key: str, value) -> QWidget:
+    """(Petal 12-31) a share of one, as a percent. The saved number stays 0 to 1."""
+    from PySide6.QtGui import QValidator
+
+    from sprigcast.app.settings_dialog import _snug_number, _TidyNumber
+
+    class Percent(_TidyNumber):
+        def textFromValue(self, share: float) -> str:  # noqa: N802
+            return str(round(share * 100))
+
+        def valueFromText(self, text: str) -> float:  # noqa: N802
+            return int(text or 0) / 100
+
+        def validate(self, text: str, at: int):
+            if not text:
+                return QValidator.State.Intermediate, text, at
+            good = text.isdigit() and int(text) <= round(self.maximum() * 100)
+            return (QValidator.State.Acceptable if good else QValidator.State.Invalid), text, at
+
+    least, most, step, _unit = dialog.ranges[key]
+    box = Percent()
+    box.setDecimals(2)
+    box.setRange(least, most)
+    box.setSingleStep(step)
+    try:
+        box.setValue(float(value))
+    except (TypeError, ValueError):
+        box.setValue(float(dialog.defaults[key]))
+    _snug_number(box, "100", "")
+    dialog.fields[key] = box
+    words = QLabel("%")
+    words.setStyleSheet(f"color: {theme.LABEL}; font-weight: 700; background: transparent;")
+    return _line(box, words, spacing=8)
+
+
+class DaysTimes(QWidget):
+    """(Petal 12-31, Next Stream) one list of days and times: each a row with its bin, then "+ Add". It writes two
+    settings, `first` and `rest`; both read back as they were saved until a row is changed."""
+
+    own_row = True
+    MOST = 14  # what the Twitch extension is given (next_stream.schedule)
+
+    def __init__(self, first: str, rest: str, field_style: str = ""):
+        super().__init__()
+        self.field_style = field_style
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        box = QVBoxLayout(self)
+        box.setContentsMargins(2, 7, 2, 7)
+        box.setSpacing(8)
+        self.rows_box = QVBoxLayout()
+        self.rows_box.setSpacing(8)
+        box.addLayout(self.rows_box)
+        self.add = add_button("Add a Day")
+        self.add.clicked.connect(lambda: self._next())
+        box.addWidget(self.add, 0, Qt.AlignmentFlag.AlignLeft)
+        self.rows: list[tuple[QWidget, DayTime, QPushButton]] = []
+        self.first, self.rest = _Kept(self, first), _Kept(self, rest)
+        self.fill()
+
+    def fill(self) -> None:
+        """The rows of what's saved. A day saved with no time of its own ("Wed") plays at the first one's time."""
+        for row, _pick, _bin in self.rows:
+            row.setParent(None)
+            row.deleteLater()
+        self.rows = []
+        first = self.first.text().strip()
+        clock = first if _day_of(first) is None else first.partition(" ")[2].strip()
+        self._put(first)
+        for part in (p.strip() for p in self.rest.text().replace(";", ",").split(",")):
+            if part:
+                day = _day_of(part)
+                self._put(f"{DAYS[day]} {clock}" if day is not None and " " not in part else part)
+
+    def _put(self, text: str) -> DayTime:
+        pick, trash = DayTime(text, self.field_style), bin_button()
+        row = QWidget()
+        line = QHBoxLayout(row)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(8)
+        line.addWidget(pick)
+        line.addStretch(1)
+        line.addWidget(trash)
+        trash.clicked.connect(lambda: self._remove(row))
+        pick.textChanged.connect(lambda _t: self._changed())
+        self.rows.append((row, pick, trash))
+        self.rows_box.addWidget(row)
+        self._ends()
+        return pick
+
+    def _ends(self) -> None:
+        for _row, _pick, trash in self.rows:
+            trash.setVisible(len(self.rows) > 1)  # (the last one is changed, not taken away)
+        self.add.setVisible(len(self.rows) < self.MOST)
+
+    def _next(self) -> None:
+        """A new row: the next day that isn't in the list, at the last row's time."""
+        last = self.rows[-1][1]
+        taken = {pick.day.currentData() for _row, pick, _bin in self.rows}
+        after = max(-1, last.day.currentData())
+        day = next((d % 7 for d in range(after + 1, after + 8) if d % 7 not in taken), (after + 1) % 7)
+        self._put(f"{DAYS[day]} {last.time.text().strip() or '7 PM'}").day.setFocus()
+        self._changed()
+        log.info("settings: a day added, %d in the list", len(self.rows))
+        refit(self)
+
+    def _remove(self, row: QWidget) -> None:
+        self.rows = [r for r in self.rows if r[0] is not row]
+        row.setParent(None)
+        row.deleteLater()
+        self._ends()
+        self._changed()
+        log.info("settings: a day taken away, %d in the list", len(self.rows))
+        refit(self)
+
+    def _changed(self) -> None:
+        texts = [pick.text().strip() for _row, pick, _bin in self.rows if pick.time.text().strip()]
+        self.first.keep(texts[0] if texts else "")
+        self.rest.keep(", ".join(texts[1:]))
+
+
+class _Kept(QWidget):
+    """One of the list's two settings, read and set like a text box; never shown."""
+
+    textChanged = Signal(str)  # noqa: N815
+
+    def __init__(self, home: DaysTimes, text: str):
+        super().__init__(home)
+        self.hide()
+        self.home, self._text = home, str(text or "")
+
+    def text(self) -> str:
+        return self._text
+
+    def keep(self, text: str) -> None:
+        if text != self._text:
+            self._text = text
+            self.textChanged.emit(text)
+
+    def setText(self, text: str) -> None:  # noqa: N802 (Start Over, an app)
+        self.keep(str(text or ""))
+        self.home.fill()
+
+
+def size_pick(dialog, key: str) -> QWidget:
+    """(Petal 12-31) a width and a height as one pick by name. The two numbers stay the saved settings, unseen."""
+    from sprigcast.app.settings_dialog import combo
+
+    second, _name, sizes = dialog._cls.size_picks[key]
+    holder = QWidget()
+    boxes = []
+    for k in (key, second):
+        box = QSpinBox(dialog)  # (not in the row: a card's number boxes stand in one column)
+        box.setRange(0, 100000)
+        try:
+            box.setValue(int(dialog._opened_with.get(k, dialog.defaults[k])))
+        except (TypeError, ValueError):
+            box.setValue(int(dialog.defaults[k]))
+        box.hide()
+        dialog.fields[k] = box
+        boxes.append(box)
+    pick = combo()
+    for name, wide, tall in sizes:
+        pick.addItem(tt(name), (wide, tall))
+
+    def now(*_a) -> None:  # (set from elsewhere too: Start Over, an app)
+        size = (boxes[0].value(), boxes[1].value())
+        at = next((i for i in range(pick.count()) if tuple(pick.itemData(i)) == size), -1)
+        if at < 0:
+            log.info("settings: %s by %s isn't one of its sizes: kept", *size)
+            pick.addItem(tt("Your Own Size"), size)
+            at = pick.count() - 1
+        pick.setCurrentIndex(at)
+
+    def picked(at: int) -> None:
+        for box, value in zip(boxes, pick.itemData(at)):
+            box.blockSignals(True)  # (one after the other: the first alone is no size)
+            box.setValue(value)
+            box.blockSignals(False)
+        boxes[1].valueChanged.emit(boxes[1].value())
+
+    now()
+    pick.currentIndexChanged.connect(picked)
+    for box in boxes:
+        box.valueChanged.connect(now)
+    line = QHBoxLayout(holder)
+    line.setContentsMargins(0, 0, 0, 0)
+    line.addWidget(pick)
+    holder.pick = pick
+    return holder
+
+
 def plus_minus_row(dialog, key: str, default: int, value) -> QWidget:
     """A count you nudge: - and + round its number box."""
-    from sprigcast.app.settings_dialog import _snug_number
+    from sprigcast.app.settings_dialog import _snug_number, with_commas
 
-    box = QSpinBox()
+    box = CountBox()
     box.setRange(0, 100000)
     try:
         box.setValue(int(value))
     except (TypeError, ValueError):
         box.setValue(default)
     _snug_number(box, str(box.value()))
+    with_commas(box)
     dialog.fields[key] = box
     ends = []
     for sign, tip, nudge in (("\u2212", "One Less", box.stepDown), ("+", "One More", box.stepUp)):
@@ -355,6 +510,16 @@ def field_for(dialog, key: str, default, value, field_style: str) -> QWidget | N
         return joined_row(pills)
     if key in tuple(getattr(cls, "number_only", None) or ()) and key in dialog.ranges:
         return number_row(dialog, key, default, value)
+    if key in dict(getattr(cls, "size_picks", None) or {}):
+        return size_pick(dialog, key)
+    if key in tuple(getattr(cls, "as_percent", None) or ()):
+        return percent_row(dialog, key, value)
+    days = dict(getattr(cls, "days_times", None) or {})
+    if key in days:
+        rest = days[key]
+        rows = DaysTimes(str(value or ""), str(dialog._opened_with.get(rest, dialog.defaults[rest]) or ""), field_style)
+        dialog.fields[key], dialog.fields[rest] = rows.first, rows.rest
+        return rows
     if key in tuple(getattr(cls, "plus_minus", None) or ()):
         return plus_minus_row(dialog, key, default, value)
     if key in tuple(getattr(cls, "pick_pills", None) or ()):
@@ -362,10 +527,6 @@ def field_for(dialog, key: str, default, value, field_style: str) -> QWidget | N
         from sprigcast.app.media_dialog import Choice
 
         dialog.fields[key] = crisp_pill(Choice(dialog.choices[key], value, pill=True, stretch=False))
-    elif key in tuple(getattr(cls, "day_pills", None) or ()):
-        dialog.fields[key] = DayPills(str(value or ""))
-    elif key in tuple(getattr(cls, "day_time", None) or ()):
-        dialog.fields[key] = DayTime(str(value or ""), field_style)
     elif key in dict(getattr(cls, "line_rows", None) or {}):
         dialog.fields[key] = LineRows(str(value or ""), cls.line_rows[key], field_style)
     else:
@@ -391,6 +552,7 @@ def off_switch(dialog, key: str, row: QWidget) -> QWidget:
         head.setToolTip(row.toolTip())
     lay.addWidget(head)
     lay.addWidget(row)
+    row.setProperty("offAtZero", True)
     kept = [box.value() or start]
 
     def show(on: bool) -> None:
@@ -402,6 +564,8 @@ def off_switch(dialog, key: str, row: QWidget) -> QWidget:
             kept[0] = box.value() or kept[0]
         show(on)
         box.setValue(kept[0] if on else 0)
+        if getattr(dialog, "step_page", None) is not None:
+            dialog._show_rows()  # its unit's column is as wide as what shows now
         refit(holder)
 
     def changed(now) -> None:  # (set from elsewhere: a look, Start Over)
@@ -418,4 +582,6 @@ def off_switch(dialog, key: str, row: QWidget) -> QWidget:
 def joined_under(cls) -> set[str]:
     """The settings shown on another one's row (`joined`), which get no row of their own."""
     joined = dict(getattr(cls, "joined", None) or {})
-    return {k for lead, (_name, pairs) in joined.items() for k, _words in pairs if k != lead}
+    return {k for lead, (_name, pairs) in joined.items() for k, _words in pairs if k != lead} | {
+        spec[0] for spec in dict(getattr(cls, "size_picks", None) or {}).values()} | set(
+        dict(getattr(cls, "days_times", None) or {}).values())

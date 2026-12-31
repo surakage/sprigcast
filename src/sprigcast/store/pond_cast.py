@@ -64,16 +64,13 @@ from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 119, "adds": "Source",
+PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 120, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Chat on Twitch, YouTube, Kick and TikTok (through TikFinity)",
           "about": "Viewers !cast at five fishing spots, buy rods and bait with Leaves, fill a Fish Book, set records "
                    "and fish in tournaments.",
-          "new": "With two ponds in your garden, a muted one or one off air no longer keeps the other one silent. "
-                 "Before: Lighter: drawn by SprigCast's engine. "
-                 "Before: Slower computer? Set Overlay to Hide, Chat Only: nothing is drawn or played, and the whole game goes on in chat. "
-                 "Before: The day's free Worms no longer make SprigCast pause when a viewer first chats. "
-                 "Test in its settings plays a whole catch, a big fish fight or a Bits event, moving and with its sounds. You now hear the pond yourself too, not only your viewers; its Monitor setting in Sound turns that off."}
+          "new": "Day times read as 6 AM and 7 PM, and Leaves and Shop is a card under Casting. "
+                 "Before: hours were bare numbers, and it was a step of its own."}
 
 KIND = "pond_cast"
 CHAT_READERS.add(KIND)
@@ -408,8 +405,10 @@ def _season_clock(settings: dict[str, Any]) -> None:
     pick = str(settings.get("season") or "auto")
     POND.season = pick if pick in pg.SEASONS else pg.season_of(wall.month, pick == "auto_south")
     daytime = str(settings.get("daytime") or "auto")
-    POND.time = daytime if daytime in pg.TIMES else pg.time_of(wall.hour, int(settings.get("day_from", 6)),
-                                                                int(settings.get("night_from", 19)))
+    was, first, last = POND.time, int(settings.get("day_from", 6)), int(settings.get("night_from", 19))
+    POND.time = daytime if daytime in pg.TIMES else pg.time_of(wall.hour, first, last)
+    if POND.time != was:
+        log.info("pond cast: %s at the pond now (%s, day from %d:00 to %d:00)", POND.time, daytime, first, last)
 
 
 def _shop(settings: dict[str, Any]) -> str:
@@ -3960,6 +3959,15 @@ def sample_view() -> dict[str, Any]:
             "new": True, "top": [("Moplet", 240), ("Budling", 120), ("Kettlekit", 75)]}
 
 
+def hours() -> list[tuple[int, str]]:
+    """The day's hours as this computer's language says them: "6 AM", or "6:00" where clocks run to 24."""
+    from PySide6.QtCore import QLocale
+
+    if "AP" in QLocale().timeFormat(QLocale.FormatType.ShortFormat).upper():
+        return [(h, f"{h % 12 or 12} {'AM' if h < 12 else 'PM'}") for h in range(24)]
+    return [(h, f"{h}:00") for h in range(24)]
+
+
 @register(KIND)
 class PondCastSource(Source):
     label = "Pond Cast"
@@ -3980,6 +3988,7 @@ class PondCastSource(Source):
                 "say_catches": True, "monthly_reset": True, "say_winner": True, "title": "Pond Cast",
                 **sg.LOOK_DEFAULTS}
     choices = {"on_screen": showing.OVERLAY, "card_size": [("full", "Full Pond"), ("small", "Small Strip")],
+               "day_from": hours, "night_from": hours,
                "spot": [("rotate", "Moves on Its Own"), *((k, s["name"]) for k, s in pg.SPOTS.items())],
                "tournament_score": [("biggest", "Big Fish"), ("limit", "Five-Fish Limit"), ("length", "Catch and Release"),
                                     ("weight", "Every Fish Counts"), ("slam", "Slam"), ("total", "Total Length")],
@@ -3992,7 +4001,6 @@ class PondCastSource(Source):
     ranges = {"cast_wait_s": (0, 3600, 10, "s"), "spot_minutes": (5, 240, 5, " min"), "price_scale": (0, 500, 10, "%"),
               "page_bonus": (0, 10000, 50, " leaves"), "tournament_min": (1, 60, 1, " min"),
               "tournament_wait_s": (0, 600, 5, "s"), "tournament_big_fish": (0, 100000, 25, " leaves"), "auto_tournament_min": (5, 240, 5, " min"),
-              "day_from": (0, 23, 1, " h"), "night_from": (0, 23, 1, " h"),
               "tournament_first": (0, 100000, 25, " leaves"), "tournament_second": (0, 100000, 25, " leaves"),
               "tournament_third": (0, 100000, 25, " leaves"), "fight_reels": (25, 300, 25, "%"),
               "fight_time": (50, 300, 25, "%"), "help_leaves": (0, 500, 1, " leaves"), "help_share": (0, 200, 5, "%"), "cast_cost": (0, 100000, 5, " leaves"),
@@ -4011,7 +4019,7 @@ class PondCastSource(Source):
               "say_winner": "The Month's Winner", "title": "Title", "season": "Season",
               "daytime": "Day and Night", "day_from": "Day Is From", "night_from": "Night Starts",
               "fights": "Big Fish Fight Back", "snaps": "Lines Can Snap", "reel_command": "Reel Command",
-              "fight_reels": "Pulls Needed", "fight_time": "Fight Time", "help_leaves": "Leaves for Helping", "help_share": "Helpers' Share",
+              "fight_reels": "Fish Strength", "fight_time": "Time to Land It", "help_leaves": "Leaves for Helping", "help_share": "Helpers' Share",
               "show_book": "Show Books and Boards",
               "cast_cost": "Chat Cast Costs", "twitch_chat_too": "Chat Casts Too", "twitch_reward_id": "Twitch Reward",
               "kick_reward_id": "Kick Reward", "bits_per_cast": "Bits for a Cast", "bits_many": "More Bits, More Casts",
@@ -4042,23 +4050,23 @@ class PondCastSource(Source):
              ("Chat", ("play_twitch", "play_youtube", "play_kick", "play_tiktok", "give_leaves", "say_catches")),
              ("Board", ("monthly_reset", "say_winner")),
              ("Card", ("on_screen", "card_size", "cast_views", "idle_life", "sound", "sound_level", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
-    # (user 2026-12-27 "looks better", Petal's pondcast-settings drawing) nine short steps of cards, drawn by the shared
+    # (user 2026-12-27 "looks better", Petal's pondcast-settings drawing; Petal 12-31: eight) short steps of cards, drawn by the shared
     # pop-up (app/step_cards.py): where chat plays as logo cards, on/off extras as switch cards, the card's size as two
     # pick cards. No number box holds a word: a timer or a frenzy is a switch with its minutes under it.
     step_tabs = {"Quick Start": "Start", "Casting": "Casting", "The Pond": "Pond", "Fights": "Fights",
-                 "Tournaments": "Tournaments", "Leaves and Shop": "Leaves", "Sound and Chat": "Sound",
+                 "Tournaments": "Tournaments", "Sound and Chat": "Sound",
                  "Leaderboard": "Board||tab", "Pick a Look": "Look"}
     steps = (("Quick Start", ("command", "on_screen", "twitch_reward_id", "kick_reward_id", "only_live",
                               "play_twitch", "play_youtube", "play_kick", "play_tiktok")),
              ("Casting", ("twitch_chat_too", "cast_cost", "cast_wait_s", "cast_delay_s",
-                          "sub_casts", "gift_casts", "bits_per_cast", "bits_many", "bits_pond")),
+                          "sub_casts", "gift_casts", "bits_per_cast", "bits_many", "bits_pond",
+                          "give_leaves", "daily_bait", "price_scale", "page_bonus")),
              ("The Pond", ("spot", "spot_minutes", "season", "daytime", "day_from", "night_from", "weather",
                            "frenzy", "frenzy_every_min", "rare_boost", "own_folder")),
              ("Fights", ("fights", "reel_command", "fight_reels", "fight_time", "snaps",
                          "help_share", "help_leaves", "monster_leaves")),
              ("Tournaments", ("tournament_score", "tournament_min", "tournament_wait_s", "auto_tournaments",
                               "auto_tournament_min", *PRIZE_KEYS, "tournament_big_fish")),
-             ("Leaves and Shop", ("give_leaves", "daily_bait", "price_scale", "page_bonus")),
              ("Sound and Chat", ("sound", "sound_level", "say_catches", "say_spot", "say_winner")),
              ("Leaderboard", ("show_book", "monthly_reset")),
              ("Pick a Look", ("card_size", "cast_views", "idle_life", "hide_idle", "title", "accent_color",
@@ -4066,7 +4074,7 @@ class PondCastSource(Source):
     # each step's cards, named at their first setting
     step_bars = {"command": "Quick Start", "play_twitch": "Chat Plays",
                  "twitch_chat_too": "Casts", "sub_casts": "Subs and Bits", "bits_many": "Extras",
-                 "spot": "Spot", "season": "Sky", "frenzy": "Fish",
+                 "give_leaves": "Leaves and Shop", "spot": "Spot", "season": "Sky", "frenzy": "Fish",
                  "fights": "Fights", "help_share": "Helpers",
                  "tournament_score": "Tournaments", "tournament_first": "Prizes",
                  "sound": "Sound", "say_catches": "Chat Lines",
@@ -4075,7 +4083,7 @@ class PondCastSource(Source):
     switch_cards = {"bits_many": "bolt", "bits_pond": "people",
                     "cast_views": "eye", "idle_life": "leaf", "hide_idle": "eye-off"}
     pick_cards = {"card_size": {"full": ("monitor", "The Whole Pond"), "small": ("menu", "One Thin Line")}}
-    number_pairs = {"day_from": ("night_from", "to")}  # "Day Is From 6 to 19 h"
+    number_pairs = {"day_from": ("night_from", "to")}  # "Day Is From 6 AM to 7 PM"
     board_above = ("show_book",)  # (Petal) in the Leaderboard card, over the Reset card
     sleeps = True
     keeps_picture = True

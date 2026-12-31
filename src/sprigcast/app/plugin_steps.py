@@ -21,7 +21,7 @@ from __future__ import annotations
 import logging
 import time
 
-from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtCore import QLocale, QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
@@ -122,8 +122,9 @@ def grid_later(cls: type, keys: list[str], skip: set[str]) -> dict[str, list[str
     have = set(keys)
     follows = getattr(cls, "follows", None)
     reads: dict[str, set[str]] = {}  # key -> the settings its rules read
-    for key, (source, _) in (*(getattr(cls, "shows_when", None) or {}).items(),
-                             *(follows.items() if isinstance(follows, dict) else ())):
+    for key, rule in (getattr(cls, "shows_when", None) or {}).items():
+        reads.setdefault(key, set()).update(settings_parts.rule_reads(rule))
+    for key, (source, _) in (follows.items() if isinstance(follows, dict) else ()):
         reads.setdefault(key, set()).add(source)
     for rules in (getattr(cls, "greys_when", None) or {}, getattr(cls, "notes", None) or {}):
         for key, (sources, _) in rules.items():
@@ -389,6 +390,7 @@ def _go_to_step(dialog, index: int, frame: QWidget) -> None:
         if getattr(dialog, "step_pill", None) is not None:
             dialog.step_pill.set_value(stack.indexOf(page))
         _mark_step(dialog, index)
+        _rest_on_step(dialog, index, page)
         if getattr(dialog._cls, "tab_samples", None):
             dialog._focus_preview()  # (Aster 2026-12-31) only the pill's own click did: the Steps list never did
         return
@@ -399,6 +401,34 @@ def _go_to_step(dialog, index: int, frame: QWidget) -> None:
     if scroll is not None and scroll.widget() is not None and scroll.widget().isAncestorOf(frame):
         scroll.verticalScrollBar().setValue(frame.mapTo(scroll.widget(), frame.rect().topLeft()).y() - 8)
     _mark_step(dialog, index)
+
+
+def _rest_on_step(dialog, index: int, page: QWidget) -> None:
+    """(Petal 12-31) hiding a page hands the keyboard to the next box, whose words were then selected: a key pressed
+    by mistake wiped them. The step itself keeps it; Tab goes on into the page."""
+    held = dialog.focusWidget()
+    lines = getattr(dialog, "step_lines", [])
+    if held is not None and page.isAncestorOf(held) and 0 <= index < len(lines):
+        log.info("settings %r: step %d kept the keyboard, not its %s", dialog.windowTitle(), index + 1,
+                 type(held).__name__)
+        lines[index][0].setFocus(Qt.FocusReason.OtherFocusReason)
+
+
+def sync_steps(dialog, shown: dict) -> None:
+    """(Petal 12-31) `steps_when_filled = ("Voice",)`: a step whose settings are all hidden leaves the list, and the
+    ones after it count on without a gap. The step you're on stays."""
+    asked = tuple(getattr(dialog._cls, "steps_when_filled", None) or ())
+    lines = getattr(dialog, "step_lines", None)
+    if not asked or not lines:
+        return
+    titles = {frame: title for title, frame in dialog.step_cards.items()}
+    n = 0
+    for line, _tick, frame in lines:
+        empty = titles.get(frame) in asked and not any(shown.get(k, True) for k in frame.step_keys)
+        line.setVisible(not empty or line.isChecked())
+        if not line.isHidden():
+            n += 1
+            line.number.setText(str(n))
 
 
 def _mark_step(dialog, index: int) -> None:
@@ -481,7 +511,8 @@ def _steps_card(dialog, numbered: list[tuple[str, QWidget]], tabs: bool) -> QWid
         row.setContentsMargins(8, 4, 10, 4)
         row.setSpacing(10)
         n += 1  # (Petal spec) More is a numbered step like the rest
-        row.addWidget(_number(n))
+        line.number = _number(n)
+        row.addWidget(line.number)
         words = QLabel(tt(title))
         line.setAccessibleName(tr("Step {n}: {name}", n=n, name=tt(title)))  # (Petal, build 16) read as nothing
         words.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
@@ -988,6 +1019,11 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             inner.addWidget(_row_list(dialog, row_spec, made))
         if title == LOOK_TITLE:
             _look_extras(dialog, inner)
+            if dialog.tile_key:  # (Petal 12-31) the tiles are one card, what they set is a second one under it
+                if getattr(frame, "title_words", None) is not None:
+                    frame.title_words.setText(tt("Looks"))
+                inner = _next_panel(dialog, column, frame, getattr(cls, "look_panel", "Details"))
+                rows.board = True  # (as a Leaderboard: kept whole, never two columns)
         if linked and n == 1 and not more:  # (Petal plugins10) Linked To: its own panel, over step 1's
             link_frame, link_box, _h = _step_card(None, "Linked To")
             if getattr(dialog, "_flat", False):
@@ -1061,18 +1097,15 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
         grouped = {k for lead, under in groups.items() if lead in members for k in under} | board_keys
         things = [k for k in members if k in groups]
         if len(things) >= GRID_LEAST:  # (Petal pc-08 rule A) many of the same thing: one grid, one editor
-            _thing_grid(dialog, things, groups, made, _label, head, into=inner)
+            # (Petal 12-31) each thing a card of its own; the picked one's rows in a panel under them, named after it
+            under = _next_panel(dialog, column, frame, dialog._name(things[0]))
+            _thing_grid(dialog, things, groups, made, _label, head, into=inner, under=under,
+                        named=dialog.step_panels[frame][-1].panel.title_words)
             grouped |= set(things)
             if any(k not in grouped and k not in colours for k in members):
-                # (Petal) what covers the whole step sits under its own bar, not under the picked thing's
+                # (Petal) what covers the whole step is a panel of its own, not under the picked thing's
                 rest = (getattr(cls, "grid_rest", None) or {}).get(title, "For All of Them")
-                bar = QLabel(tt(rest))
-                bar.setObjectName("thingBar")
-                bar.setStyleSheet(f"#thingBar {{ background: {theme.PANE_TITLE}; color: {theme.TEXT_BRIGHT};"
-                                  f" font-weight: 800; padding: 8px 2px; border: none; border-top: 1px solid"
-                                  f" {theme.PANE_LINE}; border-bottom: 1px solid {theme.PANE_LINE}; }}")
-                inner.addSpacing(12)
-                inner.addWidget(bar)
+                inner = _next_panel(dialog, column, frame, tt(rest))
         heads = {}
         if row_spec and title == row_spec.get("details"):
             heads = _detail_panels(dialog, row_spec, made, column, frame)
@@ -1127,7 +1160,10 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
                 _winners_card(dialog, column, frame, bottom.past, made)
         cards_here.finish(column)
         # (Petal 12-25) a step's drop-downs share one width (Beauty and Behind the Fruit were narrower than Filter)
-        picks = [made[k] for k in members if isinstance(made.get(k), QComboBox) and k not in grouped and k not in pairs]
+        # ("6 AM to 7 PM", two on a row, keep their own small width)
+        two = {k for a, (b, _word) in cards_here.pairs.items() for k in (a, b)}
+        picks = [made[k] for k in members
+                 if isinstance(made.get(k), QComboBox) and k not in grouped and k not in pairs and k not in two]
         if len(picks) > 1:
             widest = max(pick.sizeHint().width() for pick in picks)
             for pick in picks:
@@ -1484,7 +1520,7 @@ def panel_rows(root: QWidget) -> None:
             if row not in rows:
                 rows.append(row)
     for holder in root.findChildren(QWidget, "thingHolder"):
-        up = holder.parentWidget()
+        up = next(iter(holder.grid_editors.values())).parentWidget()  # the panel the picked thing's rows are in
         while up is not None and not up.property("panelCard"):
             up = up.parentWidget()
         if up is not None and holder not in up.__dict__.setdefault("panel_grids", []):
@@ -1597,6 +1633,7 @@ def _middle_scrolls(dialog, row: QHBoxLayout, page: QWidget, mid: "_MidScroll") 
     row.insertWidget(at, mid, 1)
     dialog.mid_scroll = mid
     _even_rows(page)
+    _chances(dialog)
     _even_units(page)
     holder = getattr(dialog, "step_left", (None, None))[0]
     if not getattr(dialog, "preview_right", False) and holder is not None and row.indexOf(holder) >= 0:
@@ -1705,12 +1742,20 @@ def fit_units(page: QWidget, away: tuple = ()) -> None:
     """Each card's units as wide as the widest one you can see (Petal 12-31: "s" stopped 20 px short of the edge for a
     hidden "points" row). away: the rows hidden now by a setting, told whenever one changes (SettingsDialog._show_rows);
     a row hidden any other way (a card not open) still counts, so its unit is never cut once it shows."""
+    def off(unit: QWidget) -> bool:  # a number whose switch is off (step_controls.off_switch): it refits as it's turned
+        up = unit.parentWidget()
+        while up is not None and up is not page and not up.property("offAtZero"):
+            up = up.parentWidget()
+        return up is not None and up is not page and up.isHidden()
+
     for units, named, bare in getattr(page, "unit_columns", ()):
-        seen = [u for u in named if not any(row.isAncestorOf(u) for row in away)] or named
-        widest = max(u.fontMetrics().horizontalAdvance(u.text()) for u in seen) + 4
+        seen = [u for u in named if not off(u) and not any(row.isAncestorOf(u) for row in away)] or named
+        widest = max(u.fontMetrics().horizontalAdvance(u.property("widest") or u.text()) for u in seen) + 4
         for u in units:
             u.setFixedWidth(widest)
-        gap = named[0].parentWidget().layout().spacing()
+        gap = max(u.parentWidget().layout().spacing() for u in named)
+        for u in units:  # (Petal 12-31, Audio Visualizer) one gap too: a typed box's row and a slider's had 8 and 12
+            u.parentWidget().layout().setSpacing(gap)
         for b in bare:
             line = b.parentWidget().layout()
             m = line.contentsMargins()
@@ -2118,7 +2163,7 @@ def _pair_row(dialog, key: str, other: str, made: dict[str, QWidget]) -> QWidget
 def _row(dialog, key: str, widget: QWidget, label, home: QWidget | None = None) -> QWidget:
     """One setting's row. home: where it goes, so it's made there and its boxes are styled once, not once more when
     the whole row moves in."""
-    from PySide6.QtWidgets import QComboBox, QLineEdit, QPlainTextEdit
+    from PySide6.QtWidgets import QAbstractSpinBox, QComboBox, QLineEdit, QPlainTextEdit
 
     dialog.breathe()
     if getattr(widget, "own_row", False):  # a list of rows: the whole width, no name beside it (Petal's spec)
@@ -2127,6 +2172,10 @@ def _row(dialog, key: str, widget: QWidget, label, home: QWidget | None = None) 
     if key == "folder" or key.endswith("_folder"):  # (Petal 12-27) one plain "Choose a Folder", as Choose a File
         widget = event_list.choose_file(key, widget) or widget
     unit = (getattr(dialog._cls, "units", None) or {}).get(key) or ("%" if key == "text_scale" else None)
+    if unit is None and isinstance(widget, QAbstractSpinBox):
+        from sprigcast.app.settings_dialog import _label_unit
+
+        unit = _label_unit(key)  # (Petal 12-31) the shared one: Sound Level's "%"
     if unit and key not in dialog.ranges:  # units outside the box (user 2026-12-03)
         holder = QWidget()
         line = QHBoxLayout(holder)
@@ -2207,13 +2256,9 @@ def _row(dialog, key: str, widget: QWidget, label, home: QWidget | None = None) 
             note.setContentsMargins(14, 0, 12, 0)
             stack.addWidget(note)
         elif action:  # (Petal) a green button beside the line: {key: (word, tooltip, fn(dialog), shown(values))}
-            line = QHBoxLayout()
-            line.setContentsMargins(0, 0, 12, 0)
-            line.setSpacing(8)
-            line.addWidget(note)
-            line.addWidget(_note_button(dialog, key, *action))
-            line.addStretch(1)
-            stack.addLayout(line)
+            # (Petal 12-31) a row like the others: the words at the left edge, the button at the right one
+            note.setContentsMargins(0, 0, 0, 0)
+            stack.addWidget(settings_parts.SetRow(note, _note_button(dialog, key, *action)))
         else:
             stack.addWidget(note)
         dialog.note_labels[key] = note
@@ -2259,8 +2304,11 @@ GRID_LEAST = 6  # a step with this many of the same thing shows them as one grid
 GRID_ACROSS = 4
 
 
+GRID_GAP = 8  # between the cards of a step's things
+
+
 class _Cell(QPushButton):
-    """One thing in the grid: its name and its price (or "Off"), flat on hairlines; the picked one is raised."""
+    """One thing in the grid: its name and its price (or "Off"), a small card; the picked one is ringed."""
 
     def __init__(self, name: str) -> None:
         super().__init__()
@@ -2305,6 +2353,69 @@ class _Cell(QPushButton):
         self.value.setStyleSheet(f"color: {theme.LABEL if on else theme.MUTED}; background: transparent;")
 
 
+def chance_words(weights: list[float]) -> list[str]:
+    """Each weight's part of them all: "55%", "<1%" for a small one that still can come, "0%" for none.
+    All at 0 says nothing: the game then picks any of them."""
+    total = sum(weights)
+    if total <= 0:
+        return [""] * len(weights)
+    out = []
+    for w in weights:
+        part = 100.0 * w / total
+        out.append("<1%" if 0 < part < 1 else f"{min(99, round(part)) if 99 < part < 100 else round(part)}%")
+    return out
+
+
+def _chances(dialog) -> None:
+    """(Petal 12-31) `chances = {key: the switch it needs, or ""}`: weights that needn't add up to 100. After each box,
+    in its unit's place, the real chance it gives, as it's typed; one whose switch is off counts for nothing."""
+    spec = dict(getattr(dialog._cls, "chances", None) or {})
+    boxes = {k: dialog.fields[k] for k in spec if k in dialog.fields}
+    words = {k: _unit_of(b) for k, b in boxes.items()}
+    if not boxes or any(w is None for w in words.values()):
+        return
+    switches = {k: dialog.fields.get(s) for k, s in spec.items() if s}
+
+    def say(*_args) -> None:
+        weights = [0.0 if switches.get(k) is not None and not switches[k].isChecked() else float(b.value())
+                   for k, b in boxes.items()]
+        for w, line in zip(words.values(), chance_words(weights)):
+            w.setText(line)
+
+    for w in words.values():
+        w.setProperty("widest", "100%")
+        w.setToolTip(tt("Chance"))
+    _head_over(next(iter(words.values())), tt("Chance"))
+    log.info("%s settings: weights %s give chances %s", dialog._cls.kind, [b.value() for b in boxes.values()],
+             chance_words([0.0 if switches.get(k) is not None and not switches[k].isChecked() else float(b.value())
+                           for k, b in boxes.items()]))
+    for part in (*boxes.values(), *(s for s in switches.values() if s is not None)):
+        (part.toggled if hasattr(part, "toggled") else part.valueChanged).connect(say)
+    say()
+
+
+def _head_over(part: QWidget, words: str) -> None:
+    """A column's name at the right end of its panel's bar, over the column."""
+    card = part.parentWidget()
+    while card is not None and getattr(card, "flat_title", None) is None:
+        card = card.parentWidget()
+    box = card.layout() if card is not None else None
+    if box is None:
+        return
+    line, at = getattr(card, "flat_row", None), box.indexOf(card.flat_title)
+    if line is None and at < 0:
+        return
+    if line is None:
+        box.removeWidget(card.flat_title)
+        line = card.flat_row = QHBoxLayout()
+        line.setContentsMargins(0, 0, 0, 0)
+        line.addWidget(card.flat_title, 1)
+        box.insertLayout(at, line)
+    name = QLabel(words)
+    name.setStyleSheet(f"color: {theme.LABEL}; font-size: 12px; font-weight: 700; background: transparent;")
+    line.addWidget(name)
+
+
 def _unit_of(box: QWidget) -> QLabel | None:
     """The unit after a slider's number box ("%", or the room kept for one)."""
     line = box.parentWidget().layout() if box.parentWidget() is not None else None
@@ -2342,9 +2453,10 @@ def _as_built(dialog, part: QWidget, like: QWidget) -> None:
             row.setFixedHeight(tall[0])
 
 
-def _thing_grid(dialog, leads: list[str], groups: dict, made: dict[str, QWidget], label, head, into=None) -> QWidget:
-    """(Petal pc-08 rule A, user 12-25 "so that we dont have a long scrolling issue") every thing of a step in one
-    grid of flat cells (name and price, or "Off"); under it ONE set of rows edits the picked thing. The other
+def _thing_grid(dialog, leads: list[str], groups: dict, made: dict[str, QWidget], label, head, into=None,
+                under=None, named: QLabel | None = None) -> QWidget:
+    """(Petal pc-08 rule A, user 12-25 "so that we dont have a long scrolling issue") every thing of a step as a small
+    card (name and price, or "Off"); in the panel `under` them ONE set of rows edits the picked thing. The other
     things' rows are made the same way and kept hidden, so saving, shows_when and greys_when work as before."""
     from PySide6.QtWidgets import QAbstractButton, QAbstractSpinBox, QButtonGroup, QComboBox, QFrame, QGridLayout
 
@@ -2356,23 +2468,21 @@ def _thing_grid(dialog, leads: list[str], groups: dict, made: dict[str, QWidget]
     sheet.setObjectName("thingGrid")
     grid = QGridLayout(sheet)
     grid.setContentsMargins(0, 0, 0, 0)
-    grid.setSpacing(0)
+    grid.setSpacing(GRID_GAP)
     look = (
-        f"QPushButton#thingCell {{ background: transparent; border: none; border-right: 1px solid {theme.PANE_LINE};"
-        f" border-bottom: 1px solid {theme.PANE_LINE}; border-radius: 0; text-align: left; padding: 0; }}"
-        f" QPushButton#thingCell:hover {{ background: {theme.RAISED_HOVER}; }}"
-        f" QPushButton#thingCell:checked {{ background: {theme.RAISED}; border: 2px solid {theme.TEXT_BRIGHT};"
-        f" border-radius: 4px; }}"
-        f" QFrame#thingGrid {{ border: none; border-top: 1px solid {theme.PANE_LINE}; border-left: 1px solid {theme.PANE_LINE}; }}")
+        f"QPushButton#thingCell {{ background: {theme.RAISED}; border: 1px solid {theme.EDGE_STRONG};"
+        f" border-radius: 10px; text-align: left; padding: 0; }}"
+        f" QPushButton#thingCell:hover, QPushButton#thingCell:focus {{ border-color: {theme.MUTED}; }}"
+        f" QPushButton#thingCell:checked {{ border: 2px solid {theme.ACCENT}; }}"
+        f" QFrame#thingGrid {{ background: transparent; border: none; }}")
     sheet.setStyleSheet(look)
-    holder.setStyleSheet(f"QFrame#thingBar {{ background: {theme.PANE_TITLE}; border: none; border-top: 1px solid"
-                         f" {theme.PANE_LINE}; border-bottom: 1px solid {theme.PANE_LINE}; }}"
-                         " QFrame#thingRows { background: transparent; border: none; }")
     # (Dew, 0.7 build 5: Acorn Toss froze the window 4 s) the grid and its boxes go in empty, so each row is styled
     # once as it comes in, not again with everything around it when the filled grid is put in its card
     if into is not None:
         into.addWidget(holder)
+    box.addSpacing(6)
     box.addWidget(sheet)
+    editing = under if under is not None else box
     picks = QButtonGroup(holder)
     picks.setExclusive(True)
     cells: dict[str, _Cell] = {}
@@ -2384,11 +2494,10 @@ def _thing_grid(dialog, leads: list[str], groups: dict, made: dict[str, QWidget]
         rows = _group_row(dialog, lead, [k for k in groups[lead] if k in made], made, label,
                           into=editors[lead].layout())
         first = rows.layout().itemAt(0).widget() if rows.layout().count() else None
-        if first is not None:  # the picked thing's name and switch on a tinted bar (Petal)
-            for bar in (first, *first.findChildren(QFrame, "setSubRow")):
-                if bar.objectName() == "setSubRow":
-                    bar.setObjectName("thingBar")
-                    _restyle(bar)
+        if first is not None and named is not None:  # (the panel says its name: its switch needs no name again)
+            for words in first.findChildren(QLabel):
+                if words.text() == dialog._name(lead) and isinstance(dialog.fields.get(lead), QAbstractButton):
+                    words.setText(tt("Viewers Can Use It"))
         rows.setObjectName("thingRows")
         _restyle(rows)
 
@@ -2409,9 +2518,9 @@ def _thing_grid(dialog, leads: list[str], groups: dict, made: dict[str, QWidget]
         picks.addButton(cell, n)
         wrap = QWidget()  # its own box: shows_when shows and hides the rows inside, the grid picks the box
         wrap_box = QVBoxLayout(wrap)
-        wrap_box.setContentsMargins(0, 8, 0, 0)
+        wrap_box.setContentsMargins(0, 0, 0, 0)
         wrap_box.setSpacing(0)
-        box.addWidget(wrap)
+        editing.addWidget(wrap)
         wrap.setVisible(n == 0)
         editors[lead] = wrap
         if lead in later:
@@ -2442,13 +2551,13 @@ def _thing_grid(dialog, leads: list[str], groups: dict, made: dict[str, QWidget]
         value = max(c.value.fontMetrics().horizontalAdvance("2500") for c in cells.values())
         across, tall = 2, {}
         for tries in range(GRID_ACROSS, 1, -1):
-            room = width // tries - 32 - value
+            room = width // tries - 32 - GRID_GAP - value
             got = {lead: lines_in(c, room) for lead, c in cells.items()}
             if all(0 < n <= 2 for n in got.values()):
                 across, tall = tries, got
                 break
         else:
-            room = width // 2 - 32 - value
+            room = width // 2 - 32 - GRID_GAP - value
             tall = {lead: max(1, lines_in(c, room)) for lead, c in cells.items()}
         # (Petal 12-27) every row one height, none stretched to fill: two lines' height for all when any name
         # needs two (the app's button style sets a min-height, so it goes in each cell's style)
@@ -2462,7 +2571,7 @@ def _thing_grid(dialog, leads: list[str], groups: dict, made: dict[str, QWidget]
             grid.addWidget(cells[lead], n // across, n % across)
         for col in range(GRID_ACROSS):
             grid.setColumnStretch(col, 1 if col < across else 0)
-            grid.setColumnMinimumWidth(col, width // across - 2 if col < across else 0)  # even columns
+            grid.setColumnMinimumWidth(col, width // across - GRID_GAP if col < across else 0)  # even columns
 
     holder.setObjectName("thingHolder")
     holder.fit_across = fit_across
@@ -2478,10 +2587,8 @@ def _thing_grid(dialog, leads: list[str], groups: dict, made: dict[str, QWidget]
             return tt("Off"), False
         for key in later[lead][1:]:
             rule = dialog.shows_when.get(key)
-            if rule is not None:
-                got = waiting[rule[0]] if rule[0] in waiting else dialog._value_of(rule[0])
-                if not (bool(got) if rule[1] is None else got in rule[1]):
-                    continue
+            if rule is not None and not settings_parts.rule_met(rule, lambda k: waiting[k] if k in waiting else dialog._value_of(k)):
+                continue
             spec = dialog.ranges.get(key) or ()
             options = dialog.choices.get(key)
             if options is not None:
@@ -2489,7 +2596,12 @@ def _thing_grid(dialog, leads: list[str], groups: dict, made: dict[str, QWidget]
                 if any(c.isdigit() for c in words):
                     return words, True
             elif isinstance(waiting[key], int) and not isinstance(waiting[key], bool) and spec and spec[3] != "%":
-                return str(waiting[key]), True
+                from sprigcast.app.settings_dialog import takes_commas
+
+                here = QLocale()  # (as its box will write it: with_commas)
+                none = QLocale.NumberOption.OmitGroupSeparator
+                here.setNumberOptions(here.numberOptions() & ~none if takes_commas(spec[1], spec[3]) else none)
+                return here.toString(waiting[key]), True
         return "", True
 
     def value_of(lead: str) -> tuple[str, bool]:
@@ -2523,6 +2635,8 @@ def _thing_grid(dialog, leads: list[str], groups: dict, made: dict[str, QWidget]
         dialog._build_card(f"thing:{leads[n]}")  # (nothing when it's made)
         for i, wrap in enumerate(editors.values()):
             wrap.setVisible(i == n)
+        if named is not None:
+            named.setText(dialog._name(leads[n]))
         refresh()
 
     def wire(lead: str) -> None:
@@ -2673,9 +2787,9 @@ def _look_extras(dialog, box: QVBoxLayout) -> None:
     from sprigcast.app import look_tiles
 
     if dialog.tile_key:
-        frame, dialog.look_tiles = look_tiles.tiles_card(
+        dialog.look_tiles = look_tiles.tiles(
             dialog, dialog._cls, dialog.tile_key, dialog._opened_with.get(dialog.tile_key), dialog._use_look)
-        box.addWidget(frame)
+        box.addWidget(dialog.look_tiles)
         return
     if getattr(dialog, "looks", None):  # the plugin's own ready-made looks (no pictures): a button each
         _look_buttons(dialog, box)
@@ -2724,6 +2838,7 @@ def label_of(key: str) -> str:
 
 
 PREVIEW_TALLEST = (260, 380)  # the Preview picture's most height: a screen under 1000 px high, a taller one
+PREVIEW_H = 160  # its least, and its height under the Steps list
 STAGE_DARK = True  # (Petal) the stage stays dark in every theme: it's what viewers see
 
 
@@ -2770,10 +2885,12 @@ def fit_preview(dialog, grab=None) -> None:
     if room is not None and room.height() < SHORT_SCREEN:  # (user 12-25 no scrolling) 1280x800: a little shorter
         tallest -= 20
     # (Petal) never taller than the steps beside it: the buttons stay just under the last card
-    tallest = max(160, min(tallest, dialog.step_page.sizeHint().height() - 90))
+    tallest = max(PREVIEW_H, min(tallest, dialog.step_page.sizeHint().height() - 90))
+    if getattr(dialog, "preview_side", None) is None and getattr(dialog, "step_lines", None):
+        tallest = PREVIEW_H  # (Petal 12-31) under the steps: one box in every plugin (Critter Catch's made them scroll)
     if rgba is not None and rgba.shape[1]:
         h, w = rgba.shape[:2]
-        view.setFixedHeight(max(160, min(tallest, round(inner * h / w))))
+        view.setFixedHeight(max(PREVIEW_H, min(tallest, round(inner * h / w))))
     else:
         view.setFixedHeight(min(tallest, max(view.height(), round(inner * 9 / 16))))
     _stick(dialog, holder, left)
