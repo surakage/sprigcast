@@ -462,9 +462,10 @@ def test_a_step_is_never_one_lone_row_under_more():
 def pop_up_for():
     """A store plugin's settings pop-up with some settings saved, closed again after the test."""
     from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.core import source
     from sprigcast.core.source import Source
 
-    made = []
+    made, known = [], dict(source._REGISTRY)
 
     def make(stem, saved):
         cls = next(c for c in vars(_plugin(stem)).values() if isinstance(c, type) and issubclass(c, Source)
@@ -475,6 +476,8 @@ def pop_up_for():
     yield make
     for d in made:
         d.close()
+    for kind in set(source._REGISTRY) - set(known):
+        del source._REGISTRY[kind]  # the store's list must not find it added in later tests (test_plugin_store)
 
 
 @pytest.mark.parametrize("stem,key,old", [("emote_wall", "speed", 8), ("ticker", "speed", 9),
