@@ -304,7 +304,7 @@ class EndingCardsSource(Source):
              ("Ad Break", ("ad_big", "ad_small", "wait_big", "wait_small")),
              ("Next Stop", ("raid_small", "sent_big", "sent_small")),
              ("See You Soon", ("offline_big", "offline_small")))
-    STEP_SAMPLES = {"Quick Start": "start", "Ad Break": "ad", "Next Stop": "raid", "See You Soon": "offline"}
+    tab_samples = {"Quick Start": "start", "Ad Break": "ad", "Next Stop": "raid", "See You Soon": "offline"}
     step_bars = {"dim": "Every Card", "start_big": "Wrapping Up", "wait_big": "After the Ad", "sent_big": "Raid Sent"}
     long_text = short_text = tuple(DEFAULT_WORDS)  # one line across the card, so the words show whole
     labels = {"dim": "Dim the Stream", "raid_small": "Under the Name",

@@ -706,7 +706,7 @@ def _paint_title(p, look: dict[str, Any], title: tuple[str, str, bool], cover_bo
         beside = x1 - x0 - 2 * pad - 26 * 3 - 24 - min(300.0, _wide(small, 22, QFont.Weight.ExtraBold))
         under = bool(small) and (grow > 1.1 or _wide(big, 22, QFont.Weight.Black) > beside)
         small_font = _fit_font(small, 20 if under else 22, QFont.Weight.ExtraBold,
-                               x1 - x0 - 2 * pad - 92 if under else 300, 13 if grow > 1.1 else 16)
+                               x1 - x0 - 2 * pad - 92 if under else 300, 18 if grow > 1.1 else 16)
         small = _one_line(small, small_font, x1 - x0 - 2 * pad - 92 if under else 300)
         small_w = QFontMetricsF(small_font).horizontalAdvance(small) if small else 0.0
         chip_h = 26
@@ -809,7 +809,7 @@ def _paint_title(p, look: dict[str, Any], title: tuple[str, str, bool], cover_bo
             300, most * 0.4, _wide("· " + small, 20, QFont.Weight.ExtraBold)))
         beside = 0.0 if under else min(300, most * 0.4)  # else beside it; the title keeps the larger part
         small_font = _fit_font(small if under else "· " + small, 20, QFont.Weight.ExtraBold,
-                               full - around if under else beside, 13 if grow > 1.1 else 15)
+                               full - around if under else beside, 18 if grow > 1.1 else 15)
         small_text = "" if not small else _one_line(small, small_font, full - around) if under else \
             _one_line("· " + small, small_font, beside)
         title_font = _fit_font(big, 26, QFont.Weight.Black, full - around if under else max(120, most - 260), 19)
