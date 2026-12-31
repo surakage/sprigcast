@@ -12729,7 +12729,12 @@ class MainWindow(QMainWindow):
                               if c.id == i.source and c.kind != PART_KIND and not _settings_elsewhere(c)]
                     if len(others) == 1:
                         return others[0]
-        return config
+        home = getattr(source_class(config.kind), "settings_in", "")  # (Petal 12-31) not beside it: the first one there is
+        owner = next((c for c in self.collection.sources if home and c.kind == home), None)
+        if home:
+            log.info("settings: %s has none of its own, %s", config.kind,
+                     f"its {home}'s open" if owner is not None else f"and there is no {home}")
+        return owner or config
 
     def _edit_source_settings(self, config: SourceConfig | None = None) -> bool:
         """Double-click or Properties: the leaf's pop-up (config: another leaf's, such as the one inside a
@@ -12870,16 +12875,6 @@ class MainWindow(QMainWindow):
             canvas_draft = None  # a plugin's choices shown on the canvas before Save
             cls = source_class(config.kind)
             defaults = getattr(cls, "defaults", None) if cls is not None else None
-            home = getattr(cls, "settings_in", "") if cls is not None else ""
-            if not defaults and home:  # a part of another source (a clip's frame): that one's, in the same sprig first
-                kinds = {s.id: s for s in self.collection.sources if s.kind == home}
-                near = [i.source for scene in self.collection.scenes for i in scene.items
-                        if i.source in kinds and any(j.source == config.id for j in scene.items)]
-                owner = kinds.get(near[0]) if near else next(iter(kinds.values()), None)
-                log.info("settings: %s has none of its own, %s", config.kind,
-                         f"its {home}'s open" if owner is not None else f"and there is no {home}")
-                if owner is not None:
-                    return self._edit_leaf_now(owner)
             if not defaults:
                 msgbox.information(self, tr("SprigCast"), tr("{kind} sources have no settings to edit.", kind=repr(config.kind)))
                 return False
