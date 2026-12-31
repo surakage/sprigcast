@@ -126,25 +126,82 @@ def test_a_backup_holds_gardens_and_plugin_settings_but_no_secrets_or_viewer_dat
     data, counts = account.make_backup(tmp_path, settings)
     body = json.loads(gzip.decompress(data))
     text = json.dumps(body)
-    assert counts == {"blooms": 2, "plugins": 2, "gardens": 1}
+    assert counts == {"blooms": 2, "plugins": 2, "gardens": 1, "garden": "Main"}
     for secret in ("live_123", "api_key", "webhook", "pw", "offline_locked", "someone", "twitch/oauth",
                    "rtmp://live.example"):
         assert secret not in text
     assert body["options"] == {"look/holiday_effects_on": True, "general/theme": "dark"}
 
 
-def test_the_backup_follows_the_garden_list_so_main_is_in_and_old_copies_are_out(tmp_path):
-    """(Dew, the user's build 14 backup) Main lives in scenes.json; gardens/ also holds .bak and .before copies."""
+def test_the_backup_holds_only_the_open_garden(tmp_path):
+    """(User 2026-12-31: "back up for the current garden not all the gardens") Main in scenes.json is open; Test
+    and the old .bak/.before copies stay out. Paths (stream and recording settings) go in."""
     _shelf(tmp_path, {"scenes": [{"name": "Main 1"}, {"name": "Main 2"}, {"name": "Main 3"}]},
            {"scenes": [{"name": "Test 1"}]})
     for spare in ("garden-test.bak.json", "garden-test.before-one-list.json"):
         (tmp_path / "gardens" / spare).write_text(json.dumps({"scenes": [{"name": "old"}] * 9}))
     data, counts = account.make_backup(tmp_path, Settings())
     body = json.loads(gzip.decompress(data))
-    assert body["version"] == 2
-    assert sorted(body["files"]) == ["gardens.json", "gardens/garden-test.json", "paths/path-1.json", "scenes.json"]
-    assert counts["blooms"] == 4 and counts["gardens"] == 2
+    assert body["version"] == 3 and body["garden"] == {"id": "garden-1", "name": "Main", "file": "scenes.json"}
+    assert sorted(body["files"]) == ["paths/path-1.json", "scenes.json"]
+    assert counts["blooms"] == 3 and counts["garden"] == "Main"
     assert body["files"]["paths/path-1.json"]["outputs"][0] == {"type": "stream", "key_ref": "stream/twitch"}
+    index = json.loads((tmp_path / "gardens.json").read_text())
+    index["garden"] = "garden-test"  # Test open now: only Test goes in
+    (tmp_path / "gardens.json").write_text(json.dumps(index))
+    body = json.loads(gzip.decompress(account.make_backup(tmp_path, Settings())[0]))
+    assert body["garden"]["name"] == "Test" and "scenes.json" not in body["files"]
+
+
+def test_restoring_one_garden_leaves_the_others_as_they_are(tmp_path):
+    _shelf(tmp_path, {"scenes": [{"name": "Main now"}]}, {"scenes": [{"name": "Test now"}]})
+    backup = gzip.compress(json.dumps({"format": account.FORMAT, "version": 3,
+                                       "garden": {"id": "garden-test", "name": "Test",
+                                                  "file": "gardens/garden-test.json"},
+                                       "paths": [], "files": {"gardens/garden-test.json": {"scenes": [{"name": "Saved"}]}},
+                                       "plugins": {}, "options": {}}).encode())
+    account.put_backup(backup, tmp_path, Settings(), 0)
+    assert json.loads((tmp_path / "scenes.json").read_text())["scenes"][0]["name"] == "Main now"  # untouched
+    assert json.loads((tmp_path / "gardens" / "garden-test.json").read_text())["scenes"][0]["name"] == "Saved"
+    index = json.loads((tmp_path / "gardens.json").read_text())
+    assert [g["name"] for g in index["gardens"]] == ["Main", "Test"] and index["garden"] == "garden-test"
+    # a garden this PC doesn't have, whose file name is taken here: added beside the others, nothing overwritten
+    other = gzip.compress(json.dumps({"format": account.FORMAT, "version": 3,
+                                      "garden": {"id": "garden-9", "name": "Stream Night", "file": "scenes.json"},
+                                      "paths": [], "files": {"scenes.json": {"scenes": [{"name": "Night"}]}},
+                                      "plugins": {}, "options": {}}).encode())
+    account.put_backup(other, tmp_path, Settings(), 1)
+    index = json.loads((tmp_path / "gardens.json").read_text())
+    assert [g["name"] for g in index["gardens"]] == ["Main", "Test", "Stream Night"]
+    added = index["gardens"][2]
+    assert added["file"] != "scenes.json" and index["garden"] == "garden-9"
+    assert json.loads((tmp_path / added["file"]).read_text())["scenes"][0]["name"] == "Night"
+    assert json.loads((tmp_path / "scenes.json").read_text())["scenes"][0]["name"] == "Main now"
+
+
+def test_a_gardens_backups_make_room_among_themselves(made):
+    """(Dew) three kept: backing up Test again replaces Test's older one, never Main's."""
+    acc, service, keys, now, config = made
+    now[0] = 1_800_000_000.0
+    acc._q().setValue(account.MADE_KEY, account.VERSION)
+    _shelf(config, {"scenes": []}, {"scenes": []})
+    index = json.loads((config / "gardens.json").read_text())
+    index["garden"] = "garden-test"
+    (config / "gardens.json").write_text(json.dumps(index))
+    keys.set_key(account.SESSION_REF, json.dumps({"session": "s", "expires_at": 1e12}))
+    old = now[0] - 3600
+    kept = [{"id": "3", "made": (old + 20) * 1000, "label": "Garden: Test"},
+            {"id": "2", "made": (old + 10) * 1000, "label": "Garden: Test"},
+            {"id": "1", "made": old * 1000, "label": "Garden: Main"}]
+    service.answers[("GET", "/v1/me")] = (200, {**ME, "backups": kept})
+    service.answers[("DELETE", "/v1/me/backups/2")] = (200, {"ok": True})
+    service.answers[("PUT", "/v1/me/backups")] = lambda body, raw, headers: (201, {"id": "4"})
+    acc.refresh()
+    acc.back_up_now()
+    asked = [(a[0], a[1]) for a in service.asked]
+    assert ("DELETE", "/v1/me/backups/2") in asked  # Test's oldest, not Main's
+    put = next(a for a in service.asked if a[0] == "PUT")
+    assert put[4]["x-backup-label"] == "Garden: Test"
 
 
 def test_restoring_keeps_a_copy_first_and_keeps_this_computers_secrets(tmp_path):
@@ -314,3 +371,23 @@ def test_the_last_account_seen_is_kept_sealed_on_this_pc(made):
     assert account.Account(config=config, call=service, keys=keys, settings=Settings()).remembered() == (None, b"")
     later.sign_out()
     assert not (config / account.SEEN_FILE).exists() and not keys.get_key(account.SEEN_REF)
+
+
+def test_a_backup_within_ten_minutes_waits_and_is_no_trouble(made):
+    """(Dew, build 16) a restart within 10 minutes asked too early and showed "Backup Didn't Work"."""
+    acc, service, keys, now, _ = made
+    now[0] = 1_800_000_000.0  # the service's times are epoch milliseconds
+    acc._q().setValue(account.MADE_KEY, account.VERSION)  # this PC already made a whole (version 2) one
+    keys.set_key(account.SESSION_REF, json.dumps({"session": "s", "expires_at": 1e12}))
+    service.answers[("GET", "/v1/me")] = (200, {**ME, "backups": [{"id": "1", "made": (now[0] - 240) * 1000}]})
+    acc.refresh()  # a fresh start: the last backup's time comes from the account's own list
+    with pytest.raises(account.TooSoon) as waited:
+        acc.back_up_now()
+    assert waited.value.next_at == now[0] + 360 and waited.value.ago == 240
+    assert not [a for a in service.asked if a[0] == "PUT"]  # no early call
+    acc.something_changed()
+    assert acc._backup_due == now[0] + 360
+    now[0] += 360
+    service.answers[("PUT", "/v1/me/backups")] = (429, {"error": "too_soon"})  # the service knows a newer one
+    acc.tick()
+    assert acc.problem == "" and acc._backup_due > now[0]

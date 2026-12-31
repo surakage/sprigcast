@@ -2,6 +2,8 @@ package com.slothbloom.sprigcast_companion
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.SurfaceTexture
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
@@ -220,6 +222,8 @@ object PhoneLive {
         try {
             val drawing = LiveGl(this.width, this.height, this.fps)
             gl = drawing
+            putFace(drawing)
+            drawing.faces.onSeen = { seen -> main.post { onEvent?.invoke("face", mapOf("seen" to seen)) } }
             standByCard?.let { try { drawing.standBy(it) } catch (_: Exception) {} }
             outs = places.map { p ->
                 RtmpOut(p["name"] ?: "Place", p["server"] ?: "", p["key"] ?: "") { o, state, words ->
@@ -359,9 +363,85 @@ object PhoneLive {
     // board"). Dart sends the whole state each time ([fx]), so a restart, flip or resume puts it all back.
 
     /** What this phone can do on Go Live; Dart hides the rest. */
-    fun effects(source: String): Map<String, Any> = mapOf(
-        "voice" to true, "sounds" to true, "beauty" to false, "face" to false, "blocks" to VoiceChain.RUNS.toList(),
-    ).let { if (source == "screen") it + mapOf("beauty" to false, "face" to false) else it }
+    fun effects(source: String): Map<String, Any> {
+        val faces = source != "screen" && FaceFx.available // the camera's picture only (Screen and Both: no)
+        return mapOf("voice" to true, "sounds" to true, "beauty" to faces, "face" to faces, "blocks" to VoiceChain.RUNS.toList())
+    }
+
+    // The Face tab: the touch-up ({smooth, eyes, under, glow}, 0..1, with its makeup: {makeup, makeupDeep: asset
+    // names, makeupOpacity}) and the filter's face paint ({paint, deep: asset names,
+    // opacity, light}), kept here so a stream that starts later, or starts again, gets them too.
+    @Volatile private var beauty: Map<*, *>? = null
+    @Volatile private var face: Map<*, *>? = null
+    private val pictures = HashMap<String, Bitmap?>()
+
+    private fun picture(asset: String?): Bitmap? {
+        if (asset.isNullOrEmpty()) return null
+        return pictures.getOrPut(asset) {
+            try {
+                val key = io.flutter.FlutterInjector.instance().flutterLoader().getLookupKeyForAsset(asset)
+                appContext?.assets?.open(key)?.use { BitmapFactory.decodeStream(it) }
+            } catch (e: Exception) {
+                AppLog.w(TAG, "face: picture not read ($asset): $e")
+                null
+            }
+        }
+    }
+
+    private fun putFace(drawing: LiveGl) {
+        val fx = drawing.faces
+        val b = beauty
+        fun n(m: Map<*, *>?, k: String) = ((m?.get(k) as? Number)?.toFloat() ?: 0f).coerceIn(0f, 1f)
+        fx.smooth = n(b, "smooth")
+        fx.eyes = n(b, "eyes")
+        fx.under = n(b, "under")
+        fx.glow = n(b, "glow")
+        fx.makeupOpacity = if (b == null) 1f else ((b["makeupOpacity"] as? Number)?.toFloat() ?: 1f).coerceIn(0f, 1f)
+        fx.makeup(picture(b?.get("makeup") as? String), picture(b?.get("makeupDeep") as? String))
+        val f = face
+        fx.paintOpacity = if (f == null) 1f else ((f["opacity"] as? Number)?.toFloat() ?: 1f).coerceIn(0f, 1f)
+        fx.light = if (f == null) 0.4f else ((f["light"] as? Number)?.toFloat() ?: 0.4f).coerceIn(0f, 2f)
+        fx.paint(picture(f?.get("paint") as? String), picture(f?.get("deep") as? String))
+        fx.fruit = fruit(f?.get("fruit") as? Map<*, *>)
+    }
+
+    // A fruit's pictures are read once and kept for the next stream (about 130 KB of files each)
+    private val fruits = HashMap<String, FaceFx.FruitLook?>()
+
+    private fun fruit(m: Map<*, *>?): FaceFx.FruitLook? {
+        val id = m?.get("id") as? String ?: return null
+        return fruits.getOrPut(id) {
+            try {
+                fun num(v: Any?) = (v as? Number)?.toFloat() ?: 0f
+                fun pair(k: String) = (m[k] as? List<*>)?.map { num(it) } ?: listOf(0f, 0f)
+                val box = pair("box")
+                val face = pair("face")
+                val skin = (m["skin"] as? String)?.removePrefix("#")?.toLongOrNull(16) ?: 0xFFFFFFL
+                val meta = floatArrayOf(
+                    box[0], box[1], num(m["fit"]), num(m["tall"]), face[0], face[1], num(m["body"]),
+                    ((skin shr 16) and 255) / 255f, ((skin shr 8) and 255) / 255f, (skin and 255) / 255f,
+                    (m["turnMost"] as? Number)?.toFloat() ?: 90f,
+                )
+                val pics = (m["pictures"] as? List<*>).orEmpty().mapNotNull { p ->
+                    val q = p as? Map<*, *> ?: return@mapNotNull null
+                    val bitmap = picture(q["file"] as? String) ?: return@mapNotNull null
+                    val row = (q["row"] as? List<*>)?.map { num(it) }
+                    FaceFx.FruitPicture(
+                        bitmap, (q["yaw"] as? Number)?.toInt() ?: 0, (q["nod"] as? Number)?.toInt() ?: 0,
+                        row?.getOrNull(0) ?: -1f, row?.getOrNull(1) ?: -1f,
+                    )
+                }
+                if (pics.isEmpty()) {
+                    // (none of its pictures are in the app: they were left out of pubspec.yaml's folders once)
+                    AppLog.w(TAG, "face: fruit $id has none of its pictures in the app, so it isn't drawn")
+                    null
+                } else FaceFx.FruitLook(id, meta, pics)
+            } catch (e: Exception) {
+                AppLog.w(TAG, "face: fruit $id not read: $e")
+                null
+            }
+        }
+    }
 
     @Volatile private var voice: VoiceChain? = null
     @Volatile private var voiceRecipe: Map<*, *>? = null
@@ -370,6 +450,14 @@ object PhoneLive {
     }
 
     fun fx(state: Map<*, *>) {
+        val newBeauty = state["beauty"] as? Map<*, *>
+        val newFace = state["face"] as? Map<*, *>
+        if (newBeauty != beauty || newFace != face) {
+            beauty = newBeauty
+            face = newFace
+            gl?.let { putFace(it) }
+            AppLog.i(TAG, "live: face ${if (newBeauty == null) "no beauty" else "beauty on"}, ${newFace?.get("paint") ?: "no paint"}")
+        }
         val recipe = state["voice"] as? Map<*, *>
         if (recipe != voiceRecipe) {
             voiceRecipe = recipe
