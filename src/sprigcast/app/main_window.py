@@ -11291,7 +11291,30 @@ class MainWindow(QMainWindow):
         False then, with that sprig selected, and _add_from_class carries on."""
         folder = self._plugins_folder()
         size = getattr(cls, "own_sprig", None)
-        if size and not callable(getattr(cls, "place_new", None)):
+        place_new = getattr(cls, "place_new", None)
+        if callable(place_new):
+            # (Lichen, Linux build 16) a plugin that makes its own sprig (Random Clip Player and its frame): let it,
+            # on a stand-in, so it isn't put inside an empty sprig of ours. It was: the sprig held only the clip
+            # player's sprig, so it had no gear, Properties opened it as a group and its settings couldn't be found
+            self.collection.sources.append(config)
+            stand_in = Scene(id=self.collection.new_id("part"), name="", canvas=self.sprig_canvas, kind="part")
+            before = {s.id for s in self.collection.scenes}
+            place_new(self.collection, stand_in, config)
+            made = [s for s in self.collection.scenes if s.id not in before and s.kind == "part"]
+            placed = {i.source for i in stand_in.items}
+            self.collection.sources = [c for c in self.collection.sources if c.id not in placed]  # (no bloom yet)
+            if not made:
+                log.warning("plugin sprig: %s made no sprig of its own", config.kind)
+                return True
+            made[0].folder = folder.id
+            self.selected_scene_id = made[0].id
+            log.info("plugin sprig: %s made its own sprig (%d things)", config.kind, len(made[0].items))
+            self._changed()
+            self._refresh_all()
+            self._show_part_editor()
+            self._say(tr("{name} is in Sprigs, in Plugins. Put it in a bloom with + Add.", name=repr(config.name)))
+            return True
+        if size:
             self.collection.sources.append(config)
             start = Scene(id="", name="", canvas=self.sprig_canvas)  # the canvas tab you're on (user 2026-12-09)
             part = self.collection.own_sprig(start, config.id, tuple(size), config.name,
