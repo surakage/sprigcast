@@ -7,7 +7,7 @@ full release plus decimals (Beta 0.4). Each new section is grouped as Added, Cha
 
 ## Beta 0.7 (not released yet)
 
-Everything merged after Beta 0.6.1. Goes to testers as 0.7 test builds (0.7 test build 1 has #2144 to #2170; build 2 adds #2171 and #2177 to #2183; build 3 adds #2184 to #2280; build 4 adds #2281 to #2540; build 5 adds #2541 to #2654; build 6 adds #2655 to #2789; build 7 adds #2790 to #2831; build 8 adds #2832 to #2872; build 9 adds #2873 to #2878; build 10 adds #2879 and #2880; build 11 adds #2881; build 12 adds #2882 to #2992; build 13 adds #2993 to #3021; build 14 adds #3022 to #3056; build 15 adds #3057 to #3090).
+Everything merged after Beta 0.6.1. Goes to testers as 0.7 test builds (0.7 test build 1 has #2144 to #2170; build 2 adds #2171 and #2177 to #2183; build 3 adds #2184 to #2280; build 4 adds #2281 to #2540; build 5 adds #2541 to #2654; build 6 adds #2655 to #2789; build 7 adds #2790 to #2831; build 8 adds #2832 to #2872; build 9 adds #2873 to #2878; build 10 adds #2879 and #2880; build 11 adds #2881; build 12 adds #2882 to #2992; build 13 adds #2993 to #3021; build 14 adds #3022 to #3056; build 15 adds #3057 to #3090; build 16 adds #3091 to #3110).
 
 In 0.7 test build 12, connect Twitch again once if you want Chat Walkers' "Everyone in Chat", which needs a new
 Twitch permission (#2968). Five games now fetch their pictures when you add them, so the downloads are smaller (#2896).
@@ -144,6 +144,10 @@ become one Blooms list, with a ".before-one-list" copy kept (#2809).
 
 ### Changed
 
+- Settings opens without making every page first, and without stray windows (#3094). Store plugin actions are read
+  from the code pack, so start no longer holds for them (#3092). Garden Check's All Good says only what is so:
+  "CPU Encoding" where there is no graphics card encoder (#3106).
+
 - Streams and recordings encode each sound once and share it between outputs, so long streams with a recording
   or Clips use less CPU (#3076). Linux without a graphics driver draws plain pictures about 15 times quicker
   (#3081). SprigCast loads less at once as it opens, so it opens in one steadier step (#3088, #3089).
@@ -242,6 +246,18 @@ become one Blooms list, with a ".before-one-list" copy kept (#2809).
   (#2873, #2877, #2895, #2905, #2912, #2919, #2942, #2948, #2950, #2959, #2969).
 
 ### Fixed
+
+- Build 15 checks: Tier Vote 88 and 89 never restart the engine when a vote starts or ends while its card paints,
+  and the Tier Board says why it is off (#3096, #3098). A recording that runs into a second stream no longer loses
+  frames when that stream ends with Clips on (#3101). Going live with a recording no longer says Struggling for
+  frames missed as it started (#3104). A stuck Sapwood is freed once its frame ends and starts again by itself
+  (#3103).
+- Accounts: Discord's profile picture now shows after linking (#3093). A redeem its plugin refunds no longer shows
+  a Points alert (#3091). Test in Doodle Patch, Death Count and Critter Bingo shows the event you pick (#3097).
+- Removing a sprig frees its hotkeys (#3102), and a linked sprig keeps the hotkeys set on the vertical sprig
+  (#3095). Random Clip Player: Add makes the player, and its settings open from its frame and sprig (#3107,
+  #3108). The status pill's bars stay still where the CPU draws (#3105). Brand Kit Lights, Settings search,
+  Hotkeys keys and Loudness words from the build 15 window check (#3099). Pip's tour matches (#3109).
 
 - Build 14 checks: plugin Previews and made-up test events never post in the real chat (#3060, #3062). Settings
   search Enter goes to the result, "Español" shows whole, Lights words, Phone & Guests opens faster (#3070).
