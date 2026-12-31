@@ -861,7 +861,15 @@ class _FitCombo(QComboBox):
         metrics = self.fontMetrics()
         widest = max((metrics.horizontalAdvance(self.itemText(i)) for i in range(self.count())), default=0)
         hint = super().sizeHint()
-        return QSize(widest + 56, hint.height())
+        # (Dew, PC build 14: "Españo") what the style itself adds round the words (its padding and arrow at the
+        # screen's scale), and a few pixels for how Windows draws the letters
+        from PySide6.QtWidgets import QStyle, QStyleOptionComboBox
+
+        option = QStyleOptionComboBox()
+        self.initStyleOption(option)
+        styled = self.style().sizeFromContents(QStyle.ContentsType.CT_ComboBox, option,
+                                               QSize(widest, metrics.height()), self)
+        return QSize(max(widest + 56, styled.width()) + 6, hint.height())
 
     def sizeHint(self) -> QSize:  # noqa: N802 (Qt name)
         return self._fit()
@@ -913,7 +921,10 @@ class SettingsWindow(SimplePages, QDialog):
     def keyPressEvent(self, event) -> None:  # noqa: N802 (Qt naming)
         from sprigcast.app.card import takes_enter
 
-        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and takes_enter(self.focusWidget()):
+        searched, self._searched = getattr(self, "_searched", False), False
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and (takes_enter(self.focusWidget()) or searched):
+            # (Dew, PC build 14) Enter in the search goes to what it found and stays there: the search had moved
+            # the keyboard to that setting by the time the key reached the window, which pressed Save and closed
             event.accept()  # (user 2026-12-17) Enter stays in a box that takes it, the window stays open
             return
         super().keyPressEvent(event)
@@ -1015,7 +1026,7 @@ class SettingsWindow(SimplePages, QDialog):
         completer.setFilterMode(Qt.MatchFlag.MatchContains)
         completer.activated.connect(self.find)
         self.search.setCompleter(completer)
-        self.search.returnPressed.connect(lambda: self.find(self.search.text()))
+        self.search.returnPressed.connect(self._enter_search)
         self.search.textEdited.connect(self._say_none)  # (Dew, 0.7 test build 4) no list at all looked broken
 
         # Only this page is made, the others when their tab is picked (making them all up front held SprigCast up
@@ -1263,6 +1274,11 @@ class SettingsWindow(SimplePages, QDialog):
                               tr("Nothing found. Try another word."), self.search)
         else:
             QToolTip.hideText()
+
+    def _enter_search(self) -> None:
+        self._searched = True  # the same key then reaches the window: keyPressEvent lets it go (only that one)
+        QTimer.singleShot(0, self, lambda: setattr(self, "_searched", False))
+        self.find(self.search.text())
 
     def find(self, text: str) -> None:
         """Search: go to the page (and tab) that holds what was typed."""

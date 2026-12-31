@@ -1622,6 +1622,7 @@ class SceneCollection(BaseModel):
             if config.name == part.name:  # its other blooms call it by the new name too
                 config.name = to.name if to.name.lower().endswith("(vertical)") else f"{to.name} (Vertical)"
         self._retarget(part, to)
+        self._repoint(part, to, now)
         self._pool_filters(to)
         self.sources = [c for c in self.sources if not (c.kind == PART_KIND and c.settings.get("scene") == part.id)]
         part.shape_of, part.folder, part.states, part.state = to.id, None, [], None
@@ -1629,6 +1630,32 @@ class SceneCollection(BaseModel):
         part.name = to.name if to.name.lower().endswith("(vertical)") else f"{to.name} (Vertical)"
         for source_id in dict.fromkeys(held):
             self.remove_source_if_unused(source_id)
+
+    def _repoint(self, part: Scene, to: Scene, now: dict[str, str]) -> None:
+        """What named the vertical sprig names the one it's a layout of now: plugins' settings (a punishment card,
+        a Sprout) by its id, which is only a layout's after linking, and hotkeys on a thing in it by the thing it
+        holds now (gift strip thread, build 14: the vertical Elgato's cards showed "part-68" with no filter, and its
+        Freeze hotkey on part-68/capture-4 went when capture-4 became capture-2)."""
+        word = re.compile(rf"(?<![\w-]){re.escape(part.id)}(?![\w-])")
+
+        def moved(value):
+            if isinstance(value, str):
+                return word.sub(to.id, value) if part.id in value else value
+            if isinstance(value, list):
+                return [moved(v) for v in value]
+            if isinstance(value, dict):
+                return {k: moved(v) for k, v in value.items()}
+            return value
+
+        for config in self.sources:
+            if config.kind not in (PART_KIND, "scene") and part.id in json.dumps(config.settings):
+                config.settings = moved(config.settings)
+        keys = {}
+        for action, combo in self.hotkeys.items():
+            for old, new in now.items():
+                action = action.replace(f"{part.id}/{old}", f"{part.id}/{new}")
+            keys[action] = combo
+        self.hotkeys = keys
 
     def _pool_filters(self, part: Scene) -> None:
         """Just linked: a placement of the sprig and its other canvas's placement share filters from now on

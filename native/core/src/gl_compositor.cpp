@@ -119,6 +119,53 @@ void sampling(GLenum target, GLint wrap) {
     glTexParameteri(target, GL_TEXTURE_MAX_LEVEL, 0);
 }
 
+void sampler_units(Program &p) {
+    glUniform1i(p.where("tex"), 0);
+    glUniform1i(p.where("lut"), 1);
+    glUniform1i(p.where("mask"), 2);
+    glUniform1i(p.where("person_mask"), 3);
+    glUniform1i(p.where("backdrop"), 4);
+}
+
+// The program for a plain picture where the CPU draws, or null for the whole one. Up to Mesa 23 (Ubuntu 22.04's)
+// llvmpipe works out both sides of every "if" for every pixel, so a plain 1080p picture paid for the blur, the keys and
+// each shape too: 300 ms, a second and more for a bloom. Here those are fixed at off, and the compiler drops them. A
+// graphics card skips them by itself. SPRIGCAST_ONE_SHADER=1: the whole program for everything.
+Program *quick_program(sc_device &dev, const DrawConstants &k) {
+    static const bool off = sc::env_says_off("SPRIGCAST_ONE_SHADER");
+    if (off || !dev.context || !dev.context->software) return nullptr;
+    // sharpen, key_mode, hue, use_lut, shape, blur, pixelate, sil, bg_mode
+    if (k.p1[1] != 0 || k.p1[2] != 0 || k.p3[0] != 0 || k.p3[2] != 0 || k.p4[0] != 0 || k.p5[1] != 0 || k.p5[2] != 0 ||
+        k.p6[0] != 0 || k.p7[0] != 0)
+        return nullptr;
+    const int planar = static_cast<int>(k.p0[2]);
+    const bool fine = k.yuv4[3] > 0.5f;
+    Program &p = dev.comp.quick[planar * 2 + (fine ? 1 : 0)];
+    if (p.id) return &p;
+    if (p.failed) return nullptr;
+    std::string text = GLSL_FRAGMENT_SHADER;
+    const auto fix = [&](const std::string &type, const std::string &name, const std::string &value) {
+        const std::string was = "uniform " + type + " " + name + ";";
+        const size_t at = text.find(was);
+        if (at != std::string::npos) text.replace(at, was.size(), "const " + type + " " + name + " = " + value + ";");
+    };
+    for (const char *name : {"key_mode", "shape", "sil", "bg_mode", "blur_kind"}) fix("int", name, "0");
+    for (const char *name : {"sharpen", "hue", "blur", "pixelate"}) fix("float", name, "0.0");
+    fix("bool", "use_lut", "false");
+    fix("int", "planar", std::to_string(planar));
+    fix("bool", "fine", fine ? "true" : "false");
+    std::string why;
+    p.id = sc::gl::program(GLSL_VERTEX_SHADER, text.c_str(), why);
+    p.failed = !p.id;
+    if (p.failed) {
+        sc::log_line(SC_LOG_WARNING, "engine: the quick drawing for plain pictures wasn't made (" + why + ")");
+        return nullptr;
+    }
+    glUseProgram(p.id);
+    sampler_units(p);
+    return &p;
+}
+
 // Blending: "over", the canvas keeping premultiplied colour.
 void set_compositor_state(sc_device &dev) {
     glEnable(GL_BLEND);
@@ -131,11 +178,7 @@ void set_compositor_state(sc_device &dev) {
     glUseProgram(p.id);
     glBindVertexArray(p.vao);
     glBindBuffer(GL_ARRAY_BUFFER, p.vbo);
-    glUniform1i(p.where("tex"), 0);
-    glUniform1i(p.where("lut"), 1);
-    glUniform1i(p.where("mask"), 2);
-    glUniform1i(p.where("person_mask"), 3);
-    glUniform1i(p.where("backdrop"), 4);
+    sampler_units(p);
 }
 
 // Apple's own OpenGL (an Apple chip, or its software renderer) doesn't draw a cut picture as it draws a whole one: the
@@ -274,7 +317,9 @@ struct Renderer {
             k.corner_w[i] = 1.0f;
             if (lean) tilt_point(*lean, lean_x, lean_y, lean_size, time, k.corners[i], k.corner_w[i]);
         }
-        Program &p = dev.comp.program;
+        Program *quick = quick_program(dev, k);
+        Program &p = quick ? *quick : dev.comp.program;
+        if (!dev.comp.quick.empty()) glUseProgram(p.id);  // (else it's the one in use already)
         glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof k.corners, k.corners);
         glUniform2f(p.where("canvas_size"), k.canvas_quad[0], k.canvas_quad[1]);
         glUniform2f(p.where("quad_size"), k.canvas_quad[2], k.canvas_quad[3]);
@@ -1388,6 +1433,7 @@ SC_API void sc_device_destroy(sc_device *device) {
             person_release(*device);
             face_art_release(*device);
             drop_program(device->comp.program);
+            for (auto &[kind, quick] : device->comp.quick) drop_program(quick);
             drop_program(device->comp.transition);
             drop_program(device->comp.nv12);
             for (auto &[id, shader] : device->comp.shaders) {

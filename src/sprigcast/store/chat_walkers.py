@@ -79,6 +79,7 @@ from sprigcast import (
     walker_arena,
     walker_battle,
     walker_fight,
+    walker_chat,
     walker_lurkers,
 )
 from sprigcast.chat.feed import CHAT_READERS, FEED
@@ -90,7 +91,7 @@ from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 95, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 96, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "needs": ("Chat Bot Points, for duel stakes, royale pots, the Win Bonus and paid viewer royales (optional)",
@@ -677,9 +678,9 @@ def heard(crowd: Crowd, key: str, name: str, text: str, now: float, settings: di
             if line and place in ("youtube", "kick"):
                 from sprigcast import chat_bot
 
-                chat_bot.say(line, (place,))
+                walker_chat.send(chat_bot.say, line, (place,))
             elif line:
-                community.say(line)
+                walker_chat.send(community.say, line)
         return command
     if command in ("starter", "critter") and settings.get("starters", True):
         if settings.get("chat_replies", True):
@@ -1117,7 +1118,7 @@ def _say(settings: dict[str, Any], text: str) -> None:
     """A line in chat, only while viewers watch: off air (walkers.test, a test royale) nothing goes to the real chat
     (Maple, 0.7-3: a test royale posted "Battle Royale! Type !join" off air)."""
     if settings.get("chat_replies", True) and _chat_live():
-        community.say(text)
+        walker_chat.send(community.say, text)  # (not on the canvas's thread: it reads the password store first)
 
 
 def _chat_live() -> bool:
@@ -2094,10 +2095,12 @@ def _snore(d, side: int, x: float, y: float, now: float) -> None:
     beat = int(now * REST_HZ)
     for i in range(3):
         p = (beat / 6 + i / 3) % 1.0
-        z = PICTURES.label("z", max(11, int(side * (0.18 + 0.10 * p))), False, ("#dfeee6", "#00000000"))
+        size = max(11, int(side * (0.18 + 0.10 * p)))
+        z = PICTURES.label("z", size, False, ("#dfeee6", "#00000000"))
         d.save()
         d.opacity(math.sin(math.pi * min(1.0, p + 0.12)))
-        d.image(f"walker-z:{z.width()}", z, x + side * (0.12 + 0.30 * p) - z.width() / 2,
+        # (Maple, 24/7 Mac: by width, two sizes the same width took turns and were sent to the card again and again)
+        d.image(f"walker-z:{size}", z, x + side * (0.12 + 0.30 * p) - z.width() / 2,
                 y - side * 0.55 * p - z.height() / 2, z.width(), z.height())
         d.restore()
 

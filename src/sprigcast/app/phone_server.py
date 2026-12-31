@@ -174,12 +174,26 @@ def _route() -> str | None:
         return None
 
 
+NETWORK_FOR_S = 5.0  # how long one look at the adapters answers for
+_last_network: tuple[float, tuple] | None = None
+
+
 def _network() -> tuple[str | None, dict[str, list[tuple[str, str]]]]:
+    """The route's address and the adapters. (Dew, PC build 14: Phone & Guests held its window 371-499 ms each
+    time) opening it looked three times, each a walk of Windows' adapters: one look answers for a few seconds."""
+    global _last_network
+    import time
+
+    kept = _last_network
+    if kept is not None and 0 <= time.monotonic() - kept[0] < NETWORK_FOR_S:
+        return kept[1]
     try:
         adapters = _adapters()
     except Exception:  # noqa: BLE001 (the adapters can't be listed: the route's address alone)
         adapters = {}
-    return _route(), adapters
+    found = (_route(), adapters)
+    _last_network = (time.monotonic(), found)
+    return found
 
 
 def lan_address() -> str | None:
