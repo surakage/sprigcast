@@ -724,14 +724,35 @@ def proven_kbps(streamers, audio_kbps: int, seconds: float) -> int | None:
     return _carried_kbps(sent, audio_kbps, seconds)
 
 
+TROUBLE_LOSS = 0.01  # a stream that dropped this share of its frames had network trouble
+TROUBLE_LOWERED = 0.05  # ... or sat under its bitrate this share of its time
+OUTCOME_VERSION = 2  # history lines judged by share of the stream (builds 14-16 wrote any step-down as trouble)
+
+
+def serious_trouble(st, seconds: float) -> bool:
+    """Whether the network really held this place back over the stream, judged by share of its length: a 5 h 24/7
+    stream with 14 auto-pilot dips of about 12 s each and 195 of 532,292 frames dropped (0.04%) was kept as
+    trouble, and the upload was then said to carry 3.3 Mbps where it had carried 9.9 for 32 hours (Maple, Mac,
+    build 16). A reconnect counts once an hour or more often."""
+    seconds = max(1.0, float(seconds))
+    if st.frames and st.dropped / max(1, st.frames + st.dropped) >= TROUBLE_LOSS:
+        return True
+    if st.reconnects and st.reconnects >= seconds / 3600:
+        return True
+    pilot = _pilot(st)
+    return bool(pilot is not None and float(getattr(pilot, "lowered_s", 0.0) or 0.0) >= TROUBLE_LOWERED * seconds)
+
+
 def stream_outcome(streamers, audio_kbps: int, seconds: float) -> dict | None:
-    """One line of the stream history: {"when", "kbps", "ok"}, or None when the stream says nothing about the
+    """One line of the stream history: {"when", "kbps", "ok", "v"}, or None when the stream says nothing about the
     upload (too short, nothing connected, or the PC was the trouble)."""
-    proven = proven_kbps(streamers, audio_kbps, seconds)
-    if proven is None:
+    if seconds < PROVEN_MIN_S or not streamers:
         return None
     sent = [st for st in streamers if st.frames]
-    return {"when": time.time(), "kbps": proven or _carried_kbps(sent, audio_kbps, seconds), "ok": bool(proven)}
+    if not sent or pc_was_the_trouble(sent):
+        return None
+    ok = not any(serious_trouble(st, seconds) for st in sent)
+    return {"when": time.time(), "kbps": _carried_kbps(sent, audio_kbps, seconds), "ok": ok, "v": OUTCOME_VERSION}
 
 
 def _pilot(st):
@@ -836,8 +857,11 @@ def remember_outcome(settings, outcome: dict) -> None:
 
 
 def recent_streams(history: list[dict], now: float | None = None) -> list[dict]:
+    """The last two weeks' streams. Trouble kept by builds 14-16 (any auto-pilot dip, however short) is left out:
+    it called long clean 24/7 streams troubled."""
     now = time.time() if now is None else now
-    return [h for h in history or () if 0 <= now - float(h.get("when", 0)) <= HISTORY_DAYS * 86400]
+    return [h for h in history or () if 0 <= now - float(h.get("when", 0)) <= HISTORY_DAYS * 86400
+            and (h.get("ok") or int(h.get("v", 1) or 1) >= OUTCOME_VERSION)]
 
 
 def trouble_limit(history: list[dict], now: float | None = None) -> int | None:
@@ -854,7 +878,9 @@ def trouble_limit(history: list[dict], now: float | None = None) -> int | None:
     clean_at = [h for h in recent if h.get("ok") and int(h["kbps"]) >= lightest]
     if len(clean_at) > len(troubled):
         return None
-    return int(lightest * TROUBLE_SHARE)
+    # Never under what a recent stream carried cleanly
+    clean = max((int(h["kbps"]) for h in recent if h.get("ok")), default=0)
+    return max(int(lightest * TROUBLE_SHARE), clean)
 
 
 def history_note(history: list[dict], now: float | None = None) -> str:
