@@ -13873,9 +13873,17 @@ class MainWindow(QMainWindow):
         enough = seconds >= 10 and (dropped / due >= RECORD_DROPPED_SAY or
                                     getattr(session, "short_share", lambda: 0.0)() >= RECORD_SHORT_SAY)
         notes = [f"{short} frames left out: the encoder is behind"] if short and enough else []
-        if seconds >= 10 and getattr(session, "missed_share", lambda: 0.0)() >= RECORD_MISSED_SAY:
+        # What it missed as it started isn't this computer being behind: going live with a recording said so, with the
+        # advice to pick a smaller size, for 58 frames of its first second (user's PC, build 16; 1 more in 570 s).
+        if session.elapsed <= START_S + 1:  # the engine's count comes once a second
+            self._rec_early = (session, int(getattr(session, "missed", 0)))
+        early = getattr(self, "_rec_early", None)
+        early = early[1] if early is not None and early[0] is session else 0
+        missed = int(getattr(session, "missed", 0)) - early
+        if seconds >= 10 and missed > 0 and \
+                getattr(session, "missed_share", lambda: 0.0)() * missed / (missed + early) >= RECORD_MISSED_SAY:
             # This computer draws slower than the frame rate: the file is the right length but not as smooth.
-            notes.append(f"{session.missed} frames not drawn in time: this {systems.MACHINE} is behind")
+            notes.append(f"{missed} frames not drawn in time: this {systems.MACHINE} is behind")
         warn = bool(notes)
         if notes and getattr(self, "_rec_note_for", None) is not session:
             # Said once per recording as a note over the window, in every mode: the running count sits in Live's
