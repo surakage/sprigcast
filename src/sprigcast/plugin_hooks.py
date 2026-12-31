@@ -432,6 +432,38 @@ def find_filter(source, kind: str):
     return next((f for f in source.filters if f.kind == kind), None)
 
 
+def _one_set(col, source) -> list:
+    """A sprig's placements that keep the same filters as this one (its other canvas's), and itself first."""
+    if isinstance(source, Place) or not col.shares_filters(source):
+        return [source]
+    return [source, *(t for t in col.filter_twins(source) if col.shares_filters(t))]
+
+
+def having(api, data: dict, sources: list, kind: str) -> list:
+    """A call's "added": true keeps to the places that have this filter (on either canvas): a punishment on a sprig's
+    own Flip never adds one to the blooms where that sprig has none."""
+    if data.get("added") is not True:
+        return sources
+    kept = [s for s in sources if any(find_filter(t, kind) is not None for t in _one_set(api.col, s))]
+    if not kept:
+        from sprigcast.control.native import ApiError
+
+        raise ApiError("not_found", "That filter isn't added there.", field="added")
+    return kept
+
+
+def alike(col, sources: list, kind: str) -> dict[str, Any]:
+    """{id: the source whose filter says how it plays}: a sprig with the same filters on both canvases plays one way
+    on both, the first one's that has it; anything else goes by its own."""
+    out: dict[str, Any] = {}
+    for source in sources:
+        if source.id not in out:
+            both = _one_set(col, source)
+            lead = next((s for s in both if find_filter(s, kind) is not None), source)
+            out |= {s.id: lead for s in both}
+    return out
+
+
 def filter_on(api, source, kind: str, name: str, settings: dict | None = None, seconds: float = 0.0,
               commit: bool = True):
     """Switch on a source's filter of this kind (adding it the first time), and off again after seconds.

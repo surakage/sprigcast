@@ -5594,6 +5594,12 @@
           "required": false,
           "about": "how long",
           "type": "number"
+        },
+        {
+          "name": "added",
+          "required": false,
+          "about": "true: only where it has a Freeze filter already",
+          "type": "boolean"
         }
       ],
       "looksOnly": false,
@@ -6037,6 +6043,12 @@
           "required": false,
           "about": "how long",
           "type": "number"
+        },
+        {
+          "name": "added",
+          "required": false,
+          "about": "true: only where it has a Flip filter already",
+          "type": "boolean"
         }
       ],
       "looksOnly": false,
@@ -10140,6 +10152,12 @@
           "required": false,
           "about": "clockwise, anticlockwise or either (one at random)",
           "type": "string"
+        },
+        {
+          "name": "added",
+          "required": false,
+          "about": "true: only where it has a Spin filter already",
+          "type": "boolean"
         }
       ],
       "looksOnly": false,
