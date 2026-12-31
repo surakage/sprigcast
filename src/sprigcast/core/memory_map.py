@@ -409,6 +409,16 @@ def _weak_pc() -> bool:
     return engine_level.light()
 
 
+SWITCH_QUIET_S = 10.0  # no encoder map this long after a garden or path switch (switched())
+_switched_at = [-1e9]
+
+
+def switched() -> None:
+    """A garden or path switch: encoders opening in the next seconds (Clips, cameras) get no map. Clips restarting
+    on a switch to Main walked the address space and held every thread (Dew, build 16: 840 ms)."""
+    _switched_at[0] = time.monotonic()
+
+
 def around_encoder(name: str, gap_s: float = 0.0) -> None:
     """An encoder is about to start: the map now and ENCODER_AFTER_S later, so a block can be tied to that moment
     (light-PC test 2026-11-19: going live added 32, 32 and 21 MB blocks nobody could name). Encoders starting
@@ -419,6 +429,9 @@ def around_encoder(name: str, gap_s: float = 0.0) -> None:
     if opening.too_soon_for_a_map():
         return  # SprigCast is still opening: the walk before Clips' encoder held everything 604 ms (Dew, build 14)
     now = time.monotonic()
+    if now - _switched_at[0] < SWITCH_QUIET_S:
+        log.info("memory map: %s starts %.1f s after a garden or path switch; no map now", name, now - _switched_at[0])
+        return  # just switched: the window is busy with the new garden
     if now - _encoder_logged < 2.0:
         # Named, so its blocks aren't put down to the first one alone (two cameras opened in the same second:
         # only camera-2 had lines, build check 2026-11-24)
