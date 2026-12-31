@@ -1790,7 +1790,9 @@ class AcornTossSource(Source):
                   **{f"vol_sp_{sid}": ("sound", (True,)) for sid in acorn_specials.IDS},
                   **{k: ("bundles", (True,)) for k in ("bundle_10", "bundle_25")},
                   **{k: ("stamps", (True,)) for k in ("stamp_goal", "bits_stamp", "stamp_prize", "say_stamps")},
-                  **{k: ("medals", (True,)) for k in ("say_medals", "show_medals")}}
+                  **{k: ("medals", (True,)) for k in ("say_medals", "show_medals")},
+                  # (Storm Lasts always shows: a moderator's !toss storm starts one with both goals off)
+                  "say_storm": (("storm_goal", "storm_bits_goal"), None), "say_golden": ("golden_goal", None)}
     # (user 2026-12-23 "follow the new lighter design") five steps, each its own tab; every throwable's switch,
     # Paid With and prices sit together, its price boxes only for the way it's paid, greyed while it's off
     # (Petal 2026-12-27, the rule for every plugin's pop-up) step 1 is Quick Start: only what gets it running, already

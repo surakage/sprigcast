@@ -107,8 +107,9 @@ def grid_later(cls: type, keys: list[str], skip: set[str]) -> dict[str, list[str
     have = set(keys)
     follows = getattr(cls, "follows", None)
     reads: dict[str, set[str]] = {}  # key -> the settings its rules read
-    for key, (source, _) in (*(getattr(cls, "shows_when", None) or {}).items(),
-                             *(follows.items() if isinstance(follows, dict) else ())):
+    for key, rule in (getattr(cls, "shows_when", None) or {}).items():
+        reads.setdefault(key, set()).update(settings_parts.rule_reads(rule))
+    for key, (source, _) in (follows.items() if isinstance(follows, dict) else ()):
         reads.setdefault(key, set()).add(source)
     for rules in (getattr(cls, "greys_when", None) or {}, getattr(cls, "notes", None) or {}):
         for key, (sources, _) in rules.items():
@@ -2228,13 +2229,9 @@ def _row(dialog, key: str, widget: QWidget, label, home: QWidget | None = None) 
             note.setContentsMargins(14, 0, 12, 0)
             stack.addWidget(note)
         elif action:  # (Petal) a green button beside the line: {key: (word, tooltip, fn(dialog), shown(values))}
-            line = QHBoxLayout()
-            line.setContentsMargins(0, 0, 12, 0)
-            line.setSpacing(8)
-            line.addWidget(note)
-            line.addWidget(_note_button(dialog, key, *action))
-            line.addStretch(1)
-            stack.addLayout(line)
+            # (Petal 12-31) a row like the others: the words at the left edge, the button at the right one
+            note.setContentsMargins(0, 0, 0, 0)
+            stack.addWidget(settings_parts.SetRow(note, _note_button(dialog, key, *action)))
         else:
             stack.addWidget(note)
         dialog.note_labels[key] = note
@@ -2560,10 +2557,8 @@ def _thing_grid(dialog, leads: list[str], groups: dict, made: dict[str, QWidget]
             return tt("Off"), False
         for key in later[lead][1:]:
             rule = dialog.shows_when.get(key)
-            if rule is not None:
-                got = waiting[rule[0]] if rule[0] in waiting else dialog._value_of(rule[0])
-                if not (bool(got) if rule[1] is None else got in rule[1]):
-                    continue
+            if rule is not None and not settings_parts.rule_met(rule, lambda k: waiting[k] if k in waiting else dialog._value_of(k)):
+                continue
             spec = dialog.ranges.get(key) or ()
             options = dialog.choices.get(key)
             if options is not None:
@@ -2813,6 +2808,7 @@ def label_of(key: str) -> str:
 
 
 PREVIEW_TALLEST = (260, 380)  # the Preview picture's most height: a screen under 1000 px high, a taller one
+PREVIEW_H = 160  # its least, and its height under the Steps list
 STAGE_DARK = True  # (Petal) the stage stays dark in every theme: it's what viewers see
 
 
@@ -2859,10 +2855,12 @@ def fit_preview(dialog, grab=None) -> None:
     if room is not None and room.height() < SHORT_SCREEN:  # (user 12-25 no scrolling) 1280x800: a little shorter
         tallest -= 20
     # (Petal) never taller than the steps beside it: the buttons stay just under the last card
-    tallest = max(160, min(tallest, dialog.step_page.sizeHint().height() - 90))
+    tallest = max(PREVIEW_H, min(tallest, dialog.step_page.sizeHint().height() - 90))
+    if getattr(dialog, "preview_side", None) is None and getattr(dialog, "step_lines", None):
+        tallest = PREVIEW_H  # (Petal 12-31) under the steps: one box in every plugin (Critter Catch's made them scroll)
     if rgba is not None and rgba.shape[1]:
         h, w = rgba.shape[:2]
-        view.setFixedHeight(max(160, min(tallest, round(inner * h / w))))
+        view.setFixedHeight(max(PREVIEW_H, min(tallest, round(inner * h / w))))
     else:
         view.setFixedHeight(min(tallest, max(view.height(), round(inner * 9 / 16))))
     _stick(dialog, holder, left)

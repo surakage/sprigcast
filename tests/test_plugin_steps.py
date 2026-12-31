@@ -604,3 +604,30 @@ def test_acorn_toss_goals_turn_on_with_a_switch_and_keep_their_number():
     grid.grid_cells[lead].click()
     assert not editors[lead].isHidden() and not grid.isAncestorOf(editors[lead])
     d.close()
+
+
+def test_acorn_toss_hides_what_says_nothing_while_its_goal_is_off(pop_up_for):
+    d = pop_up_for("acorn_toss", {})
+    assert d.rows["say_storm"].isHidden() and d.rows["say_golden"].isHidden()
+    assert not d.rows["storm_s"].isHidden()  # a moderator's !toss storm still starts one
+    d = pop_up_for("acorn_toss", {"storm_bits_goal": 500})  # either goal is enough
+    assert not d.rows["say_storm"].isHidden() and d.rows["say_golden"].isHidden()
+
+
+def test_every_preview_under_the_steps_is_one_size(monkeypatch):
+    """(Petal 12-31) Critter Catch's stood 80 px taller, so its foot was cut off and the steps scrolled."""
+    from types import SimpleNamespace
+
+    from PySide6.QtWidgets import QScrollArea, QVBoxLayout, QWidget
+
+    from sprigcast.app import plugin_steps, source_preview
+
+    monkeypatch.setattr(source_preview, "shown", lambda *_a: SimpleNamespace(shape=(900, 600, 4)))
+    _plugin("ticker")  # (an app to make widgets with)
+    holder, page, view = QWidget(), QWidget(), QWidget()
+    holder.resize(258, 600)
+    page.setMinimumHeight(2000)
+    fake = SimpleNamespace(preview=view, step_left=(holder, QVBoxLayout(holder)), step_lines=[1], step_page=page, _cls=None,
+                           _kept={}, values=dict, parentWidget=lambda: page, _scroll=QScrollArea())
+    plugin_steps.fit_preview(fake)
+    assert view.height() == plugin_steps.PREVIEW_H

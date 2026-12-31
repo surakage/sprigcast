@@ -52,7 +52,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sprigcast.app import command_box, theme
+from sprigcast.app import command_box, settings_parts, theme
 from sprigcast.app.menu_look import V1Menu
 from sprigcast.app.card import BOX_HEIGHT, CardDialog, combo, field_label, section_title, snug_combo
 from sprigcast.app.card import section as card_section
@@ -1130,7 +1130,7 @@ class SettingsDialog(CardDialog):
             self.rows = _Lazy(self._build_card_of, self.rows)
             self._unbuilt, self._card_of_key, self._lazy_values = {}, {}, {}
             drivers = ({s for s, _ in self.follows.values()} | set(self.follows)
-                       | {w for w, _ in self.shows_when.values()}
+                       | {w for rule in self.shows_when.values() for w in settings_parts.rule_reads(rule)}
                        | {s for rules in (self.greys_when, self.notes) for sources, _ in rules.values() for s in sources})
             later = (plugin_steps.event_list.lazy_keys(cls) | plugin_steps.alerts_page.lazy_keys(cls)) - drivers - hidden
             beside = step_controls.joined_under(cls)
@@ -2278,7 +2278,8 @@ class SettingsDialog(CardDialog):
                    for sources, _ in rules.values() for s in sources}
         live = set(getattr(self._cls, "live_choices", None) or {})
         lively = {k for k in dict.keys(self.fields) if k not in live} if live else set()
-        for source in {s for s, _ in self.follows.values()} | {w for w, _ in self.shows_when.values()} | greyers | lively | (
+        for source in {s for s, _ in self.follows.values()} | {
+                w for rule in self.shows_when.values() for w in settings_parts.rule_reads(rule)} | greyers | lively | (
                 {"custom_look", "card_color"} if self._seasonal_card() else set()):
             widget = dict.get(self.fields, source)
             if widget is None or source in self._watched:
@@ -2584,8 +2585,7 @@ class SettingsDialog(CardDialog):
                 continue
             rule = self.shows_when.get(key)
             # a rule's values None: shown while that field has anything (a bloom picked to switch to)
-            got = values.get(rule[0]) if rule is not None else None
-            shown[key] = rule is None or (bool(got) if rule[1] is None else got in rule[1])
+            shown[key] = rule is None or settings_parts.rule_met(rule, values.get)
             if any(key in keys and self.linked_cards.get(title) for title, keys in
                    getattr(self, "card_link_fields", {}).items()):
                 shown[key] = False  # linked: its code is used up
