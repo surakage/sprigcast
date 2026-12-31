@@ -871,6 +871,7 @@ class LiveCaptionsSource(Source):
                                "text_scale_tall")),
              ("Pick a Look", ("text_color", "word_on", "word_color", "word_fill", "card_color", "box_opacity",
                               "font_weight", "text_outline", "text_shadow", "bar_color")))
+    look_panel = "The Words"  # (under the look tiles)
     units = {"hide_after": "s"}
     number_only = ("words_per_line",)
     off_at_zero = {"words_per_line": ("Limit Words per Line", 7)}

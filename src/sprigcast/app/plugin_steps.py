@@ -1000,6 +1000,11 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             inner.addWidget(_row_list(dialog, row_spec, made))
         if title == LOOK_TITLE:
             _look_extras(dialog, inner)
+            if dialog.tile_key:  # (Petal 12-31) the tiles are one card, what they set is a second one under it
+                if getattr(frame, "title_words", None) is not None:
+                    frame.title_words.setText(tt("Looks"))
+                inner = _next_panel(dialog, column, frame, getattr(cls, "look_panel", "Details"))
+                rows.board = True  # (as a Leaderboard: kept whole, never two columns)
         if linked and n == 1 and not more:  # (Petal plugins10) Linked To: its own panel, over step 1's
             link_frame, link_box, _h = _step_card(None, "Linked To")
             if getattr(dialog, "_flat", False):
@@ -1713,7 +1718,9 @@ def fit_units(page: QWidget, away: tuple = ()) -> None:
         widest = max(u.fontMetrics().horizontalAdvance(u.text()) for u in seen) + 4
         for u in units:
             u.setFixedWidth(widest)
-        gap = named[0].parentWidget().layout().spacing()
+        gap = max(u.parentWidget().layout().spacing() for u in named)
+        for u in units:  # (Petal 12-31, Audio Visualizer) one gap too: a typed box's row and a slider's had 8 and 12
+            u.parentWidget().layout().setSpacing(gap)
         for b in bare:
             line = b.parentWidget().layout()
             m = line.contentsMargins()
@@ -2685,9 +2692,9 @@ def _look_extras(dialog, box: QVBoxLayout) -> None:
     from sprigcast.app import look_tiles
 
     if dialog.tile_key:
-        frame, dialog.look_tiles = look_tiles.tiles_card(
+        dialog.look_tiles = look_tiles.tiles(
             dialog, dialog._cls, dialog.tile_key, dialog._opened_with.get(dialog.tile_key), dialog._use_look)
-        box.addWidget(frame)
+        box.addWidget(dialog.look_tiles)
         return
     if getattr(dialog, "looks", None):  # the plugin's own ready-made looks (no pictures): a button each
         _look_buttons(dialog, box)
