@@ -116,3 +116,19 @@ def test_a_test_builds_release_text_starts_with_its_changes(monkeypatch, tmp_pat
     assert tester_notes.whats_new("test-0.7-9") == tester_notes.NOTHING
     workflow = (ROOT / ".github" / "workflows" / "windows-installer.yml").read_text(encoding="utf-8")
     assert "packaging\\tester_notes.py $tag notes.md" in workflow
+
+
+def test_a_hand_written_list_wins_over_the_titles(monkeypatch, tmp_path):
+    """docs/whats-new/<tag>.md: plain words for testers instead of pull request titles (Lichen 2026-12-31)."""
+    spec = importlib.util.spec_from_file_location("tester_notes", ROOT / "packaging" / "tester_notes.py")
+    tester_notes = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tester_notes)
+    changes = [("Guard: no module sets a name twice", "3012"), ("Tests: filters on Sapwood", "3003"),
+               ("Picture Peek no longer holds the window", "3049")]
+    monkeypatch.setattr(tester_notes, "changes_since_last_test", lambda tag: ("test-0.7-13", changes))
+    monkeypatch.setattr(tester_notes, "WRITTEN", tmp_path)
+    assert tester_notes.whats_new("test-0.7-14") == "- Picture Peek no longer holds the window"
+    (tmp_path / "test-0.7-14.md").write_text("- Going live no longer pauses the window\n", encoding="utf-8")
+    assert tester_notes.whats_new("test-0.7-14") == "- Going live no longer pauses the window"
+    (tmp_path / "test-0.7-14.md").write_text("  \n", encoding="utf-8")
+    assert tester_notes.whats_new("test-0.7-14") == "- Picture Peek no longer holds the window"

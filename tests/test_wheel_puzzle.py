@@ -669,10 +669,10 @@ def test_the_card_paints_in_every_state(plugin):
     assert (mod._art_folder() / "wedges.webp").exists()
 
 
-def test_the_engine_gets_three_pictures_and_turns_the_wheel_itself(plugin, monkeypatch):
+def test_the_engine_stacks_the_card_and_turns_the_wheel_itself(plugin, monkeypatch):
     """Maple 2026-12-30 (the 24/7 stream on a 2018 MacBook Pro): the card took 5.1 ms a frame and was drawn every
     second frame, because a spin painted and sent the whole card for each frame. With the native engine the stage,
-    the wheel's face and what is over it are three pictures: a spin only turns the face."""
+    the wheel's face and what is over it are pictures of their own: a spin only turns the face."""
     import numpy as np
     from PySide6.QtWidgets import QApplication
 
@@ -681,11 +681,16 @@ def test_the_engine_gets_three_pictures_and_turns_the_wheel_itself(plugin, monke
     _app = QApplication.instance() or QApplication([])
     mod, _said, _paid = plugin
     s = dict(mod.WheelPuzzleSource.defaults)
-    for state in ("calling", "solved"):  # stacked, the three are the card as it was painted in one
-        v = {**mod._sample(state), "wheel": 0.31}
+    calling = mod._sample("calling")
+    turning = {k: x for k, x in calling.items() if k not in ("left", "secs", "tally")}
+    turning.update(state="turning", last=("T", 4), board=tuple(calling["board"]))
+    for v in (calling, mod._sample("solved"), {**calling, "secs": 2, "left": 0.11}, {**calling, "left": 0.0},
+              *({**turning, "turning": ("T", step)} for step in (0, 3, 6, 11, 40))):  # as it was painted in one
+        v = {**v, "wheel": 0.31}
         whole = painted.Frame()(mod.paint(v, s, 1.0)).astype(int)
-        layers = mod.paint_layers({k: x for k, x in v.items() if k != "wheel"}, s, 1.0)
-        stacked = layers.turned(mod.wheel_turn(v)).picture().astype(int)
+        layers = mod.paint_layers(mod.layered(v), s, 1.0)
+        stacked = layers.turned(mod.wheel_turn(v), v.get("left"), v.get("secs", 99) <= 3,
+                                v["turning"][1] if "turning" in v else None).picture().astype(int)
         off = np.abs(whole - stacked)
         assert whole.shape == stacked.shape and off.mean() < 0.6 and (off > 40).mean() < 0.002, (off.mean(), off.max())
     assert mod.paint_layers(mod._sample("calling"), s, 1.0).back is layers.back  # the stage is painted once
@@ -703,8 +708,8 @@ def test_the_engine_gets_three_pictures_and_turns_the_wheel_itself(plugin, monke
     mod.spin(s, now[0])
     assert mod.GAME.state == "spinning"
     first = source.video_frame()
-    assert isinstance(first, drawn.Drawn) and [place.key for place in first.places] == [
-        "wheel:back", "wheel:face", "wheel:front"]
+    assert isinstance(first, drawn.Drawn) and [place.key.split(":")[1] for place in first.places] == [
+        "back", "face", "front", "words"]
     count = len(painted_times)
     turns = []
     for _ in range(20):  # a spin: twenty frames, none of them painted
@@ -714,6 +719,33 @@ def test_the_engine_gets_three_pictures_and_turns_the_wheel_itself(plugin, monke
         turns.append(frame.places[1].transform)
     assert len(painted_times) == count and len(set(turns)) == 20
     assert source.video_frame() is None  # nothing moved: nothing is sent
+
+    # a Speed Round (Maple 2026-12-31, build 14: 5.0 ms at the end of a game): the time bar and a called letter's
+    # tiles move by themselves too, so only the seconds in the words are painted, never the card
+    game = mod.GAME
+    now[0] += 5
+    mod.tick(s, now[0])
+    assert game.state == "calling"
+    now[0] = game.opens_at + 0.01
+    source.video_frame()
+    painted_times.clear()
+    lists = 0
+    while now[0] < game.until - 0.1:
+        now[0] += 1 / 30
+        lists += source.video_frame() is not None
+    assert lists > 60 and ("front",) not in painted_times and len(painted_times) <= mod.wp.CALL_S_DEFAULT
+    game.state, game.turning, game.shown = "turning", ("C", 2, now[0]), {"C"}
+    source.video_frame()
+    painted_times.clear()
+    widths = set()
+    for _ in range(50):
+        now[0] += 1 / 30
+        frame = source.video_frame()
+        if frame is not None:
+            tiles = [place for place in frame.places if place.key.startswith("wheel:tile")]
+            assert len(tiles) == 2  # ALARM CLOCK's C's
+            widths.update(round(place.w, 1) for place in tiles)
+    assert painted_times == [] and len(widths) > 3
     monkeypatch.setattr(drawn, "ENGINE", False)  # without the engine, the card is one painted picture as before
     now[0] += 1 / 30
     assert isinstance(source.video_frame(), np.ndarray)
