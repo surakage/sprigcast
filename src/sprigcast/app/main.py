@@ -692,6 +692,9 @@ def run() -> None:
         logging.warning("could not save the path: %s", exc)
     garden_at = time.perf_counter() - began
     loading()
+    from sprigcast.core import opening
+
+    opening.begin()  # what nobody needs in the first seconds waits (core/opening.py)
     made = _pacing.watch_slow_step("making the window")  # says where it is if this takes over 5 s
     try:
         window = MainWindow(collection, scenes_path, plugins_dir, shelf=shelf)
@@ -768,6 +771,7 @@ def run() -> None:
         beat.setTimerType(Qt.PreciseTimer)
     beat.timeout.connect(pacing.ui_beat)
     beat.start(beat_ms)
+    QTimer.singleShot(opening.AFTER_SHOWN_MS, opening.over)
     QTimer.singleShot(8000, pacing.tame_gc)  # once start-up is done: freeze what it made
     collect = QTimer(window)  # then a small collection every few seconds instead of a long one every ten minutes
     collect.timeout.connect(lambda: pacing.housekeeping("tidy", pacing.tidy))

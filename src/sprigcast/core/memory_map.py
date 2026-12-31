@@ -18,6 +18,8 @@ import sys
 import threading
 import time
 
+from sprigcast.core import opening
+
 log = logging.getLogger(__name__)
 
 MEM_COMMIT = 0x1000
@@ -414,6 +416,8 @@ def around_encoder(name: str, gap_s: float = 0.0) -> None:
     global _encoder_logged, _encoder_first
     if _weak_pc():
         return  # going live on a weak PC: no diagnostic walk while the window and encoder need every moment
+    if opening.too_soon_for_a_map():
+        return  # SprigCast is still opening: the walk before Clips' encoder held everything 604 ms (Dew, build 14)
     now = time.monotonic()
     if now - _encoder_logged < 2.0:
         # Named, so its blocks aren't put down to the first one alone (two cameras opened in the same second:
