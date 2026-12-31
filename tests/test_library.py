@@ -513,3 +513,17 @@ def test_the_bloom_tag_is_pink_live_only_while_live(tmp_path, monkeypatch):
     finally:
         library.set_live_now(False)
         w.close()
+
+
+def test_screenshot_keeps_its_brown_in_a_small_window(tmp_path, monkeypatch):
+    """(Petal, build 16) in a small window the header refit gave Screenshot the plain white style: white on white."""
+    from sprigcast.app.live_stage import SHOT_HUE
+
+    col, w = _window(tmp_path, monkeypatch, "LibraryShotHue")
+    try:
+        w._round_size = 38
+        w._round_buttons(32)
+        assert SHOT_HUE.lower() in w.screenshot_button.styleSheet().lower()
+        assert w.screenshot_button.width() == 32
+    finally:
+        w.close()

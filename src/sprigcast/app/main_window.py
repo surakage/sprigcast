@@ -14231,8 +14231,12 @@ class MainWindow(QMainWindow):
             self.account_button.set_size(size)
         # The canvas's own round buttons (Screenshot, Pop out) beside them keep the same size, so the row reads as
         # one set at every width (they stayed 38 while the header's went to 32: a mixed row).
+        from sprigcast.app.live_stage import SHOT_HUE
+
+        # (Petal, build 16) Screenshot keeps its brown disc at every size: the plain style left a white icon on white
+        self.screenshot_button.setStyleSheet(theme.color_disc(size, SHOT_HUE, "QToolButton"))
+        self.pop_canvas_button.setStyleSheet(theme.pearl_mute_disc(size, "QToolButton"))  # (and Pop Out its pearl)
         for button in (self.screenshot_button, self.pop_canvas_button):
-            button.setStyleSheet(theme.button_style(size // 2, "0", "QToolButton"))
             button.setFixedSize(size, size)
 
     def _header_key(self) -> tuple:
