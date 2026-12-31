@@ -241,3 +241,87 @@ def test_a_garden_switch_hands_new_keys_to_the_running_hook(monkeypatch):
     assert len(made) == 1 and hk.mode == "global" and [h.keys for h in made[0]._hotkeys] == ["<ctrl>+<alt>+l"]
     hk.stop()  # (closing SprigCast still stops it)
     assert hk._listener is None
+
+
+def test_a_first_garden_with_no_keys_makes_the_listener_off_the_window_thread(monkeypatch):
+    """Dew, build 14: restarted in Test Garden (no hotkeys), the first switch to Main held 822 ms making it."""
+    import sys
+    import threading
+    import types
+
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    monkeypatch.setattr(sys, "platform", "win32")
+    made, gate = [], threading.Event()
+
+    class FakeHotKey:
+        def __init__(self, keys, call):
+            self.keys, self.call = keys, call
+
+        @staticmethod
+        def parse(text):
+            return text
+
+    class FakeGlobalHotKeys:
+        def __init__(self, mapping):
+            gate.wait(5)
+            made.append((self, threading.current_thread() is threading.main_thread()))
+            self._hotkeys = [FakeHotKey(k, v) for k, v in mapping.items()]
+            self.stopped = False
+
+        def start(self):
+            pass
+
+        def is_alive(self):
+            return not self.stopped
+
+        def stop(self):
+            self.stopped = True
+
+    keyboard = types.SimpleNamespace(GlobalHotKeys=FakeGlobalHotKeys, HotKey=FakeHotKey)
+    monkeypatch.setitem(sys.modules, "pynput", types.SimpleNamespace(keyboard=keyboard))
+    hk = Hotkeys(QWidget())
+    hk.apply({})
+    making = hk._making
+    hk.apply({"toggle_stream": "Ctrl+Alt+L"})  # Main's keys come while it's still being made: they wait for it
+    assert made == []
+    gate.set()
+    making.join(5)
+    assert len(made) == 1 and made[0][1] is False  # made on its own thread
+    assert hk._listener is made[0][0] and [h.keys for h in made[0][0]._hotkeys] == ["<ctrl>+<alt>+l"]
+    assert hk.mode == "global"
+    hk.apply({"toggle_record": "Ctrl+Alt+R"})
+    assert len(made) == 1 and [h.keys for h in made[0][0]._hotkeys] == ["<ctrl>+<alt>+r"]
+    hk.stop()
+    assert made[0][0].stopped and hk._listener is None
+
+
+def test_closing_while_the_listener_is_being_made_leaves_none_running(monkeypatch):
+    import sys
+    import threading
+    import types
+
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    monkeypatch.setattr(sys, "platform", "win32")
+    gate, made = threading.Event(), []
+
+    class FakeGlobalHotKeys:
+        def __init__(self, mapping):
+            gate.wait(5)
+            self.stopped = False
+            made.append(self)
+
+        def start(self):
+            pass
+
+        def stop(self):
+            self.stopped = True
+
+    keyboard = types.SimpleNamespace(GlobalHotKeys=FakeGlobalHotKeys)
+    monkeypatch.setitem(sys.modules, "pynput", types.SimpleNamespace(keyboard=keyboard))
+    hk = Hotkeys(QWidget())
+    hk.apply({})
+    making = hk._making
+    hk.stop()
+    gate.set()
+    making.join(5)
+    assert made[0].stopped and hk._listener is None
