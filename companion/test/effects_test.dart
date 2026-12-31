@@ -161,6 +161,20 @@ void main() {
     expect((fx['beauty'] as Map)['smooth'], 0.45);
     expect((fx['beauty'] as Map)['glow'], 0.2);
     expect(fx['face'], isNotNull);
+    // a critter goes with its paint, ears and mane (user 12-31: "fix the sloth and the others")
+    await live.fun.setFace('sloth');
+    fx = calls.last.arguments as Map;
+    expect((fx['face'] as Map)['paint'], 'assets/face/paint-sloth.webp');
+    final ears = ((fx['face'] as Map)['critter'] as Map)['ears'] as List;
+    expect(ears.length, 2);
+    expect(ears.map((e) => (e as Map)['side']), [-1, 1]);
+    for (final e in ears) {
+      expect(File('${(e as Map)['file']}').existsSync(), isTrue);
+    }
+    await live.fun.setFace('lion');
+    fx = calls.last.arguments as Map;
+    expect((((fx['face'] as Map)['critter'] as Map)['mane'] as Map)['snug'], 0.8);
+    expect(live.fun.faces.take(6).map((f) => f.id), ['sloth', 'bunny', 'bear', 'fox', 'cat', 'lion']);
     // a fruit goes whole, every picture with its turn and nod (user 12-31: banana and three more)
     await live.fun.setFace('banana');
     fx = calls.last.arguments as Map;
@@ -251,7 +265,7 @@ void main() {
         expect(find.byKey(const Key('effectsPanel')), findsOneWidget);
         // a camera: Face comes first
         expect(find.byKey(const Key('effectsTab-face')), findsOneWidget);
-        await tester.tap(find.byKey(const Key('face-skull')));
+        await tester.tap(find.byKey(const Key('face-sloth')));
         await tester.pump();
         await live.fun.setBeauty(smooth: 0.45, brighten: 0.2);
         await tester.pump();
@@ -311,11 +325,11 @@ void main() {
         expect(find.byKey(const Key('effectsChip')), findsOneWidget);
         expect(find.byKey(const Key('effectsOnDot')), findsOneWidget);
         await shot('fx-on');
-        expect(live.fun.onWords, 'Sugar Skull · Deep Voice');
+        expect(live.fun.onWords, 'Sloth Face · Deep Voice');
         // the face lost with a filter on: the chip says so (Petal: a filter is never let go quietly)
         live.onEvent({'type': 'face', 'seen': false});
         await tester.pump();
-        expect(live.fun.lostWords, 'No face seen · Sugar Skull');
+        expect(live.fun.lostWords, 'No face seen · Sloth Face');
         expect(live.fun.faceLost, isTrue);
         await shot('fx-on-face-lost');
         live.onEvent({'type': 'face', 'seen': true});

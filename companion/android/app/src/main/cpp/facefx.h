@@ -28,6 +28,23 @@ struct Fruit {
     int turn_most = 90;            // degrees it turns at most (a thin fruit has no room for a face further round)
 };
 
+// A critter's ears and a mane (the PC's Critter Faces _ears and _prop): pictures on the head, drawn before its paint.
+struct Critter {
+    struct Ear {
+        unsigned texture = 0;  // RGBA, premultiplied, first row the top
+        float w = 1, h = 1;    // the picture's size
+        float pivot_x = 0, pivot_y = 0;  // where it grows from (its pixels)
+        float box_h = 1;       // faces.json "box"[3]
+        float side = 1, size = 1, spread = 0.5f, lift = 0;
+    };
+    std::vector<Ear> ears;
+    float bounce = 3;          // degrees the ears swing (EAR_BOUNCE)
+    bool flick = false;        // the fox's quick flick
+    // what's worn round the face at the eyes (the lion's mane), or texture 0
+    unsigned mane = 0;
+    float mane_w = 1, mane_h = 1, mane_eye_x = 0, mane_eye_y = 0, mane_gap = 1, mane_snug = 1;
+};
+
 // What is drawn on the face now. All 0..1 except light (0..2).
 struct Look {
     float smooth = 0, eyes = 0, under = 0, glow = 0;  // the touch-up (the PC's Critter Faces TOUCH)
@@ -38,6 +55,7 @@ struct Look {
     float paint_opacity = 1;
     float light = 0.4f;    // how strongly the paint takes the face's own light and shadow
     const Fruit *fruit = nullptr;  // in place of everything above while there is one
+    const Critter *critter = nullptr;  // ears and mane, under the paint
 };
 
 class Fx {
