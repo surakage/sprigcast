@@ -876,9 +876,10 @@ def fill_bloom_menu(menu: QMenu, bloom_id: str, window) -> None:
     key = key_lights.bloom_key(bloom_id)  # (this garden's bloom: ids repeat from garden to garden)
     now = key_lights.rule(key)
     group = []
-    for value, label in ((key_lights.USE, "Use Lights As They Are Now"), (key_lights.ON, "Turn Lights On"),
-                         (key_lights.OFF, "Turn Lights Off"),
-                         (None, "Leave Lights Alone")):
+    # (Dew, PC build 14) the rules' own words, as the Lights window says them: the menu is already under Lights
+    words = dict(RULE_CHOICES)
+    for value, label in ((key_lights.USE, words[key_lights.USE]), (key_lights.ON, words[key_lights.ON]),
+                         (key_lights.OFF, words[key_lights.OFF]), (None, words[""])):
         action = menu.addAction(tt(label))
         action.setCheckable(True)
         action.setChecked(now == value)
