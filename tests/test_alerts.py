@@ -481,3 +481,31 @@ def test_a_card_takes_its_alerts_own_words_look():
     assert look(**neon, follow_own_look=True, follow_card_color="#112233").card[:7] == "#112233"
     scene = al.event_settings({**base, "follow_text_font": "Pacifico", "follow_scene": al.alert_stage.SCENE_NAMES[1][0]}, event)
     assert not scene.get("own_font")  # a scene draws its own words
+
+
+def test_a_garden_switch_reads_alert_sounds_one_at_a_time_and_no_more_than_are_kept(monkeypatch):
+    """Dew, build 14: four workers decoding alert sounds at once in three of four 1.4-2.6 s waits."""
+    import threading
+
+    from sprigcast.store import alerts as al
+
+    reading, most, seen = [0], [0], []
+    lock = threading.Lock()
+
+    def read(path):
+        with lock:
+            reading[0] += 1
+            most[0] = max(most[0], reading[0])
+        seen.append(path)
+        threading.Event().wait(0.01)
+        with lock:
+            reading[0] -= 1
+        return al.np.zeros((4, 2), dtype=al.np.float32)
+
+    monkeypatch.setattr(al, "read_sound", read)
+    sounds = al._Sounds()
+    paths = [f"s{n}.wav" for n in range(al.SOUNDS_KEPT + 4)]
+    sounds.preload(["", *paths, paths[0]])
+    al._sound_lane().submit(lambda: None).result(5)
+    assert most[0] == 1 and seen == paths[:al.SOUNDS_KEPT]
+    assert all(sounds.get(p) is not None for p in paths[:al.SOUNDS_KEPT])
