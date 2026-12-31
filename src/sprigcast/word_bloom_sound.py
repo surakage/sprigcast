@@ -14,6 +14,8 @@ import threading
 
 import numpy as np
 
+from sprigcast.core import opening
+
 log = logging.getLogger(__name__)
 
 RATE = 48_000  # the mix rate (sources.audio.SAMPLE_RATE; said here so this needs no Qt or devices to test)
@@ -242,6 +244,7 @@ def music_block(at: int, count: int, track: int = 0) -> tuple[np.ndarray | None,
 def warm(with_music: bool = True) -> None:
     """Make the sounds (and the loop) once, on a thread of their own: never on the window or the mixer thread."""
     def make() -> None:
+        opening.wait()  # (no round starts while SprigCast opens)
         for name in NAMES:
             if name not in _SFX:
                 try:
@@ -265,5 +268,6 @@ def warm(with_music: bool = True) -> None:
 
 def wait(seconds: float = 20.0) -> None:
     """Until the sounds being made are ready (tests and the first Preview)."""
+    opening.over()  # wanted now
     for thread in list(_warming):
         thread.join(seconds)
