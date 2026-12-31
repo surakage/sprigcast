@@ -3697,7 +3697,9 @@ class SceneCollection(BaseModel):
         if self.overlay == self.main_part(part).id:
             self.overlay = None  # it was the Overlay: there is none now
         shapes = self.shapes(part)
-        before = {s.id: s.name for s in self.sources}
+        # Names of things that go, not of the sprigs placed in it: a placement is named after its sprig, which a
+        # bloom's own sprig shares with the bloom ("sources_removed": ["T Sound"] while that bloom stayed; Dew, b16)
+        before = {s.id: s.name for s in self.sources if s.kind != PART_KIND}
         configs = list(self.sources)
         self.scenes = [s for s in self.scenes if s not in shapes]
         self._drop_keys_of(shapes)
