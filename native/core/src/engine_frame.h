@@ -211,6 +211,7 @@ void take_pictures(sc_engine &e, std::unordered_map<uint64_t, Pic> &uploads,
         if (d.marquee.period > 0.0f) moved = std::min(moved, static_cast<double>(d.marquee.period) - moved);
         if (!std::isnan(d.shift_drawn) && moved < sc::MARQUEE_STEP_PX) continue;
         at_source(e, "sliding a source's list", id);
+        e.late_steps.words_slide();
         check(draw_list_now(e.dev, id, d, list_clock));
         changed.insert(id);
     }
