@@ -498,3 +498,30 @@ def test_a_click_just_beside_a_sounds_gear_opens_settings_not_mute(app):
     assert opened == ["mic", "mic"] and muted == []
     QTest.mouseClick(tile, Qt.MouseButton.LeftButton, pos=QPoint(30, tile.height() // 2))  # the cell: mutes
     assert muted == ["mic"]
+
+
+def test_lives_sound_card_scrolls_only_when_its_tiles_cant_fit(app):
+    """(Petal, build 16) six sounds at 1920 x 1080: a scroll bar with empty room under the tiles, beside the title."""
+    from PySide6.QtCore import QSize
+    from PySide6.QtWidgets import QWidget
+
+    from sprigcast.app.live_stage import FitScroll
+
+    class Tiles(QWidget):
+        def sizeHint(self):  # noqa: N802 (a big wish)
+            return QSize(400, 600)
+
+        def minimumSizeHint(self):  # noqa: N802 (what it can make do with)
+            return QSize(200, 120)
+
+    scroll = FitScroll(Tiles())
+    scroll.fills = True
+    scroll._fit()
+    scroll.resize(400, 300)
+    scroll.show()
+    scroll._bar()
+    assert scroll.verticalScrollBarPolicy() == scroll.verticalScrollBarPolicy().ScrollBarAlwaysOff
+    scroll.resize(400, 100)
+    scroll._bar()
+    assert scroll.verticalScrollBarPolicy() != scroll.verticalScrollBarPolicy().ScrollBarAlwaysOff
+    scroll.close()
