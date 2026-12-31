@@ -188,7 +188,10 @@ void take_pictures(sc_engine &e, std::unordered_map<uint64_t, Pic> &uploads,
         }
     }
     // Sources drawn from a list (after the pictures above, which the lists use).
-    const double list_clock = static_cast<double>(now) / static_cast<double>(qpf());  // Python's perf_counter()
+    static const bool on_clock = sc::env_says_off("SPRIGCAST_TICKER_ON_CLOCK");
+    const double ticks_s = static_cast<double>(qpf()), slide_clock = e.slide.step(
+        static_cast<double>(e.frame_due_at) / ticks_s, static_cast<double>(e.frame_every) / ticks_s);
+    const double list_clock = on_clock ? static_cast<double>(now) / ticks_s : slide_clock;  // (Python's perf_counter())
     for (auto &[id, d] : draws) {
         at_source(e, "drawing a source's list", id);
         check(draw_list_now(e.dev, id, d, list_clock));
