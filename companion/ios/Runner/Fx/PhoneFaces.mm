@@ -29,6 +29,13 @@ constexpr double SAY_EVERY_S = 3, LOST_S = 0.4;  // (a missed look or two isn't 
 struct Picture {
     std::vector<uint8_t> rgba;
     int w = 0, h = 0;
+
+    Picture() = default;
+    Picture(const uint8_t *from, int width, int height) {
+        if (!from || width <= 0 || height <= 0) return;
+        rgba.assign(from, from + static_cast<size_t>(width) * height * 4), w = width, h = height;
+    }
+    bool any() const { return !rgba.empty(); }
 };
 
 GLuint upload(GLuint tex, const Picture &p) {
@@ -47,10 +54,10 @@ struct Fruit {
     facefx::Fruit about;
     std::vector<Picture> pictures;
 
-    void gone() {
+    // Its textures, to be deleted: it has none after this.
+    void drop(std::vector<GLuint> &dead) {
         for (auto &p : about.pictures) {
-            const GLuint t = p.texture;
-            if (t) glDeleteTextures(1, &t);
+            if (p.texture) dead.push_back(p.texture);
             p.texture = 0;
         }
     }
@@ -60,17 +67,39 @@ struct Fruit {
     }
 };
 
+// A critter's ears and mane, kept the same way.
+struct Critter {
+    facefx::Critter about;
+    std::vector<Picture> ears;
+    Picture mane;
+
+    bool any() const { return !ears.empty() || mane.any(); }
+    void drop(std::vector<GLuint> &dead) {
+        for (auto &e : about.ears) {
+            if (e.texture) dead.push_back(e.texture);
+            e.texture = 0;
+        }
+        if (about.mane) dead.push_back(about.mane);
+        about.mane = 0;
+    }
+    void put() {
+        for (size_t i = 0; i < ears.size(); ++i)
+            if (!about.ears[i].texture) about.ears[i].texture = upload(0, ears[i]);
+        if (mane.any() && !about.mane) about.mane = upload(0, mane);
+    }
+};
+
 struct Slot {
     Picture plain, deep;
     bool changed = false;
     GLuint tex = 0;
     bool shows_deep = false;
 
-    bool any() const { return !plain.rgba.empty(); }
+    bool any() const { return plain.any(); }
 
     // On the graphics chip: the one for this skin, sent again only when it's another.
     void put(float skin) {
-        const bool d = !deep.rgba.empty() && skin < DEEP_BELOW;
+        const bool d = deep.any() && skin < DEEP_BELOW;
         if (!any()) {
             gone();
             changed = false;
@@ -98,7 +127,9 @@ struct sc_faces {
     facefx::Look look;
     Slot slots[2];
     std::unique_ptr<Fruit> making;       // sc_faces_fruit until sc_faces_fruit_use
-    std::unique_ptr<Fruit> fruit, past;  // the one worn; one taken off, whose textures go at the next picture
+    std::unique_ptr<Fruit> fruit;        // the one worn
+    std::unique_ptr<Critter> growing, critter;  // the same for a critter's ears and mane
+    std::vector<GLuint> dead;  // what was taken off: its textures go at the next picture, on the drawing's thread
     void (*on_seen)(void *, int) = nullptr;
     void *seen_with = nullptr;
     int seen = -1;
@@ -119,7 +150,7 @@ struct sc_faces {
 
     bool wanted() const {
         return look.smooth > 0 || look.eyes > 0 || look.under > 0 || look.glow > 0 || slots[0].any() || slots[1].any() ||
-               fruit;
+               fruit || critter;
     }
 
     bool start() {
@@ -145,8 +176,9 @@ struct sc_faces {
             [EAGLContext setCurrentContext:gl];
             if (fx) fx->release_gl();
             for (Slot &s : slots) s.gone();
-            if (fruit) fruit->gone();
-            if (past) past->gone();
+            if (fruit) fruit->drop(dead);
+            if (critter) critter->drop(dead);
+            bury();
             if (look_tex) glDeleteTextures(1, &look_tex);
             for (GLuint &t : owned) {
                 if (t) glDeleteTextures(1, &t);
@@ -162,12 +194,16 @@ struct sc_faces {
         if (pool) CVPixelBufferPoolRelease(pool);
         cache = nullptr;
         pool = nullptr;
-        past.reset();
         seen = -1;
         lost_since = -1;
         in_fbo = out_fbo = look_fbo = look_tex = 0;
         w = h = lw = lh = 0;
         gl = nil;
+    }
+
+    void bury() {
+        if (!dead.empty()) glDeleteTextures(static_cast<GLsizei>(dead.size()), dead.data());
+        dead.clear();
     }
 
     bool size(int width, int height) {
@@ -296,10 +332,11 @@ struct sc_faces {
             fx->offer(small.data(), lw, lh, lw * 4, facefx::Fx::now_seconds());
         }
         for (Slot &s : slots) s.put(fx->skin());
-        if (past) past->gone();
-        past.reset();
+        bury();
         if (fruit) fruit->put();
+        if (critter) critter->put();
         look.fruit = fruit ? &fruit->about : nullptr;
+        look.critter = critter ? &critter->about : nullptr;
         copy(out_fbo, w, h, GL_NEAREST);
         glBindFramebuffer(GL_FRAMEBUFFER, out_fbo);
         glViewport(0, 0, w, h);
@@ -353,9 +390,7 @@ void sc_faces_strength(sc_faces *f, float makeup, float paint, float light) {
 
 void sc_faces_picture(sc_faces *f, int slot, int deep, const uint8_t *rgba, int width, int height) {
     if (slot < 0 || slot > 1) return;
-    Picture made;
-    if (rgba && width > 0 && height > 0)
-        made.rgba.assign(rgba, rgba + static_cast<size_t>(width) * height * 4), made.w = width, made.h = height;
+    Picture made(rgba, width, height);
     std::lock_guard<std::mutex> hold(f->lock);
     Slot &s = f->slots[slot];
     std::swap(deep ? s.deep : s.plain, made);
@@ -375,9 +410,8 @@ void sc_faces_fruit(sc_faces *f, const float a[11]) {
 
 void sc_faces_fruit_picture(sc_faces *f, const uint8_t *rgba, int width, int height, int yaw, int nod, float left,
                             float right) {
-    if (!rgba || width <= 0 || height <= 0) return;
-    Picture made;
-    made.rgba.assign(rgba, rgba + static_cast<size_t>(width) * height * 4), made.w = width, made.h = height;
+    Picture made(rgba, width, height);
+    if (!made.any()) return;
     facefx::Fruit::Picture about;
     about.yaw = yaw, about.nod = nod, about.left = left, about.right = right;
     std::lock_guard<std::mutex> hold(f->lock);
@@ -388,13 +422,48 @@ void sc_faces_fruit_picture(sc_faces *f, const uint8_t *rgba, int width, int hei
 
 void sc_faces_fruit_use(sc_faces *f, int use) {
     std::lock_guard<std::mutex> hold(f->lock);
-    if (f->fruit && !f->past) f->past = std::move(f->fruit);
-    else if (f->fruit)  // (two changes between two pictures: both sets of textures go)
-        f->past->about.pictures.insert(f->past->about.pictures.end(), f->fruit->about.pictures.begin(),
-                                       f->fruit->about.pictures.end());
+    if (f->fruit) f->fruit->drop(f->dead);
     f->fruit.reset();
     if (use && f->making && !f->making->pictures.empty()) f->fruit = std::move(f->making);
     f->making.reset();
+}
+
+void sc_faces_critter(sc_faces *f, float bounce, int flick) {
+    auto made = std::make_unique<Critter>();
+    made->about.bounce = bounce, made->about.flick = flick != 0;
+    std::lock_guard<std::mutex> hold(f->lock);
+    f->growing = std::move(made);
+}
+
+void sc_faces_critter_ear(sc_faces *f, const uint8_t *rgba, int width, int height, const float a[9]) {
+    Picture made(rgba, width, height);
+    if (!made.any()) return;
+    facefx::Critter::Ear e;
+    e.w = a[0], e.h = a[1], e.pivot_x = a[2], e.pivot_y = a[3], e.box_h = a[4];
+    e.side = a[5], e.size = a[6], e.spread = a[7], e.lift = a[8];
+    std::lock_guard<std::mutex> hold(f->lock);
+    if (!f->growing) return;
+    f->growing->ears.push_back(std::move(made));
+    f->growing->about.ears.push_back(e);
+}
+
+void sc_faces_critter_mane(sc_faces *f, const uint8_t *rgba, int width, int height, const float a[6]) {
+    Picture made(rgba, width, height);
+    if (!made.any()) return;
+    std::lock_guard<std::mutex> hold(f->lock);
+    if (!f->growing) return;
+    f->growing->mane = std::move(made);
+    facefx::Critter &c = f->growing->about;
+    c.mane_w = a[0], c.mane_h = a[1], c.mane_eye_x = a[2], c.mane_eye_y = a[3], c.mane_gap = a[4];
+    c.mane_snug = a[5] > 0 ? a[5] : 1;
+}
+
+void sc_faces_critter_use(sc_faces *f, int use) {
+    std::lock_guard<std::mutex> hold(f->lock);
+    if (f->critter) f->critter->drop(f->dead);
+    f->critter.reset();
+    if (use && f->growing && f->growing->any()) f->critter = std::move(f->growing);
+    f->growing.reset();
 }
 
 void sc_faces_on_seen(sc_faces *f, void (*seen)(void *, int), void *with) {
