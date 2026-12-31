@@ -252,6 +252,8 @@ def run_hotkey(api, action: str, say: Callable[[str], None] | None = None) -> bo
         if isinstance(note, str) and note and say is not None:
             say(note)
         return True
+    # (Dew, build 16) this showed only in the status bar while the listener had an old key: the log says which key
+    log.info("plugin hotkey %s: no added plugin has it (plugin taken out, or the listener has an old key)", hid)
     if say is not None:
         say("That hotkey's plugin isn't added any more.")
     return False

@@ -18,6 +18,7 @@ pop-up opens, no timers of its own; More's rows are made with the rest but stay 
 
 from __future__ import annotations
 
+import logging
 import time
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
@@ -35,6 +36,8 @@ from PySide6.QtWidgets import (
 from sprigcast.app import alerts_page, event_list, settings_parts, step_cards, theme
 from sprigcast.app.card import section
 from sprigcast.core.lang import tr, tt
+
+log = logging.getLogger(__name__)
 
 LOOK_KEYS = ("text_color", "card_color", "accent_color", "font", "text_scale", "corners")
 COLOR_LOOK = ("text_color", "card_color", "accent_color")
@@ -91,7 +94,22 @@ def plan(cls: type, keys: list[str]) -> list[tuple[str, list[str]]]:
     out.append((MORE_TITLE, rest))
     tiles = bool(getattr(cls, "looks", None) or getattr(cls, "tile_key", None))  # Pick a Look's ready-made looks
     drawn = getattr(cls, "own_pages", None) or ()  # steps the plugin's own page draws (alerts_page): no keys here
-    return [(t, m) for t, m in out if m or (t == LOOK_TITLE and tiles) or t in drawn]
+    steps = [(t, m) for t, m in out if m or (t == LOOK_TITLE and tiles) or t in drawn]
+    if not steps:
+        _say_empty(cls)
+    return steps
+
+
+_EMPTY_SAID: set[str] = set()
+
+
+def _say_empty(cls: type) -> None:
+    """Once per kind: a pop-up with no step to show is "Steps" over nothing (Lichen and Dew, builds 15 and 16: Random
+    Clip Player's frame, whose settings are the player's, opened that way from Add, the gear and a double-click)."""
+    kind = str(getattr(cls, "kind", "") or getattr(cls, "__name__", "?"))
+    if kind not in _EMPTY_SAID:
+        _EMPTY_SAID.add(kind)
+        log.warning("settings: %s's pop-up has no step to show (nothing in it can be set)", kind)
 
 
 def grid_later(cls: type, keys: list[str], skip: set[str]) -> dict[str, list[str]]:

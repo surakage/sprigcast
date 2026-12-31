@@ -381,3 +381,22 @@ def test_a_grid_makes_a_things_rows_when_it_is_picked():
     assert d.fields["cost_berry"].value() == 40 and d.fields["pay_berry"].currentData() == "leaves"
     assert d.values()["cost_sp_peck"] == 40
     d.close()
+
+
+def test_a_pop_up_with_nothing_to_set_is_named_in_the_log_once(caplog):
+    """(Lichen and Dew, builds 15 and 16) Random Clip Player's frame opened as "Steps" over nothing, and the log was
+    quiet: a plan with no step says so, once per kind."""
+    import logging
+
+    from sprigcast.app import plugin_steps
+
+    class Bare:
+        kind = "test_bare_frame"
+
+    caplog.set_level(logging.INFO)
+    assert plugin_steps.plan(Bare, []) == []
+    assert plugin_steps.plan(Bare, []) == []
+    assert caplog.text.count("settings: test_bare_frame's pop-up has no step to show") == 1
+    caplog.clear()
+    plugin_steps.plan(Bare, ["odd"])
+    assert "no step to show" not in caplog.text

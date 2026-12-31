@@ -6501,8 +6501,14 @@ class MainWindow(QMainWindow):
         """The listener takes the garden's keys whenever they changed: linking lends a sprig's keys, removing a
         sprig drops them, Undo brings them back, an app's edit... (Dew, build 16: a lent Freeze key said "That
         hotkey's plugin isn't added any more" until Settings was applied, as the listener still had the old one)."""
-        if getattr(self, "hotkeys", None) is not None and self.collection.live_hotkeys() != getattr(
-                self, "_keys_applied", None):
+        if getattr(self, "hotkeys", None) is None:
+            return
+        live, had = self.collection.live_hotkeys(), getattr(self, "_keys_applied", None)
+        if live != had:
+            if had is not None:  # (not before the first keys are applied at start)
+                log.info("hotkeys: the listener follows the garden's keys (%d new, %d gone, %d changed)",
+                         len(live.keys() - had.keys()), len(had.keys() - live.keys()),
+                         sum(1 for a in live.keys() & had.keys() if live[a] != had[a]))
             self._apply_hotkeys()
 
     def _settings_changed(self, sources) -> None:
@@ -15038,6 +15044,12 @@ class MainWindow(QMainWindow):
     def _apply_hotkeys(self) -> None:
         self._keys_applied = live = self.collection.live_hotkeys()
         self.hotkeys.apply(live)
+        stale = self.collection.keys_aimed_at_nothing()
+        if stale != getattr(self, "_keys_stale", []):  # said once, when they change (Dew, build 15)
+            self._keys_stale = stale
+            if stale:
+                log.warning("hotkeys: %d saved key(s) name a sprig or thing the garden no longer has: %s",
+                            len(stale), ", ".join(stale[:8]) + (" ..." if len(stale) > 8 else ""))
         if self.collection.hotkeys and self.hotkeys.mode == "window":
             self.statusBar().showMessage(tr("Global hotkeys aren't available here; they work while SprigCast is focused."), 10000)
 
