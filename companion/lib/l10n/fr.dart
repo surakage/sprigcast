@@ -1807,8 +1807,8 @@ const fr = <String, String>{
       'Il vous manque {0} points pour {1}. Discutez pour en gagner, ou prenez-en moins.',
   'You need {0} more points. Chat to earn more.': 'Il vous manque {0} points. Discutez pour en gagner.',
   'You saw nothing. Good job.': 'Vous n\'avez rien vu. Bien joué.',
-  'You set your title first. While live, Mute, Stand By, Privacy and Effects, with voices and sounds, are one tap away.':
-      'Vous mettez d\'abord votre titre. En direct, Couper, En Attente, Vie privée et Effets, avec des voix et des sons, sont à un geste.',
+  'You set your title first. While live, Mute, Stand By, Privacy and Effects, with face looks, voices and sounds, are one tap away.':
+      'Vous mettez d\'abord votre titre. En direct, Couper, En Attente, Vie privée et Effets, avec des filtres de visage, des voix et des sons, sont à un geste.',
   'You will need its code to pair again. Your places and cards stay on this phone.':
       'Il faudra son code pour l\'associer à nouveau. Vos plateformes et cartes restent sur ce téléphone.',
   'You\'re Live': 'Vous êtes en direct',
