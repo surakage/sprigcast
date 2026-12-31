@@ -1144,6 +1144,8 @@ def test_letter_race_writes_nothing_over_the_boards_rim():
               {"state": "over", "letter": "B", "next": "10:00", "winners": [("W" * 25, "twitch", 1_000_000)] * 3},
               {"state": "over", "letter": "B", "next": "10:00", "winners": []}]
     views += [{**v, "mode": mode, "round": (50, 50)} for v in views[:2] for mode in ("fastest", "many", "longest")]
+    for count in range(1, 10):  # (Petal's review, 2026-12-31) slips and names are larger while there are few
+        views += [{**views[0], "count": count, "names": wide[:count]}, {**views[1], "count": count, "rows": long_rows[:count]}]
     long_title = {**settings, "title": "My Extremely Long Letter Race Title That Goes On And On And On"}
     left, top, right, bottom = (int(v) for v in lr.SAFE)
     lr._BARE = True
@@ -1158,6 +1160,64 @@ def test_letter_race_writes_nothing_over_the_boards_rim():
                 assert not outside.any(), (view["state"], view.get("category"))
     finally:
         lr._BARE = False
+
+
+def test_letter_race_answers_and_names_are_larger_while_few():
+    """(Petal's review, 2026-12-31) A few answers sat small in a corner of an empty board."""
+    from sprigcast.store import letter_race as lr
+
+    sizes = [lr._spots(n)[0] for n in range(1, lr.MOST_SHOWN + 1)]
+    assert sizes[0] == lr.SLIP_MOST and sizes[-1] == 1.0 and sizes == sorted(sizes, reverse=True)
+    for count in range(1, lr.MOST_SHOWN + 1):
+        size, wide, spots = lr._spots(count)
+        assert len(spots) == count and wide * size <= 768.01
+        assert all(x + wide * size <= 1192.01 and y >= 140 and y + 48 * size <= 604.01 for x, y in spots)  # over the foot
+        columns = {}
+        for x, y in spots:
+            columns.setdefault(x, []).append(y)
+        assert all(b - a >= 48 * size for ys in columns.values() for a, b in zip(ys, ys[1:]))  # none over another
+        assert len({len(ys) for ys in columns.values()}) == 1 or count % 2
+
+    last = 99.0
+    for count in range(1, lr.MOST_NAMES + 1):
+        size, spots = lr._chips([150.0] * count, 770, 500)
+        assert size <= last and len(spots) == count  # never one left out to keep the rest large
+        assert all(x + 150 * size <= 770 and y + 48 * size <= 500 for x, y in spots)
+        last = size
+    assert lr._chips([150.0], 770, 500)[0] == lr.CHIP_SIZES[0] and last == lr.CHIP_SIZES[-1]
+
+
+def test_letter_race_a_larger_slip_never_shows_less_of_an_answer():
+    """(Petal, 2026-12-31) One long answer alone was cut sooner than the same one among eight."""
+    pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtGui import QImage, QPainter
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.store import letter_race as lr
+
+    _app = QApplication.instance() or QApplication([])
+    image = QImage(8, 8, QImage.Format.Format_ARGB32)
+    p = QPainter(image)
+    pen = lr.sg.Pen(p, dict(lr.LetterRaceSource.defaults))
+
+    def seen(count, words, who):
+        size, _wide, _spots, said = lr._laid(pen, [(words, who, "+1000")] * count)
+        (shown, big), (name, _small), under = said[0]
+        assert big * size >= 22  # never smaller than on the full board
+        return len(shown), len(name), under
+
+    try:
+        for words in ("Bioluminescent jellyfish in the deep sea", "Mammoth woolly mammal wandering homeward", "Bat"):
+            for who in ("a_very_long_viewer_name_here", "Ivy"):
+                full = seen(8, words, who)
+                assert not full[2]
+                for count in range(1, 8):
+                    answer, name, _under = seen(count, words, who)
+                    assert answer >= full[0] and name >= full[1], (count, words, who)
+        assert seen(1, "Bioluminescent jellyfish in the deep sea", "a_very_long_viewer_name_here")[:2] == (40, 28)
+        assert not seen(1, "Bat", "Ivy")[2]  # short ones stay side by side
+    finally:
+        p.end()
 
 
 # Pond Cast --------------------------------------------------------------------------------------------------
