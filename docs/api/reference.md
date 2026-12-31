@@ -1303,6 +1303,7 @@ Freeze a sprig (every place it's shown) or one thing in a bloom on its current f
 | `source` | no | string | name or id (instead of sprig) |
 | `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
 | `seconds` | no | number | how long |
+| `added` | no | boolean | true: only where it has a Freeze filter already |
 
 ```json
 {"id": "1", "do": "freeze.start"}
@@ -1495,6 +1496,7 @@ Flip a sprig (every place it's shown) or one thing in a bloom sideways or upside
 | `in` | no | string | a bloom or sprig: only the one in there (without it: everywhere it shows) (name or id) |
 | `how` | no | `sideways` \| `upside_down` \| `both` | sideways, upside_down or both (no how: its usual) |
 | `seconds` | no | number | how long |
+| `added` | no | boolean | true: only where it has a Flip filter already |
 
 ```json
 {"id": "1", "do": "hang.start"}
@@ -2826,6 +2828,7 @@ Spin a sprig (every place it's shown) or one thing in a bloom.
 | `turns` | no | integer | whole turns (default: from the speed) |
 | `speed` | no | number | turns a second (default: the filter's Speed, 0.5) |
 | `direction` | no | string | clockwise, anticlockwise or either (one at random) |
+| `added` | no | boolean | true: only where it has a Spin filter already |
 
 ```json
 {"id": "1", "do": "roll.spin"}

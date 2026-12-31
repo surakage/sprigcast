@@ -24,8 +24,8 @@ import time
 from sprigcast.control.native import ApiError, register_action
 from sprigcast.core.filters import Field, register_filter
 from sprigcast.core.lang import tr
-from sprigcast.plugin_hooks import (Place, filter_off, filter_on, find_filter, not_here, on_air_sources,
-                                    place_on_air, place_targets, register_hotkeys, register_place_menu, target_by_id)
+from sprigcast.plugin_hooks import (Place, alike, filter_off, filter_on, find_filter, having, not_here,
+                                    on_air_sources, place_on_air, place_targets, register_hotkeys, register_place_menu, target_by_id)
 
 PLUGIN = {"id": "hang", "name": "Flip", "version": 70, "adds": "Effect",
           "works_with": "Any Sprig",
@@ -59,12 +59,15 @@ def hang(api, sources, how: str | None = None, seconds: float | None = None) -> 
     if not sources:
         raise ApiError("not_allowed", "That sprig isn't placed in any bloom yet.")
     done, secs, chosen = [], 0.0, ""
+    first = alike(api.col, sources, "hang")
     for source in sources:
         usual_how, usual_secs = _usual(source)
-        chosen = how or usual_how
+        now = how or _usual(first[source.id])[0]  # both canvases of a sprig flip the same way
+        chosen = chosen or now
         secs = usual_secs if seconds is None else max(0.0, float(seconds))
         until = time.time() + secs if secs > 0 else 0  # so one saved hanging doesn't hang on after a restart
-        filter_on(api, source, "hang", "Flip", {"how": chosen, "until": until}, seconds=secs, commit=False)
+        way = {"how": how, "how_now": ""} if how else {"how_now": now if now != usual_how else ""}  # its How stays
+        filter_on(api, source, "hang", "Flip", {**way, "until": until}, seconds=secs, commit=False)
         done.append(source.name)
     api.host.commit("filters")  # once for them all: a sprig's sources flip together
     return {"hanging": done, "how": chosen, "seconds": secs or None}
@@ -126,7 +129,7 @@ def _seconds(data) -> float | None:
 
 
 def _start(api, data):
-    return hang(api, _targets(api, data), _how(data), _seconds(data))
+    return hang(api, having(api, data, _targets(api, data), "hang"), _how(data), _seconds(data))
 
 
 def _toggle(api, data):
@@ -140,7 +143,8 @@ _WHERE = {"sprig": "?name or id", "source": "?name or id (instead of sprig)",
           "in": "?a bloom or sprig: only the one in there (without it: everywhere it shows)"}
 register_action("hang.start", "Flip a sprig (every place it's shown) or one thing in a bloom sideways or upside down "
                 "for a while (no seconds: its usual time; 0: until hang.stop).",
-                {**_WHERE, "how": "?sideways, upside_down or both (no how: its usual)", "seconds": "?how long"},
+                {**_WHERE, "how": "?sideways, upside_down or both (no how: its usual)", "seconds": "?how long",
+                 "added": "?true: only where it has a Flip filter already"},
                 _start)
 register_action("hang.stop", "Flip a hanging sprig or source back.", dict(_WHERE),
                 lambda api, data: let_go(api, _targets(api, data)))

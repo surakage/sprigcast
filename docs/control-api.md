@@ -680,8 +680,8 @@ Curtain, Mosaic and Spin take `in` (a bloom's or sprig's name or id): then only 
 | `hide.blackout` | Curtain | Black a source out for a while. | `source` or `sprig`, `in` (optional), `seconds` (optional) |
 | `hide.toggle` | Curtain and Mosaic | Hide it until toggled back, or show it. | `source` or `sprig`, `in` (optional), `how` (optional): pixelate or blackout |
 | `hide.show` | Curtain and Mosaic | Show it again now. | `source` or `sprig`, `in` (optional) |
-| `roll.spin` | Spin | Spin a sprig (everywhere it's shown) or one thing, then it lands where it was. | `sprig` or `source`, `in`, `seconds`, `turns`, `direction` (all optional) |
-| `freeze.start` | Freeze | Hold a sprig (everywhere it's shown) or one thing still on the frame showing now, then it's live again. Called again while frozen, it keeps the picture and restarts the time. | `sprig` or `source`, `in` (optional: a bloom or sprig, to freeze only the one in there), `seconds` (optional; 0 = until `freeze.stop`) |
+| `roll.spin` | Spin | Spin a sprig (everywhere it's shown) or one thing, then it lands where it was. | `sprig` or `source`, `in`, `added` (true: only where it has that filter already), `seconds`, `turns`, `direction` (all optional) |
+| `freeze.start` | Freeze | Hold a sprig (everywhere it's shown) or one thing still on the frame showing now, then it's live again. Called again while frozen, it keeps the picture and restarts the time. | `sprig` or `source`, `in` (optional: a bloom or sprig, to freeze only the one in there), `added` (optional; true: only where it has that filter already), `seconds` (optional; 0 = until `freeze.stop`) |
 | `freeze.stop` | Freeze | Let it move again now. | `sprig` or `source`, `in` (optional) |
 | `freeze.toggle` | Freeze | Freeze until toggled back, or let it go. | `sprig` or `source`, `in` (optional) |
 | `deaths.add` | Death count | One more death (or `amount` more). The gravestone pops up with the new count. | `amount` (optional, default 1), `source` (optional) |
@@ -818,7 +818,7 @@ Curtain, Mosaic and Spin take `in` (a bloom's or sprig's name or id): then only 
 | `battles.get` | Critter Battles | The battle on now (`a`, `b`, `left`, `winner`, or null), how many are `waiting` and how many challenges are `asked`. | |
 | `battles.test` | Critter Battles | A made-up battle now (even off air), to see how it looks. | |
 | `battles.clear` | Critter Battles | End the battle on now and drop the waiting ones and open challenges; nobody wins and nothing is said in chat. Answers `ended` and `dropped`. | |
-| `hang.start` | Flip | Flip a sprig (everywhere it's shown) or one thing sideways or upside down for a while. | `sprig` or `source`, `in`, `how` (`sideways`, `upside_down` or `both`), `seconds` (no seconds: its usual time; 0: until `hang.stop`) (all optional) |
+| `hang.start` | Flip | Flip a sprig (everywhere it's shown) or one thing sideways or upside down for a while. | `sprig` or `source`, `in`, `added` (true: only where it has that filter already), `how` (`sideways`, `upside_down` or `both`), `seconds` (no seconds: its usual time; 0: until `hang.stop`) (all optional) |
 | `hang.stop` | Flip | Flip it back. | `sprig` or `source`, `in` (optional) |
 | `hang.toggle` | Flip | Flip it until toggled again, or back if it's hanging. | `sprig` or `source`, `in`, `how` (all optional) |
 | `move.play` | Glide | Move something in a bloom the way its Glide filter says (or back where it was). | `source` or `sprig`, `in`, `back` (all optional) |
