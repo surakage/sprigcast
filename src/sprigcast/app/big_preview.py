@@ -156,8 +156,9 @@ class BigPreview(QWidget):
         self.card.setObjectName("bigCard")
         self.card.setStyleSheet(f"#bigCard {{ background: {theme.PANEL}; border: 1px solid {theme.EDGE_STRONG};"
                                 " border-radius: 18px; }"
-                                f"#bigHead {{ background: transparent; border: none; border-bottom: 1px solid"
-                                f" {theme.PANE_LINE}; }}"
+                                # (Petal) the head wears the cards' darker head tone, as in the drawing
+                                f"#bigHead {{ background: {theme.PANE_TITLE}; border: none; border-bottom: 1px solid"
+                                f" {theme.PANE_LINE}; border-top-left-radius: 17px; border-top-right-radius: 17px; }}"
                                 f"#bigFoot {{ background: transparent; border: none; border-top: 1px solid"
                                 f" {theme.PANE_LINE}; }}"
                                 f"#bigStage {{ background: {DARK_STAGE}; border: none; }}")
