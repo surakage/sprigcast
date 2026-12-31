@@ -198,7 +198,13 @@ class LoudCard(SetCard):
         level, words = target_note(reading, key)
         fact = "On target" if level == "good" else "Nothing heard yet" if level == "idle" else \
             "Too quiet" if reading < TARGETS[key] else "Too loud"
-        self.set_say(tr(fact), level == "warning")
+        # A reading, not something to fix here: amber words only, no warning frame round the card (that read as a
+        # search's mark beside a found card: Dew, build 15)
+        self.set_say(tr(fact))
+        warn = level == "warning"
+        if bool(self.say.property("warnWords")) != warn:
+            self.say.setProperty("warnWords", warn)
+            self.say.setStyleSheet(f"color: {theme.WARN};" if warn else "")
         self.head.setToolTip(tr(words))
 
     def showEvent(self, event) -> None:  # noqa: N802

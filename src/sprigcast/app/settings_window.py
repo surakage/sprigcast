@@ -1291,7 +1291,25 @@ class SettingsWindow(SimplePages, QDialog):
         if expert and not self.expert.isChecked():
             self.expert.setChecked(True)
         self.open_tab(where)
-        self._reveal(FOUND_AS.get(label, label))
+        self._find_turn = self.__dict__.get("_find_turn", 0) + 1
+        self._reveal_soon(FOUND_AS.get(label, label), self._find_turn)
+
+    def _reveal_soon(self, label: str, turn: int) -> None:
+        """The found row, once its page is all made: its parts still waiting are made one a tick, not all at once
+        (Dew, build 15: a search held the window 391 ms making the rest of Going Live in one go)."""
+        if turn != self.__dict__.get("_find_turn") or getattr(self, "_closed", False):
+            return  # (another search since)
+        if self.__dict__.get("_slices"):
+            from PySide6.QtCore import QTimer
+
+            call = self._slices.pop(0)
+            try:
+                call()
+            except Exception:  # noqa: BLE001
+                log.exception("settings: part of a page failed to make")
+            QTimer.singleShot(0, self, lambda: self._reveal_soon(label, turn))
+            return
+        self._reveal(label)
 
     def _reveal(self, label: str) -> QWidget | None:
         """Scroll the page to the row a search found and put the keyboard there. Dew's Ubuntu PC (build 30, row
