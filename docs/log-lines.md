@@ -44,7 +44,7 @@ issues in the future so that it can be as accurate as possible".
 | 3116 | Ending a stream with Clips on slowed drawing | `clips of <canvas>: the stream's encoder rests, ...` |
 | 3125 | The News ticker stood still, then jumped, at each late frame (63 in half an hour on the 24/7 Mac, too few a minute for the late-frames line) | **New:** `engine: words that slide (such as the News ticker's) stood still for each late frame: N of M frames ran late in the last 1800 s (...); most of it <step> X ms` (at most once every half hour while words slide) |
 | 3131 | A captured screen that stood still was drawn again and again on Linux (60% of a core in the Ubuntu VM) | `capture: <id>: the last N min, X new pictures a second (...), read from X11 (or how else); ...` now for screens Python reads too; **new** at its end: `M more were the same as the one before and weren't drawn again` |
-| NNNN | The first third of a second of a clip or recording had no sound | **New:** `writer: a recording's or clip's sound starts N s after its picture` (once a file, only from 0.1 s up) |
+| 3138 | The first third of a second of a clip or recording had no sound | **New:** `writer: a recording's or clip's sound starts N s after its picture` (once a file, only from 0.1 s up) |
 
 Looks only, nothing for the log to say: 3098 and 3113 (Tier Board), 3105 (status pill), 3106 (Garden Check
 words), 3120 and 3121 (plugin settings, open).
