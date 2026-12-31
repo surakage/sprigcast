@@ -555,20 +555,27 @@ _STORE_ACTIONS: dict[str, str] | None = None
 
 def _store_action_plugins() -> dict[str, str]:
     """Action name -> the store plugin that brings it ("roll.spin" -> "Barrel Roll"), read from the store's files
-    without running them, so an app asking for one that isn't added hears which plugin to add."""
+    without running them, so an app asking for one that isn't added hears which plugin to add.
+
+    An installed SprigCast has the list in its code pack, made at build: reading every store plugin's file here held
+    the window 354 ms when an app's first request came in at start (Dew, build 15 on the PC, 2026-12-31)."""
     global _STORE_ACTIONS
     if _STORE_ACTIONS is None:
-        import re
+        from sprigcast import codepack
+        from sprigcast.plugin_store import STORE_DIR, actions_in, catalog
 
-        from sprigcast.plugin_store import catalog
-
+        pack = codepack.current()
+        packed = pack.actions if pack is not None else None
         found: dict[str, str] = {}
         for plugin in catalog():
-            try:
-                text = plugin.file.read_text(encoding="utf-8")
-            except OSError:
-                continue
-            for name in re.findall(r'register_action\(\s*"([a-zA-Z0-9_]+\.[a-zA-Z0-9_]+)"', text):
+            if packed is not None and plugin.file.parent == STORE_DIR:
+                names = packed.get(plugin.file.name, ())
+            else:
+                try:
+                    names = actions_in(plugin.file.read_text(encoding="utf-8"))
+                except OSError:
+                    continue
+            for name in names:
                 found[name] = plugin.name
         _STORE_ACTIONS = found
     return _STORE_ACTIONS

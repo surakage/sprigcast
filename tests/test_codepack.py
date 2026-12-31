@@ -28,7 +28,7 @@ def packed(tmp_path, monkeypatch):
     pkg = tmp_path / "packed_pkg"
     files = {"__init__.py": "", "codepack.py": "", "part/__init__.py": "HERE = __path__[0]\n",
              "part/one.py": "from . import two\nNAME = __name__\ndef boom():\n    raise ValueError(two.X)\n",
-             "part/two.py": "X = 7\n", "store/toy.py": 'PLUGIN = {"id": "toy", "name": "Toy", "version": 3}\n',
+             "part/two.py": "X = 7\n", "store/toy.py": 'PLUGIN = {"id": "toy", "name": "Toy", "version": 3}\nregister_action("toy.spin", {}, "", None)\n',
              "store/other.py": "Y = 1\n"}
     for rel, text in files.items():
         path = pkg / rel
@@ -69,6 +69,30 @@ def test_the_starts_modules_are_first_and_their_loose_files_gone(packed):
 def test_store_plugins_are_listed_without_opening_them(packed):
     _pkg, pack = packed
     assert pack.headers == {"toy.py": {"id": "toy", "name": "Toy", "version": 3}}
+    assert pack.actions == {"toy.py": ["toy.spin"]}  # made at build: an app's first request reads no plugin file
+
+
+def test_store_actions_come_from_the_pack(monkeypatch):
+    from pathlib import Path as P
+
+    from sprigcast import plugin_store
+    from sprigcast.control import native
+
+    class Fake:
+        headers = {"roll.py": {"id": "roll", "name": "Barrel Roll"}}
+        actions = {"roll.py": ["roll.spin"]}
+
+    monkeypatch.setattr(codepack, "current", lambda: Fake)
+    monkeypatch.setattr(plugin_store, "_shipped", None)
+    monkeypatch.setattr(native, "_STORE_ACTIONS", None)
+    real = P.read_text
+
+    def read(path, *a, **k):
+        assert path.suffix != ".py", f"read a plugin file: {path.name}"
+        return real(path, *a, **k)
+
+    monkeypatch.setattr(P, "read_text", read)
+    assert native._store_action_plugins() == {"roll.spin": "Barrel Roll"}
 
 
 def test_the_store_list_uses_the_pack(monkeypatch):
