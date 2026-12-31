@@ -140,6 +140,15 @@ def _forget_saved_list():
 
 
 @pytest.fixture(autouse=True)
+def _twitch_sign_in_read_each_time(monkeypatch):
+    """Tests swap the password store under twitch_auth: its kept copy (KEPT_S) would carry one test's sign-in into
+    the next. tests/test_twitch_auth.py checks the kept copy itself."""
+    from sprigcast.output import twitch_auth
+
+    monkeypatch.setattr(twitch_auth, "KEPT_S", 0.0)
+
+
+@pytest.fixture(autouse=True)
 def _frames_faster_than_real_time(monkeypatch):
     """Tests hand an encoder a second of frames in a few milliseconds, often before it has opened.
 
