@@ -410,7 +410,10 @@ class BuildStage(QWidget):
         """(Petal, Build screen check: empty bands above and below a 16:9 canvas while Sound was cramped) the card
         stops at the height its canvas needs; Sound under it takes the rest. Beside a tall canvas it fills."""
         most = 16777215
-        if self._aspect and not self.sound_beside and self.card.width() > 0:
+        sound = self._sound()
+        folded = sound is not None and not getattr(sound, "is_open", True)  # (Lichen, build 13) Sound folded to
+        # its title: the canvas takes the room, not an empty Sound card
+        if self._aspect and not self.sound_beside and self.card.width() > 0 and not folded:
             margins = self.card_slot.contentsMargins()
             inner = self.card.width() - margins.left() - margins.right()
             most = max(160, round(inner * self._aspect) + margins.top() + margins.bottom() + 20)
@@ -441,7 +444,9 @@ class BuildStage(QWidget):
         if sound is None:
             return
         least = 0
-        if not self.sound_beside and sound.isVisibleTo(self) and self.card.maximumHeight() < 16777215 and self.height() > 0:
+        if not getattr(sound, "is_open", True):
+            pass  # folded: as tall as its title (_cap_card lets the canvas grow)
+        elif not self.sound_beside and sound.isVisibleTo(self) and self.card.maximumHeight() < 16777215 and self.height() > 0:
             need = self.head.sizeHint().height() + self.middle.spacing() + self.card.maximumHeight()
             if not self.edit_once.isHidden():
                 need += self.edit_once.sizeHint().height() + self.middle.spacing()

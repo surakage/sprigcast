@@ -86,6 +86,19 @@ def test_picks_spread_over_categories_and_skip_played():
     assert not {p.answer for p in again} & {p.answer for p in picked}
 
 
+def test_the_bible_category_fits_the_board_and_keeps_the_king_james_wording():
+    """User 2026-12-30: "for lucky leaf add a bible category". People, places and books by their usual names;
+    phrases as the King James Version words them (public domain)."""
+    pack = wp.puzzles_from(PACK.read_text(encoding="utf-8"))
+    lines = [line for line in PACK.read_text(encoding="utf-8").splitlines() if line.startswith("Bible |")]
+    bible = [p.answer for p in pack if p.category == "Bible"]
+    assert len(bible) == len(lines) >= 100  # every one fits the board, none is a double of another puzzle
+    for answer in ("DAVID AND GOLIATH", "THE LORD IS MY SHEPHERD", "JONAH AND THE GREAT FISH",
+                   "DANIEL IN THE DEN OF LIONS", "SEEK AND YE SHALL FIND", "THE LORD'S PRAYER", "NEBUCHADNEZZAR"):
+        assert answer in bible
+    assert not [a for a in bible if "WHALE" in a or "THREE WISE" in a]  # the text's own words, not the retellings
+
+
 # Everyone Plays ---------------------------------------------------------------------------------------------------
 
 def test_chats_letter_is_played_and_its_callers_score():
@@ -417,6 +430,55 @@ def test_chat_plays_a_whole_game_and_gets_leaves(plugin):
     mod.tick(s, mod.GAME.until)
     assert mod.GAME.state == "over" and paid == [("twitch:9", 150)]
     assert mod._answer()["state"] == "over"
+
+
+@pytest.fixture
+def told(plugin, monkeypatch):
+    """What each chat is told about its own answers."""
+    mod, out = plugin[0], []
+    monkeypatch.setattr(mod.sg, "say", lambda text, settings, where=None, what="": out.append((text, where)))
+    monkeypatch.setattr(mod, "VERDICTS", mod.sg.Verdicts())
+    return out
+
+
+def test_every_solve_is_answered_in_chat(plugin, told):
+    """User 2026-12-30: "when i do !solve for lucky leaf wheel give feedback in chat"."""
+    mod, said, _paid = plugin
+    s = {**mod.WheelPuzzleSource.defaults, "rounds": 1, "own_puzzles": "Thing | ALARM CLOCK", "builtin_pack": False,
+         "online_sayings": False}
+
+    def solve(name, words, now, place="twitch"):
+        mod.command(f"!solve {words}".strip(), name, f"{place}:{name}", place, False, s, now)
+        mod.VERDICTS.tell(s, now)
+        return told[-1] if told else None
+
+    assert solve("Ann", "alarm clock", 0.0) == ("@Ann No puzzle is up right now.", ("twitch",))
+    mod.command("!wheel start", "Mod", "twitch:1", "twitch", True, s, 20.0)
+    assert solve("Ann", "alarm bell", 21.0) == ("Not it, @Ann. You can try again in 20 seconds.", ("twitch",))
+    assert solve("Ann", "alarm clock", 26.0) == ("@Ann You can try again in 15 seconds.", ("twitch",))
+    count = len(told)
+    solve("Ann", "alarm clock", 31.0)
+    assert len(told) == count  # told a moment ago: quiet
+    assert solve("Bud", "a big clock", 32.0, "kick") == ("Not it, @Bud. You can try again in 20 seconds.", ("kick",))
+    mod.command("!solve", "Cat", "twitch:Cat", "twitch", False, s, 33.0)
+    assert "Cat is solving" in said[-1]
+    assert solve("Dot", "alarm clock", 40.0) == ("@Dot Cat is solving right now.", ("twitch",))
+    mod._happened(mod.GAME.answer("twitch:Cat", "alarm clocks", 41.0, s), s)
+    assert said[-1] == "Not it, @Cat. The puzzle is open again."
+    count = len(told)
+    solve("Dot", "alarm clock", 42.0)
+    assert "@Dot solved it: ALARM CLOCK" in said[-1] and len(told) == count
+    assert solve("Eve", "alarm clock", 50.0)[0] == "@Eve That puzzle is over. The next one comes soon."
+    assert not any("ALARM" in text.upper() for text, _place in told)  # never the answer
+
+
+def test_a_contestants_letter_is_answered_in_chat(plugin, told):
+    mod, said, _paid = plugin
+    s = {**mod.WheelPuzzleSource.defaults, "mode": "contestants"}
+    mod.GAME.mode, mod.GAME.kind = "contestants", "spin"
+    mod._happened([{"kind": "letter", "letter": "T", "count": 2, "by": "Ann", "gave": 0, "acorn": 0},
+                   {"kind": "letter", "letter": "Q", "count": 0, "by": "Ann", "gave": 0, "acorn": 0}], s)
+    assert said == ["Yes, @Ann! T is on 2 tiles.", "No Q, @Ann."]
 
 
 def test_chat_hears_the_opening_toss_up_and_the_free_letter(plugin):

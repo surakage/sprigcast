@@ -54,6 +54,8 @@ SEVERITY = {"good": 0, "warning": 1, "bad": 2}
 # MAX_BACKLOG seconds of video can queue up (a few MB); past that, new frames are skipped until
 # the backlog is back under RESUME_BACKLOG.
 MAX_BACKLOG, RESUME_BACKLOG = 4.0, 2.0
+NETWORK_BEHIND_S = 1.0  # this much picture waiting to go out: the connection is what holds it (health_word.BACKLOG_S)
+STALL_S = 1.0  # a send that waited this long: the server stopped taking the stream for a moment
 
 
 @dataclass(frozen=True)
@@ -438,11 +440,29 @@ def encoded_tracks(enc) -> tuple[str, ...]:
     return tracks if len(tracks) > 1 else (audio_of(enc),)
 
 
+
+def held_up(st) -> str:
+    """How the connection held a stream up, in a few words ("4.0 s of picture waiting, 2 reconnects"), or "" when it
+    didn't: picture piled past MAX_BACKLOG (frames are let go only then), a reconnect, or a send that waited STALL_S."""
+    bits = []
+    peak = float(getattr(st, "peak_backlog", 0.0) or 0.0)
+    if peak >= MAX_BACKLOG * 0.9:
+        bits.append(f"{peak:.1f} s of picture waiting")
+    stall = float(getattr(st, "longest_stall", 0.0) or 0.0)
+    if stall >= STALL_S and not bits:
+        bits.append(f"a send waited {stall:.1f} s")
+    reconnects = int(getattr(st, "reconnects", 0) or 0)
+    if reconnects:
+        bits.append(f"{reconnects} reconnect{'s' if reconnects != 1 else ''}")
+    return ", ".join(bits)
+
+
 class Streamer(LiveClock, Recorder):
     file_kept = False  # not a recording kept as it is (output/recorder.py tidy_unfinished)
 
     eases = False  # a stream steers its bitrate instead (auto-pilot, backlog)
     allow_writer = False  # reconnects, bitrate steering and the backlog are its own (Recorder.uses_writer)
+    peak_backlog = 0.0  # the most picture that waited to go out, in seconds (summary: was the connection the cause?)
 
     def __init__(
         self,
@@ -544,9 +564,14 @@ class Streamer(LiveClock, Recorder):
         if last is None or now <= last[0] or now - self._connected_at < GRACE_SECONDS:
             return "good", self._live_text()
         sent, lost = sample[1] - last[1], sample[2] - last[2]
-        waiting_on_network = (sample[3] - last[3]) / (now - last[0]) > 0.5
-        backlog = self._video.qsize() / self._video.maxsize
         behind = self.backlog_seconds()
+        # Picture piling up to be sent is the connection too: while a server takes nothing, the send under way
+        # hasn't returned, so the time waiting on it isn't counted yet and the drops read "encoder overloaded" on
+        # the Live card while the encoder idled (user's PC, 0.7 build 13: Twitch took nothing for 5 s, 4 s of
+        # picture waiting, encoding 5 ms of 16.7). The frames dropped here are the ones let go for that backlog.
+        waiting_on_network = ((sample[3] - last[3]) / (now - last[0]) > 0.5 or behind >= NETWORK_BEHIND_S
+                              or bool(getattr(self, "_congested", False)))
+        backlog = self._video.qsize() / self._video.maxsize
         loss = lost / max(1, sent + lost)
         why = "upload too slow for this bitrate" if waiting_on_network else "encoder overloaded"
         if loss > 0.05:
@@ -600,6 +625,12 @@ class Streamer(LiveClock, Recorder):
                 line += ". Your upload can't keep up: lower this output's bitrate."
             elif encode_ms > 0.6 * budget_ms:
                 line += f". Your {MACHINE} can't prepare frames fast enough: lower this output's resolution or frame rate."
+            elif held_up(self):
+                # Averaged over the whole stream the network looks fine when it failed for a minute or two: a 56 min
+                # stream lost 2.6% in its first 2 minutes to Twitch taking nothing (4 s of picture waiting, 2
+                # reconnects) and the line called it "probably brief hiccups" (user's PC, 0.7 build 13).
+                line += (f". The drops came while the connection was held up ({held_up(self)}), not from this "
+                         f"{MACHINE}: the frames waiting to be sent were let go so the stream could catch up")
             else:
                 line += ". Neither looks maxed out, so the drops were probably brief hiccups."
         return line + ("" if line.endswith(".") else ".")
@@ -686,6 +717,8 @@ class Streamer(LiveClock, Recorder):
     def push_frame(self, frame) -> None:
         if self.connected:
             backlog = self.backlog_seconds()
+            if backlog > self.peak_backlog:
+                self.peak_backlog = backlog
             self._steer(backlog)
             if self._congested and backlog < RESUME_BACKLOG:
                 self._congested = False

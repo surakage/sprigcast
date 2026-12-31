@@ -48,11 +48,12 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "picture_peek", "name": "Picture Peek", "version": 76, "adds": "Source",
+PLUGIN = {"id": "picture_peek", "name": "Picture Peek", "version": 77, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A hidden picture comes clear bit by bit; chat races to name it for Leaves.",
-          "new": "One kind of picture always stays on: the last switch still on can't be turned off."}
+          "new": "Viewers are told in chat if their guess is right or wrong (Say Right or Wrong, in Rounds). "
+                 "Before: One kind of picture always stays on: the last switch still on can't be turned off."}
 
 KIND = "picture_peek"
 CHAT_READERS.add(KIND)
@@ -248,6 +249,7 @@ class Game:
         self.next_at: float | None = None
         self.winner: dict | None = None
         self.order: list[tuple[Path, str]] = []
+        self.names: frozenset[str] = frozenset()  # every name in play: what a wrong guess can be
         self.of: tuple = ()  # the pictures the order was made from
         self.style = "blur"
         self.rounds = 0
@@ -259,6 +261,7 @@ class Game:
             return False
         if not self.order or self.of != tuple(found):  # every picture once before any comes back
             self.order, self.of = list(found), tuple(found)
+            self.names = frozenset(name for _file, stem in found for name in answers_of(stem))
             self.rng.shuffle(self.order)
             if len(found) > 1 and self.order[-1][0] == self.file:
                 self.order.insert(0, self.order.pop())
@@ -294,6 +297,10 @@ class Game:
         self._show(now, settings)
         return leaves
 
+    def wrong(self, text: str) -> bool:
+        """Is this line another picture's name? Only that is surely a guess: the rest may be chat talking."""
+        return self.state == "guessing" and sg.plain(text) in self.names
+
     def _show(self, now: float, settings: dict[str, Any]) -> None:
         self.state, self.shown_at = "shown", now
         self.next_at = now + max(3, int(settings.get("next_s", 8) or 8)) if settings.get("auto_restart", True) else None
@@ -318,6 +325,7 @@ class Game:
 GAME = Game()
 BOARD = sg.account_board("picture_peek.json")
 READER = sg.ChatReader()
+VERDICTS = sg.Verdicts()
 _STATE = {"held": False}
 _WARMED: list[bool] = []  # the lists were made ahead of the first round
 
@@ -355,9 +363,16 @@ def tick(settings: dict[str, Any], now: float) -> None:
             sg.reward(key, name, leaves, settings, "Picture Peek")
             BOARD.add(key, name, leaves, time.time())
             BOARD.save()
-            if settings.get("say_rounds", False):
+            VERDICTS.clear()
+            if settings.get("say_guesses", True) or settings.get("say_rounds", False):
                 sg.say(f"{name} got it: {GAME.name}!" + (f" +{leaves}" if _pays(settings) else ""), settings)
+        elif GAME.wrong(message.text):
+            VERDICTS.add(message.platform, name, f"Not it, @{name}. Keep looking!", "Not it: {names}.")
     happened = GAME.tick(now, settings)
+    if GAME.state != "guessing" or not settings.get("say_guesses", True):
+        VERDICTS.clear()
+    else:
+        VERDICTS.tell(settings, now)
     if happened == "next":
         _start(settings, now)
 
@@ -762,7 +777,7 @@ class PicturePeekSource(Source):
     defaults = {"reveal": "mix", "only_live": True, **sg.PLACE_DEFAULTS,
                 "pic_critters": True, "pic_fish": True, "pic_animals": True, "pic_plants": True, "pic_people": True,
                 "pic_folder": False, "folder": "",
-                "round_s": 60, "auto_restart": True, "next_s": 8, "say_rounds": False,
+                "round_s": 60, "auto_restart": True, "next_s": 8, "say_guesses": True, "say_rounds": False,
                 "give_leaves": True, "most_leaves": 50, "monthly_reset": True, "say_winner": True,
                 "look": "frame", "hide_idle": False, "title": "Picture Peek", **sg.LOOK_DEFAULTS}
     ranges = {"round_s": (10, 600, 5, "s"), "next_s": (3, 300, 1, "s"), "most_leaves": (0, 10_000, 5, " leaves")}
@@ -775,12 +790,13 @@ class PicturePeekSource(Source):
               "hide_idle": "Hide When Not Playing", "round_s": "Round Time",
               "auto_restart": "Restart on Its Own", "next_s": "Pause Between Rounds", "only_live": "Only While Live",
               **sg.PLACE_LABELS, "give_leaves": "Give Leaves", "most_leaves": "Most Leaves",
-              "monthly_reset": "Reset Board Each Month", "say_rounds": "Say Each Round",
+              "monthly_reset": "Reset Board Each Month", "say_guesses": "Say Right or Wrong",
+              "say_rounds": "Say Each Round",
               "say_winner": "Say the Month's Winner", "title": "Title"}
     shows_when = {"folder": ("pic_folder", (True,)), "accent_color": ("look", ("plain",)),
                   "text_color": ("look", ("plain",)), "card_color": ("look", ("plain",)), "next_s": ("auto_restart", (True,)), "most_leaves": ("give_leaves", (True,))}
     cards = (("Game", ("reveal", *KINDS, "folder", "round_s", "auto_restart", "next_s", "only_live")),
-             ("Chat", (*sg.PLACE_DEFAULTS, "give_leaves", "most_leaves", "say_rounds")),
+             ("Chat", (*sg.PLACE_DEFAULTS, "give_leaves", "most_leaves", "say_guesses", "say_rounds")),
              ("Board", ("monthly_reset", "say_winner")),
              ("Card", ("look", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
     # (user 2026-12-27 "looks better", Petal's card drawing peek-settings) short steps of cards: Quick Start is how
@@ -790,7 +806,7 @@ class PicturePeekSource(Source):
                  "Pick a Look": "Look"}
     steps = (("Quick Start", ("reveal", "only_live", *sg.PLACE_DEFAULTS)),
              ("Pictures", (*KINDS, "folder")),
-             ("Rounds", ("round_s", "auto_restart", "next_s", "say_rounds", "give_leaves", "most_leaves")),
+             ("Rounds", ("round_s", "auto_restart", "next_s", "say_guesses", "say_rounds", "give_leaves", "most_leaves")),
              ("Leaderboard", ("monthly_reset", "say_winner")),
              ("Pick a Look", ("look", "hide_idle", "title", "accent_color", "text_color", "card_color", "font")))
     step_bars = {"reveal": "How It Shows", "play_twitch": "Chat Plays", "round_s": "Rounds", "give_leaves": "Leaves"}

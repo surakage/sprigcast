@@ -49,9 +49,14 @@ def test_the_start_line_names_the_encoder_used_and_its_own_preset():
                                encoder=EncoderSettings(rate_control="vbr", preset="p2", x264_preset="superfast"))
     cpu = SimpleNamespace(recorders=[("horizontal", SimpleNamespace(codec="libx264"))])
     words = recording_start_words(cpu, settings)
-    assert "preset superfast" in words and "p2" not in words and "up to 8000 kbps, mkv, size 480p" in words
+    assert "preset superfast" in words and "p2" not in words and "about 8000 kbps, mkv, size 480p" in words
     card = SimpleNamespace(recorders=[("horizontal", SimpleNamespace(codec="h264_nvenc"))])
     assert "preset p2" in recording_start_words(card, settings)
+    # The bitrate as it really is: an average with a peak, a fixed one, or none (Dew, 0.7 build 14)
+    assert recording_start_words(card, settings).startswith("about 8000 kbps (peaks to 12000), mkv")
+    for control, said in (("cbr", "8000 kbps, mkv"), ("cqp", "constant quality 20, mkv")):
+        other = SimpleNamespace(**{**vars(settings), "encoder": EncoderSettings(rate_control=control, cq_level=20)})
+        assert recording_start_words(card, other).startswith(said)
     assert "encoder unknown" in recording_start_words(SimpleNamespace(recorders=[]), settings)
     # The files' real sizes, and the canvas's own when the file is smaller (Dew, build 20: "size canvas" for 720p files).
     both = SimpleNamespace(recorders=[
@@ -177,3 +182,36 @@ def test_the_start_line_says_the_sound_bitrate_asked():
         ("horizontal", SimpleNamespace(codec="h264_nvenc", encoder=music, tracks=("recording", "mic"))),
         ("vertical", SimpleNamespace(codec="h264_nvenc", encoder=music, tracks=("recording", "mic")))])
     assert recording_start_words(two, settings).endswith(", sound 320 kbps x 2 tracks")
+
+
+def test_two_frames_in_an_hour_long_recording_are_not_called_a_pc_behind():
+    """User's PC, 2026-12-30: "This recording is missing frames (your PC is behind). 2 frames left out" came up 52
+    minutes into a recording at 60 fps on both canvases (about 1 in 190,000). A real share still says so."""
+    pytest = __import__("pytest")
+    pytest.importorskip("PySide6.QtWidgets")
+    import types
+
+    from sprigcast.app import main_window
+
+    said = []
+    recorders = [("horizontal", types.SimpleNamespace(codec="h264_nvenc", fps=60)),
+                 ("vertical", types.SimpleNamespace(codec="h264_nvenc", fps=60))]
+    session = types.SimpleNamespace(errors=[], elapsed=3138.0, recorders=recorders, dropped=2, eased=0, missed=0,
+                                    short_share=lambda: 2 / 376560, missed_share=lambda: 0.0)
+    w = types.SimpleNamespace(
+        recording=session, _space_watch=None,
+        live_panel=types.SimpleNamespace(set_recording=lambda text: None),
+        mode_clock=types.SimpleNamespace(setToolTip=lambda text: None),
+        _side_status=lambda *a: None, _warn_note=lambda text, ms: said.append(text))
+    main_window.MainWindow._refresh_recording_status(w)
+    assert said == []
+    # 3 frames 48 s in (1 in 1,900): still nothing
+    w.recording = types.SimpleNamespace(**{**vars(session), "elapsed": 48.0, "dropped": 3,
+                                           "short_share": lambda: 3 / 5760})
+    main_window.MainWindow._refresh_recording_status(w)
+    assert said == []
+    # 2% of the file dropped by the encoder: said, once
+    w.recording = types.SimpleNamespace(**{**vars(session), "elapsed": 60.0, "dropped": 150,
+                                           "short_share": lambda: 150 / 7200})
+    main_window.MainWindow._refresh_recording_status(w)
+    assert len(said) == 1 and "150 frames left out" in said[0]

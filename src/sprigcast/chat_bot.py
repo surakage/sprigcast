@@ -1094,8 +1094,11 @@ YOUTUBE_LINES_A_DAY = 100
 YOUTUBE_GAME_LINES_A_DAY = 30
 YOUTUBE_GAME_GAP_S = 300.0
 GAME_LINES = ("word bloom",)  # what= of lines a game says on its own (no viewer asked)
+ANSWER_LINES = ("right or wrong",)  # what= of a game telling viewers if their answer was right (stream_games.Verdicts)
+YOUTUBE_ANSWER_LINES_A_DAY = 30
 QUOTA_GONE = "daily limit for SprigCast is used up"  # stream_details._worded's quotaExceeded words
-_YT_BUDGET: dict[str, Any] = {"day": "", "all": 0, "games": 0, "game_at": -1e9, "gone": False, "told": False}
+_YT_BUDGET: dict[str, Any] = {"day": "", "all": 0, "games": 0, "game_at": -1e9, "answers": 0, "gone": False,
+                              "told": False}
 _YT_LOCK = threading.Lock()
 
 
@@ -1115,12 +1118,12 @@ def _youtube_may_send(what: str, parts: int = 1, now: float | None = None) -> st
     """"" when this bot line (in `parts` messages) may go to YouTube now, and it's counted; else why not, worded for
     the streamer ("game": a game's own line skipped there quietly)."""
     now = time.monotonic() if now is None else now
-    game = what in GAME_LINES
+    game, answer = what in GAME_LINES, what in ANSWER_LINES
     with _YT_LOCK:
         b = _YT_BUDGET
         day = _youtube_day()
         if b["day"] != day:
-            b.update(day=day, all=0, games=0, game_at=-1e9, gone=False, told=False)
+            b.update(day=day, all=0, games=0, game_at=-1e9, answers=0, gone=False, told=False)
         if b["gone"]:
             why = "YouTube's daily limit for SprigCast is used up, so YouTube gets no bot lines until tomorrow."
         elif b["all"] + parts > YOUTUBE_LINES_A_DAY:
@@ -1128,8 +1131,12 @@ def _youtube_may_send(what: str, parts: int = 1, now: float | None = None) -> st
                    "so this went to the other places only.")
         elif game and (b["games"] >= YOUTUBE_GAME_LINES_A_DAY or now - b["game_at"] < YOUTUBE_GAME_GAP_S):
             return "game"  # a game's own line: quietly Twitch/Kick only this time (YouTube sees the board on stream)
+        elif answer and b["answers"] >= YOUTUBE_ANSWER_LINES_A_DAY:
+            return "game"
         else:
             b["all"] += parts
+            if answer:
+                b["answers"] += 1
             if game:
                 b["games"], b["game_at"] = b["games"] + 1, now
             return ""
@@ -1286,10 +1293,11 @@ def _bot_say(platform: str, channel: str, part: str, as_bot: bool) -> bool:
 def say(text: str, places=("twitch",), as_bot: bool = True, what: str = "") -> None:
     """The one path every bot line takes, on a helper thread: on each place the bot account when one is signed in
     there, else your own account."""
+    from sprigcast.core import previews, workers
+
     text = str(text or "").strip()[:REPLY_MAX]
-    if not text:
+    if not text or previews.on():  # (a Preview's line is made up: never in the real chat)
         return
-    from sprigcast.core import workers
 
     workers.run(_send_now, text, tuple(p for p in places if p.partition("@")[0] in SAY_PLACES), as_bot, what,
                 what or sender_name(), name="chat-bot")

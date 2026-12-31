@@ -1096,9 +1096,11 @@ class Game:
         self.answerer, self.buzzes = "", []
         self.changed()
         return {"kind": "reveal", "answer": self.clue.answer if self.clue else "", "right": len(right),
-                "answered": len(self.answers), "first": [a.name for a in right[:3]], "special": self.special,
+                "answered": len(self.answers), "first": [a.name for a in right[:6]], "special": self.special,
                 "wager": self.wagers.get(self.picker, 0) if self.special == "acorn" else 0, "contest": contest,
-                "along": sum(1 for a in self.along_answers.values() if a.right) if contest else 0}
+                "along": sum(1 for a in self.along_answers.values() if a.right) if contest else 0,
+                "wrong": [a.name for a in (self.along_answers if contest else self.answers).values()
+                          if a.text and not a.right]}
 
     def after_reveal(self, now: float, settings: dict[str, Any]) -> list[dict]:
         special, self.special = self.special, ""

@@ -163,7 +163,7 @@ from sprigcast.core.events import (
     Stats,
     SwitchBlooms,
 )
-from sprigcast.core import awake, hurry
+from sprigcast.core import awake, hurry, previews
 from sprigcast.core import screens as screen_power
 # Loaded with the window, not at the first internet check a moment after it shows: on the first start after an
 # update that load held the window for 4 s (PC, 2026-11-28).
@@ -184,7 +184,7 @@ from sprigcast.core.scene import (
 )
 from sprigcast.core.source import Source, known_kinds, source_class
 from sprigcast.output.keys import get_key, set_key
-from sprigcast.output.recorder import FLOW_STALL_S, codec_label, codec_short, pick_codec, resolve_codec
+from sprigcast.output.recorder import FLOW_STALL_S, codec_label, codec_short, pick_codec, rate_limits, resolve_codec
 from sprigcast.output.shared import EncoderPool, SharedRecording, SharedReplay
 from sprigcast.output.stream import SERVICES, StreamSession, StreamTarget
 from sprigcast.render.engine import Engine
@@ -751,9 +751,15 @@ def recording_start_words(session, settings) -> str:
     # "Same as the stream": the stream's encoder writes the file, at the stream's bitrate (Dew, 0.7 build 12: "up to
     # 12000 kbps" for files at 7,500 and 5,000)
     lent = getattr(session, "borrowed", None) or {}
+    # A variable bitrate is an average with a higher peak: "up to 12000 kbps" was said of 25 s of busy motion that
+    # came out at 17,491 (Dew, 0.7 build 14). Constant Quality has no bitrate at all.
+    peak = rate_limits(codec, enc, settings.bitrate_kbps)[0]
+    own = (f"constant quality {enc.cq_level}" if enc.rate_control == "cqp"
+           else f"{settings.bitrate_kbps} kbps" if enc.rate_control == "cbr"
+           else f"about {settings.bitrate_kbps} kbps" + (f" (peaks to {peak})" if peak else ""))
     rates = dict.fromkeys(
         f"the stream's {lent[cid].bitrate_kbps} kbps" if hasattr(lent.get(cid), "bitrate_kbps")
-        else f"up to {settings.bitrate_kbps} kbps" for cid, _ in recorders) or [f"up to {settings.bitrate_kbps} kbps"]
+        else own for cid, _ in recorders) or [own]
     # ...and with the stream's own settings: "vbr, preset p5" was said of a cbr one (Dew, 0.7 build 13)
     how = ("the stream's settings" if recorders and all(cid in lent for cid, _ in recorders)
            else f"{enc.rate_control}, preset {preset}")
@@ -764,6 +770,7 @@ def recording_start_words(session, settings) -> str:
 PREVIEW_WAIT_S = 3.0  # right-click > Preview: how long a plugin just brought on screen gets to wake
 PREVIEW_HEARD_S = 60.0  # and how long its sound may play in a bloom that isn't on air (the longest alert)
 RECORD_SHORT_SAY = 0.02  # this share of a recording left out by a busy encoder is said while recording
+RECORD_DROPPED_SAY = 0.01  # this share of a recording dropped by the encoder is said while recording
 RECORD_STEP_DOWN = 0.25  # a recording that lost this share of its frames makes the next one a step lighter
 OVERLOAD_RESAY_S = 120  # an encoder still behind is said again this often
 RECORD_MISSED_SAY = 0.05  # this share of a recording's frames not drawn in time is said while recording
@@ -1014,6 +1021,7 @@ class MainWindow(QMainWindow):
         self.playlists = Playlists(self)  # a sound file's playlist: the next file when one ends, Next / Previous
         QTimer.singleShot(0, self.playlists, self.playlists.watch)  # the garden it opened with
         self.build_stage.below_card.addWidget(self.sound_strips)
+        self.sound_strips.on_fold = self.build_stage._cap_card
         self.modes = QStackedWidget()
         self.modes.addWidget(self.build_stage)
         self.setCentralWidget(self.modes)
@@ -4650,6 +4658,22 @@ class MainWindow(QMainWindow):
         self.settings_button.clicked.connect(self._gear_clicked)
         self._gear_watch = GearWatch(self.settings_button, self._gear_clicked)  # logs presses that reach it (PC test: clicks did nothing)
         bar.addWidget(self.settings_button)
+        # (Petal ACCOUNT-SPEC, user 12-30 "they look good") the optional account's picture, last on the right; only
+        # in a build that has accounts
+        from sprigcast.app import account_link as account
+        from sprigcast.app.account_ui import AccountButton
+
+        self.account_button = AccountButton()
+        self.account_button.clicked.connect(lambda: QTimer.singleShot(0, self, self._account_clicked))
+        account_slot = bar.addWidget(self.account_button)
+        account_slot.setVisible(account.available())
+        self._account_slot = account_slot
+        self._account_stop = account.listen(lambda: QTimer.singleShot(0, self, self.account_button.show_state))
+        if account.available():
+            self._account_watch = QTimer(self)
+            self._account_watch.setInterval(60_000)
+            self._account_watch.timeout.connect(self._account_tick)
+            QTimer.singleShot(8000, self, self._account_start)
         self._set_header_clock("Offline", False)
         self._show_pc_tier()
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, bar)
@@ -11461,7 +11485,7 @@ class MainWindow(QMainWindow):
         source = getattr(self.engine, "_sources", {}).get(source_id)
         if self._leaf_awake(source_id):
             self.engine.hear(source_id)
-            if source.simulate(simulation):
+            if previews.play(source, simulation):
                 self._preview_over = time.monotonic() + PREVIEW_HEARD_S
                 QTimer.singleShot(int(1000 * PREVIEW_HEARD_S), self, self._end_preview)
                 return
@@ -13691,10 +13715,15 @@ class MainWindow(QMainWindow):
             codec_short(session.recorders[0][1].codec) if session.recorders else codec_short(pick_codec())
         dropped = session.dropped
         text = f"{'❚❚ PAUSED' if getattr(session, 'paused', False) else '● REC'} {clock}  ·  {codec}"
-        short = dropped  # with what was left out on purpose once that is more than a moment's worth
-        if getattr(session, "short_share", lambda: 0.0)() >= RECORD_SHORT_SAY:
-            short += int(getattr(session, "eased", 0))
-        notes = [f"{short} frames left out: the encoder is behind"] if short else []
+        # Said once a real share of the file is short, not for a frame or two: "This recording is missing frames
+        # (your PC is behind)" came up for 2 frames 52 minutes into a recording (about 1 in 190,000) and for 3 in
+        # its first 48 s (user's PC, 2026-12-30; user: a report that turns out false costs their trust). The health
+        # word says Busy from 1% (health_word.RECORD_SOME), and the stop line still counts every frame.
+        due = sum(max(1.0, session.elapsed * getattr(rec, "fps", 30)) for _, rec in getattr(session, "recorders", ())) or 1.0
+        short = dropped + int(getattr(session, "eased", 0))
+        enough = seconds >= 10 and (dropped / due >= RECORD_DROPPED_SAY or
+                                    getattr(session, "short_share", lambda: 0.0)() >= RECORD_SHORT_SAY)
+        notes = [f"{short} frames left out: the encoder is behind"] if short and enough else []
         if seconds >= 10 and getattr(session, "missed_share", lambda: 0.0)() >= RECORD_MISSED_SAY:
             # This computer draws slower than the frame rate: the file is the right length but not as smooth.
             notes.append(f"{session.missed} frames not drawn in time: this {systems.MACHINE} is behind")
@@ -14030,6 +14059,8 @@ class MainWindow(QMainWindow):
             button.setStyleSheet(theme.hue_disc_style(size, theme.HEADER_HUES[hue])
                                  + (checked if button is self.menu_button else ""))
             button.setFixedSize(size, size)
+        if getattr(self, "account_button", None) is not None:
+            self.account_button.set_size(size)
         # The canvas's own round buttons (Screenshot, Pop out) beside them keep the same size, so the row reads as
         # one set at every width (they stayed 38 while the header's went to 32: a mixed row).
         for button in (self.screenshot_button, self.pop_canvas_button):
@@ -14706,8 +14737,10 @@ class MainWindow(QMainWindow):
         from sprigcast.app import optimize
 
         streamers = [st for _, st in session.streamers]
-        proven = optimize.proven_kbps(streamers, self.collection.stream_encoder.audio_kbps, session.elapsed)
-        optimize.remember_proven(QSettings(), proven)
+        audio = self.collection.stream_encoder.audio_kbps
+        proven = optimize.proven_kbps(streamers, audio, session.elapsed)
+        # Each stream's outcome is kept too: Optimize plans from what real streams did, not the speed test alone
+        optimize.remember_proven(QSettings(), proven, optimize.stream_outcome(streamers, audio, session.elapsed))
         if proven is not None:
             if proven:
                 log.info("upload: this stream proved %d kbps fits", proven)
@@ -14841,6 +14874,75 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(tr("Global hotkeys aren't available here; they work while SprigCast is focused."), 10000)
 
     # Settings window -------------------------------------------------------------
+
+    def _account_clicked(self) -> None:
+        """Signed out: Sign In at once. Signed in: the account's menu under the picture, right edges in line."""
+        from sprigcast.app import account_link as account
+        from sprigcast.app import account_ui
+
+        if not account.signed_in():
+            account_ui.sign_in(self)
+            return
+        button = self.account_button
+        menu = account_ui.account_menu(self, lambda: self._open_settings("Account"),
+                                       lambda: account_ui._try(self, account.back_up_now), account.sign_out)
+        button.open = True
+        button.update()
+        try:
+            menu.exec(button.mapToGlobal(QPoint(button.width() - account_ui.MENU_WIDE, button.height() + 6)))
+        finally:
+            button.open = False
+            button.update()
+            menu.deleteLater()
+
+    def _account_start(self) -> None:
+        """(Root's client) the account's own work: busy while live or recording, a backup after a change (its
+        tick, on a worker), and the account read once at start."""
+        from sprigcast.app import account_link
+
+        try:
+            client = account_link.one()
+        except account_link.NotReady:
+            return
+        client.busy = lambda: self.streaming is not None or self.recording is not None
+        self._account_seen = self._account_stamp()
+        threading.Thread(target=self._account_read, name="account read", daemon=True).start()
+        self._account_watch.start()
+
+    @staticmethod
+    def _account_read() -> None:
+        from sprigcast.app import account_link
+
+        try:
+            if account_link.one().signed_in():
+                account_link.one().refresh()
+                account_link.fetch_pictures()
+        except Exception:  # noqa: BLE001 (offline at start: the menu shows the last words it has)
+            log.info("account: couldn't read the account at start", exc_info=True)
+
+    def _account_stamp(self) -> tuple:
+        """When the garden and the settings were last written: a change means a backup is due."""
+        from PySide6.QtCore import QSettings
+
+        stamps = []
+        for path in (self.scenes_path, Path(QSettings().fileName())):
+            try:
+                stamps.append(path.stat().st_mtime)
+            except OSError:
+                stamps.append(0.0)
+        return tuple(stamps)
+
+    def _account_tick(self) -> None:
+        from sprigcast.app import account_link
+
+        client = account_link.one()
+        if not client.signed_in():
+            return
+        stamp = self._account_stamp()
+        if stamp != getattr(self, "_account_seen", None):
+            self._account_seen = stamp
+            client.something_changed()
+        threading.Thread(target=client.tick, name="account backup", daemon=True).start()
 
     def _gear_clicked(self) -> None:
         log.info("settings: gear clicked (window %s)", "active" if self.isActiveWindow() else "not active")

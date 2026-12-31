@@ -66,7 +66,7 @@ log = logging.getLogger(__name__)
 
 # Settings 0.8 (Petal's plan, user OK 2026-12-23 "one page per job"): eleven pages, one job each.
 TABS = ["My Setup", "Going Live", "Recording", "Canvas", "Sound", "Look", "Building", "Performance", "Hotkeys",
-        "Connections", "App"]
+        "Connections", "App", "Account"]  # (Petal ACCOUNT-SPEC) Account last; its row shows only in a build with accounts
 # Older names, and the windows that left Settings, land somewhere sensible ("Tab/Sub": a page's own tab).
 TAB_ALIASES = {"Output": "Going Live/Picture and Encoder", "Clips": "Recording/Clips", "Replay": "Recording/Clips",
                "Advanced": "App", "Camera": "Canvas/Virtual Camera", "Plugins": "App",
@@ -121,6 +121,7 @@ ABOUT = {  # one line about each page, for screen readers
     "Hotkeys": "Keys for going live, blooms, sounds and plugins.",
     "Connections": "Apps on this computer, the Twitch extension, and remote control.",
     "App": "How SprigCast starts, its updates, and your data.",
+    "Account": "Your optional SprigCast account: its backup, sign-ins and privacy.",
 }
 EXPERT = "settings/expert"  # QSettings: show the expert rows
 PREVIEW_LIVE = "general/preview_live"  # QSettings: how the previews draw while live or recording
@@ -893,7 +894,7 @@ NAV_ICON = 28
 RAIL_ROW = 54  # a page's row in the rail, on a window tall enough for all of them
 NAV_ICONS = {"My Setup": "sprig", "Going Live": "live", "Recording": "record", "Canvas": "monitor", "Sound": "mixer",
              "Look": "palette", "Building": "edit", "Performance": "stopwatch", "Hotkeys": "keyboard",
-             "Connections": "plug", "App": "home"}
+             "Connections": "plug", "App": "home", "Account": "person"}
 FILL_AFTER_MS = 30  # the window shows first, then its page is made (fill_after_show)
 STAND_IN = "settingsStandIn"
 PAGE_LATE_MS = 400  # a picked page still not in its place this long after: put it in now (_make_sure_shown)
@@ -975,6 +976,7 @@ class SettingsWindow(SimplePages, QDialog):
             "Hotkeys": self._hotkeys_page,
             "Connections": lambda: self._connections_page(control),
             "App": self._app_page,
+            "Account": self._account_page,
         }
         self._built: set[str] = set()
         self._tabs_of: dict[str, QTabWidget] = {}  # page -> its short tabs
@@ -991,9 +993,12 @@ class SettingsWindow(SimplePages, QDialog):
         from sprigcast.app import icons
         from sprigcast.app.menu_look import LIST_ICON, line_icon
 
+        from sprigcast.app import account_link as account
+
         for name in TABS:
             tile = line_icon(NAV_ICONS[name], LIST_ICON)  # (user 12-26) plain line icons, as the menus
-            QListWidgetItem(tile, tr(name), self.tabs)
+            row = QListWidgetItem(tile, tr(name), self.tabs)
+            row.setHidden(name == "Account" and not account.available())
             stand_in = QWidget()  # stands in until the page is made
             stand_in.setObjectName(STAND_IN)
             self.stack.addWidget(stand_in)

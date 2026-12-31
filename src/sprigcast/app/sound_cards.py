@@ -134,7 +134,9 @@ class LoudCard(SetCard):
         self.start_over, self.keep = _pill("Start Over"), _pill("Keep Open", theme.APPLY_COLORS)
         self.start_over.setToolTip(tr("Clear the reading since the meter opened, and measure from now"))
         self.keep.setToolTip(tr("Leaves the meter open in a small window beside SprigCast while you talk"))
-        super().__init__("bars", "Loudness", "", held(self.start_over, self.keep))
+        # (Lichen, build 13 at 1280) both pills in the head cut its line to "Nothing heard ...": Start Over sits by the
+        # reading it clears, Keep Open stays in the head
+        super().__init__("bars", "Loudness", "", held(self.keep))
         self.mixer, self.meter = mixer, LoudnessMeter()
         self.big = QLabel("–")
         self.big.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 30px; font-weight: 900; background: transparent;")
@@ -154,6 +156,7 @@ class LoudCard(SetCard):
         top.addWidget(unit, 0, Qt.AlignmentFlag.AlignBottom)
         top.addStretch(1)
         top.addWidget(self.whole, 0, Qt.AlignmentFlag.AlignBottom)
+        top.addWidget(self.start_over, 0, Qt.AlignmentFlag.AlignBottom)
         unit.setContentsMargins(0, 0, 0, 6)
         self.whole.setContentsMargins(0, 0, 0, 6)
         col.addLayout(top)

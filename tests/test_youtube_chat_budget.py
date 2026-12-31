@@ -67,3 +67,15 @@ def test_once_youtube_says_the_quota_is_used_up_no_more_youtube_lines_today(sent
     chat_bot._send_now("hi", ("youtube", "twitch"), what="command:hi")
     assert calls == ["youtube", "twitch", "twitch"] and chat_bot.youtube_budget()["quotaGone"]
     assert "until tomorrow" in chat_bot.refusals()["command:hi"]["youtube"]
+
+
+def test_right_or_wrong_lines_take_only_their_share_of_youtubes_day(sent, monkeypatch):
+    from sprigcast.stream_games import Verdicts
+
+    assert Verdicts.WHAT in chat_bot.ANSWER_LINES
+    monkeypatch.setattr(chat_bot, "YOUTUBE_ANSWER_LINES_A_DAY", 2)
+    for _ in range(5):
+        chat_bot._send_now("Not it, @Fern.", ("twitch", "youtube"), what=Verdicts.WHAT)
+    assert sent.count("twitch") == 5 and sent.count("youtube") == 2
+    chat_bot._send_now("!uptime: 3 hours", ("youtube",), what="command:uptime")
+    assert sent.count("youtube") == 3 and Verdicts.WHAT not in chat_bot.refusals()

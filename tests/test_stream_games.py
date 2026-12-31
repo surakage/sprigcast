@@ -666,6 +666,53 @@ def test_picture_peek_round(monkeypatch, quiet, tmp_path):
     assert pp.GAME.state == "guessing"
 
 
+def test_verdicts_share_a_line_in_a_busy_chat_and_stay_in_their_own(monkeypatch):
+    said = []
+    monkeypatch.setattr(sg, "say", lambda text, settings, where=None, what="": said.append((text, where, what)))
+    v = sg.Verdicts()
+    v.add("twitch", "Fern", "Not it, @Fern.", "Not it: {names}.")
+    v.tell({}, 10.0)
+    assert said == [("Not it, @Fern.", ("twitch",), "right or wrong")]
+    for n in range(9):
+        v.add("twitch", f"V{n}", f"Not it, @V{n}.", "Not it: {names}.")
+    v.add("youtube", "Ivy", "Not it, @Ivy.", "Not it: {names}.")
+    v.tell({}, 11.0)
+    assert said[1:] == [("Not it, @Ivy.", ("youtube",), "right or wrong")]  # Twitch had a line a second ago
+    v.tell({}, 14.0)
+    assert said[-1][0] == "Not it: V0, V1, V2, V3, V4, V5 and 3 more." and len(said) == 3
+    v.add("youtube", "Ivy", "Not it, @Ivy.", "Not it: {names}.")
+    v.tell({}, 40.0)
+    v.clear()
+    v.tell({}, 200.0)
+    assert len(said) == 3  # YouTube waits a minute, and the puzzle was over by then
+    for at in (300.0, 305.0, 311.0):
+        v.add("kick", "Moss", "@Moss wait.", "Not yet: {names}.", at, once_s=10.0)
+        v.tell({}, at)
+    assert len(said) == 5
+
+
+def test_picture_peek_says_right_or_wrong(monkeypatch, quiet, tmp_path):
+    """User 2026-12-30: "all plugin games give feed back if right or wrong"."""
+    from sprigcast.store import picture_peek as pp
+
+    for name in ("Sunny Carp", "Red Fox (fox)"):
+        (tmp_path / f"{name}.png").write_bytes(b"")
+    feed = Feed()
+    _fresh(pp, monkeypatch, feed)
+    monkeypatch.setattr(pp, "GAME", pp.Game(random.Random(1)))
+    monkeypatch.setattr(pp, "VERDICTS", sg.Verdicts())
+    settings = {**pp.PicturePeekSource.defaults, **{k: k == "pic_folder" for k in pp.KINDS}, "folder": str(tmp_path)}
+    pp.tick(settings, 0.0)
+    right = pp.GAME.name
+    other = "fox" if right == "Sunny Carp" else "sunny carp"
+    feed.say(_message(other), _message("hello all", "kick", "Ivy", "2"))
+    pp.tick(settings, 5.0)
+    assert quiet.said == ["Not it, @Fern. Keep looking!"]  # plain talk isn't a guess
+    feed.say(_message(right))
+    pp.tick(settings, 10.0)
+    assert quiet.said[1].startswith(f"Fern got it: {right}!") and len(quiet.said) == 2
+
+
 def test_picture_peek_uses_the_village_critters():
     from sprigcast.store import picture_peek as pp
 
@@ -787,7 +834,8 @@ def test_picture_peek_settings_follow_the_shared_pop_up(monkeypatch, quiet):
     assert steps["Quick Start"] == ["reveal", "only_live", "play_twitch", "play_youtube", "play_kick", "play_tiktok"]
     assert steps["Pictures"] == [*pp.KINDS, "folder"] and set(cls.switch_cards) == set(pp.KINDS)
     assert cls.keep_one == (pp.KINDS,)  # one kind of picture always stays on
-    assert steps["Rounds"] == ["round_s", "auto_restart", "next_s", "say_rounds", "give_leaves", "most_leaves"]
+    assert steps["Rounds"] == ["round_s", "auto_restart", "next_s", "say_guesses", "say_rounds", "give_leaves",
+                               "most_leaves"]
     assert steps["Leaderboard"] == ["monthly_reset", "say_winner"]
     placed = [k for keys in steps.values() for k in keys]
     assert sorted(placed) == sorted(cls.defaults) and set(cls.step_tabs) == set(steps)
@@ -937,6 +985,22 @@ def test_letter_race_places_only_answers_that_fit_the_category(monkeypatch, quie
     assert not own.answer("twitch:1", "Fern", "twitch", "bear") and own.answer("twitch:1", "Fern", "twitch", "beeches")
     free, settings = _letter_round(lr, monkeypatch, Feed(), "Something I said on stream", "B")  # nothing to check against
     assert free.allowed is None and free.answer("twitch:1", "Fern", "twitch", "banana")
+
+
+def test_letter_race_says_if_an_answer_counts(monkeypatch, quiet):
+    from sprigcast.store import letter_race as lr
+
+    feed = Feed()
+    monkeypatch.setattr(lr, "VERDICTS", sg.Verdicts())
+    game, settings = _letter_round(lr, monkeypatch, feed)
+    quiet.said.clear()
+    feed.say(_message("bear"), _message("banana", user="Ivy", uid="2"), _message("table", user="Moss", uid="3"),
+             _message("but why is it so late", user="Rue", uid="4"))
+    lr.tick(settings, 1.0)
+    assert quiet.said == [f"Yes, @Fern, that counts! Not one for {game.category}, @Ivy. Try again!"]
+    feed.say(_message("banana", user="Ash", uid="5"))
+    lr.tick({**settings, "say_rounds": False}, 9.0)
+    assert len(quiet.said) == 1
 
 
 def test_letter_race_asks_only_letters_a_category_has_answers_for():
@@ -2458,6 +2522,37 @@ def test_tier_vote_has_a_right_click_preview(monkeypatch):
     assert shown[-1][0]["topic"] == "Snacks" and "preview" not in tv._STATE  # a real list wins at once
     assert leaf.simulate("vote") and "preview" not in tv._STATE  # with a list on, the card shows the real one
     assert cls.sample(dict(cls.defaults), simulation="drag") is not None
+
+
+def test_tier_vote_tests_move_and_end_in_the_settings_preview():
+    """Dew, build 13: in the settings window, Test > "A Vote" made no visible change and "I Drag" stood still. Both
+    are films now: the vote's clock runs down and its item lands in the tier that won; in I Drag the waiting items
+    go into rows one by one. Each has an end, and the streamer's own tiers are used."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.store import tier_vote as tv
+
+    _app = QApplication.instance() or QApplication([])
+    cls = tv.TierVoteSource
+    assert cls.film(dict(cls.defaults), "nope") is None
+    vote = cls.film(dict(cls.defaults), "vote")
+    assert vote.seconds == tv.FILM_S and vote.sound() is None
+    early, late, landed = vote.view(0.5), vote.view(3.5), vote.view(tv.FILM_VOTE_S + 0.2)
+    assert early["state"] == "voting" and early["item"] == "Popcorn"
+    assert sum(early["votes"].values()) < sum(late["votes"].values()) and early["bar"] > late["bar"]
+    assert early["left"] != late["left"]
+    assert "Popcorn" in landed["placed"]["A"] and landed["landed"][:2] == ("Popcorn", "A") and landed["item"] == "Fruit"
+    drag = cls.film(dict(cls.defaults), "drag")
+    first, last = drag.view(0.0), drag.view(tv.FILM_S)
+    assert first["state"] == "ranking" and len(first["tray"]) == 5 and last["tray"] == []
+    assert sum(len(v) for v in last["placed"].values()) == 8
+    seen = {len(drag.view(t / 4)["tray"]) for t in range(int(tv.FILM_S * 4) + 1)}
+    assert seen == {0, 1, 2, 3, 4, 5}  # one at a time
+    own = cls.film({**cls.defaults, "tiers": "Love It | #ff6b6b\nNope | #6bc5ff"}, "vote")
+    assert set(own.view(5.0)["placed"]) == {"Love It", "Nope"} and "Popcorn" in sum(own.view(5.0)["placed"].values(), [])
+    for film in (vote, drag, own):
+        for t in (0.0, 2.0, tv.FILM_VOTE_S + 0.1, tv.FILM_S, 99.0):
+            assert film.picture(t) is not None
 
 
 def test_tier_vote_settings_and_board_are_let_go_when_closed():

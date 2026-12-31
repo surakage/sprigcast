@@ -248,6 +248,8 @@ def test_every_page_fits_its_rail_on_a_short_window(app):
     app.processEvents()
     view = w.tabs.viewport().rect()
     for row in range(w.tabs.count()):
+        if w.tabs.item(row).isHidden():
+            continue  # (account) the Account row shows only in a build with accounts
         assert view.contains(w.tabs.visualItemRect(w.tabs.item(row))), TABS[row]
     w.close()
 
@@ -378,7 +380,7 @@ def test_settings_look_titles_pills_and_pages(app):
     from sprigcast.app.settings_window import ABOUT, TABS
 
     assert TABS == ["My Setup", "Going Live", "Recording", "Canvas", "Sound", "Look", "Building", "Performance",
-                    "Hotkeys", "Connections", "App"]
+                    "Hotkeys", "Connections", "App", "Account"]
     w = _window(_collection(), tab="Stream/Quality")
     assert set(ABOUT) == set(TABS) and w.objectName() == "settingsWindow"
     assert [b.text() for b in (w.cancel_button, w.apply_button, w.save_button)] == ["Close", "Apply", "Save"]
