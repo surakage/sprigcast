@@ -639,10 +639,13 @@ def test_a_garden_switch_makes_its_strips_after_its_own_redraw():
     strips.resize(1200, 300)
     strips.show_sound([Sound(id="old", name="Old")], {})
     strips.show()
+    old = strips.strips["old"]
     new = [Sound(id=f"n{i}", name=f"Sound {i}") for i in range(7)]
     strips.start_later = True
     strips.show_sound(new, {})
-    assert strips.strips == {} and strips.empty.isHidden() and strips.chips["all"].text() == "All 7"
+    # none made: the old garden's strip, of the same type, shows the first new sound
+    assert strips.strips == {"n0": old} and old.sound_id == "n0" and old.full_name == "Sound 0"
+    assert strips.empty.isHidden() and strips.chips["all"].text() == "All 7"
     app.processEvents()
     assert strips.strips
     more = [Sound(id="first", name="A First"), *new]
@@ -655,4 +658,36 @@ def test_a_garden_switch_makes_its_strips_after_its_own_redraw():
     assert not strips.empty.isVisible() and strips.kind_actions[""] is not None
     strips.show_sound([], {})
     assert not strips.empty.isHidden() and not strips.strips
+    strips.hide()
+
+
+def test_a_garden_switch_reuses_strips_of_the_same_type():
+    """(Dew, PC build 14) each new strip going into the row held the window 367-456 ms on a switch to Main: a strip
+    of the old garden shows a new sound of its type instead; other types and sound files get new ones."""
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])
+    from sprigcast.app.sound_card import Sound
+    from sprigcast.app.sound_strips import SoundStrips
+
+    opened = []
+    strips = SoundStrips(lambda *a: None, opened.append)
+    strips.resize(1200, 300)
+    strips.show_sound([Sound(id="mic", name="Mic"), Sound(id="song", name="Song")],
+                      {"mic": "audio_input", "song": "media"})
+    strips.show()
+    mic, song = strips.strips["mic"], strips.strips["song"]
+    strips.start_later = True
+    strips.show_sound([Sound(id="desk", name="Desktop"), Sound(id="voice", name="Voice", volume_db=-6.0)],
+                      {"desk": "audio_output", "voice": "audio_input"})
+    assert strips.strips == {"voice": mic}
+    assert mic.full_name == "Voice" and mic.fader.db == -6.0 and mic.more.accessibleName().endswith("Voice")
+    mic.more.click()
+    assert opened == ["voice"]
+    for _ in range(6):
+        app.processEvents()
+    assert list(strips.strips) == ["desk", "voice"] and strips.strips["voice"] is mic
+    assert strips.strips["desk"] is not song and strips.strips["desk"].kind == "audio_output"
+    assert [w for i in range(strips.row.count()) if (w := strips.row.itemAt(i).widget())] == \
+        [strips.strips["desk"], mic]
     strips.hide()
