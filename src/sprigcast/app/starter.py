@@ -326,8 +326,16 @@ CHIP_STYLE = (f"QPushButton {{ background: transparent; color: {theme.TEXT_BRIGH
 def _ends_short(box: QComboBox) -> None:
     """A long device or app name ends in "…" inside its box's set width, the whole name on hover and for screen
     readers (Petal, build 16: "Elgato Cam Link 4K with a very l" was cut)."""
+    from PySide6.QtWidgets import QStyle, QStyleOptionComboBox
+
     box.ensurePolished()  # (measured in its own bold words)
-    room = box.width() - 44  # the box's padding and its arrow
+    option = QStyleOptionComboBox()
+    box.initStyleOption(option)
+    # (Petal, build 16: Camera ended in ".." because the box cut the last dot) the room the box really draws its words
+    # in, its style sheet's padding and arrow taken off, less a pixel or two so Qt never cuts again
+    field = box.style().subControlRect(QStyle.ComplexControl.CC_ComboBox, option,
+                                       QStyle.SubControl.SC_ComboBoxEditField, box).width()
+    room = min(box.width() - 44, field - 4) if field > 0 else box.width() - 44
     metrics = box.fontMetrics()
     cut = 0
     for i in range(box.count()):
@@ -476,7 +484,7 @@ class StarterDialog(CardDialog):
         if monitors:
             self.screen_box.setCurrentIndex(1 + next((i for i, m in enumerate(monitors) if m.primary), 0))
         self.mic = box()
-        self.mic.addItem(tr(systems.on_windows("Default mic (follows Windows)", "Default mic (follows the system)")),
+        self.mic.addItem(tt(systems.on_windows("Default mic (follows Windows)", "Default mic (follows the system)")),
                          "default")
         for name in mics:
             self.mic.addItem(sound_label(name), name)
@@ -600,7 +608,7 @@ class StarterDialog(CardDialog):
         self.desktop.setFixedHeight(BOX_HEIGHT)
         self.desktop.setCursor(Qt.CursorShape.PointingHandCursor)
         self.desktop.setAccessibleName(tr("Desktop sound"))
-        self.desktop.addItem(tr("Mac sound (all apps)" if systems.is_mac() else systems.on_windows(
+        self.desktop.addItem(tt("Mac sound (all apps)" if systems.is_mac() else systems.on_windows(
             "Default speakers (follows Windows)", "Default speakers (follows the system)")), "default")
         for name in speakers:
             self.desktop.addItem(sound_label(name), name)
@@ -628,7 +636,7 @@ class StarterDialog(CardDialog):
             pick.blockSignals(True)
             pick.clear()
             if not desktop:
-                pick.addItem((tr("Pick an output…") if self._speakers else tr("No outputs found")), "")
+                pick.addItem((tt("Pick an output…") if self._speakers else tt("No outputs found")), "")
             for output in self._speakers:
                 pick.addItem(device_label(output), {"device": output})
             if desktop:

@@ -28,6 +28,7 @@ from sprigcast.core.lang import tr, tt
 log = logging.getLogger(__name__)
 
 LIST_H = 236  # about five lines, then the list scrolls inside its card
+LIST_MOST = 7  # (Petal, build 16) the lists grow to show up to this many lines before they scroll
 LIST_STYLE = (f"QListWidget {{ background: {theme.CHROME}; border: 1px solid {theme.EDGE_STRONG}; border-radius: 16px;"
               " padding: 6px; } QListWidget::item { padding: 6px 8px; border-radius: 10px; }")
 
@@ -44,6 +45,11 @@ class _Blank(QStyledItemDelegate):
 
     def sizeHint(self, option, index):  # noqa: N802
         return QSize(0, ROW_H)
+
+    def updateEditorGeometry(self, editor, option, index) -> None:  # noqa: N802
+        # (Petal, build 16) a row widget takes the whole line: Qt's own placing leaves room for a tick box first,
+        # which pushed What Shows' rows 27 px in from the card's edge
+        editor.setGeometry(option.rect)
 
 
 class _StateRow(QWidget):
@@ -66,8 +72,8 @@ class _StateRow(QWidget):
         self.buttons = []
         for icon, tip, job in (("pencil", "Rename state", dialog._rename), ("trash", "Remove state", dialog._remove)):
             button = QToolButton()
-            button.setIcon(icons.icon(icon, theme.PICK_TEXT, 18))
-            button.setIconSize(QSize(18, 18))
+            button.setIcon(icons.icon(icon, theme.PICK_TEXT, 16))  # (Petal, build 16) 16 px, still 32 to press
+            button.setIconSize(QSize(16, 16))
             button.setFixedSize(ICON_HIT, ICON_HIT)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setToolTip(tt(tip))
@@ -278,6 +284,18 @@ class StatesDialog(CardDialog):
 
             self.item_list.setItemWidget(entry, _ItemRow(name, not hidden, toggled))
         self.item_list.blockSignals(False)
+        self._fit_lists()
+
+    def _fit_lists(self) -> None:
+        """(Petal, build 16) both cards as tall as the longer list (five to seven lines), so no scroll bar shows while
+        every line fits; past seven the list scrolls inside its card."""
+        lines = max(self.item_list.count(), sum(self.state_list.sizeHintForRow(i) + 2 for i in
+                                                range(self.state_list.count())) // ROW_H)
+        high = min(max(LIST_H, lines * ROW_H + 2), LIST_MOST * ROW_H + 2)
+        for box in (self.state_list, self.item_list):
+            box.setFixedHeight(high)
+        if self.item_list.count() * ROW_H > high:
+            log.debug("live states: %d lines in %d px, What Shows scrolls", self.item_list.count(), high)
 
     def _item_ticked(self, entry: QListWidgetItem) -> None:
         widget = self.item_list.itemWidget(entry)
