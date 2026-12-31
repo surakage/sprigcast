@@ -610,6 +610,14 @@ class HotkeysPage(QWidget):
         self._filter()
 
     def _filter(self, *_args) -> None:
+        from contextlib import ExitStack
+
+        with ExitStack() as held:  # (each part laid out once at the end)
+            for part in (self.top, self.side, self.more, self.below):
+                held.enter_context(part.held())
+            self._filter_now()
+
+    def _filter_now(self) -> None:
         words = self.search.text().lower().split()
         kinds = self.KINDS.get(self._kind)
         if words and self._waiting:
