@@ -1886,17 +1886,18 @@ class SettingsWindow(SimplePages, QDialog):
 
     def _show_encoder_room(self) -> None:
         """The encoder's load (Garden check's last reading) on Picture's Load line; hidden when there is none."""
-        from sprigcast.app.destinations import encoder_room, room_line
+        from sprigcast.app.destinations import room_line
 
         main = self.parent()
         load = (getattr(main, "last_resources", None) or {}).get("encoder")
         sessions = main._encode_sessions() if hasattr(main, "_encode_sessions") else 0
-        line = room_line(load, sessions)
+        clips, give_way = main._clip_encodes() if hasattr(main, "_clip_encodes") else (0, False)
+        line = room_line(load, sessions, clips, give_way)
         form = self.stream_quality.stream_form
         if line is None or not load:
             form.set_room(None)
         else:
-            form.set_room(load, (encoder_room(load, sessions) or 0) > 0, line[1])
+            form.set_room(load, line[0], line[1])
 
     def _recording_page(self) -> QWidget:
         from sprigcast.app.recording_cards import RecordingCards

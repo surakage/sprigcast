@@ -17102,9 +17102,14 @@ class MainWindow(QMainWindow):
             checks.append(("Disk has room", ok, f"{snap.disk_gb:.0f} GB free for recordings{hours}"))
         from sprigcast.app.destinations import room_line
 
-        room = room_line((getattr(self, "last_resources", None) or {}).get("encoder"), self._encode_sessions())
+        load, sessions = (getattr(self, "last_resources", None) or {}).get("encoder"), self._encode_sessions()
+        clips, give_way = self._clip_encodes() if hasattr(self, "_clip_encodes") else (0, False)
+        room = room_line(load, sessions, clips, give_way)
         if room is not None:
             checks.append(("Encoder has room", room[0], room[1]))
+            from sprigcast.app.destinations import log_room
+
+            self._room_said = log_room(getattr(self, "_room_said", None), load, sessions, clips, give_way, room[0])
         from sprigcast.output.recorder import is_hardware, streams_here
 
         picked = pick_codec()
@@ -17132,6 +17137,22 @@ class MainWindow(QMainWindow):
         canvases = [cv for cv in self.collection.canvases if cv.enabled and cv.id in rec.canvases] or [None]
         tracks = max(1, len(rec.audio_tracks))
         return len(canvases) * (rec.bitrate_kbps + rec.encoder.audio_kbps * tracks)
+
+    def _clip_encodes(self) -> tuple[int, bool]:
+        """(Clips' own running video encodes, whether they give way to a stream's encoder when it goes live)."""
+        replay = getattr(self, "replay", None)
+        if replay is None:
+            return 0, False
+        lent = getattr(replay, "_borrowed", None) or set()
+        ids = list(getattr(replay, "canvas_ids", None) or ())
+        own = [enc for i, enc in enumerate(getattr(replay, "buffers", None) or [])
+               if (ids[i] if i < len(ids) else None) not in lent]
+        own += [enc for enc, borrowed in (getattr(replay, "_next", None) or {}).values() if not borrowed]
+        own = {id(enc) for enc in own if getattr(enc, "running", True)}
+        rec = self.collection.recording
+        give_way = (bool(own) and self.streaming is None and bool(getattr(rec, "same_as_stream", False))
+                    and not os.environ.get("SPRIGCAST_OWN_CLIP_ENCODER"))
+        return len(own), give_way
 
     def _encode_sessions(self) -> int:
         """Video encodes running now, each once: recording and clips, shared stream groups, other destinations,
