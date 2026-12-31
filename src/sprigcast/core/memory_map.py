@@ -407,7 +407,7 @@ def _weak_pc() -> bool:
     return engine_level.light()
 
 
-def around_encoder(name: str) -> None:
+def around_encoder(name: str, gap_s: float = 0.0) -> None:
     """An encoder is about to start: the map now and ENCODER_AFTER_S later, so a block can be tied to that moment
     (light-PC test 2026-11-19: going live added 32, 32 and 21 MB blocks nobody could name). Encoders starting
     together (a stream and its recording) share one pair."""
@@ -420,6 +420,8 @@ def around_encoder(name: str) -> None:
         # only camera-2 had lines, build check 2026-11-24)
         log.info("memory map: %s starts too, in the %s pair", name, _encoder_first)
         return
+    if gap_s and now - _map_done[0] < gap_s:
+        return  # a camera opening at a garden switch: not again within gap_s of the last map (Dew, build 14)
     _encoder_logged, _encoder_first = now, name
     log_memory_map(f"before {name} starts")
     log_memory_map(f"{ENCODER_AFTER_S:.0f} s after {name} started", ENCODER_AFTER_S)

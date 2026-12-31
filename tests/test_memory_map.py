@@ -272,3 +272,18 @@ def test_maps_that_arent_an_encoders_wait_their_gap(monkeypatch):
     now[0] += mm.MAP_GAP_S + 1
     mm.log_memory_map("rest", gap_s=mm.MAP_GAP_S)
     assert len(started) == 3
+
+
+def test_a_camera_opening_soon_after_a_map_takes_no_new_pair(monkeypatch):
+    """Dew, build 14: each garden's camera mapped at its first switch, the walk busy in three 1.4-2.6 s waits."""
+    asked = []
+    monkeypatch.setattr(mm, "_weak_pc", lambda: False)
+    monkeypatch.setattr(mm, "log_memory_map", lambda *a, **k: asked.append(a[0]))
+    monkeypatch.setattr(mm, "_encoder_logged", -1e9)
+    now = [5000.0]
+    monkeypatch.setattr(mm.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(mm, "_map_done", [now[0] - 60])
+    mm.around_encoder("camera capture-4", gap_s=mm.MAP_GAP_S)
+    assert asked == []
+    mm.around_encoder("stream")  # going live still gets its pair
+    assert len(asked) == 2

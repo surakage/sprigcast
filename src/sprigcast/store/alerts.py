@@ -60,7 +60,7 @@ from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent,
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 86, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 87, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions; "
                         "TikTok follows, subs, gifts, shares and likes through TikFinity",
@@ -246,10 +246,13 @@ class _Sounds:
             if path in self._reading:
                 return None
             self._reading.add(path)
-        from sprigcast.core import workers
-
-        workers.run(self._read, path, name="alert-sound")
+        _sound_lane().submit(self._read, path)
         return None
+
+    def preload(self, paths) -> None:
+        """Start reading these (each once; no more than are kept, or reading the rest would only push out the first)."""
+        for path in list(dict.fromkeys(p for p in paths if p))[:SOUNDS_KEPT]:
+            self.get(path)
 
     def _read(self, path: str) -> None:
         samples = None
@@ -265,6 +268,20 @@ class _Sounds:
                 self._kept.popitem(last=False)
 
 
+_lane: list = []
+
+
+def _sound_lane():
+    """Alert sounds are read one at a time on a lane of their own. A garden switch sent every alert's sound to the
+    four shared workers at once, all decoding and resampling with Python's lock: three of Dew's four 1.4-2.6 s waits
+    on build 14 had all four in read_sound."""
+    if not _lane:
+        from concurrent.futures import ThreadPoolExecutor
+
+        _lane.append(ThreadPoolExecutor(max_workers=1, thread_name_prefix="alert-sounds"))
+    return _lane[0]
+
+
 def read_sound(path: str) -> np.ndarray:
     import av
 
@@ -275,7 +292,9 @@ def read_sound(path: str) -> np.ndarray:
     with av.open(path) as box:
         stream = next(s for s in box.streams if s.type == "audio")
         resampler = sound_resampler(SOUND_RATE)
-        for frame in box.decode(stream):
+        for n, frame in enumerate(box.decode(stream)):
+            if n % 32 == 31:
+                time.sleep(0.001)  # lets the window and the engine have Python's lock between pieces
             for out in resampler.resample(frame):
                 block = out.to_ndarray().reshape(-1, 2)
                 pieces.append(block)
@@ -1468,8 +1487,8 @@ class AlertsSource(Source):
         with self._lock:
             for showing in (*self._waiting, *((self._now,) if self._now is not None else ())):
                 self._take_media(showing)
-        for place, kind in _ALL:  # read the sounds now, so the first alert of each isn't silent
-            SOUNDS.get(str(settings.get(place_key(place, kind, "sound")) or ""))
+        # read the sounds now, so the first alert of each isn't silent
+        SOUNDS.preload(str(settings.get(place_key(place, kind, "sound")) or "") for place, kind in _ALL)
 
     def _take_media(self, showing: Showing) -> None:
         """The picture and sound the settings give this alert now (picked as it came in, or changed since)."""
