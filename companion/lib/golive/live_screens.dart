@@ -1155,17 +1155,30 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
               GestureDetector(
                 key: const Key('effectsChip'),
                 onTap: () => _openFx(true),
-                child: _chip(
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.auto_awesome_rounded, size: 15, color: Colors.white),
-                      SizedBox(width: 4),
-                      Text(
-                        live.fun.onWords,
-                        style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5),
-                      ),
-                    ],
+                // long names end in "…" rather than run off the screen
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: max(120.0, MediaQuery.sizeOf(context).width - 140)),
+                  child: _chip(
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        // a filter on and no face seen: the stream shows the plain camera, so say it plainly (Petal)
+                        Icon(
+                          live.fun.faceLost ? Icons.visibility_off_outlined : Icons.auto_awesome_rounded,
+                          size: 15,
+                          color: Colors.white,
+                        ),
+                        SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            live.fun.onWords,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),

@@ -34,8 +34,11 @@ class FunSound {
 /// One of the Face tab's pictures on the face (assets/face/faces.json, tool/face_pack.py): a face paint or something
 /// worn from the PC's Critter Faces, or one of its beauty looks' makeup. [tile]: the PC's Preview person wearing it.
 class FunFace {
-  FunFace(this.id, this.name, this.group, this.paint, this.deep, {this.makeup = false});
+  FunFace(this.id, this.name, this.group, this.paint, this.deep, {this.makeup = false, this.fruit});
   final String id, name, group, paint;
+
+  /// A fruit to become (its pictures and layout, as faces.json has them; the phone reads it whole).
+  final Map<String, dynamic>? fruit;
 
   /// The copy for deep skin, if it has one (picked on the phone from the face's own brightness).
   final String? deep;
@@ -65,6 +68,13 @@ class GoFun extends ChangeNotifier {
   /// Brighten). They go together.
   String? faceId;
   double smooth = 0, brighten = 0;
+
+  /// Whether the phone sees a face now (null: not looked yet, or nothing on). Petal: never let a filter go quietly,
+  /// some people wear one to hide their face, so a lost face is said on the chip too.
+  bool? faceSeen;
+
+  /// Something on the face is on, and the face isn't seen: the stream shows the plain camera until it's back.
+  bool get faceLost => _faceShows && faceSeen == false && (face != null || smooth > 0 || brighten > 0);
   final Set<String> playing = {};
 
   /// A playing sound's start and length, for its pad's progress bar.
@@ -82,7 +92,11 @@ class GoFun extends ChangeNotifier {
   String get onWords {
     final f = face;
     final look = f != null ? t(f.name) : (smooth > 0 || brighten > 0 ? t('Beauty') : '');
-    return [if (look.isNotEmpty && _faceShows) look, if (voice != null) t(voice!.name)].join(' · ');
+    return [
+      if (faceLost) t('No face seen'), // first: it never ends in "…"
+      if (look.isNotEmpty && _faceShows) look,
+      if (voice != null) t(voice!.name),
+    ].join(' · ');
   }
 
   FunVoice? get voice => voices.where((v) => v.id == voiceId).firstOrNull;
@@ -108,7 +122,14 @@ class GoFun extends ChangeNotifier {
         final f = jsonDecode(await b.loadString('assets/face/faces.json')) as Map<String, dynamic>;
         faces = [
           for (final j in (f['filters'] as List).cast<Map>())
-            FunFace('${j['id']}', '${j['name']}', '${j['group']}', '${j['paint']}', j['deep'] as String?),
+            FunFace(
+              '${j['id']}',
+              '${j['name']}',
+              '${j['group']}',
+              '${j['paint'] ?? ''}',
+              j['deep'] as String?,
+              fruit: j['fruit'] == null ? null : Map<String, dynamic>.from(j['fruit'] as Map),
+            ),
           for (final j in (f['beauty'] as List).cast<Map>())
             if (j['makeup'] != null)
               FunFace(
@@ -185,9 +206,11 @@ class GoFun extends ChangeNotifier {
               if (makeup) 'makeupOpacity': 1.0,
             }
           : null,
-      'face': f != null && !makeup
-          ? {'paint': f.paint, if (f.deep != null) 'deep': f.deep, 'opacity': 1.0, 'light': 0.4}
-          : null,
+      'face': f == null || makeup
+          ? null
+          : f.fruit != null
+          ? {'fruit': f.fruit}
+          : {'paint': f.paint, if (f.deep != null) 'deep': f.deep, 'opacity': 1.0, 'light': 0.4},
     };
   }
 
@@ -231,8 +254,18 @@ class GoFun extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The phone's answer: the face was found or lost (said once a change has held a moment).
+  void onFace(Map<String, dynamic> e) {
+    final seen = e['seen'] == true;
+    if (seen == faceSeen) return;
+    faceSeen = seen;
+    PhoneLog.add('go live: face ${seen ? 'found' : 'lost'}');
+    notifyListeners();
+  }
+
   /// After a stream: the voice stays picked for the next one, nothing keeps playing.
   void ended() {
+    faceSeen = null;
     if (playing.isEmpty) return;
     playing.clear();
     lengths.clear();

@@ -63,6 +63,11 @@ class FaceFx {
         }
     }
 
+    /** Told (on LiveGl's thread) when the face is found or lost, once the change has held [LOST_MS]. */
+    @Volatile var onSeen: ((Boolean) -> Unit)? = null
+    private var seen: Boolean? = null
+    private var lostSinceMs = 0L
+
     private val makeup = Slot()
     private val filter = Slot()
 
@@ -76,10 +81,48 @@ class FaceFx {
         filter.wanted = plain to deep
     }
 
-    /** Anything to draw: a touch-up or a paint. */
+    /** A fruit to become (the PC's Critter Faces fruit): its pictures, a turn and nod each, and how it's laid out. */
+    class FruitPicture(val bitmap: Bitmap, val yaw: Int, val nod: Int, val left: Float, val right: Float)
+
+    /** meta: box w, h, fit, tall, face x, y, body, skin r, g, b (0..1), turn most (nativeFruit). */
+    class FruitLook(val id: String, val meta: FloatArray, val pictures: List<FruitPicture>)
+
+    @Volatile var fruit: FruitLook? = null
+    private var fruitShown: FruitLook? = null
+    private var fruitTex = IntArray(0)
+
+    private fun swapFruit() {
+        val want = fruit
+        if (want === fruitShown) return
+        fruitShown = want
+        if (fruitTex.isNotEmpty()) GLES20.glDeleteTextures(fruitTex.size, fruitTex, 0)
+        fruitTex = IntArray(0)
+        if (want == null || want.pictures.isEmpty()) {
+            nativeFruit(handle, IntArray(0), null, null)
+            return
+        }
+        fruitTex = IntArray(want.pictures.size).also { GLES20.glGenTextures(it.size, it, 0) }
+        val info = FloatArray(want.pictures.size * 4)
+        want.pictures.forEachIndexed { i, p ->
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, fruitTex[i])
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+            if (!p.bitmap.isRecycled) GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, p.bitmap, 0)
+            info[i * 4] = p.yaw.toFloat()
+            info[i * 4 + 1] = p.nod.toFloat()
+            info[i * 4 + 2] = p.left
+            info[i * 4 + 3] = p.right
+        }
+        nativeFruit(handle, fruitTex, want.meta, info)
+        AppLog.i(TAG, "face: fruit ${want.id} (${want.pictures.size} pictures)")
+    }
+
+    /** Anything to draw: a touch-up, a paint or a fruit. */
     val wanted: Boolean
         get() = smooth > 0f || eyes > 0f || under > 0f || glow > 0f ||
-            makeup.wanted.first != null || filter.wanted.first != null
+            makeup.wanted.first != null || filter.wanted.first != null || fruit != null
 
     // ---- LiveGl's thread
     private var handle = 0L
@@ -129,6 +172,7 @@ class FaceFx {
         val skin = nativeSkin(handle)
         makeup.swap(skin)
         filter.swap(skin)
+        swapFruit()
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, outFbo)
         GLES20.glViewport(0, 0, w, h)
         copy(camTex)
@@ -136,6 +180,14 @@ class FaceFx {
             handle, camTex, w, h, smooth, eyes, under, glow, makeup.tex, makeupOpacity, filter.tex, paintOpacity, light,
         )
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+        val nowMs = System.currentTimeMillis()
+        if (drawn > 0) {
+            lostSinceMs = 0L
+            if (seen != true) { seen = true; onSeen?.invoke(true) }
+        } else {
+            if (lostSinceMs == 0L) lostSinceMs = nowMs
+            if (seen != false && nowMs - lostSinceMs >= LOST_MS) { seen = false; onSeen?.invoke(false) }
+        }
         if (drawn != drawnSaid && System.currentTimeMillis() - lastSaidMs > 3000) {
             drawnSaid = drawn
             lastSaidMs = System.currentTimeMillis()
@@ -157,6 +209,9 @@ class FaceFx {
         if (blit != 0) GLES20.glDeleteProgram(blit)
         makeup.gone()
         filter.gone()
+        if (fruitTex.isNotEmpty()) GLES20.glDeleteTextures(fruitTex.size, fruitTex, 0)
+        fruitTex = IntArray(0)
+        fruitShown = null
         camTex = 0; outTex = 0; lookTex = 0; camFbo = 0; outFbo = 0; lookFbo = 0; blit = 0; w = 0; h = 0
     }
 
@@ -235,6 +290,7 @@ class FaceFx {
         private const val TAG = "FaceFx"
         const val RATE = 15.0 // looks a second (the PC's Critter Faces asks 10 to 30)
         const val LOOK_SIDE = 480 // the PC's faces_due: smaller copies shook more in dim rooms
+        const val LOST_MS = 400L // a missed look or two isn't a lost face
         const val DEEP_BELOW = 0.5f // the PC's DEEP_BELOW: deep skin takes the "@deep" paints
 
         /** Set by LiveGl: its context is OpenGL ES 3 (the face shaders need it). */
@@ -281,6 +337,7 @@ class FaceFx {
             fx: Long, camera: Int, w: Int, h: Int, smooth: Float, eyes: Float, under: Float, glow: Float,
             makeup: Int, makeupOpacity: Float, paint: Int, opacity: Float, light: Float,
         ): Int
+        @JvmStatic private external fun nativeFruit(fx: Long, textures: IntArray, meta: FloatArray?, pictures: FloatArray?)
         @JvmStatic private external fun nativeSkin(fx: Long): Float
         @JvmStatic private external fun nativeLookMs(fx: Long): Double
         @JvmStatic private external fun nativeNow(): Double

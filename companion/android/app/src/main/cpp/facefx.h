@@ -8,8 +8,25 @@
 
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 namespace facefx {
+
+// A fruit to become (the PC's Critter Faces _fruit): a plain colour covers the camera, the fruit floats where the head
+// was, turned and nodded as the head is (one picture at a time), with the camera's own eyes, brows and lips on it.
+struct Fruit {
+    struct Picture {
+        unsigned texture = 0;  // RGBA, premultiplied, its first row the picture's top
+        int yaw = 0;           // the turn it was drawn at (degrees)
+        int nod = 0;           // its row in the PC's faces.json "nods" (0: the "turns" row)
+        float left = -1, right = -1;  // the fruit's own edges at the face's height ("rows"), -1: not known
+    };
+    std::vector<Picture> pictures;
+    float box_w = 1, box_h = 1, fit = 0.6f, tall = 2, face_x = 0, face_y = 0, body = 100;
+    float skin[3] = {1, 1, 1};     // the skin round the eyes and lips turns this colour (0..1)
+    float background[3] = {0, 0, 0};
+    int turn_most = 90;            // degrees it turns at most (a thin fruit has no room for a face further round)
+};
 
 // What is drawn on the face now. All 0..1 except light (0..2).
 struct Look {
@@ -20,6 +37,7 @@ struct Look {
     bool premultiplied = true;
     float paint_opacity = 1;
     float light = 0.4f;    // how strongly the paint takes the face's own light and shadow
+    const Fruit *fruit = nullptr;  // in place of everything above while there is one
 };
 
 class Fx {

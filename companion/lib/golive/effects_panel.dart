@@ -193,6 +193,9 @@ class _EffectsPanelState extends State<EffectsPanel> {
     ),
   );
 
+  /// A filter or a touch-up is on and the phone doesn't see a face (yet).
+  bool get _looking => (fun.face != null || fun.smooth > 0 || fun.brighten > 0) && fun.faceSeen != true;
+
   static const _nameStyle = TextStyle(fontWeight: FontWeight.w800, fontSize: 12, height: 1.2);
 
   /// Tiles as many to a row as fit at phone size ([cols] on a phone), and sized so the list always ends part way
@@ -278,7 +281,9 @@ class _EffectsPanelState extends State<EffectsPanel> {
     },
   );
 
-  Widget _tile(_Item it, double nameHeight) {
+  /// [picture]: the picture's side when the tile is wider than its picture (a short panel's small pictures keep
+  /// room for whole words under them).
+  Widget _tile(_Item it, double nameHeight, {double? picture}) {
     final _Item(:key, :label, :art, :picked, :onTap, :progress) = it;
     return Semantics(
       button: true,
@@ -294,36 +299,39 @@ class _EffectsPanelState extends State<EffectsPanel> {
         child: Column(
           children: [
             Expanded(
-              child: Container(
-                decoration: BoxDecoration(
-                  color: Canopy.card,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: picked ? _pickRing : Canopy.edge, width: picked ? 2.5 : 1),
-                ),
-                child: Stack(
-                  children: [
-                    Positioned.fill(
-                      child: Padding(
-                        padding: EdgeInsets.only(bottom: progress >= 0 ? 6 : 0),
-                        child: Center(child: art),
-                      ),
-                    ),
-                    if (progress >= 0)
-                      Positioned(
-                        left: 10,
-                        right: 10,
-                        bottom: 3,
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(2),
-                          child: LinearProgressIndicator(
-                            value: progress.clamp(0.0, 1.0),
-                            minHeight: 3,
-                            color: _pickRing,
-                            backgroundColor: Canopy.edge,
-                          ),
+              child: _sized(
+                picture,
+                Container(
+                  decoration: BoxDecoration(
+                    color: Canopy.card,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: picked ? _pickRing : Canopy.edge, width: picked ? 2.5 : 1),
+                  ),
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: Padding(
+                          padding: EdgeInsets.only(bottom: progress >= 0 ? 6 : 0),
+                          child: Center(child: art),
                         ),
                       ),
-                  ],
+                      if (progress >= 0)
+                        Positioned(
+                          left: 10,
+                          right: 10,
+                          bottom: 3,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(2),
+                            child: LinearProgressIndicator(
+                              value: progress.clamp(0.0, 1.0),
+                              minHeight: 3,
+                              color: _pickRing,
+                              backgroundColor: Canopy.edge,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -344,6 +352,12 @@ class _EffectsPanelState extends State<EffectsPanel> {
       ),
     );
   }
+
+  static Widget _sized(double? side, Widget child) => side == null
+      ? child
+      : Center(
+          child: SizedBox(width: side, height: side, child: child),
+        );
 
   Widget _icon(IconData i, Color c) => LayoutBuilder(
     builder: (context, box) {
@@ -404,15 +418,38 @@ class _EffectsPanelState extends State<EffectsPanel> {
       // a short panel (a small phone, a flip half open) gets smaller tiles, never a clipped slider
       tiles = LayoutBuilder(
         builder: (context, box) {
+          // a wide panel (an open fold, a tablet) with room for two rows: the tiles wrap (Petal)
+          if (box.maxWidth >= 560 && box.maxHeight >= 2 * (most + 3 + two) + 8) {
+            return _grid(5, items, ratio: most / (most + 3 + two), least: most + 3 + two);
+          }
           final w = (box.maxHeight - 3 - name).clamp(40.0, most);
+          final across = max(w, most); // names keep the width they were measured at: never broken inside a word (Petal)
+          // the row runs to the panel's edge and fades there, so a cut tile reads as more to slide to (Petal)
+          const edge = 12.0, fade = 24.0;
           return SizedBox(
             height: w + 3 + name,
-            child: ListView.separated(
-              key: const Key('faceRow'),
-              scrollDirection: Axis.horizontal,
-              itemCount: items.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 8),
-              itemBuilder: (_, i) => SizedBox(width: w, child: _tile(items[i], name)),
+            child: OverflowBox(
+              alignment: AlignmentDirectional.centerStart,
+              maxWidth: box.maxWidth + edge,
+              minWidth: box.maxWidth + edge,
+              child: ShaderMask(
+                shaderCallback: (r) => LinearGradient(
+                  colors: const [Colors.white, Colors.white, Colors.transparent],
+                  stops: [0, 1 - fade / r.width, 1],
+                ).createShader(r),
+                blendMode: BlendMode.dstIn,
+                child: ListView.separated(
+                  key: const Key('faceRow'),
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsetsDirectional.only(end: edge + fade),
+                  itemCount: items.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 8),
+                  itemBuilder: (_, i) => SizedBox(
+                    width: across,
+                    child: _tile(items[i], name, picture: across > w ? w : null),
+                  ),
+                ),
+              ),
             ),
           );
         },
@@ -423,7 +460,19 @@ class _EffectsPanelState extends State<EffectsPanel> {
       children: [
         // upright the sliders sit right under the row; sideways the tiles take the room above them
         if (widget.sideways) Expanded(child: tiles) else Flexible(child: tiles),
-        const SizedBox(height: 6),
+        // its room is always kept, so nothing jumps when the face comes and goes
+        SizedBox(
+          height: 24,
+          child: Center(
+            child: Text(
+              _looking ? t('Looking for your face…') : '',
+              key: const Key('faceLooking'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w700, fontSize: 12.5),
+            ),
+          ),
+        ),
         _slider('faceSmooth', t('Smooth Skin'), fun.smooth, (v, done) => fun.setBeauty(smooth: v, done: done)),
         _slider('faceBrighten', t('Brighten'), fun.brighten, (v, done) => fun.setBeauty(brighten: v, done: done)),
       ],
