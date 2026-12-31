@@ -258,7 +258,7 @@ def test_the_larger_preview_draws_the_whole_card_and_the_small_one_waits():
         assert big.isVisible() and d.preview.paused and not d.preview.timer.isActive()
         assert seen and set(seen) == {None}  # the whole card only
         assert grab.focus == "a step's close-up"  # the small one's step is kept for when it's back
-        own = big.grab.size(grab._settings)
+        own = big.whole.size(grab._settings)
         assert big.view.width() <= own.width() and big.view.height() <= own.height()
         assert big.card.geometry().bottom() <= d.height() and big.card.x() == 44
         assert big.test.isVisible() and big.done.text() == "Done"
