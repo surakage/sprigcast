@@ -983,9 +983,12 @@ class Recorder:
     opening_queue = OPENING_QUEUE  # tests feed frames faster than real time and raise this
 
     def start(self) -> None:
-        from sprigcast.core.memory_map import around_encoder
+        from sprigcast.core.memory_map import MAP_GAP_S, around_encoder
 
-        around_encoder(self._thread.name.removeprefix("sprigcast-"))
+        name = self._thread.name.removeprefix("sprigcast-")
+        # Clips' own encoders restart with settings and paths: like a camera's, their map waits MAP_GAP_S after the
+        # last (Dew, build 16: three maps in 2.5 min). Going live and recording keep theirs.
+        around_encoder(name, gap_s=MAP_GAP_S if name.startswith("replay-") else 0.0)
         self._opening = True
         self._thread.start()
 
