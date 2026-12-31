@@ -403,6 +403,43 @@ object PhoneLive {
         fx.light = if (f == null) 0.4f else ((f["light"] as? Number)?.toFloat() ?: 0.4f).coerceIn(0f, 2f)
         fx.paint(picture(f?.get("paint") as? String), picture(f?.get("deep") as? String))
         fx.fruit = fruit(f?.get("fruit") as? Map<*, *>)
+        fx.critter = critter(f?.get("critter") as? Map<*, *>)
+    }
+
+    // A critter's ears and mane, read once and kept (about 120 KB of files each)
+    private val critters = HashMap<String, FaceFx.CritterLook?>()
+
+    private fun critter(m: Map<*, *>?): FaceFx.CritterLook? {
+        val id = m?.get("id") as? String ?: return null
+        return critters.getOrPut(id) {
+            try {
+                fun num(v: Any?) = (v as? Number)?.toFloat() ?: 0f
+                fun pair(q: Map<*, *>, k: String) = (q[k] as? List<*>)?.map { num(it) } ?: listOf(0f, 0f)
+                val ears = ArrayList<Bitmap>()
+                val meta = ArrayList<Float>()
+                for (e in (m["ears"] as? List<*>).orEmpty()) {
+                    val q = e as? Map<*, *> ?: continue
+                    val bitmap = picture(q["file"] as? String) ?: continue
+                    val pivot = pair(q, "pivot")
+                    ears += bitmap
+                    meta += listOf(
+                        num(q["w"]), num(q["h"]), pivot[0], pivot[1], num(q["boxH"]), num(q["side"]), num(q["size"]),
+                        num(q["spread"]), num(q["lift"]),
+                    )
+                }
+                val mm = m["mane"] as? Map<*, *>
+                val mane = mm?.let { picture(it["file"] as? String) }
+                val maneMeta = if (mane != null && mm != null) {
+                    val eyes = pair(mm, "eyes")
+                    floatArrayOf(num(mm["w"]), num(mm["h"]), eyes[0], eyes[1], num(mm["gap"]), num(mm["snug"]).takeIf { it > 0f } ?: 1f)
+                } else null
+                if (ears.isEmpty() && mane == null) null
+                else FaceFx.CritterLook(id, ears, meta.toFloatArray(), mane, maneMeta, (m["bounce"] as? Number)?.toFloat() ?: 3f, m["flick"] == true)
+            } catch (e: Exception) {
+                AppLog.w(TAG, "face: critter $id not read: $e")
+                null
+            }
+        }
     }
 
     // A fruit's pictures are read once and kept for the next stream (about 130 KB of files each)
@@ -431,7 +468,11 @@ object PhoneLive {
                         row?.getOrNull(0) ?: -1f, row?.getOrNull(1) ?: -1f,
                     )
                 }
-                if (pics.isEmpty()) null else FaceFx.FruitLook(id, meta, pics)
+                if (pics.isEmpty()) {
+                    // (none of its pictures are in the app: they were left out of pubspec.yaml's folders once)
+                    AppLog.w(TAG, "face: fruit $id has none of its pictures in the app, so it isn't drawn")
+                    null
+                } else FaceFx.FruitLook(id, meta, pics)
             } catch (e: Exception) {
                 AppLog.w(TAG, "face: fruit $id not read: $e")
                 null

@@ -81,3 +81,12 @@ refreshes once it shows; `inspector: the refresh put off until it showed took N 
 From the PC's log on 2026-12-31 (Dew): a plugin whose settings differ in the garden just switched to says `plugin <kind>
 <id>: settings loaded with another garden (...)`; `settings changed (...)` is only for a change in the same garden. A
 local page that is only listening (Video Requests' player) is no longer named in `everything waited N ms; busy then: ...`.
+
+Phone Go Live fruit (Briar, 12-31: the four fruit drew nothing because `assets/face/fruit/` wasn't one of the folders
+pubspec.yaml packs): the phone's log says `face: fruit <id> has none of its pictures in the app, so it isn't drawn`
+(warning) after a `face: picture not read (...)` for each file. A test checks every picture faces.json names is in a
+listed folder.
+
+Phone Go Live critters (Briar, 12-31: Sloth Face, Bunny, Bear Cub, Fox, Kitty and Lion had no ears on the phone):
+`face: critter <id> (N ears[, a mane])` (info) once when one is put on; `face: critter <id> not read: ...` (warning)
+when its faces.json entry can't be read, after `face: picture not read (...)` for a missing file.

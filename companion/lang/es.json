@@ -1401,7 +1401,7 @@
  "You have {0} Mbps": "Tienes {0} Mbps",
  "You left.": "Saliste.",
  "You saw nothing. Good job.": "No viste nada. Buen trabajo.",
- "You set your title first. While live, Mute, Stand By, Privacy and Effects, with voices and sounds, are one tap away.": "Primero pones tu título. En directo, Silenciar, En Espera, Privacidad y Efectos, con voces y sonidos, están a un toque.",
+ "You set your title first. While live, Mute, Stand By, Privacy and Effects, with face looks, voices and sounds, are one tap away.": "Primero pones tu título. En directo, Silenciar, En Espera, Privacidad y Efectos, con filtros de cara, voces y sonidos, están a un toque.",
  "You will need its code to pair again. Your places and cards stay on this phone.": "Necesitarás su código para emparejar otra vez. Tus sitios y tarjetas se quedan en este teléfono.",
  "You're Live": "Estás en directo",
  "You're Ready": "Todo listo",
@@ -1977,5 +1977,11 @@
  "Apple": "Manzana",
  "Banana": "Plátano",
  "Pineapple": "Piña",
- "Strawberry": "Fresa"
+ "Strawberry": "Fresa",
+ "Sloth Face": "Cara de perezoso",
+ "Bunny": "Conejito",
+ "Bear Cub": "Osezno",
+ "Fox": "Zorro",
+ "Kitty": "Gatito",
+ "Lion": "León"
 }
