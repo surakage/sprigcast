@@ -161,7 +161,7 @@ class BigPreview(QWidget):
 
         self.dialog = dialog
         self.small = dialog.preview
-        self.grab = WholeGrab(self.small.fetch)
+        self.whole = WholeGrab(self.small.fetch)
         self.setObjectName("bigDim")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet("#bigDim { background: rgba(0, 0, 0, 0.55); }")
@@ -193,7 +193,7 @@ class BigPreview(QWidget):
         stage.setObjectName("bigStage")
         inner = QVBoxLayout(stage)
         inner.setContentsMargins(PAD, PAD, PAD, PAD)
-        self.view = LiveView(DRAFT_ID, self.grab)
+        self.view = LiveView(DRAFT_ID, self.whole)
         self.view.dark_stage = True
         self.view.stage_fill = DARK_STAGE
         self.view.setAccessibleName(tr("Larger Preview"))
@@ -247,7 +247,7 @@ class BigPreview(QWidget):
         most_h = max(120, room.height() - 2 * SIDE - HEAD_H - FOOT_H - 2 - 2 * PAD)
         image = self.view.image  # the picture it really draws (with its clear margin), once one has come
         own = (image.size() if image is not None and not image.isNull() else None) \
-            or self.grab.size(self.settings()) or QSize(1280, 720)
+            or self.whole.size(self.settings()) or QSize(1280, 720)
         k = min(1.0, most_w / max(1, own.width()), most_h / max(1, own.height()))
         shown = QSize(max(1, round(own.width() * k)), max(1, round(own.height() * k)))
         self.view.setFixedSize(shown)
