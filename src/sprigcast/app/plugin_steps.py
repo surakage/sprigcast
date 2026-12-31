@@ -1675,6 +1675,17 @@ def _give_back(mid: "_MidScroll", over: int) -> None:
 
     if over <= 0 or not isValid(mid) or mid.cap <= 240:
         return
+    # (Dew, build 17 trial 2: Random Clip Player opened from its sprig shrank its middle twice, 836 to 568 to 385, while
+    # from Plugins it was whole) the pop-up's own scroll counts only once the pop-up is as tall as it can be: on its
+    # way there (still growing to fit), the scroll it would need is passing, and the middle keeps its room
+    from sprigcast.app.card import screen_room
+
+    window = mid.window()
+    room = screen_room(window.parentWidget() or window)
+    if room is not None and window.isVisible() and window.height() < min(room.height(), window.maximumHeight()) - 8:
+        log.info("plugin steps: the pop-up would scroll %d px while still %d tall of %d: its middle keeps %d", over,
+                 window.height(), room.height(), mid.cap)
+        return
     was = mid.cap
     mid.cap = max(240, mid.cap - over)
     mid.steady = min(mid.steady, mid.cap)

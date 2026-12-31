@@ -96,3 +96,53 @@ def test_a_cut_sprig_name_shows_whole_in_its_tooltip(app, monkeypatch):
     shown.clear()
     delegate.helpEvent(event, view, option, index)
     assert shown == []
+
+
+def test_a_menu_that_does_not_fit_under_the_pointer_opens_above_it(app, monkeypatch):
+    """A plugin sprig's right-click menu opened at the window's top edge instead of at the pointer."""
+    from PySide6.QtCore import QPoint, QRect
+    from PySide6.QtGui import QCursor
+
+    from sprigcast.app.menu_look import V1Menu
+
+    menu = V1Menu("")
+    for i in range(6):
+        menu.addAction(f"Row {i}")
+    menu.resize(220, 300)
+    room = QRect(0, 0, 1920, 1040)
+    monkeypatch.setattr(QCursor, "pos", staticmethod(lambda: QPoint(400, 900)))
+    menu.move(400, 0)  # where a late grown menu was sent: the screen's top
+    menu._keep_in(room, menu.geometry())
+    assert menu.y() == 900 - 300  # its bottom at the pointer
+    monkeypatch.setattr(QCursor, "pos", staticmethod(lambda: QPoint(400, 200)))
+    menu.move(400, 0)
+    menu._keep_in(room, menu.geometry())
+    assert menu.y() == 200  # room under the pointer: under it
+
+
+def test_the_larger_preview_mark_opens_on_its_press():
+    """Four real clicks on the mark did nothing on the PC: it opens on the press, and logs it."""
+    import importlib
+    import time
+
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.app.source_preview import SampleGrab
+    from sprigcast.core.source import Source
+
+    app = QApplication.instance() or QApplication([])
+    mod = importlib.import_module("sprigcast.store.countdown")
+    cls = next(c for c in vars(mod).values() if isinstance(c, type) and issubclass(c, Source)
+               and c.__module__ == mod.__name__ and getattr(c, "steps", None))
+    d = SettingsDialog(mod.PLUGIN["name"], dict(cls.defaults), dict(cls.defaults), None, cls=cls, grab=SampleGrab(cls))
+    d.show()
+    end = time.time() + 0.6
+    while time.time() < end:
+        app.processEvents()
+    QTest.mousePress(d.expand_button, Qt.MouseButton.LeftButton)
+    assert getattr(d, "big_preview", None) is not None
+    QTest.mouseRelease(d.expand_button, Qt.MouseButton.LeftButton)
+    d.close()
