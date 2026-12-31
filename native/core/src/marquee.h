@@ -37,6 +37,28 @@ inline double marquee_shift(const Marquee &m, double clock) {
     return s;
 }
 
+// The clock marquees slide by: each frame's own place in the row of frames, not the moment its drawing began. The stream
+// shows frames evenly, so words placed by the moment moved 3, 5, 4 pixels for a frame begun early or late, and after a
+// frame that was missed they jumped two steps at once ("it sticks": the 24/7 Mac's news, 2026-12-31). A missed frame's
+// time is made up over the next ones instead, an eighth of a step each. SPRIGCAST_TICKER_ON_CLOCK=1: as before.
+class SlideClock {
+  public:
+    static constexpr double JUMP_S = 0.5;    // further off than this (a pause, a hang): there at once
+    static constexpr double CATCH_UP = 0.125;  // of a frame's time, the most a frame makes up
+
+    // `due`: when this frame was meant to be drawn, in seconds; `every`: a frame's time.
+    double step(double due, double every) {
+        const double next = at_ + every, off = due - next;
+        at_ = at_ == 0.0 || !(every > 0.0) || std::fabs(off) > JUMP_S
+                  ? due
+                  : next + std::clamp(off, -every * CATCH_UP, every * CATCH_UP);
+        return at_;
+    }
+
+  private:
+    double at_ = 0.0;
+};
+
 // The list as drawn after sliding `shift` pixels: the still items as they are, then every copy of each moving
 // item that shows inside the clip, cropped at its edges.
 inline void marquee_items(const std::vector<sc_item> &in, const Marquee &m, double shift, std::vector<sc_item> &out) {

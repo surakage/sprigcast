@@ -177,6 +177,10 @@ class EffectRow(CardRow):
         self.units = 1.15
         self.sub.setWordWrap(False)  # one line, cut with … when narrow: wrapped, it ran into the row below (Dew, b15)
         self.sub.setMinimumWidth(1)
+        # its own width never pushes the key box (Dew, build 16: it still ran into it): cut to the room it is given,
+        # whenever that changes
+        self.sub.setSizePolicy(QSizePolicy.Policy.Ignored, self.sub.sizePolicy().verticalPolicy())
+        self.sub.installEventFilter(self)
         self.set_sub(effect.line)
         self.sub.setToolTip(effect.line)
         trash = self.trash = QPushButton()
@@ -199,6 +203,11 @@ class EffectRow(CardRow):
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         self._fit_sub()
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if watched is self.sub and event.type() == QEvent.Type.Resize:
+            self._fit_sub()
+        return False
 
     def _fit_sub(self) -> None:
         full = getattr(self, "_sub_full", "")
@@ -601,6 +610,14 @@ class HotkeysPage(QWidget):
         self._filter()
 
     def _filter(self, *_args) -> None:
+        from contextlib import ExitStack
+
+        with ExitStack() as held:  # (each part laid out once at the end)
+            for part in (self.top, self.side, self.more, self.below):
+                held.enter_context(part.held())
+            self._filter_now()
+
+    def _filter_now(self) -> None:
         words = self.search.text().lower().split()
         kinds = self.KINDS.get(self._kind)
         if words and self._waiting:

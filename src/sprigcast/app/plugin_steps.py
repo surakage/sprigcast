@@ -418,6 +418,8 @@ def _go_to_step(dialog, index: int, frame: QWidget) -> None:
         if getattr(dialog, "step_pill", None) is not None:
             dialog.step_pill.set_value(stack.indexOf(page))
         _mark_step(dialog, index)
+        if getattr(dialog._cls, "tab_samples", None):
+            dialog._focus_preview()  # (Aster 2026-12-31) only the pill's own click did: the Steps list never did
         return
     toggle = getattr(dialog, "more_toggle", None)
     if frame is dialog.step_cards.get(MORE_TITLE) and toggle is not None and not toggle.isChecked():
@@ -1573,11 +1575,20 @@ class _MidScroll(QScrollArea):
     def sizeHint(self):  # noqa: N802
         from PySide6.QtCore import QSize
 
+        import time
+
+        began = time.perf_counter()
         page = self.page
         tall = page.sizeHint().height() if page is not None else 0
         if self.stack is not None and self.stack.count():
             heights = [self.stack.widget(i).sizeHint().height() for i in range(self.stack.count())]
             tall = self.steady = max(self.steady, min(self.cap, tall + max(heights) - self.stack.sizeHint().height()))
+        took = 1000 * (time.perf_counter() - began)
+        if took >= 50:  # (Dew, build 16: Alerts' pop-up held 292 ms coming up; every step measured once is part of it)
+            import logging
+
+            logging.getLogger(__name__).info("plugin pop-up: measuring its %d steps took %.0f ms",
+                                             self.stack.count() if self.stack is not None else 1, took)
         return QSize(page.minimumWidth() if page is not None else 0, min(tall, self.cap))
 
     def minimumSizeHint(self):  # noqa: N802

@@ -160,8 +160,12 @@ class OpenRow(CardRow):
     def show_state(self, on: bool, words: str) -> None:
         if self.state.text() == words:
             return
-        self.state.setText(words)
+        # the bold look first, then the words: measured in the plain font and drawn bold, right-aligned, the line
+        # was cut on the left ("n app on this PC is connected": Dew, build 16)
         self.state.setStyleSheet(f"color: {theme.ACCENT if on else theme.MUTED}; font-weight: 700;")
+        self.state.ensurePolished()
+        self.state.setText("")
+        self.state.setText(words)
         self.setAccessibleName(f"{self.label.text()}, {words}")
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
