@@ -143,6 +143,7 @@ def test_letter_race_says_its_rounds(monkeypatch, said):
 
     seen = []
     monkeypatch.setattr(lr, "tick", lambda settings, now: seen.append(settings))
+    lr.lw.load()  # a worker reads the answers at the first look, and the game is looked at from the next one on
     lr.look_now(_api(lr.LetterRaceSource, say_rounds=False))
     assert seen[0]["say_rounds"] is True
 
