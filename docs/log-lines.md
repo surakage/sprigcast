@@ -76,3 +76,7 @@ once in N ms (…)`.
 
 Build 17 trial 3 (Dew, first garden switch after start, 376 ms in `_refresh_properties` on Live): Build's inspector
 refreshes once it shows; `inspector: the refresh put off until it showed took N ms` (INFO at 50 ms or more).
+
+Build 17 last trial (Dew, Clip Player reopened from the inspector, middle 836 -> 568 -> 385 before it showed): the
+pop-up's scroll is read once, a turn later and only once it is on screen; `plugin steps: the pop-up would scroll …`
+lines then come at most once per change, never in a cascade.
