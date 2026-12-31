@@ -23,12 +23,18 @@ SECONDS, STEP = 90.0, 0.5  # a Preview has long ended by then
 def _shows() -> list[tuple[str, type]]:
     """(plugin, class) of everything in the store with something to Preview."""
     found = []
+    # The hooks these imports register (right-click entries, hotkeys...) are taken back afterwards: a store copy's
+    # would sit beside the installed plugin's in later tests (PNGtuber's outfits listed twice in its menu test)
+    hooks = {name: list(value) for name, value in vars(plugin_hooks).items()
+             if name.startswith("_") and name.isupper() and isinstance(value, list)}
     for info in pkgutil.iter_modules(store.__path__):
         module = importlib.import_module(f"{store.__name__}.{info.name}")
         for cls in list(vars(module).values()):
             if isinstance(cls, type) and cls.__module__ == module.__name__ and (info.name, cls) not in found \
                     and callable(getattr(cls, "simulate", None)) and cls.simulations(dict(getattr(cls, "defaults", {}))):
                 found.append((info.name, cls))
+    for name, value in hooks.items():
+        getattr(plugin_hooks, name)[:] = value
     return found
 
 
