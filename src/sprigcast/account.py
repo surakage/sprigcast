@@ -47,6 +47,7 @@ SESSION_REF = "account/session"  # output/keys.py: {"session", "expires_at"}
 # page and the top bar show them at once while the service is read again. Sealed with a key from the password store
 # (user 2026-12-30: "encrypt the data make sure nothing can be leaked"): the file alone says nothing.
 SEEN_REF = "account/seen_key"
+GARDEN_LABEL = "Garden: "  # a version 3 backup's label: the garden it holds (older ones hold the PC's name)
 SEEN_FILE = "account-seen.bin"
 AUTO_KEY = "account/auto_backup"  # QSettings: back up after a change (on unless turned off)
 MADE_KEY = "account/backup_version"  # QSettings: the backup version this PC last made (1 left out Main: make a new one)
@@ -55,7 +56,7 @@ SERVICES = ("twitch", "youtube", "kick", "tiktok", "discord")  # Discord: the Sl
 BACKUP_GAP_S = 600.0  # the service takes one backup per 10 minutes (429 too_soon)
 BACKUP_MAX = 256 * 1024
 PICTURE_PX = 256
-FORMAT, VERSION = "sprigcast-backup", 2  # 2: follows gardens.json (Main and paths too)
+FORMAT, VERSION = "sprigcast-backup", 3  # 2: every garden in gardens.json; 3: the open garden only (user 12-31)
 # plugins-data files that are settings only (no viewers, counts or chat in them)
 SETTINGS_FILES = ("auto-mod.json", "bot-defense.json", "chat-bot.json", "chat-bot-extras.json",
                   "chat-bot-helpers.json", "chat-bot-emote-games.json", "chat-ai.json", "extension-perks.json",
@@ -595,8 +596,9 @@ class Account:
             if len(data) > BACKUP_MAX:
                 raise AccountError("Your settings are too big for a backup (over 256 KB).")
             try:
+                self._room_for(counts["garden"])
                 answer = self._me("PUT", "/backups", raw=data, headers={
-                    "Content-Type": "application/gzip", "x-backup-label": _computer_name(),
+                    "Content-Type": "application/gzip", "x-backup-label": GARDEN_LABEL + counts["garden"][:30],
                     "x-backup-blooms": str(counts["blooms"]), "x-backup-plugins": str(counts["plugins"])})
             except AccountError as exc:
                 if str(exc) != WORDS["too_soon"]:
@@ -618,6 +620,20 @@ class Account:
             pass
         self.changed()
         return answer
+
+    def _room_for(self, garden: str) -> None:
+        """(Dew) the service keeps the last 3: with all 3 used, this garden's older backup makes room, so the open
+        garden's backups never push out another garden's (Main's stays while a test garden is backed up)."""
+        kept = self.backups()
+        if len(kept) < 3:
+            return
+        label = GARDEN_LABEL + garden[:30]
+        same = [b for b in kept if b.get("label") == label]
+        if not same:
+            return  # a garden not backed up yet: the service replaces the oldest
+        oldest = min(same, key=lambda b: float(b.get("made") or 0))
+        self._me("DELETE", f"/backups/{_safe_id(str(oldest.get('id') or ''))}")
+        log.info("account: an older backup of the same garden made room")
 
     def restore(self, backup_id: str) -> Path:
         """Put a backup in place (worker). This computer's own copy is saved first; returns its folder. The
@@ -758,14 +774,41 @@ def _shelf_files(config: Path) -> tuple[list[str], list[str]]:
     return found_gardens, found_paths
 
 
+def _index(config: Path) -> dict:
+    try:
+        index = json.loads((config / SHELF_INDEX).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return index if isinstance(index, dict) else {}
+
+
+def _open_garden(config: Path) -> dict:
+    """The garden in use, as the list names it: {"id", "name", "file"} (Main in scenes.json when there's no list)."""
+    from sprigcast.core import gardens as shelf
+
+    index = _index(config)
+    entries = [e for e in index.get("gardens") or [] if isinstance(e, dict) and _shelf_name(e.get("file"))]
+    found = next((e for e in entries if e.get("id") == index.get("garden")), entries[0] if entries else None)
+    if found is None:  # no list yet: the first garden Shelf would open
+        first, _ = _shelf_files(config) if not index else ([], [])
+        rel = first[0] if first else shelf.FIRST_GARDEN_FILE
+        name = shelf.DEFAULT_GARDEN if rel == shelf.FIRST_GARDEN_FILE else Path(rel).stem
+        return {"id": "garden-1" if rel == shelf.FIRST_GARDEN_FILE else Path(rel).stem, "name": name, "file": rel}
+    return {"id": str(found.get("id") or ""), "name": str(found.get("name") or ""), "file": str(found["file"])}
+
+
 def make_backup(config: Path, settings) -> tuple[bytes, dict]:
+    """(user 2026-12-31: "back up for the current garden not all the gardens") the open garden, the paths (stream
+    and recording settings) and the app and plugin settings. Other gardens stay out, and a restore leaves them be."""
     files, plugins = {}, {}
-    garden_files, path_files = _shelf_files(config)
-    for rel in ([SHELF_INDEX] if (config / SHELF_INDEX).is_file() else []) + garden_files + path_files:
+    garden = _open_garden(config)
+    _, path_files = _shelf_files(config)
+    for rel in [garden["file"]] + path_files:
         try:
             files[rel] = _scrub(json.loads((config / rel).read_text(encoding="utf-8")))
         except (OSError, ValueError):
             log.info("account: %s couldn't be read for the backup", rel)
+    paths = [e for e in _index(config).get("paths") or [] if isinstance(e, dict) and e.get("file") in files]
     for name in SETTINGS_FILES:
         file = config / "plugins-data" / name
         if file.is_file():
@@ -773,10 +816,59 @@ def make_backup(config: Path, settings) -> tuple[bytes, dict]:
                 plugins[name] = _scrub(json.loads(file.read_text(encoding="utf-8")))
             except (OSError, ValueError):
                 log.info("account: a plugin settings file couldn't be read for the backup")
-    blooms = sum(len(files[f].get("scenes") or []) for f in garden_files if isinstance(files.get(f), dict))
-    body = {"format": FORMAT, "version": VERSION, "files": files, "plugins": plugins, "options": _options(settings)}
+    held = files.get(garden["file"])
+    blooms = len(held.get("scenes") or []) if isinstance(held, dict) else 0
+    body = {"format": FORMAT, "version": VERSION, "garden": garden, "paths": paths, "files": files,
+            "plugins": plugins, "options": _options(settings)}
     data = gzip.compress(json.dumps(body, separators=(",", ":")).encode(), mtime=0)
-    return data, {"blooms": blooms, "plugins": len(plugins), "gardens": len(garden_files)}
+    return data, {"blooms": blooms, "plugins": len(plugins), "gardens": 1 if held is not None else 0,
+                  "garden": garden["name"]}
+
+
+def _put_one_garden(body: dict, config: Path) -> None:
+    """Version 3: the backup's garden goes back in its own place (the same garden by id, else by name, else a new
+    one), and becomes the open one; every other garden and the rest of the list stay as they are. Paths are put back
+    and added to the list; paths only this PC has stay."""
+    from sprigcast.core import gardens as shelf
+
+    index = _index(config)
+    index.setdefault("gardens", [])
+    index.setdefault("paths", [])
+    garden = body.get("garden") if isinstance(body.get("garden"), dict) else {}
+    files = body.get("files") or {}
+    saved = files.get(garden.get("file"))
+    if isinstance(saved, dict) and _shelf_name(garden.get("file")) and garden.get("file") != SHELF_INDEX:
+        entries = [e for e in index["gardens"] if isinstance(e, dict)]
+        name = " ".join(str(garden.get("name") or shelf.DEFAULT_GARDEN).split())[:shelf.NAME_MAX]
+        mine = next((e for e in entries if e.get("id") == garden.get("id")), None) or \
+            next((e for e in entries if str(e.get("name") or "").casefold() == name.casefold()), None)
+        if mine is None:
+            taken = {str(e.get("file")) for e in entries}
+            rel = str(garden["file"])
+            if rel in taken or (config / rel).exists():  # that file is another garden's here: a file of its own
+                n = 2
+                while f"gardens/restored-{n}.json" in taken or (config / f"gardens/restored-{n}.json").exists():
+                    n += 1
+                rel = f"gardens/restored-{n}.json"
+            ids = {str(e.get("id")) for e in entries}
+            new_id = str(garden.get("id") or "garden-restored")
+            while new_id in ids:
+                new_id += "-2"
+            mine = {"id": new_id, "name": name, "file": rel}
+            index["gardens"].append(mine)
+        (config / mine["file"]).parent.mkdir(parents=True, exist_ok=True)
+        _write(config / mine["file"], saved)
+        index["garden"] = mine["id"]
+    known = {str(e.get("file")) for e in index["paths"] if isinstance(e, dict)}
+    for entry in body.get("paths") or []:
+        rel = entry.get("file") if isinstance(entry, dict) else None
+        if isinstance(files.get(rel), dict) and isinstance(rel, str) and rel.startswith("paths/") and _shelf_name(rel):
+            (config / rel).parent.mkdir(parents=True, exist_ok=True)
+            _write(config / rel, files[rel])
+            if rel not in known:
+                index["paths"].append({"id": str(entry.get("id") or rel), "name": str(entry.get("name") or "Path")[:40],
+                                       "file": rel})
+    _write(config / SHELF_INDEX, index)
 
 
 def put_backup(data: bytes, config: Path, settings, now: float) -> Path:
@@ -806,10 +898,13 @@ def put_backup(data: bytes, config: Path, settings, now: float) -> Path:
     (kept / "options.json").write_text(json.dumps(_options(settings), indent=1), encoding="utf-8")
     gardens_dir.mkdir(parents=True, exist_ok=True)
     plugins_dir.mkdir(parents=True, exist_ok=True)
-    for rel, saved in (body.get("files") or {}).items():
-        if _shelf_name(rel) and isinstance(saved, dict):
-            (config / rel).parent.mkdir(parents=True, exist_ok=True)
-            _write(config / rel, saved)
+    if body.get("version") == 2:  # every garden and the whole list, as it was then
+        for rel, saved in (body.get("files") or {}).items():
+            if _shelf_name(rel) and isinstance(saved, dict):
+                (config / rel).parent.mkdir(parents=True, exist_ok=True)
+                _write(config / rel, saved)
+    else:
+        _put_one_garden(body, config)
     for name, saved in (body.get("plugins") or {}).items():
         if name in SETTINGS_FILES and isinstance(saved, dict):
             here = plugins_dir / name

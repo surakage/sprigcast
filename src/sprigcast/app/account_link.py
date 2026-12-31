@@ -468,7 +468,7 @@ def back_up_now() -> None:
 
 
 def backups() -> list[dict[str, Any]]:
-    """The last three, newest first: [{"id", "at" (epoch seconds), "blooms", "plugins"}]."""
+    """The last three, newest first: [{"id", "at" (epoch seconds), "blooms", "plugins", "garden"}]."""
     if _faked or _client() is None:
         return []
     kept = []
@@ -478,8 +478,12 @@ def backups() -> list[dict[str, Any]]:
             at = float(made)
         except (TypeError, ValueError):
             at = _iso(str(made))
+        label = str(backup.get("label") or "")
+        prefix = getattr(_client(), "GARDEN_LABEL", "Garden: ")
         kept.append({"id": str(backup.get("id") or ""), "at": at / 1000 if at > 1e11 else at,
-                     "blooms": int(backup.get("blooms") or 0), "plugins": int(backup.get("plugins") or 0)})
+                     "blooms": int(backup.get("blooms") or 0), "plugins": int(backup.get("plugins") or 0),
+                     # (user 12-31) a backup holds one garden: its name ("" for older ones, which hold them all)
+                     "garden": label[len(prefix):] if label.startswith(prefix) else ""})
     return kept
 
 
