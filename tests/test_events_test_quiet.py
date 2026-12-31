@@ -5,6 +5,7 @@ every Stream Helper on, and nothing may go out, then or later."""
 import importlib
 import pkgutil
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -31,7 +32,9 @@ def heard(monkeypatch):
     monkeypatch.setattr(chat_bot, "_send_now", lambda text, *a, **k: out.append(text))
     monkeypatch.setattr(chat_bot, "_viewers_live", lambda: True)
     began = time.monotonic()
-    modules = [importlib.import_module(f"{store.__name__}.{info.name}") for info in pkgutil.iter_modules(store.__path__)]
+    modules = [importlib.import_module(f"{store.__name__}.{info.name}") for info in pkgutil.iter_modules(store.__path__)
+               if "EVENTS.listen" in (Path(store.__path__[0]) / f"{info.name}.py").read_text(encoding="utf-8")]
+    # (only the plugins that hear stream events: importing the rest adds their menus etc. twice in later tests)
     for module in (plugin_hooks, chat_bot, community, *modules):
         if hasattr(module, "live_for_viewers"):
             monkeypatch.setattr(module, "live_for_viewers", lambda: began)
