@@ -1910,6 +1910,10 @@ class SoundStrips(QFrame):
             self._fit_head()  # what fits now that the search and its pills show again
         if on and self._media_strips():
             self._media_soon()
+        if self.on_fold is not None:
+            self.on_fold()
+
+    on_fold: Callable[[], None] | None = None  # Build's stage gives the room to the canvas, or back to Sound
 
     def _pick(self, key: str) -> None:
         self.showing = key

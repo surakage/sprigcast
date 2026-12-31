@@ -1021,6 +1021,7 @@ class MainWindow(QMainWindow):
         self.playlists = Playlists(self)  # a sound file's playlist: the next file when one ends, Next / Previous
         QTimer.singleShot(0, self.playlists, self.playlists.watch)  # the garden it opened with
         self.build_stage.below_card.addWidget(self.sound_strips)
+        self.sound_strips.on_fold = self.build_stage._cap_card
         self.modes = QStackedWidget()
         self.modes.addWidget(self.build_stage)
         self.setCentralWidget(self.modes)
