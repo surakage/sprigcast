@@ -775,6 +775,7 @@ class CritterBattlesSource(Source):
     # it keeps no counts (wins count in Chat Walkers' board).
     steps = (("Quick Start", ("play_twitch", "play_youtube", "play_kick", "play_tiktok")),
              ("Battles", ("accept_s", "win_points", "chat_replies")))
+    step_bars = {"play_twitch": "Chat Plays"}
     place_cards = ("play_twitch", "play_youtube", "play_kick", "play_tiktok")
     sleeps = True
     own_sprig = (W, H)

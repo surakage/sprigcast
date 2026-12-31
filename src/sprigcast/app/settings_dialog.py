@@ -421,10 +421,13 @@ FORM_STYLE = (  # (mockup 54) dark fields with a clear edge and crisp words
     f"QLineEdit:focus, QPlainTextEdit:focus {{ border-color: {theme.ACCENT}; }}"
     "#formTabs::pane { border: none; top: 0px; }"
 )
+# (Petal 12-31) "Live For" in Stream Timer's empty box looked typed in: a hint is clearly quieter, still easy to read
+HINT_INK = theme.reach(theme.mix(theme.FIELD, theme.MUTED, 0.7), theme.FIELD, 4.6)
 FIELD_STYLE = (  # on each box itself: the card's own style would win over the dialog's
     f"QLineEdit, QPlainTextEdit {{ background: {theme.FIELD}; color: {theme.TEXT_BRIGHT}; font-size: 14px;"
     " font-weight: 700;"
-    f" border: 1px solid {theme.FIELD_EDGE}; border-radius: {FIELD_RADIUS}px; }}"
+    f" border: 1px solid {theme.FIELD_EDGE}; border-radius: {FIELD_RADIUS}px;"
+    f" placeholder-text-color: {HINT_INK}; }}"
     "QLineEdit { padding: 6px 12px; min-height: 22px; } QPlainTextEdit { padding: 6px 8px; }"
     f"QLineEdit:focus, QPlainTextEdit:focus {{ border-color: {theme.ACCENT}; }}"
 )
