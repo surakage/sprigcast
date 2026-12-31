@@ -3384,17 +3384,28 @@ def test_tier_vote_settings_preview_shows_each_step_close_up():
     titles = [title for title, _keys in cls.steps]
     assert set(cls.tab_samples) <= set(titles) and set(cls.tab_samples.values()) == set(tv.CLOSE_UPS)
     assert not set(tv.CLOSE_UPS) & {sid for sid, _l, _p in cls.simulations(dict(cls.defaults))}  # not in the Test menu
-    for boxes in tv.CLOSE_UPS.values():
-        for x, y, w, h in boxes:  # the card's own shape, inside the card
-            assert abs(w / h - tv.W / tv.H) < 0.01 and x >= 0 and y >= 0 and x + w <= tv.W and y + h <= tv.H
     whole = cls.sample(dict(cls.defaults))
-    for mode in ("chat", "mine"):
+    assert (whole.width(), whole.height()) == (tv.W, tv.H)  # the Test menu and the larger preview: the whole card
+    ten = "\n".join(f"T{n} | #88aa66" for n in range(10))
+    for extra in ({}, {"mode": "mine"}, {"tiers": ten}, {"tiers": ten, "mode": "mine"}):
+        settings = {**cls.defaults, **extra}
+        view = tv.sample_view(settings.get("mode") == "mine", tv.tiers_of(settings.get("tiers")))
+        (top, tall, step), _wide = tv.rows_of(view)
         seen = set()
         for moment in tv.CLOSE_UPS:
-            near = cls.sample({**cls.defaults, "mode": mode}, simulation=moment)
-            assert (near.width(), near.height()) == (whole.width(), whole.height()) == (tv.W, tv.H)
-            assert near != whole
+            (x, y, w, h), alone = tv.close_part(view, moment)
+            assert abs(w / h - tv.CLOSE_SHAPE) < 0.001  # the Preview box's shape: it fills the box
+            if moment == "tab:start":  # all of the panel or the tray, with room round it
+                bx, by, bw, bh = tv.tray_spots(view)[0] if "tray" in view else tv.PANEL_BOX
+                assert alone and x < bx and y < by and x + w > bx + bw and y + h >= by + bh + tv.CLOSE_AIR - 0.01
+            elif moment == "tab:tiers":  # every tier
+                assert y < top and y + h > top + (len(view["tiers"]) - 1) * step + tall
+            else:  # ends after a whole tier, never on a sliver of the next one
+                at = (y + h - top) / step
+                assert at >= 1 and 0 < top + round(at) * step - (y + h) < step - tall
+            near = cls.sample(settings, simulation=moment)
+            assert (near.width(), near.height()) == (tv.W, round(tv.W / tv.CLOSE_SHAPE))
             seen.add(near.cacheKey())
         assert len(seen) == len(tv.CLOSE_UPS)
     half = cls.sample(dict(cls.defaults), 0.5, "tab:tiers")
-    assert (half.width(), half.height()) == (tv.W // 2, tv.H // 2)
+    assert half.width() == tv.W // 2

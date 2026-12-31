@@ -1442,11 +1442,8 @@ def _fly(p, pen, flying, art: dict[str, str], detail: float) -> None:
           detail=detail, moving=True)
 
 
-def _tray(p, pen, v: dict[str, Any], detail: float) -> None:
-    """The streamer's own list: what isn't in a tier yet, as tiles in a panel on the right."""
-    from PySide6.QtCore import QRectF, Qt
-    from PySide6.QtGui import QColor, QPainterPath, QPen
-
+def tray_spots(v: dict[str, Any]) -> tuple[tuple[float, float, float, float], int, float, float, float]:
+    """The Not Ranked Yet panel: (its box, tiles across, a tile's width, its height, the gap between tiles)."""
     items, art = v["tray"], v.get("art") or {}
     across = 2 if len(items) <= 6 else 3
     down = -(-len(items) // across)
@@ -1454,7 +1451,17 @@ def _tray(p, pen, v: dict[str, Any], detail: float) -> None:
     w = (372 - 32 - gap * (across - 1)) / across
     h = min(96.0 if any(i in art for i in items) else 52.0, (room - 72 - gap * max(0, down - 1)) / max(1, down))
     tall = 74 + down * h + gap * max(0, down - 1) if items else 64.0  # the panel is as tall as what it holds
-    box = QRectF(864, 150 + (room - tall) / 2, 372, tall)
+    return (864.0, 150 + (room - tall) / 2, 372.0, tall), across, w, h, gap
+
+
+def _tray(p, pen, v: dict[str, Any], detail: float) -> None:
+    """The streamer's own list: what isn't in a tier yet, as tiles in a panel on the right."""
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QColor, QPainterPath, QPen
+
+    items, art = v["tray"], v.get("art") or {}
+    spot, across, w, h, gap = tray_spots(v)
+    box = QRectF(*spot)
     path = QPainterPath()
     path.addRoundedRect(box, 28, 28)
     p.fillPath(path, QColor(16, 22, 19, 200))
@@ -1822,21 +1829,57 @@ def paint_layers(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.
 PREVIEWS = {"vote": "A Vote", "drag": "I Drag"}  # right-click > Preview
 PREVIEW_S = 8.0
 # (Petal's review of every plugin, 2026-12-31: "a preview you can read") the settings' small Preview shows the part of
-# the card a step is about, close up: {moment: (the part while chat votes, the part while I drag)}, each the
-# card's own shape (x, y, w, h). The real painter draws the whole card larger and this part is cut from it.
-CLOSE_UPS = {"tab:start": ((729.0, 148.0, 551.0, 310.0), (760.0, 252.0, 520.0, 292.5)),
-             "tab:lists": ((24.0, 28.0, 640.0, 360.0), (24.0, 28.0, 640.0, 360.0)),
-             "tab:tiers": ((24.0, 136.0, 848.0, 477.0), (24.0, 136.0, 848.0, 477.0)),
-             "tab:look": ((0.0, 0.0, 640.0, 360.0), (0.0, 0.0, 640.0, 360.0))}
+# the card a step is about, close up, in the Preview box's own shape so it fills the box. The real painter draws the
+# whole card larger and the part is cut from it. (The larger preview and the Test menu still get the whole card.)
+CLOSE_UPS = ("tab:start", "tab:lists", "tab:tiers", "tab:look")
+CLOSE_SHAPE = 1280 / 1050  # the box's shape, less the clear room the Preview puts round a sample
+CLOSE_AIR = 12.0  # the same small room round every part
+CLOSE_MOST = 400.0  # The Lists and Pick a Look: as many whole tiers as end above this
 
 
-def close_up(view: dict[str, Any], settings: dict[str, Any], detail: float, box: tuple[float, float, float, float]):
-    """That part of the card, as large as the card (for the settings' Preview)."""
-    x, y, w, _h = box
-    zoom = W / w
-    whole = paint(view, settings, detail * zoom)
-    k = detail * zoom
-    return whole.copy(round(x * k), round(y * k), round(W * detail), round(H * detail))
+def close_part(v: dict[str, Any], moment: str) -> tuple[tuple[float, float, float, float], bool]:
+    """(the part of the card that moment shows as (x, y, w, h) in the box's shape, whether it stands alone). A part
+    that stands alone (the vote panel, the tray) is taller than the box is wide: what the cut takes in beside it is
+    painted over with the card's own colour, so no slice of the tiers shows at its edge."""
+    (top, tall, step), _wide = rows_of(v)
+    many = len(v.get("tiers") or TIERS)
+    if moment == "tab:start":
+        if "tray" in v:
+            x, y, w, h = tray_spots(v)[0]
+        else:
+            x, y, w, h = PANEL_BOX[0], PANEL_BOX[1], PANEL_BOX[2], PANEL_BOX[3] + vote_rows(v, False)["more"]
+        high = max(h + 2 * CLOSE_AIR, (w + 2 * CLOSE_AIR) / CLOSE_SHAPE)  # all of it, whichever way it is long
+        return (x + w / 2 - high * CLOSE_SHAPE / 2, y + h / 2 - high / 2, high * CLOSE_SHAPE, high), True
+    if moment == "tab:tiers":  # every tier, and the start of what's in them
+        high = (many - 1) * step + tall + 2 * CLOSE_AIR
+        return (48 - CLOSE_AIR, top - CLOSE_AIR, high * CLOSE_SHAPE, high), False
+    whole = max(1, min(many, int((CLOSE_MOST - top + (step - tall)) // step)))
+    foot = top + whole * step - 1  # ends after a whole tier, just short of the next one
+    y = 0.0 if moment == "tab:look" else 40 - CLOSE_AIR  # Pick a Look: the card's own corner and edge
+    x = 0.0 if moment == "tab:look" else 48 - CLOSE_AIR
+    return (x, y, (foot - y) * CLOSE_SHAPE, foot - y), False
+
+
+def close_up(view: dict[str, Any], settings: dict[str, Any], detail: float, moment: str):
+    """That part of the card, as wide as the card and in the Preview box's shape."""
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QImage, QPainter
+
+    (x, y, w, h), alone = close_part(view, moment)
+    k = detail * W / w
+    whole = paint(view, settings, k)
+    out = QImage(round(W * detail), round(W * detail / CLOSE_SHAPE), QImage.Format.Format_ARGB32_Premultiplied)
+    out.fill(0)
+    p = QPainter(out)
+    p.drawImage(QRectF(-x * k, -y * k, whole.width(), whole.height()), whole)
+    if alone:  # the card's colour either side of it (read from the card, between the tiers and the panel)
+        half = PANEL_BOX[2] / 2  # (the tray is as wide as the panel)
+        color = whole.pixelColor(round((x + w / 2 - half - 10) * k), round((y + h / 2) * k))
+        mid, side = out.width() / 2, (half + CLOSE_AIR) * k
+        p.fillRect(QRectF(0, 0, mid - side, out.height()), color)
+        p.fillRect(QRectF(mid + side, 0, out.width(), out.height()), color)
+    p.end()
+    return out
 
 
 def sample_view(mine: bool = False, tiers: Tiers | None = None) -> dict[str, Any]:
@@ -1933,7 +1976,7 @@ class TierVoteSource(Source):
               "save_lists": "Save Finished Lists", "ideas": "Viewers Suggest Items", "idea_command": "Idea Command",
               "idea_topic": "Ideas Topic", "idea_leaves": "Leaves for an Idea Let In",
               "give_leaves": "Give Leaves", "match_leaves": "Leaves for Matching Chat",
-              "monthly_reset": "Reset Board Each Month", "say_rounds": "Say Each List", "say_winner":
+              "say_rounds": "Say Each List", "say_winner":
               "Say the Month's Winner", "title": "Title"}
     # (user 2026-12-27: "does not look clunky and a long list... something similar like punishment") the lists are
     # cards; one opens to its name and its items as picture tiles (app/list_cards.py). An older SprigCast without
@@ -1992,7 +2035,7 @@ class TierVoteSource(Source):
         mine = simulation == "drag" if simulation in PREVIEWS else settings.get("mode") == "mine"
         shown, settings = sample_view(mine, tiers_of(settings.get("tiers"))), {**cls.defaults, **settings}
         if simulation in CLOSE_UPS:  # a step of the settings: what it is about, close enough to read
-            return close_up(shown, settings, detail, CLOSE_UPS[simulation][mine])
+            return close_up(shown, settings, detail, simulation)
         return paint(shown, settings, detail)
 
     @classmethod
