@@ -14,6 +14,7 @@ import threading
 
 import numpy as np
 
+from sprigcast.core import opening
 from sprigcast.word_bloom_sound import RATE, _hiss, _note, _stereo
 
 log = logging.getLogger(__name__)
@@ -108,6 +109,7 @@ def sfx(name: str) -> np.ndarray | None:
 def warm() -> None:
     """Make the sounds once, on a thread of their own."""
     def run() -> None:
+        opening.wait()  # (no round starts while SprigCast opens)
         for name in NAMES:
             if name not in _SFX:
                 try:
@@ -124,5 +126,6 @@ def warm() -> None:
 
 
 def wait(seconds: float = 20.0) -> None:
+    opening.over()  # wanted now
     for thread in list(_warming):
         thread.join(seconds)
