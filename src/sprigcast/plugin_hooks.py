@@ -573,6 +573,13 @@ def output_changed(what: str, started_at: float | None, session: Any = None) -> 
         _OUTPUT_SINCE[what] = float(started_at)
         if session is not None:
             _OUTPUT_SESSION[what] = session
+        if what == "stream":  # (Dew 12-31) live now: a TikFinity left waiting minutes between tries tries at once
+            try:
+                from sprigcast.chat import tikfinity
+
+                tikfinity.poke()
+            except Exception:  # noqa: BLE001
+                log.debug("tiktok: couldn't try TikFinity at going live", exc_info=True)
 
 
 def output_session(what: str) -> Any:
