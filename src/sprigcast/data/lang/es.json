@@ -2218,6 +2218,7 @@
  "Delete the folder {name}? Its rewards stay, with no folder.": "¿Borrar la carpeta {name}? Sus recompensas se quedan, sin carpeta.",
  "Delete {name} and its {count} clues?": "¿Borrar {name} y sus {count} pistas?",
  "Delete {name}? Its items go with it.": "¿Borrar {name}? Sus elementos se van con ella.",
+ "Larger Preview": "Vista previa más grande",
  "Starting": "Iniciando",
  "Starting in": "Empieza en",
  "Starting normally in {value} s": "Iniciando normalmente en {value} s",

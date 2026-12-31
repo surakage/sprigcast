@@ -2205,6 +2205,7 @@
  "Delete the folder {name}? Its rewards stay, with no folder.": "Supprimer le dossier {name} ? Ses récompenses restent, sans dossier.",
  "Delete {name} and its {count} clues?": "Supprimer {name} et ses {count} indices ?",
  "Delete {name}? Its items go with it.": "Supprimer {name} ? Ses éléments partent avec elle.",
+ "Larger Preview": "Aperçu agrandi",
  "Starting": "Démarrage",
  "Starting in": "Commence dans",
  "Starting normally in {value} s": "Démarrage normal dans {value} s",

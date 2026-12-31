@@ -200,3 +200,61 @@ def test_only_the_middle_of_a_plugin_pop_up_scrolls(monkeypatch):
             app.processEvents()
         assert d._scroll.verticalScrollBar().maximum() == 0, line.text()
     d.close()
+
+
+def test_the_larger_preview_draws_the_whole_card_and_the_small_one_waits():
+    """(row 38) the expand mark opens the card over the window: the whole card (never a step's close-up), as large
+    as fits and no larger than its own size; the small Preview draws nothing while it's open; Esc is Done."""
+    import importlib
+    import time
+
+    from PySide6.QtCore import QRect, Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app import card
+    from sprigcast.app.settings_dialog import SettingsDialog
+    from sprigcast.app.source_preview import SampleGrab
+    from sprigcast.core.source import Source
+
+    app = QApplication.instance() or QApplication([])
+    room = QRect(0, 0, 1024, 728)  # the smallest screen: the head and foot stay, the picture shrinks
+    real = card.screen_room
+    card.screen_room = lambda _w: room
+    try:
+        mod = importlib.import_module("sprigcast.store.canopy_quiz")
+        cls = next(c for c in vars(mod).values() if isinstance(c, type) and issubclass(c, Source)
+                   and c.__module__ == mod.__name__ and getattr(c, "steps", None))
+        grab = SampleGrab(cls)
+        d = SettingsDialog(mod.PLUGIN["name"], dict(cls.defaults), dict(cls.defaults), None, cls=cls, grab=grab)
+        d.show()
+
+        def pump(s):
+            end = time.time() + s
+            while time.time() < end:
+                app.processEvents()
+                time.sleep(0.01)
+        pump(0.6)
+        button = d.expand_button
+        assert button.accessibleName() == "Larger Preview" and button.size().width() == 32
+        assert button.geometry().right() < d.preview.width() and button.y() < 20  # top right on the picture
+        grab.focus = "a step's close-up"
+        seen = []
+        real_picture = grab.picture
+        grab.picture = lambda settings: (seen.append(grab.simulation or grab.focus), real_picture(settings))[1]
+        button.click()
+        pump(0.8)
+        big = d.big_card
+        assert big.isVisible() and d.preview.paused and not d.preview.timer.isActive()
+        assert seen and set(seen) == {None}  # the whole card only
+        assert grab.focus == "a step's close-up"  # the small one's step is kept for when it's back
+        own = big.grab.size(grab._settings)
+        assert big.view.width() <= own.width() and big.view.height() <= own.height()
+        assert big.card.geometry().bottom() <= d.height() and big.card.x() == 44
+        assert big.test.isVisible() and big.done.text() == "Done"
+        QTest.keyClick(big.done, Qt.Key.Key_Escape)
+        pump(0.3)
+        assert not big.isVisible() and not d.preview.paused and getattr(d, "big_preview", None) is None
+        d.close()
+    finally:
+        card.screen_room = real

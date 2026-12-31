@@ -461,7 +461,9 @@ class AlertsPage:
     def test(self) -> None:
         """The alert in the Preview, played with everything set here, saved or not."""
         d = self.dialog
-        view, grab, ref = getattr(d, "preview", None), getattr(d, "_grab", None), d.preview_focus
+        # (row 38) with the Larger Preview open, the alert plays there
+        view = getattr(d, "big_preview", None) or getattr(d, "preview", None)
+        grab, ref = getattr(d, "_grab", None), d.preview_focus
         if view is None or grab is None or not ref or not hasattr(grab, "simulate"):
             return
         grab.show({**d._kept, **d.values()})

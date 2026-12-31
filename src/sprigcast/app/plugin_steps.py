@@ -1940,7 +1940,9 @@ def place_test(dialog) -> None:
         from sprigcast.app.source_preview import SIMULATE_S
 
         # (a menu says a pick was made before the pick itself is told: what plays is known a moment later)
-        QTimer.singleShot(0, view, lambda: view.play(getattr(view.fetch, "seconds", lambda: SIMULATE_S)()))
+        # (row 38) with the Larger Preview open, the pick plays there
+        QTimer.singleShot(0, view, lambda: (getattr(dialog, "big_preview", None) or view).play(
+            getattr(view.fetch, "seconds", lambda: SIMULATE_S)()))
     grab = view.fetch
     if alerts_page.of(dialog) is not None:  # the open alert, as it's set now
         test.clicked.connect(lambda _=False: alerts_page.of(dialog).test())
