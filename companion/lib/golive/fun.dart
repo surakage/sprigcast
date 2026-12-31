@@ -31,6 +31,20 @@ class FunSound {
   final String id, name, mood;
 }
 
+/// One of the Face tab's pictures on the face (assets/face/faces.json, tool/face_pack.py): a face paint or something
+/// worn from the PC's Critter Faces, or one of its beauty looks' makeup. [tile]: the PC's Preview person wearing it.
+class FunFace {
+  FunFace(this.id, this.name, this.group, this.paint, this.deep, {this.makeup = false});
+  final String id, name, group, paint;
+
+  /// The copy for deep skin, if it has one (picked on the phone from the face's own brightness).
+  final String? deep;
+
+  /// A beauty look's makeup: goes under any touch-up, as the PC's.
+  final bool makeup;
+  String get tile => 'assets/face/tiles/$id.webp';
+}
+
 /// Go Live's Fun sheet (user 2026-12-29: "beauty filters, and other face filters along with a voice changer n a
 /// sound board for the go live side of the app"): the voice the mic goes out in, sounds tapped into the stream, and
 /// (later) beauty and face filters on the camera. The phone gets the whole state each time ([send]), so a restart,
@@ -44,7 +58,13 @@ class GoFun extends ChangeNotifier {
   List<FunVoice> voices = const [];
   List<String> voiceGroups = const [];
   List<FunSound> sounds = const [];
+  List<FunFace> faces = const [];
   String? voiceId;
+
+  /// The Face tab: the picked filter (null: Off), and the touch-up sliders (0 = off; Petal's board: Smooth Skin,
+  /// Brighten). They go together.
+  String? faceId;
+  double smooth = 0, brighten = 0;
   final Set<String> playing = {};
 
   /// A playing sound's start and length, for its pad's progress bar.
@@ -59,10 +79,16 @@ class GoFun extends ChangeNotifier {
   List<String> get moods => {for (final s in sounds) s.mood}.toList();
 
   /// What's on, for the chip at the top ("Deep"); empty when nothing is.
-  String get onWords => voice == null ? '' : t(voice!.name);
+  String get onWords {
+    final f = face;
+    final look = f != null ? t(f.name) : (smooth > 0 || brighten > 0 ? t('Beauty') : '');
+    return [if (look.isNotEmpty && _faceShows) look, if (voice != null) t(voice!.name)].join(' · ');
+  }
 
   FunVoice? get voice => voices.where((v) => v.id == voiceId).firstOrNull;
-  bool get any => (can['voice'] ?? false) || (can['sounds'] ?? false);
+  FunFace? get face => faces.where((f) => f.id == faceId).firstOrNull;
+  bool get _faceShows => can['face'] ?? false;
+  bool get any => (can['voice'] ?? false) || (can['sounds'] ?? false) || _faceShows;
 
   /// Reads the voices and sounds once, and asks the phone what it can do for this stream's [source] (an iPhone
   /// sharing its screen can do none of it).
@@ -75,6 +101,25 @@ class GoFun extends ChangeNotifier {
         voiceGroups = [for (final g in (v['groups'] as List? ?? const [])) '$g'];
         final s = jsonDecode(await b.loadString('assets/fun/sounds.json')) as Map<String, dynamic>;
         sounds = [for (final j in s['sounds'] as List) FunSound('${(j as Map)['id']}', '${j['name']}', '${j['mood']}')];
+      } catch (e) {
+        PhoneLog.add('go live: fun sheet not read ($e)');
+      }
+      try {
+        final f = jsonDecode(await b.loadString('assets/face/faces.json')) as Map<String, dynamic>;
+        faces = [
+          for (final j in (f['filters'] as List).cast<Map>())
+            FunFace('${j['id']}', '${j['name']}', '${j['group']}', '${j['paint']}', j['deep'] as String?),
+          for (final j in (f['beauty'] as List).cast<Map>())
+            if (j['makeup'] != null)
+              FunFace(
+                '${j['id']}',
+                '${j['name']}',
+                'Beauty',
+                '${j['makeup']}',
+                j['makeupDeep'] as String?,
+                makeup: true,
+              ),
+        ];
       } catch (e) {
         PhoneLog.add('go live: fun sheet not read ($e)');
       }
@@ -101,9 +146,54 @@ class GoFun extends ChangeNotifier {
     await send();
   }
 
+  /// Puts on a face filter or makeup (null: Off).
+  Future<void> setFace(String? id) async {
+    if (id == faceId) return;
+    faceId = id;
+    PhoneLog.add('go live: face ${id ?? 'off'}');
+    notifyListeners();
+    await send();
+  }
+
+  /// The touch-up sliders (0 to 1). [done]: the finger let go (said in the log once, not on every step).
+  Future<void> setBeauty({double? smooth, double? brighten, bool done = false}) async {
+    this.smooth = (smooth ?? this.smooth).clamp(0.0, 1.0);
+    this.brighten = (brighten ?? this.brighten).clamp(0.0, 1.0);
+    if (done) {
+      PhoneLog.add('go live: smooth ${(this.smooth * 100).round()}%, brighten ${(this.brighten * 100).round()}%');
+    }
+    notifyListeners();
+    await send();
+  }
+
+  /// What goes to the phone for the Face tab: {beauty, face} (null when off). Brighten is the PC's fresh look's
+  /// eyes, under-eyes and glow together; makeup rides with the touch-up, a filter's paint on its own.
+  @visibleForTesting
+  Map<String, dynamic> get faceState {
+    final f = face;
+    final touch = smooth > 0 || brighten > 0;
+    final makeup = f != null && f.makeup;
+    return {
+      'beauty': touch || makeup
+          ? {
+              'smooth': smooth,
+              'eyes': brighten,
+              'under': brighten,
+              'glow': brighten,
+              if (makeup) 'makeup': f.paint,
+              if (makeup && f.deep != null) 'makeupDeep': f.deep,
+              if (makeup) 'makeupOpacity': 1.0,
+            }
+          : null,
+      'face': f != null && !makeup
+          ? {'paint': f.paint, if (f.deep != null) 'deep': f.deep, 'opacity': 1.0, 'light': 0.4}
+          : null,
+    };
+  }
+
   /// The whole state to the phone (after Go Live starts, and whenever it changes).
   Future<void> send() async {
-    await _ch.invokeMethod('fx', {'voice': voice?.recipe, 'beauty': null, 'face': null}).catchError((_) => null);
+    await _ch.invokeMethod('fx', {'voice': voice?.recipe, ...faceState}).catchError((_) => null);
   }
 
   /// Taps a sound: plays it from the start (again if it was playing).

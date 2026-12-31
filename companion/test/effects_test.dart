@@ -33,7 +33,7 @@ void main() {
     GoFun.folder = () async => Directory.systemTemp.createTemp('fun');
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_ch, (c) async {
       calls.add(c);
-      if (c.method == 'effects') return {'voice': true, 'sounds': true, 'beauty': false, 'face': false};
+      if (c.method == 'effects') return {'voice': true, 'sounds': true, 'beauty': true, 'face': true};
       return null;
     });
   });
@@ -79,6 +79,48 @@ void main() {
     expect(live.fun.playing, contains(play['id']));
     live.onEvent({'type': 'sound', 'id': play['id'], 'playing': false});
     expect(live.fun.playing, isEmpty);
+    live.dispose();
+  });
+
+  test('the face pack is current and every picture is there', () {
+    final f = jsonDecode(File('assets/face/faces.json').readAsStringSync()) as Map<String, dynamic>;
+    for (final x in [...f['filters'] as List, ...f['beauty'] as List]) {
+      final m = x as Map;
+      expect(File('assets/face/tiles/${m['id']}.webp').existsSync(), isTrue, reason: '${m['id']}');
+      for (final k in ['paint', 'deep', 'makeup', 'makeupDeep']) {
+        if (m[k] != null) expect(File('${m[k]}').existsSync(), isTrue, reason: '${m[k]}');
+      }
+    }
+    final r = Process.runSync('python3', ['tool/face_pack.py', 'check']);
+    expect(r.exitCode, 0, reason: '${r.stdout}${r.stderr}');
+  });
+
+  testWidgets('a face filter, makeup and the sliders go to the phone whole', (tester) async {
+    final live = PhoneLive();
+    await tester.runAsync(() => live.fun.load('camera'));
+    expect(live.fun.faces.length, greaterThan(10));
+    await live.fun.setFace('skull');
+    var fx = calls.lastWhere((c) => c.method == 'fx').arguments as Map;
+    expect((fx['face'] as Map)['paint'], 'assets/face/paint-skull.webp');
+    expect(fx['beauty'], isNull);
+    expect(live.fun.onWords, 'Sugar Skull');
+    await live.fun.setBeauty(smooth: 0.45, brighten: 0.2, done: true);
+    fx = calls.last.arguments as Map;
+    expect((fx['beauty'] as Map)['smooth'], 0.45);
+    expect((fx['beauty'] as Map)['glow'], 0.2);
+    expect(fx['face'], isNotNull);
+    // makeup goes with the touch-up, and has a copy for deep skin
+    await live.fun.setFace('glam');
+    fx = calls.last.arguments as Map;
+    expect(fx['face'], isNull);
+    expect((fx['beauty'] as Map)['makeup'], 'assets/face/paint-glam.webp');
+    expect((fx['beauty'] as Map)['makeupDeep'], 'assets/face/paint-glam@deep.webp');
+    await live.fun.setFace(null);
+    await live.fun.setBeauty(smooth: 0, brighten: 0);
+    fx = calls.last.arguments as Map;
+    expect(fx['face'], isNull);
+    expect(fx['beauty'], isNull);
+    expect(live.fun.onWords, '');
     live.dispose();
   });
 
@@ -141,8 +183,23 @@ void main() {
         await tester.tap(find.byKey(const Key('liveEffects')));
         await tester.pump();
         expect(find.byKey(const Key('effectsPanel')), findsOneWidget);
-        // no face finder yet: Voice comes first
-        expect(find.byKey(const Key('effectsTab-face')), findsNothing);
+        // a camera: Face comes first
+        expect(find.byKey(const Key('effectsTab-face')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('face-skull')));
+        await tester.pump();
+        await live.fun.setBeauty(smooth: 0.45, brighten: 0.2);
+        await tester.pump();
+        await tester.runAsync(() async {
+          for (final e in find.byType(Image).evaluate()) {
+            await precacheImage((e.widget as Image).image, e);
+          }
+        });
+        await tester.pump();
+        expect(find.byKey(const Key('faceSmooth')), findsOneWidget);
+        await shot('fx-face');
+        await tester.tap(find.byKey(const Key('effectsTab-voice')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
         await tester.tap(find.byKey(const Key('voice-deep')));
         await tester.pump();
         // the voices' drawn pictures load before the picture is taken

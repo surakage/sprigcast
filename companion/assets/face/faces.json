@@ -1,0 +1,155 @@
+{
+ "from": "865299a3ea056d4f",
+ "beauty": [
+  {
+   "id": "soft",
+   "name": "Soft Skin",
+   "touch": {
+    "smooth": 1.0
+   }
+  },
+  {
+   "id": "fresh",
+   "name": "Fresh",
+   "touch": {
+    "smooth": 1.0,
+    "eyes": 1.0,
+    "under": 1.0,
+    "glow": 1.0
+   }
+  },
+  {
+   "id": "glam",
+   "name": "Glam",
+   "touch": {
+    "smooth": 1.0,
+    "eyes": 1.0,
+    "under": 1.0,
+    "glow": 1.0
+   },
+   "makeup": "assets/face/paint-glam.webp",
+   "makeupDeep": "assets/face/paint-glam@deep.webp"
+  },
+  {
+   "id": "rosy",
+   "name": "Rosy",
+   "touch": {
+    "smooth": 1.0,
+    "eyes": 1.0,
+    "under": 1.0,
+    "glow": 1.0
+   },
+   "makeup": "assets/face/paint-rosy.webp",
+   "makeupDeep": "assets/face/paint-rosy@deep.webp"
+  },
+  {
+   "id": "bold",
+   "name": "Bold Lip",
+   "touch": {
+    "smooth": 1.0,
+    "eyes": 1.0,
+    "under": 1.0,
+    "glow": 1.0
+   },
+   "makeup": "assets/face/paint-bold.webp",
+   "makeupDeep": "assets/face/paint-bold@deep.webp"
+  },
+  {
+   "id": "smoky",
+   "name": "Smoky Eye",
+   "touch": {
+    "smooth": 1.0,
+    "eyes": 1.0,
+    "under": 1.0,
+    "glow": 1.0
+   },
+   "makeup": "assets/face/paint-smoky.webp",
+   "makeupDeep": "assets/face/paint-smoky@deep.webp"
+  },
+  {
+   "id": "sunkissed",
+   "name": "Sunkissed",
+   "touch": {
+    "smooth": 0.8,
+    "eyes": 0.6,
+    "under": 0.8,
+    "glow": 1.0
+   },
+   "makeup": "assets/face/paint-sunkissed.webp",
+   "makeupDeep": "assets/face/paint-sunkissed@deep.webp"
+  },
+  {
+   "id": "groomed",
+   "name": "Groomed",
+   "touch": {
+    "smooth": 0.7,
+    "eyes": 0.8,
+    "under": 1.0,
+    "glow": 0.3
+   },
+   "makeup": "assets/face/paint-groomed.webp",
+   "makeupDeep": "assets/face/paint-groomed@deep.webp"
+  },
+  {
+   "id": "stubble",
+   "name": "Stubble",
+   "touch": {
+    "smooth": 0.5,
+    "eyes": 0.6,
+    "under": 0.8
+   },
+   "makeup": "assets/face/paint-stubble.webp",
+   "makeupDeep": "assets/face/paint-stubble@deep.webp"
+  }
+ ],
+ "filters": [
+  {
+   "id": "skull",
+   "name": "Sugar Skull",
+   "group": "Face Paint",
+   "paint": "assets/face/paint-skull.webp"
+  },
+  {
+   "id": "butterfly",
+   "name": "Butterfly",
+   "group": "Face Paint",
+   "paint": "assets/face/paint-butterfly.webp"
+  },
+  {
+   "id": "love",
+   "name": "Heart Freckles",
+   "group": "Face Paint",
+   "paint": "assets/face/paint-love.webp"
+  },
+  {
+   "id": "shades",
+   "name": "Sunset Shades",
+   "group": "Wear",
+   "paint": "assets/face/paint-shades.webp"
+  },
+  {
+   "id": "glasses",
+   "name": "Round Specs",
+   "group": "Wear",
+   "paint": "assets/face/paint-glasses.webp"
+  },
+  {
+   "id": "hearts",
+   "name": "Heart Eyes",
+   "group": "Wear",
+   "paint": "assets/face/paint-hearts.webp"
+  },
+  {
+   "id": "mask",
+   "name": "Leaf Mask",
+   "group": "Wear",
+   "paint": "assets/face/paint-mask.webp"
+  },
+  {
+   "id": "stache",
+   "name": "Grand Mustache",
+   "group": "Wear",
+   "paint": "assets/face/paint-stache.webp"
+  }
+ ]
+}
