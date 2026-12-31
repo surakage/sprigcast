@@ -535,7 +535,7 @@ class Step:
         self._filling = False
 
         self.words = frame.title_words
-        self.words.setText(tt(MINE_STEP) if self.mine else tt(f"{title} Alerts"))
+        self.words.setText(tt(MINE_STEP) if self.mine else tt("{place} Alerts", place=title))
         self.back_link = QPushButton()
         self.back_link.setObjectName("eventBack")
         self.back_link.setCursor(Qt.CursorShape.PointingHandCursor)

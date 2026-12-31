@@ -129,3 +129,49 @@ def test_the_drawn_picture_is_flipped(drawing, added):
     assert corners("sideways") == ["green", "red", "white", "blue"]
     assert corners("upside_down") == ["blue", "white", "red", "green"]
     assert corners("both") == ["white", "blue", "green", "red"]
+
+
+def test_a_punishment_on_a_sprigs_own_flip_leaves_its_other_blooms_alone(added):
+    """(Root, build 14, on a copy of the user's garden) a Flip card on Elgato put a Flip filter on Elgato in every other
+    bloom too, and each canvas flipped its own way. It plays where the filter is, one way on both canvases."""
+    for name in ("hang", "freeze", "barrel_roll"):
+        added(name)
+    col = _collection()
+    col.sources.append(SourceConfig(id="frame-brb", kind="scene", name="Frame", settings={"scene": "p-frame"}))
+    col.scene("brb-h").items.append(SceneItem(source="frame-brb"))
+    h, v, other = (col.source(s) for s in ("frame-h", "frame-v", "frame-brb"))
+    h.filters = [_hang("upside_down"), Filter(id="r", kind="barrel_roll", name="Spin", enabled=False,
+                                              settings={"direction": "either"})]
+    v.filters = [Filter(id="v", kind="hang", name="Flip", enabled=False, settings={"how": "sideways"}),
+                 Filter(id="w", kind="freeze", name="Freeze", enabled=False)]
+    h.filters[0].enabled = False
+    api = NativeApi(FakeHost(col))
+    call = {"sprig": "Frame", "seconds": 5, "added": True}
+    api.run("hang.start", call)
+    assert not other.filters
+    assert video_effects(h.filters).tilt == video_effects(v.filters).tilt == video_effects([_hang("upside_down")]).tilt
+    assert plugin_hooks.find_filter(v, "hang").settings["how"] == "sideways"  # what's set stays set
+    api.run("hang.stop", {"sprig": "Frame"})
+
+    for _ in range(6):  # Either Way: picked each time, the same on both canvases, and it stays Either Way
+        api.run("roll.spin", call)
+        assert video_effects(h.filters).spin[0] == video_effects(v.filters).spin[0]
+    assert plugin_hooks.find_filter(h, "barrel_roll").settings["direction"] == "either"
+    api.run("freeze.start", call)  # one that only the other canvas has yet: both freeze
+    assert plugin_hooks.find_filter(h, "freeze").enabled and not other.filters
+    from sprigcast.core.filters import switch
+
+    mine = plugin_hooks.find_filter(v, "hang")
+    switch(mine, True)  # by hand: its own way again
+    assert video_effects([mine]).tilt == video_effects([_hang("sideways")]).tilt
+
+    h.settings["own_filters"] = v.settings["own_filters"] = True  # its own on each canvas: each its own way
+    api.run("hang.start", call)
+    assert video_effects([plugin_hooks.find_filter(v, "hang")]).tilt == video_effects([_hang("sideways")]).tilt
+    assert video_effects([plugin_hooks.find_filter(h, "hang")]).tilt == video_effects([_hang("upside_down")]).tilt
+
+    h.filters = v.filters = []
+    with pytest.raises(ApiError):
+        api.run("hang.start", call)
+    api.run("hang.start", {"sprig": "Frame", "seconds": 5})  # without it: every place, as before
+    assert other.filters

@@ -287,6 +287,7 @@ def _save_tokens(reply: dict, cid: str, account: dict | None = None, by: str = "
     text = _dump(tokens)
     try:
         set_key(TOKEN_REF, text)
+        _keep(text)
     except Exception as exc:  # (Dew 12-29: CredWrite 1783 showed only in the pop-up; Twitch stayed signed out 4 h)
         log.warning("twitch: the sign-in couldn't be saved (%s chars, by %s): %s: %s", len(text), by,
                     type(exc).__name__, exc)
@@ -306,6 +307,7 @@ def connected_account() -> str | None:
 
 def disconnect() -> None:
     set_key(TOKEN_REF, "")
+    _keep(None)
     _announce("")
 
 
@@ -382,8 +384,22 @@ def _dump(tokens: dict) -> str:
     return text
 
 
-def _load() -> dict | None:
-    raw = get_key(TOKEN_REF)
+# The sign-in as last read or saved here: (text, when). Reading the Mac's keychain took 329 ms on the window's thread
+# at go-live (Maple, build 14, 24/7 Mac), and most readers only want the login or user id. Renewals read it fresh.
+KEPT_S = 60.0
+_kept: list = [None, -1e9]
+
+
+def _keep(raw: str | None) -> None:
+    _kept[0], _kept[1] = raw, time.monotonic()
+
+
+def _load(fresh: bool = False) -> dict | None:
+    if not fresh and time.monotonic() - _kept[1] < KEPT_S:
+        raw = _kept[0]
+    else:
+        raw = get_key(TOKEN_REF)
+        _keep(raw)
     if not raw:
         return None
     try:
@@ -416,7 +432,7 @@ def renew_refused() -> bool:
 
 def _refresh(tokens: dict, cid: str) -> dict:
     with _refresh_lock:
-        latest = _load() or tokens
+        latest = _load(fresh=True) or tokens
         if latest.get("refresh_token") != tokens.get("refresh_token") and latest.get("access_token"):
             return latest  # another refresh finished while this one waited: its token is the fresh one
         global _turned_down
@@ -442,7 +458,7 @@ def _refresh(tokens: dict, cid: str) -> dict:
                         old)
             raise
         if "error" in reply:
-            again = _load()  # another SprigCast (an update starting while the old one closes) used it first
+            again = _load(fresh=True)  # another SprigCast (an update starting while the old one closes) used it first
             if again and again.get("refresh_token") != latest["refresh_token"] and again.get("access_token"):
                 return again
             error = reply["error"] if isinstance(reply["error"], dict) else {"message": str(reply["error"])}
@@ -471,7 +487,7 @@ def _refresh(tokens: dict, cid: str) -> dict:
 def _still_saved(tokens: dict) -> bool:
     """The saved sign-in is still this one (same refresh token): a note may be written over it. Another sign-in
     saved meanwhile (a renewal in another SprigCast, a fresh connect) is never written over with this older one."""
-    now = _load()
+    now = _load(fresh=True)
     return now is None or now.get("refresh_token") == tokens.get("refresh_token")
 
 
@@ -480,6 +496,7 @@ def _note_renewal(tokens: dict, note: dict) -> None:
     try:
         if _still_saved(tokens):  # (called under _refresh_lock, so this process's renewals don't race it)
             set_key(TOKEN_REF, _dump({**tokens, "renewing": note}))
+            _kept[1] = -1e9  # read fresh next time
     except Exception as exc:  # noqa: BLE001
         log.info("twitch: couldn't note the renewal before asking (%s)", exc)
 
@@ -488,6 +505,7 @@ def _clear_renewal(tokens: dict) -> None:
     try:
         if _still_saved(tokens):  # (called under _refresh_lock, so this process's renewals don't race it)
             set_key(TOKEN_REF, _dump({k: v for k, v in tokens.items() if k != "renewing"}))
+            _kept[1] = -1e9
     except Exception as exc:  # noqa: BLE001
         log.info("twitch: couldn't clear the renewal note (%s)", exc)
 
@@ -496,12 +514,13 @@ def _check_saved(saved: dict) -> None:
     """Read a renewed sign-in back: if the store holds something else, save it again and say so (the Twitch
     sign-in lost at an update, 2026-12-23: the next renewal read the old token back 0.2 s after saving the new)."""
     try:
-        back = _load() or {}
+        back = _load(fresh=True) or {}
         if back.get("refresh_token") == saved.get("refresh_token"):
             return
         log.warning("twitch: the renewed sign-in didn't read back as saved (token %s read, %s saved); saving it "
                     "again", _mark(str(back.get("refresh_token") or "")), _mark(saved["refresh_token"]))
         set_key(TOKEN_REF, _dump(saved))
+        _kept[1] = -1e9
     except Exception as exc:  # noqa: BLE001
         log.warning("twitch: couldn't read the renewed sign-in back (%s)", exc)
 

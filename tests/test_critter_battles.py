@@ -39,6 +39,9 @@ def cb(tmp_path, monkeypatch):
     monkeypatch.setattr(chat_bot, "reward", lambda key, amount, name, why: paid.append((key, amount)) or amount)
     said = []
     monkeypatch.setattr(community, "say", said.append)
+    from sprigcast import walker_chat
+
+    monkeypatch.setattr(walker_chat, "INLINE", [True])  # (lines go out on their own thread in the app)
     team_battle.BATTLES.clear()
     team_battle.BATTLES.seen.clear()
     module.said, module.paid = said, paid

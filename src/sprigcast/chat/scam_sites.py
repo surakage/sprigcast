@@ -234,6 +234,8 @@ def refresh(now: float | None = None, force: bool = False, opener: Callable = _o
         want = _fetch_sum(opener)
         if want and want == state.get("sha256") and _HASHES is not None:
             state["fetched"] = now
+            _write_state(state_path, state)  # (kept, or it stayed due: asked again every minute, day and night)
+            _STATE.update(state)
             log.info("scam sites: list unchanged")
             return False
         hashes = _fetch_list(want, opener)

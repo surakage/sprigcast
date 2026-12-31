@@ -16,7 +16,7 @@ import random
 
 from sprigcast.control.native import ApiError, register_action
 from sprigcast.core.filters import Field, register_filter
-from sprigcast.plugin_hooks import (Place, filter_on, find_filter, not_here, on_air, place_on_air, place_targets,
+from sprigcast.plugin_hooks import (Place, alike, filter_on, find_filter, having, not_here, on_air, place_on_air, place_targets,
                                     register_hotkeys, target_by_id)
 
 PLUGIN = {"id": "barrel_roll", "name": "Spin", "version": 70, "adds": "Effect",
@@ -59,7 +59,7 @@ def spin(api, sources, seconds: float | None = None, turns: int | None = None, d
          speed: float | None = None) -> dict:
     if not sources:
         raise ApiError("not_allowed", "That sprig isn't placed in any bloom yet.")
-    done = []
+    done, ways, first = [], {}, alike(api.col, sources, "barrel_roll")
     for source in sources:
         flt = find_filter(source, "barrel_roll")
         usual = flt.settings if flt else {}
@@ -76,11 +76,15 @@ def spin(api, sources, seconds: float | None = None, turns: int | None = None, d
         if isinstance(source, Place) and run < ITEM_RUNS:
             run += ITEM_RUNS  # the engine times a roll by (source, run): an item's own never shares its source's
         settings = {"for_s": secs, "turns": n, "run": run}  # this time only: its own Spin For stays as it's set
-        way = direction if direction in DIRECTIONS else usual.get("direction")
+        lead = first[source.id]  # both canvases of a sprig spin the same way
+        lead_flt = find_filter(lead, "barrel_roll")
+        way = direction if direction in DIRECTIONS else (lead_flt.settings if lead_flt else {}).get("direction", "clockwise")
         if way == "either":  # (Thyme 2026-12-22) a surprise each time: picked here, the engine just spins
-            settings["direction"] = random.choice(("clockwise", "anticlockwise"))
-        elif direction in ("clockwise", "anticlockwise"):
-            settings["direction"] = direction
+            way = ways.setdefault(lead.id, random.choice(("clockwise", "anticlockwise")))
+        if direction in ("clockwise", "anticlockwise"):
+            settings |= {"direction": direction, "way_now": ""}
+        else:  # this time only: its own Direction stays (Either Way was saved as the way it first went)
+            settings["way_now"] = way
         filter_on(api, source, "barrel_roll", "Spin", settings, secs + 0.25)  # off just after it lands
         done.append(source.name)
     return {"spinning": done, "seconds": secs, "turns": n}
@@ -102,7 +106,7 @@ def _spin_action(api, data):
         sources = [api._source(data, "source")]
     else:
         raise ApiError("bad_request", "Give sprig or source.")
-    return spin(api, sources, seconds, turns, direction, speed)
+    return spin(api, having(api, data, sources, "barrel_roll"), seconds, turns, direction, speed)
 
 
 register_action("roll.spin", "Spin a sprig (every place it's shown) or one thing in a bloom.",
@@ -110,7 +114,8 @@ register_action("roll.spin", "Spin a sprig (every place it's shown) or one thing
                  "in": "?a bloom or sprig: only the one in there", "seconds": "?how long",
                  "turns": "?whole turns (default: from the speed)",
                  "speed": "?turns a second (default: the filter's Speed, 0.5)",
-                 "direction": "?clockwise, anticlockwise or either (one at random)"},
+                 "direction": "?clockwise, anticlockwise or either (one at random)",
+                 "added": "?true: only where it has a Spin filter already"},
                 _spin_action)
 
 

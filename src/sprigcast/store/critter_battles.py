@@ -51,6 +51,7 @@ from sprigcast import (
     partners,
     team_battle,
     walker_battle,
+    walker_chat,
     walker_fight,
 )
 from sprigcast.chat.feed import CHAT_READERS, FEED
@@ -62,7 +63,7 @@ from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_battles", "name": "Critter Battles", "version": 8, "adds": "Source",
+PLUGIN = {"id": "critter_battles", "name": "Critter Battles", "version": 9, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Chat Walkers' Starter Critters",
           "needs": ("Starter Critters (Chat Walkers), so viewers have a team",
@@ -739,11 +740,11 @@ def _say(settings: dict[str, Any], text: str, places: tuple[str, ...] = ("twitch
     if not (settings.get("chat_replies", True) and live_for_viewers() is not None and places):
         return
     if places == ("twitch",):
-        community.say(text)  # (Twitch alone: as the plugins' lines always went, the bot or your own account)
+        walker_chat.send(community.say, text)  # (Twitch alone: the bot or your own account; off the canvas's thread)
         return
     from sprigcast import chat_bot
 
-    chat_bot.say(text, places)
+    walker_chat.send(chat_bot.say, text, places)
 
 
 def _test_battle(now: float) -> None:

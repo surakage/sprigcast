@@ -60,12 +60,12 @@ from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent,
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 86, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 88, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions; "
                         "TikTok follows, subs, gifts, shares and likes through TikFinity",
           "about": "A card and a sound on stream for each follow, sub, gift, cheer, raid and redemption, and alerts of your own.",
-          "new": "Kick has a Points alert too, off until you switch it on. Before: New settings: every alert is a card, with versions of its own (1,000 Bits, Tier 3, a reward) and alerts you make yourself. Before: A Hype Train alert (off until you switch it on). Before: Test plays the alert in the Preview, moving and with its sound. An alert stays up until its sound has played all the way through. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Simpler settings: a step for each place with its alerts in one list (on, Big Message, sound); the arrow opens one."}
+          "new": "A redeem whose points go back, such as a second Roll Call in one day, no longer shows its Points alert. Before: Kick has a Points alert too, off until you switch it on. Before: New settings: every alert is a card, with versions of its own (1,000 Bits, Tier 3, a reward) and alerts you make yourself. Before: A Hype Train alert (off until you switch it on). Before: Test plays the alert in the Preview, moving and with its sound. An alert stays up until its sound has played all the way through. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Simpler settings: a step for each place with its alerts in one list (on, Big Message, sound); the arrow opens one."}
 
 KIND = "alerts"
 EVENT_READERS.add(KIND)  # a bloom with Alerts keeps your Twitch events read
@@ -246,10 +246,13 @@ class _Sounds:
             if path in self._reading:
                 return None
             self._reading.add(path)
-        from sprigcast.core import workers
-
-        workers.run(self._read, path, name="alert-sound")
+        _sound_lane().submit(self._read, path)
         return None
+
+    def preload(self, paths) -> None:
+        """Start reading these (each once; no more than are kept, or reading the rest would only push out the first)."""
+        for path in list(dict.fromkeys(p for p in paths if p))[:SOUNDS_KEPT]:
+            self.get(path)
 
     def _read(self, path: str) -> None:
         samples = None
@@ -265,6 +268,20 @@ class _Sounds:
                 self._kept.popitem(last=False)
 
 
+_lane: list = []
+
+
+def _sound_lane():
+    """Alert sounds are read one at a time on a lane of their own. A garden switch sent every alert's sound to the
+    four shared workers at once, all decoding and resampling with Python's lock: three of Dew's four 1.4-2.6 s waits
+    on build 14 had all four in read_sound."""
+    if not _lane:
+        from concurrent.futures import ThreadPoolExecutor
+
+        _lane.append(ThreadPoolExecutor(max_workers=1, thread_name_prefix="alert-sounds"))
+    return _lane[0]
+
+
 def read_sound(path: str) -> np.ndarray:
     import av
 
@@ -275,7 +292,9 @@ def read_sound(path: str) -> np.ndarray:
     with av.open(path) as box:
         stream = next(s for s in box.streams if s.type == "audio")
         resampler = sound_resampler(SOUND_RATE)
-        for frame in box.decode(stream):
+        for n, frame in enumerate(box.decode(stream)):
+            if n % 32 == 31:
+                time.sleep(0.001)  # lets the window and the engine have Python's lock between pieces
             for out in resampler.resample(frame):
                 block = out.to_ndarray().reshape(-1, 2)
                 pieces.append(block)
@@ -571,10 +590,12 @@ class Showing:
     extra: list[str] = field(default_factory=list)
     partner: dict | None = None  # (plan part 5) the viewer's partner critter (partner_of), looked up once
     partnered: bool = False
+    heard: float = 0.0  # time.monotonic() its event came in
 
 
 _WALLS: weakref.WeakSet = weakref.WeakSet()  # the Alerts leaves on air
 _PAUSED = [False]
+ANSWER_S = 0.25  # a plugin's reward: its plugin has kept or refunded the redeem by then (each hears it in turn)
 
 
 def _heard(event: StreamEvent) -> None:
@@ -1468,8 +1489,8 @@ class AlertsSource(Source):
         with self._lock:
             for showing in (*self._waiting, *((self._now,) if self._now is not None else ())):
                 self._take_media(showing)
-        for place, kind in _ALL:  # read the sounds now, so the first alert of each isn't silent
-            SOUNDS.get(str(settings.get(place_key(place, kind, "sound")) or ""))
+        # read the sounds now, so the first alert of each isn't silent
+        SOUNDS.preload(str(settings.get(place_key(place, kind, "sound")) or "") for place, kind in _ALL)
 
     def _take_media(self, showing: Showing) -> None:
         """The picture and sound the settings give this alert now (picked as it came in, or changed since)."""
@@ -1567,7 +1588,7 @@ class AlertsSource(Source):
             return False
         if not event.id and not event.at:  # (told apart from the last one, for the versions picked at random)
             event = replace(event, at=time.monotonic())
-        coming = Showing(event)
+        coming = Showing(event, heard=time.monotonic())
         coming.made_up = preview
         self._take_media(coming)
         SOUNDS.get(coming.sound)  # start reading it while it waits
@@ -1632,8 +1653,13 @@ class AlertsSource(Source):
                 self._now, current, self._ended_at = None, None, now
                 self._sound = None
             self._skip = False
+            # (user 2026-12-31: "it said i already redeemed it the overlay still showed on screen that it was done")
+            while current is None and self._waiting and community.given_back(self._waiting[0].event):
+                self._waiting.popleft()
             if current is None and self._waiting and (not _PAUSED[0] or self._waiting[0].made_up) and now - self._ended_at >= GAP_S:
                 redeem = self._waiting[0].event.kind == "redeem"
+                if redeem and now - self._waiting[0].heard < ANSWER_S and community.of_a_plugin(self._waiting[0].event):
+                    return None  # its plugin may still turn it down
                 if redeem and community.stage_busy(KIND, self.settings, now):
                     return None  # a redemption waits its turn in its queue (user 2026-12-08)
                 if not self._ready_place(self._waiting[0], now):

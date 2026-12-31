@@ -898,13 +898,15 @@ class _Feed:
         """Read the camera in the engine's player until stopped or retuned. It reopens an unplugged or busy camera
         by itself every 2 s; if it can't be made at all, or faults, Python reads the camera instead."""
         w, h, fps = self._mode()
-        from sprigcast.core.memory_map import around_encoder
+        from sprigcast.core.memory_map import MAP_GAP_S, around_encoder
 
         # The memory map before it opens and 10 s after: the first camera bloom added ~0.95 GB of commit outside
         # the heaps that hiding the camera never gave back (PC 2026-11-24), with nothing tying a block to a camera.
         if self.id not in _mapped:  # once a run per camera: a camera reopened again and again isn't a flood
             _mapped.add(self.id)
-            around_encoder(f"camera {self.id}")
+            # (spaced like the memory line's maps: each garden's camera opened at its first switch, and the walk
+            # was busy in three of Dew's four 1.4-2.6 s waits on build 14)
+            around_encoder(f"camera {self.id}", gap_s=MAP_GAP_S)
         try:
             format_name, choices = _engine_choices(self, device)
             player = sprigcore.MediaPlayer(playing=True)
@@ -995,8 +997,13 @@ class _Feed:
                 player.set_shrink(self.shrink())
                 self._apply_delay(player, fresh=False)  # a source's Video delay changed, or a source came or went
                 if self._signal_came(player, w, h, watch):
+                    if time.monotonic() - began < CARD_STARTS_S:
+                        log.info("%s: %r was dark for a moment as it started; it stays open", self.id, device.name)
+                        continue
                     log.info("%s: %r was given a signal: opened again to read its sizes afresh", self.id, device.name)
                     forget_refusals(device.name)
+                    forget_listed(device.name)  # (else the list it opened from is used again: LISTED_KEEP_S)
+                    forget_listed(device.path)
                     self._sizes_at_signal = self._sizes()
                     self._restart.set()
                     break
@@ -1231,6 +1238,12 @@ class _Feed:
         finally:
             cap.release()
         return True
+
+
+# A capture card is dark for its first seconds even with its input on. Lit within these it was only starting: its sizes
+# were read moments ago. Opening it again then gave the same size and a blink, 6 to 7 s after every start (the PC's card,
+# builds 12 to 14).
+CARD_STARTS_S = 10.0
 
 
 class SignalWatch:

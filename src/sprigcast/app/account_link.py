@@ -11,6 +11,7 @@ No widgets here: the screens hear changes through `listen`.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import tempfile
 import threading
@@ -106,7 +107,8 @@ def state() -> dict[str, Any] | None:
     real = one().state()
     if not real.get("signed_in"):
         return None
-    seen = real.get("account") or {}
+    loaded = bool(real.get("account"))
+    seen = real.get("account") or real.get("seen") or {}  # not read yet: the last one seen on this PC, at once
     links = [{"service": str(link.get("place") or ""), "name": str(link.get("name") or ""),
               "picture": _picture_file(link.get("picture")), "id": str(link.get("id") or "")}
              for link in seen.get("links") or ()]
@@ -121,11 +123,45 @@ def state() -> dict[str, Any] | None:
     elif kind == "upload":
         picture_from = "upload"
         picture = _pictures.get(f"upload:{shown.get('ver')}")
+    if picture is None and kind != "none":  # not read or not fetched yet (the first seconds after a start): the
+        picture = _seen_picture(real.get("seen_picture") or b"")  # picture last shown, until the real one comes
     backups_seen = backups()
-    return {"name": str(seen.get("name") or ""), "picture": picture, "picture_from": picture_from, "linked": links,
+    return {"loaded": loaded, "load_failed": bool(_reading.get("failed")) and not loaded, "seen": bool(seen),
+            "name": str(seen.get("name") or ""), "picture": picture, "picture_from": picture_from, "linked": links,
             "last_backup": backups_seen[0]["at"] if backups_seen else None, "auto_backup": bool(real.get("auto_backup")),
             "trouble": "backup_failed" if real.get("problem") else None, "two_step": bool(seen.get("two_step")),
             "recovery_codes_left": seen.get("recovery_codes_left") if seen.get("two_step") else None}
+
+
+_reading: dict[str, Any] = {}  # {"thread": the read under way, "failed": the last one didn't answer}
+
+
+def load_in_background() -> None:
+    """(user's build 14 try, 2026-12-31) Settings > Account opened before the account was read showed a blank name,
+    every sign-in as Link and two-step off, all of it pressable. The page shows "Loading" instead and calls this:
+    one read on a worker (none while one is under way); the page fills when it answers."""
+    if _faked or _client() is None:
+        return
+    client = one()
+    if not client.signed_in() or client.state().get("account"):
+        return
+    running = _reading.get("thread")
+    if running is not None and running.is_alive():
+        return
+
+    def read() -> None:
+        try:
+            client.refresh()
+            _reading["failed"] = False
+            fetch_pictures()
+        except Exception:  # noqa: BLE001 (offline: the page offers Try Again)
+            log.info("account: couldn't read the account", exc_info=True)
+            _reading["failed"] = True
+            _changed()
+
+    _reading["failed"] = False
+    _reading["thread"] = threading.Thread(target=read, name="account read", daemon=True)
+    _reading["thread"].start()
 
 
 def _picture_file(address: Any) -> str | None:
@@ -140,6 +176,7 @@ def fetch_pictures() -> None:
     seen = (one().state().get("account") or {})
     import urllib.request
 
+    before = dict(_pictures)
     folder = Path(tempfile.gettempdir()) / "sprigcast-account"
     folder.mkdir(exist_ok=True)
     for n, link in enumerate(seen.get("links") or ()):
@@ -161,6 +198,47 @@ def fetch_pictures() -> None:
             _pictures[f"upload:{shown.get('ver')}"] = str(path)
         except Exception:  # noqa: BLE001
             log.info("account: the uploaded picture didn't come", exc_info=True)
+    _keep_shown()
+    if _pictures != before:  # (user's build 14 try, 2026-12-31) the top bar stayed on the sloth: tell the screens
+        _changed()
+
+
+# (user's build 14 try, 2026-12-31) after a restart the top bar showed the sloth, and the page was blank until the
+# account was read. The client keeps the last account seen and its picture on this PC (sealed); they show at once.
+def _keep_shown() -> None:
+    """Keep the picture the account shows now for the next start (b"" when it shows none)."""
+    if _faked or _client() is None:
+        return
+    client = one()
+    real = client.state()
+    seen = real.get("account") or {}
+    if not seen:
+        return
+    picture = (state() or {}).get("picture")
+    try:
+        if picture and Path(picture).is_file():
+            client.remember(picture=Path(picture).read_bytes())
+        elif (seen.get("picture") or {}).get("kind") in (None, "none"):
+            client.remember(picture=b"")
+    except OSError:
+        log.info("account: the picture couldn't be kept for the next start")
+
+
+def _seen_picture(data: bytes) -> str | None:
+    """The kept picture as a file the screens can show (the same place fetched pictures go)."""
+    if not data:
+        return None
+    key = "seen:" + hashlib.sha256(data).hexdigest()[:16]
+    if key not in _pictures:
+        try:
+            folder = Path(tempfile.gettempdir()) / "sprigcast-account"
+            folder.mkdir(exist_ok=True)
+            path = folder / "seen.img"
+            path.write_bytes(data)
+            _pictures[key] = str(path)
+        except OSError:
+            return None
+    return _pictures[key]
 
 
 def signed_in() -> bool:
@@ -239,6 +317,12 @@ def say(exc: BaseException) -> str:
     """The client's own words for a refusal (they never hold a token), or one plain sentence."""
     if isinstance(exc, NotReady):
         return "SprigCast accounts aren't ready in this version yet."
+    if isinstance(exc, NeedsSignIn):
+        from sprigcast.core.lang import tr
+
+        return tr("Sign in with {name} first.", name=NAMES.get(exc.service, exc.service))
+    if isinstance(exc, (CodeNeeded, WrongCode)) and str(exc):
+        return str(exc)  # (build 14) these said "Check your connection", which wasn't the problem
     client = _client()
     if client is not None and isinstance(exc, client.AccountError) and str(exc):
         import re
@@ -314,9 +398,10 @@ def sign_out() -> None:
     one().sign_out()
 
 
-def link(service: str) -> None:
+def link(service: str, code: str | None = None) -> None:
+    """Raises NeedsSignIn (that platform's own sign-in first) or CodeNeeded (two-step is on: the code, then again)."""
     account = _need()
-    work(lambda: account.link(service))
+    work(lambda: account.link(service, code or ""))
     work(fetch_pictures)
 
 

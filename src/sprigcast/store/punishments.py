@@ -84,11 +84,11 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 83, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 84, "adds": "Source",
           "platforms": ("twitch", "kick", "tiktok"),
           "works_with": "Twitch channel points, Kick rewards, chat commands and the Twitch extension; TikTok gifts through TikFinity",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
-          "new": "A Kick reward can play a punishment too: pick it on each card. Before: The choice to play in chat only is now called Hide, Chat Only, as in the games. Before: TikTok gifts can play a punishment, through the TikFinity app on Windows (pick it on each card). Before: One list of filters: the sprig's own, then ready-made ones SprigCast adds for you, with the names the Filters window uses. Before: Every effect plays on a whole sprig too. A Freeze, Spin or Flip filter lasts the punishment's seconds. An effect ends even if SprigCast closes in the middle of it, and one still waiting gives the points back. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Each punishment is a card. Turn on any filter a sprig has, for a while, and let viewers type !punish."}
+          "new": "A Freeze, Spin or Flip filter plays only where the sprig has that filter, and goes the same way on both canvases. Before: A Kick reward can play a punishment too: pick it on each card. Before: The choice to play in chat only is now called Hide, Chat Only, as in the games. Before: TikTok gifts can play a punishment, through the TikFinity app on Windows (pick it on each card). Before: One list of filters: the sprig's own, then ready-made ones SprigCast adds for you, with the names the Filters window uses. Before: Every effect plays on a whole sprig too. A Freeze, Spin or Flip filter lasts the punishment's seconds. An effect ends even if SprigCast closes in the middle of it, and one still waiting gives the points back. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Each punishment is a card. Turn on any filter a sprig has, for a while, and let viewers type !punish."}
 
 KIND = "punishments"
 EVENT_READERS.add(KIND)
@@ -525,7 +525,8 @@ def _light(api, effect: Effect, now: float) -> str:
             if _filter_on(row):
                 return "it's on already"
             if action := PLAYED.get(str(row.get("kind"))):
-                api.run(action, {key: effect.target, "seconds": effect.seconds})
+                own = {"added": True} if key == "sprig" else {}  # never put on its places without this filter
+                api.run(action, {key: effect.target, "seconds": effect.seconds, **own})
                 return ""
             TRACK.lit = {"key": key, "target": effect.target, "filter": effect.filter, "until": now + effect.seconds}
             TRACK.save()

@@ -18,6 +18,8 @@ import sys
 import threading
 import time
 
+from sprigcast.core import opening
+
 log = logging.getLogger(__name__)
 
 MEM_COMMIT = 0x1000
@@ -407,19 +409,23 @@ def _weak_pc() -> bool:
     return engine_level.light()
 
 
-def around_encoder(name: str) -> None:
+def around_encoder(name: str, gap_s: float = 0.0) -> None:
     """An encoder is about to start: the map now and ENCODER_AFTER_S later, so a block can be tied to that moment
     (light-PC test 2026-11-19: going live added 32, 32 and 21 MB blocks nobody could name). Encoders starting
     together (a stream and its recording) share one pair."""
     global _encoder_logged, _encoder_first
     if _weak_pc():
         return  # going live on a weak PC: no diagnostic walk while the window and encoder need every moment
+    if opening.too_soon_for_a_map():
+        return  # SprigCast is still opening: the walk before Clips' encoder held everything 604 ms (Dew, build 14)
     now = time.monotonic()
     if now - _encoder_logged < 2.0:
         # Named, so its blocks aren't put down to the first one alone (two cameras opened in the same second:
         # only camera-2 had lines, build check 2026-11-24)
         log.info("memory map: %s starts too, in the %s pair", name, _encoder_first)
         return
+    if gap_s and now - _map_done[0] < gap_s:
+        return  # a camera opening at a garden switch: not again within gap_s of the last map (Dew, build 14)
     _encoder_logged, _encoder_first = now, name
     log_memory_map(f"before {name} starts")
     log_memory_map(f"{ENCODER_AFTER_S:.0f} s after {name} started", ENCODER_AFTER_S)

@@ -257,3 +257,20 @@ def test_no_phone_camera_leaf_no_switch(monkeypatch):
         assert not _switches(card)
     finally:
         card.done(0)
+
+
+def test_one_look_at_the_adapters_answers_for_a_few_seconds(monkeypatch):
+    """(Dew, PC build 14) opening Phone & Guests walked Windows' adapters three times on the window's thread
+    (371-499 ms): the address, the code and the VPN note now share one look."""
+    from sprigcast.app import phone_server
+
+    looks = []
+    monkeypatch.setattr(phone_server, "_adapters", lambda: looks.append(1) or {"Wi-Fi": [("192.168.1.4", "255.255.255.0")]})
+    monkeypatch.setattr(phone_server, "_route", lambda: "192.168.1.4")
+    monkeypatch.setattr(phone_server, "_last_network", None)
+    assert phone_server.lan_address() == "192.168.1.4" and not phone_server.vpn_on()
+    phone_server.lan_address()
+    assert len(looks) == 1
+    monkeypatch.setattr(phone_server, "NETWORK_FOR_S", 0.0)  # a new home network shows on the next look
+    phone_server.lan_address()
+    assert len(looks) == 2

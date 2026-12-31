@@ -37,7 +37,7 @@ inline const char *machine_word() {
 
 // A writer's way in for sound from the mixer (sc_mixer_tap_writer): (track, interleaved stereo, frames) -> what
 // sc_writer_audio answers. Keeps the writer's encoder alive by itself, so a writer closed first is only refused.
-// *tracks: the writer's sound tracks.
+// *tracks: the writer's sound tracks. No samples (nullptr): that long of silence, which takes no room.
 using WriterSound = std::function<int(int, const float *, int)>;
 WriterSound writer_sound(sc_writer *writer, int *tracks);
 
