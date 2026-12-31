@@ -562,7 +562,9 @@ class OptimizeWizard(CardWindow):
         head.setContentsMargins(20, 12, 20, 12)
         head.setSpacing(12)
         mark = QLabel()
-        mark.setPixmap(_bolt_tile(30))
+        from sprigcast.app.rail_window import title_icon
+
+        mark.setPixmap(title_icon("bolt"))  # (Petal, build 16) a plain line icon, as every window's title
         mark.setStyleSheet("background: transparent;")
         head.addWidget(mark)
         head.addWidget(pop_look.title("Optimize"))

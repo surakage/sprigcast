@@ -87,6 +87,17 @@ def bar_note(text: str) -> "QLabel":
     return note
 
 
+def title_icon(icon, size: int = 24):
+    """A window title's plain line icon: "line:name", a tile's (name, colour) or a tile's name, drawn as the icon
+    pack's outline in the bright text ink."""
+    from sprigcast.app import icon_pack
+
+    name = icon[0] if isinstance(icon, tuple) else str(icon).removeprefix("line:")
+    drawn = (f"outline:{name}" if name in icon_pack.KIND
+             else f"outline:{icon_pack.APP_NAMES[name]}" if name in icon_pack.APP_NAMES else name)
+    return icons.pixmap(drawn, theme.TEXT_BRIGHT, size)
+
+
 class RailWindow(QDialog):
     TITLE = ""
     ICON = "sprig"
@@ -160,11 +171,8 @@ class RailWindow(QDialog):
         top.setSpacing(12)
         title = self.heading = sw.heading(tt(self.TITLE), 24)
         mark = QLabel()
-        if isinstance(self.ICON, str) and self.ICON.startswith("line:"):  # (Petal) a plain line icon, no tile
-            mark.setPixmap(icons.pixmap(self.ICON[5:], theme.TEXT_BRIGHT, 24))
-        else:
-            mark.setPixmap((icons.tile_icon(*self.ICON, size=26) if isinstance(self.ICON, tuple)
-                            else icons.tile_icon(self.ICON, size=26)).pixmap(QSize(26, 26)))
+        # (Petal, build 16) every window's title has a plain line icon, as Chat's: no coloured tiles beside some
+        mark.setPixmap(title_icon(self.ICON))
         mark.setStyleSheet("background: transparent;")
         top.addWidget(mark)  # (0.8 flat, Petal pc-08) the window's tile, then its name, as every flat head
         top.addWidget(title)
