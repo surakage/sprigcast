@@ -25,3 +25,71 @@ def test_the_fill_in_menu_is_six_short_menus_holding_every_fill_in():
         assert inner is not None
         assert inner.sizeHint().width() <= 760, (inner.title(), inner.sizeHint().width())
     assert menu.sizeHint().width() <= 300
+
+
+def _menu_rows(monkeypatch):
+    """Opens no menu: records each V1Menu's rows (words, red) as it would show."""
+    from sprigcast.app import menu_look
+
+    shown = []
+
+    def fake_exec(menu, *_a, **_k):
+        shown.append([(a.text(), bool(a.property(menu_look.DANGER))) for a in menu.actions() if not a.isSeparator()])
+        return None
+
+    monkeypatch.setattr(menu_look.V1Menu, "exec", fake_exec)
+    return shown
+
+
+def test_a_lists_menu_is_the_shared_one_and_delete_asks_first(monkeypatch):
+    """(rows 22 and 23) a plain QMenu with no icons, and Delete took the whole list at once."""
+    from PySide6.QtCore import QPoint
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app import message
+    from sprigcast.app.list_cards import ListCards
+
+    QApplication.instance() or QApplication([])
+    shown = _menu_rows(monkeypatch)
+    editor = ListCards("Snacks | chips, popcorn\nPets | dog, cat", {"title": "Lists", "most": 4})
+    editor._menu(editor.lists()[0], QPoint(0, 0))
+    assert shown and ("Delete", True) in shown[0]  # red, in the shared menu
+    asked = []
+    monkeypatch.setattr(message, "confirm", lambda *a, **k: asked.append(a[1]) or False)
+    editor.delete(editor.lists()[0], ask=True)
+    assert asked == ["Delete List"] and [e.name for e in editor.lists()] == ["Snacks", "Pets"]  # kept
+    monkeypatch.setattr(message, "confirm", lambda *a, **k: True)
+    editor.delete(editor.lists()[0], ask=True)
+    assert [e.name for e in editor.lists()] == ["Pets"]
+
+
+def test_a_quiz_packs_delete_is_red_and_asks_first(monkeypatch):
+    from PySide6.QtCore import QPoint
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app import message
+    from sprigcast.app.quiz_packs import PackCards
+
+    QApplication.instance() or QApplication([])
+    shown = _menu_rows(monkeypatch)
+    cards = PackCards("")
+    cards.add()
+    pack = cards.model[0]
+    cards._menu(pack, QPoint(0, 0))
+    assert ("Delete", True) in shown[0] and ("Export CSV", False) in shown[0]
+    monkeypatch.setattr(message, "confirm", lambda *a, **k: False)
+    cards.delete(pack, ask=True)
+    assert pack in cards.model
+    monkeypatch.setattr(message, "confirm", lambda *a, **k: True)
+    cards.delete(pack, ask=True)
+    assert pack not in cards.model
+
+
+def test_no_plain_menus_left_in_the_reviewed_windows():
+    """(row 22) these windows' menus are the shared V1Menu: line icons, red Remove and Delete."""
+    from pathlib import Path
+
+    app = Path(__file__).resolve().parents[1] / "src" / "sprigcast" / "app"
+    for name in ("view_rewards", "view_run", "quiz_packs", "go_live_sheet", "lights_window", "list_cards"):
+        text = (app / f"{name}.py").read_text(encoding="utf-8")
+        assert " QMenu(" not in text, name

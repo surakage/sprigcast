@@ -13,7 +13,7 @@ from typing import Any, Callable
 
 from PySide6.QtCore import QSettings, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter
-from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QScrollArea,
+from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea,
                                QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
 from sprigcast.app import theme
@@ -571,7 +571,9 @@ class PlatformTab(QWidget):
         from sprigcast.app import reward_folders
 
         folders = reward_folders.Folders(self.place)
-        menu = QMenu(self)
+        from sprigcast.app.menu_look import V1Menu, danger
+
+        menu = V1Menu("", self)  # (Petal, build 16 row 22) the shared menu: line icons, a red Delete
         move = menu.addMenu(tt("Move to Folder"))
         where = folders.folder_of(reward.id)
         for name in [None, *folders.names()]:
@@ -582,7 +584,7 @@ class PlatformTab(QWidget):
         move.addSeparator()
         move.addAction(tt("New Folder…")).triggered.connect(lambda: self.new_folder(reward))
         menu.addSeparator()
-        menu.addAction(tt("Delete")).triggered.connect(lambda: self._delete(reward))
+        danger(menu.addAction(tt("Delete"))).triggered.connect(lambda: self._delete(reward))
         menu.exec(at)
 
     def _delete(self, reward) -> None:
@@ -623,7 +625,10 @@ class PlatformTab(QWidget):
         from sprigcast.app import reward_folders
         from sprigcast.app.card import ask_text
 
-        menu = QMenu(self)
+        from sprigcast.app.menu_look import V1Menu, danger
+        from sprigcast.app.message import confirm
+
+        menu = V1Menu("", self)
 
         def rename() -> None:
             new, ok = ask_text(self, tr("Rename Folder"), tr("Name"), primary=tr("Rename"), text=name)
@@ -632,8 +637,14 @@ class PlatformTab(QWidget):
                 self.fill()
 
         menu.addAction(tt("Rename…")).triggered.connect(rename)
-        menu.addAction(tt("Delete Folder")).triggered.connect(
-            lambda: (reward_folders.Folders(self.place).remove(name), self.fill()))
+        def remove() -> None:  # (row 23) asks first; its rewards stay, out of the folder
+            if confirm(self, tr("Delete Folder"), tr("Delete the folder {name}? Its rewards stay, with no folder.",
+                                                     name=name), tr("Delete"), tr("Keep")):
+                reward_folders.Folders(self.place).remove(name)
+                log.info("rewards: folder %r deleted", name)
+                self.fill()
+
+        danger(menu.addAction(tt("Delete Folder"))).triggered.connect(remove)
         menu.exec(at)
 
 
@@ -797,8 +808,10 @@ class ShopTab(QWidget):
         self.refresh()
 
     def _item_menu(self, item: dict[str, Any], at) -> None:
-        menu = QMenu(self)
-        menu.addAction(tt("Delete")).triggered.connect(lambda: self._keep(item, None))
+        from sprigcast.app.menu_look import V1Menu, danger
+
+        menu = V1Menu("", self)
+        danger(menu.addAction(tt("Delete"))).triggered.connect(lambda: self._keep(item, None))
         menu.exec(at)
 
     def edit(self, item: dict[str, Any] | None) -> None:
