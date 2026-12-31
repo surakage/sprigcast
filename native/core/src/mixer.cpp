@@ -29,6 +29,16 @@
 #include <thread>
 #include <vector>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 namespace {
 
 constexpr int BLOCK = SC_MIXER_BLOCK;
@@ -89,12 +99,10 @@ bool filter_rest_on() {
 // SPRIGCAST_MIXER_HOLD_MS (tests): the clocked mixer's thread stops that long once, after its 20th block, as a busy
 // PC holds it. SPRIGCAST_MIXER_LOST_MS: its clock goes on by that much there, as when the computer slept.
 int for_tests_ms(const char *name) {  // read each time (once a mixer): a test sets it after others made theirs
-#ifdef _MSC_VER
-    char *text = nullptr;
-    size_t n = 0;
-    const int got = _dupenv_s(&text, &n, name) == 0 && text ? std::atoi(text) : 0;
-    std::free(text);
-    return got;
+#ifdef _WIN32  // the process's own block: a C runtime's copy doesn't see what Python set after it loaded
+    char text[16] = {};
+    const DWORD n = GetEnvironmentVariableA(name, text, sizeof text);
+    return n > 0 && n < sizeof text ? std::atoi(text) : 0;
 #else
     const char *text = std::getenv(name);
     return text ? std::atoi(text) : 0;
