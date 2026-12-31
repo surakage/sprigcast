@@ -7,7 +7,7 @@
           ▭ Just Chatting                    ●
       ▸ ● Extras                             4
     ❧ Sprigs  scenes you reuse             (+)
-      ▾ ● Nested Scenes                      3
+      ▾ ● Nested Blooms                      3
           ❧ Webcam frame                  in 4
 
 Scenes live here; what's inside the one you picked is listed on the right, so the two never mix.

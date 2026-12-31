@@ -254,6 +254,7 @@ class LiveView(QWidget):
         self.dark_stage = False  # (Petal) a plugin's step page keeps its stage dark in Light themes too
         self.stage_fill: str | None = None  # (0.8 flat) on a well: the well's own shade, so no box shows in it
         self.faded = False  # the picture drawn faint (Alerts: the picked alert is switched off)
+        self.paused = False  # (row 38) the Larger Preview is open over it: this one draws nothing meanwhile
         self.setFixedHeight(self.HEIGHT)
         self.setAccessibleName(tr("What SprigCast shows"))
         self.bridge = _Grabbed()
@@ -286,7 +287,7 @@ class LiveView(QWidget):
             stop()
 
     def ask(self) -> None:
-        if self._waiting or not self.isVisible() or self.fetch is None:
+        if self._waiting or not self.isVisible() or self.fetch is None or self.paused:
             return
         bridge = self.bridge
 
