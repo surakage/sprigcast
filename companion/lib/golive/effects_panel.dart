@@ -202,16 +202,87 @@ class _EffectsPanelState extends State<EffectsPanel> {
   /// down a tile's picture, never through a name (Petal): what's below is plainly more to slide to. A row keeps room
   /// for a second name line only when one of its names needs it, so the gap from name to next tile is the same
   /// everywhere (Petal).
-  Widget _grid(int cols, List<_Item> items, {double ratio = 0.86, double least = 0}) => LayoutBuilder(
-    builder: (context, box) {
+  /// [square]: the pictures stay square (the Face tab's: a critter's ears are the point, Petal), more columns when
+  /// the room is short rather than wide, low pictures.
+  Widget _grid(int cols, List<_Item> items, {double ratio = 0.86, double least = 0, bool square = false}) =>
+      LayoutBuilder(
+        builder: (context, box) {
+          const gap = 8.0;
+          const most = 84.0; // a tile's widest (tablets get more columns, not bigger tiles)
+          var n = box.maxWidth > cols * (most + gap) ? ((box.maxWidth + gap) / (most + gap)).floor() : cols;
+          // a narrow panel (568 sideways) gets fewer columns, never tiles too thin for a word
+          while (n > 2 && (box.maxWidth - gap * (n - 1)) / n < 68) {
+            n--;
+          }
+          if (!square) return _gridOf(context, box, n, items, ratio, least, false);
+          // square: of the column counts with room for a word, the one with the biggest square pictures
+          var best = n;
+          var side = _gridPicture(context, box, n, items, ratio, least);
+          for (var k = n + 1; (box.maxWidth - gap * (k - 1)) / k >= 68; k++) {
+            final p = _gridPicture(context, box, k, items, ratio, least);
+            if (p > side + 0.5) {
+              side = p;
+              best = k;
+            }
+          }
+          return _gridOf(context, box, best, items, ratio, least, true);
+        },
+      );
+
+  double _gridPicture(BuildContext context, BoxConstraints box, int n, List<_Item> items, double ratio, double least) {
+    final w = (box.maxWidth - 8.0 * (n - 1)) / n;
+    return min(_gridLayout(context, box, n, items, ratio, least).pic, w);
+  }
+
+  Widget _gridOf(
+    BuildContext context,
+    BoxConstraints box,
+    int n,
+    List<_Item> items,
+    double ratio,
+    double least,
+    bool square,
+  ) {
+    const gap = 8.0, under = 3.0;
+    final w = (box.maxWidth - gap * (n - 1)) / n;
+    final g = _gridLayout(context, box, n, items, ratio, least);
+    final rows = g.rows, names = g.names;
+    final pic = square ? min(g.pic, w) : g.pic;
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (var r = 0; r < rows.length; r++) ...[
+            if (r > 0) const SizedBox(height: gap),
+            Row(
+              children: [
+                for (var i = 0; i < rows[r].length; i++) ...[
+                  if (i > 0) const SizedBox(width: gap),
+                  SizedBox(
+                    width: w,
+                    height: pic + under + names[r],
+                    child: _tile(rows[r][i], names[r], picture: square && pic < w - 0.5 ? pic : null),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  ({List<List<_Item>> rows, List<double> names, double pic}) _gridLayout(
+    BuildContext context,
+    BoxConstraints box,
+    int n,
+    List<_Item> items,
+    double ratio,
+    double least,
+  ) {
+    {
       const gap = 8.0;
-      const most = 84.0; // a tile's widest (tablets get more columns, not bigger tiles)
       const one = 16.0, two = 31.0, under = 3.0; // name heights, and the space between picture and name
-      var n = box.maxWidth > cols * (most + gap) ? ((box.maxWidth + gap) / (most + gap)).floor() : cols;
-      // a narrow panel (568 sideways) gets fewer columns, never tiles too thin for a word
-      while (n > 2 && (box.maxWidth - gap * (n - 1)) / n < 68) {
-        n--;
-      }
       final w = (box.maxWidth - gap * (n - 1)) / n;
       final scaler = MediaQuery.textScalerOf(context);
       final dir = Directionality.of(context);
@@ -260,26 +331,9 @@ class _EffectsPanelState extends State<EffectsPanel> {
         }
         pic = best;
       }
-      return SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (var r = 0; r < rows.length; r++) ...[
-              if (r > 0) const SizedBox(height: gap),
-              Row(
-                children: [
-                  for (var i = 0; i < rows[r].length; i++) ...[
-                    if (i > 0) const SizedBox(width: gap),
-                    SizedBox(width: w, height: pic + under + names[r], child: _tile(rows[r][i], names[r])),
-                  ],
-                ],
-              ),
-            ],
-          ],
-        ),
-      );
-    },
-  );
+      return (rows: rows, names: names, pic: pic);
+    }
+  }
 
   /// [picture]: the picture's side when the tile is wider than its picture (a short panel's small pictures keep
   /// room for whole words under them).
@@ -396,7 +450,7 @@ class _EffectsPanelState extends State<EffectsPanel> {
     ];
     Widget tiles;
     if (widget.sideways) {
-      tiles = _grid(4, items, ratio: 0.8, least: 40 + 34);
+      tiles = _grid(4, items, ratio: 0.8, least: 54 + 3 + 31, square: true); // never under 54 px pictures (Petal)
     } else {
       final most = small ? 62.0 : 74.0;
       const one = 16.0, two = 31.0;
@@ -421,9 +475,10 @@ class _EffectsPanelState extends State<EffectsPanel> {
           // an open fold or a tablet with room for two rows: the tiles wrap (Petal)
           if ((box.maxWidth >= 560 || MediaQuery.sizeOf(context).shortestSide >= 600) &&
               box.maxHeight >= 2 * (52 + 3 + two) + 8) {
-            return _grid(5, items, ratio: most / (most + 3 + two), least: 52 + 3 + two);
+            return _grid(5, items, ratio: most / (most + 3 + two), least: 52 + 3 + two, square: true);
           }
-          final w = (box.maxHeight - 3 - name).clamp(40.0, most);
+          // never under 54 px: smaller, the critters can't be told apart (Petal); the panel makes the room
+          final w = (box.maxHeight - 3 - name).clamp(54.0, most);
           final across = max(w, most); // names keep the width they were measured at: never broken inside a word (Petal)
           // the row runs to the panel's edge and fades there, so a cut tile reads as more to slide to (Petal)
           const edge = 12.0, fade = 24.0;

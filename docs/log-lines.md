@@ -89,3 +89,6 @@ once. `<place>: the server still holds the dropped stream N ms after the drop; i
 (warning, once a drop) and `<place>: live again N ms after the drop (N refused)` (info). The streamer sees "<place> is
 letting go of the last connection. Back in about 30 s." instead of "Lost <place>. Trying again". Network rungs under
 1 Mbps are named in kbps, so a step up and a step down no longer read the same.
+Phone Go Live critters (Briar, 12-31: Sloth Face, Bunny, Bear Cub, Fox, Kitty and Lion had no ears on the phone):
+`face: critter <id> (N ears[, a mane])` (info) once when one is put on; `face: critter <id> not read: ...` (warning)
+when its faces.json entry can't be read, after `face: picture not read (...)` for a missing file.
