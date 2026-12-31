@@ -42,6 +42,7 @@ issues in the future so that it can be as accurate as possible".
 | 3114 | A lent key fired the old action ("That hotkey's plugin isn't added any more") until Settings was applied | **New:** `hotkeys: the listener follows the garden's keys (N new, N gone, N changed)`; **new:** `plugin hotkey <id>: no added plugin has it (...)`; **new**, for one combo on two keys: `hotkeys: <combo> is set for N keys; only <key> fires, not <keys>` (once, when that changes) |
 | 3115 | Going live lost a recording's first frames | `NVENC: a graphics device of their own for the stream's encoders, ...` (or the warning when there is none) |
 | 3116 | Ending a stream with Clips on slowed drawing | `clips of <canvas>: the stream's encoder rests, ...` |
+| 3125 | The News ticker stood still, then jumped, at each late frame (63 in half an hour on the 24/7 Mac, too few a minute for the late-frames line) | **New:** `engine: words that slide (such as the News ticker's) stood still for each late frame: N of M frames ran late in the last 1800 s (...); most of it <step> X ms` (at most once every half hour while words slide) |
 
 Looks only, nothing for the log to say: 3098 and 3113 (Tier Board), 3105 (status pill), 3106 (Garden Check
 words), 3120 and 3121 (plugin settings, open).
