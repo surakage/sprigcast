@@ -1447,7 +1447,7 @@
  "No sounds yet.": "Pas encore de sons.",
  "No sounds yet: + adds a mic, desktop sound or app sound.": "Pas encore de sons : + ajoute un micro, le son du bureau ou d'une appli.",
  "No stream keys or passwords are in it": "Il ne contient ni clés de stream ni mots de passe",
- "No stream measured yet: a short test stream lets the doctor check your upload (Twitch has a bandwidth test mode in its settings).": "Aucun stream mesuré : un court stream de test permet au docteur de vérifier votre envoi (Twitch a un mode test de bande passante dans ses réglages).",
+ "No stream measured yet: a short test stream lets SprigCast check your upload (Twitch has a bandwidth test mode in its settings).": "Aucun stream mesuré : un court stream de test permet à SprigCast de vérifier votre envoi (Twitch a un mode test de bande passante dans ses réglages).",
  "No stream set up yet. Add one in Settings › Stream, then run this again.": "Aucun stream configuré. Ajoutez-en un dans Réglages › Stream, puis relancez ceci.",
  "No streams yet. Go live and this fills in when you end.": "Pas encore de streams. Passez en direct et cela se remplit à la fin.",
  "No such place.": "Plateforme inconnue.",

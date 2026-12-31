@@ -353,3 +353,36 @@ def test_the_title_sits_on_the_clip_in_each_style():
     assert 0 < cp.title_step(now, look, 106.3) < cp.TITLE_STEPS  # fading
     assert cp.title_step(now, look, 107.0) == 0
     assert cp.title_step(now, cp.frame_settings({"title_style": "off"}), 101.0) == 0
+
+
+def test_add_on_its_card_makes_the_clip_player_not_its_frame(cp):
+    """(Lichen, build 15) Add on Random Clip Player opened the frame's empty settings: plugin_kind took the first of
+    the plugin's kinds, sorted, and "clip_frame" comes first."""
+    from sprigcast.app.plugins_window import plugin_kind
+
+    assert plugin_kind("clip_player") == "clip_player"
+
+
+def test_no_store_plugin_adds_a_hidden_part_from_its_card(tmp_path):
+    """Every store plugin's Add gives a kind that's offered, never a part another leaf brings (menu_hidden)."""
+    import sys
+
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.plugins_window import plugin_kind
+    from sprigcast.core.source import source_class
+
+    QApplication.instance() or QApplication([])
+    checked = 0
+    for plugin in plugin_store.catalog():
+        if plugin_store.install(tmp_path / "plugins", plugin) is not None:
+            continue
+        try:
+            kind = plugin_kind(plugin.id)
+            if kind is not None:
+                checked += 1
+                assert not getattr(source_class(kind), "menu_hidden", False), (plugin.id, kind)
+        finally:
+            plugin_store.remove(tmp_path / "plugins", plugin.id)
+            sys.modules.pop(f"sprigcast_plugin_{plugin.id}", None)
+    assert checked >= 5
