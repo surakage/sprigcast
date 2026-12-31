@@ -1961,7 +1961,7 @@ const es = <String, String>{
   '{0} is already off.': '{0} ya está apagado.',
   '{0} is already on.': '{0} ya está encendido.',
   '{0} is letting go of the last connection. Back in about 30 s.':
-      '{0} está soltando la conexión anterior. Vuelve en unos 30 s.',
+      '{0} está cerrando la conexión anterior. Volverá en unos 30 s.',
   '{0} is live. One shows up every few minutes.': '{0} está en directo. Aparece uno cada pocos minutos.',
   '{0} is new in your critters': '{0} es nuevo entre tus critters',
   '{0} is now a Glimmer in your critters': '{0} ahora es Glimmer entre tus critters',
