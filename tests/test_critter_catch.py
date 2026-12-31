@@ -47,6 +47,7 @@ def cc(tmp_path, monkeypatch):
     plugin = next(p for p in plugin_store.catalog() if p.id == "critter_catch")
     assert plugin_store.install(tmp_path / "plugins", plugin) is None
     module = sys.modules["sprigcast_plugin_critter_catch"]
+    module._TIMER.stop()  # its own look each second would meet the tests' stand-ins, in this file and the next ones
     module.JOURNAL = module.Journal(tmp_path / "cc.json")
     from sprigcast import partners  # partners of its own: theirs are put in the Field Journal (join_partners)
 
