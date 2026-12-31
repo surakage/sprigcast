@@ -7,7 +7,8 @@
 faces.json: {"beauty": [{id, name, touch: {smooth, eyes, under, glow}, makeup?, makeupDeep?}],
              "filters": [{id, name, group, paint, deep?}], "from": a mark of the PC files used}.
 The touch-ups and makeup are the PC's (store/critter_faces.py BEAUTY, TOUCH, MAKEUP, DEEP). The filters are those the
-phone draws as the PC does: pictures on the face map, and four fruit. Ears, hats and the moving extras come later.
+phone draws as the PC does: the critters (paint, ears and the lion's mane), pictures on the face map, and four fruit.
+Hats and the moving extras come later.
 Each one has a tile: the PC's own Preview person wearing it (stand-in.webp + stand-in-<id>.webp), 144 px."""
 
 import hashlib
@@ -28,6 +29,12 @@ TOUCH = {'soft': {'smooth': 1.0}, 'fresh': FRESH, 'glam': FRESH, 'rosy': FRESH, 
          'groomed': {'smooth': 0.7, 'eyes': 0.8, 'under': 1.0, 'glow': 0.3},
          'stubble': {'smooth': 0.5, 'eyes': 0.6, 'under': 0.8}}
 MAKEUP = {'glam', 'rosy', 'bold', 'smoky', 'sunkissed', 'groomed', 'stubble'}
+# Critters (user 2026-12-31: "fix the sloth and the others"): the PC's paint, ears (faces.json "ears") and the lion's
+# mane (props.lion, SNUG 0.8), in the PC's GALLERY order; EAR_BOUNCE and the fox's flick are the PC's _ears
+CRITTERS = [('sloth', 'Sloth Face'), ('bunny', 'Bunny'), ('bear', 'Bear Cub'), ('fox', 'Fox'), ('cat', 'Kitty'),
+            ('lion', 'Lion')]
+BOUNCE = {'bunny': 5}
+SNUG = {'lion': 0.8}
 # The PC's GALLERY names. Only face-map pictures for now (no ears, no picture hung from the jaw: the Big Beard waits)
 FILTERS = [('skull', 'Sugar Skull', 'Face Paint'), ('butterfly', 'Butterfly', 'Face Paint'),
            ('love', 'Heart Freckles', 'Face Paint'), ('shades', 'Sunset Shades', 'Wear'),
@@ -45,11 +52,15 @@ def _files() -> list[Path]:
     info = json.loads((ART / 'faces.json').read_text())
     paint = info['paint']
     out = [ART / 'faces.json', ART / info['stand_in']['file']]
-    for key in [k for k, _ in BEAUTY if k in MAKEUP] + [k for k, _, _ in FILTERS]:
+    for key in [k for k, _ in BEAUTY if k in MAKEUP] + [k for k, _ in CRITTERS] + [k for k, _, _ in FILTERS]:
         out.append(ART / paint[key])
         if f'{key}@deep' in paint:
             out.append(ART / paint[f'{key}@deep'])
     out += [ART / info['stand_in']['wearing'][k]['file'] for k in [k for k, _ in BEAUTY] + [k for k, _, _ in FILTERS]]
+    for key, _ in CRITTERS:
+        out += [ART / e['file'] for e in info['ears'].get(key, ())]
+        if key in info['props']:
+            out.append(ART / info['props'][key]['file'])
     for key, _ in FRUIT:
         out += [ART / f for f in _fruit_files(info['fruit'][key])]
     return out
@@ -75,9 +86,11 @@ def build() -> dict:
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / 'tiles').mkdir(exist_ok=True)
     (OUT / 'fruit').mkdir(exist_ok=True)
-    # (the fruit tiles are drawn by the phone's own code on the Preview person: tools/facefx_tiles.sh, kept)
-    kept = {f'{k}.webp' for k, _ in FRUIT}
-    for old in list(OUT.glob('*.webp')) + list((OUT / 'fruit').glob('*.webp')) + list((OUT / 'tiles').glob('*.webp')):
+    (OUT / 'critter').mkdir(exist_ok=True)
+    # (the fruit and critter tiles are drawn by the phone's own code on the Preview person, with ears: kept)
+    kept = {f'{k}.webp' for k, _ in FRUIT + CRITTERS}
+    for old in list(OUT.glob('*.webp')) + list((OUT / 'fruit').glob('*.webp')) + list((OUT / 'tiles').glob('*.webp')) + \
+            list((OUT / 'critter').glob('*.webp')):
         if not (old.parent.name == 'tiles' and old.name in kept):
             old.unlink()
 
@@ -105,7 +118,25 @@ def build() -> dict:
                 one['makeupDeep'] = copy(f'{key}@deep')
         tile(key)
         beauty.append(one)
+    def picture(name: str) -> dict:
+        (OUT / 'critter' / name).write_bytes((ART / name).read_bytes())
+        with Image.open(ART / name) as im:
+            return {'file': f'assets/face/critter/{name}', 'w': im.width, 'h': im.height}
+
     filters = []
+    for key, name in CRITTERS:
+        one = {'id': key, 'name': name, 'group': 'Critters', 'paint': copy(key)}
+        if f'{key}@deep' in paint:
+            one['deep'] = copy(f'{key}@deep')
+        critter = {'id': key, 'ears': [], 'bounce': BOUNCE.get(key, 3), 'flick': key == 'fox'}
+        for e in info['ears'].get(key, ()):
+            critter['ears'].append(picture(e['file']) | {'pivot': e['pivot'], 'boxH': e['box'][3], 'side': e['side'],
+                                                        'size': e['size'], 'spread': e['spread'], 'lift': e['lift']})
+        if key in info['props']:
+            pr = info['props'][key]
+            critter['mane'] = picture(pr['file']) | {'eyes': pr['eyes'], 'gap': pr['gap'], 'snug': SNUG.get(key, 1)}
+        one['critter'] = critter
+        filters.append(one)
     for key, name, group in FILTERS:
         one = {'id': key, 'name': name, 'group': group, 'paint': copy(key)}
         if f'{key}@deep' in paint:
@@ -138,6 +169,6 @@ if __name__ == '__main__':
         print('assets/face is up to date')
     else:
         b = build()
-        missing = [k for k, _ in FRUIT if not (OUT / 'tiles' / f'{k}.webp').exists()]
+        missing = [k for k, _ in FRUIT + CRITTERS if not (OUT / 'tiles' / f'{k}.webp').exists()]
         print(f"{len(b['beauty'])} beauty looks, {len(b['filters'])} filters" +
-              (f"; fruit tiles still to draw: {', '.join(missing)}" if missing else ''))
+              (f"; fruit and critter tiles still to draw: {', '.join(missing)}" if missing else ''))
