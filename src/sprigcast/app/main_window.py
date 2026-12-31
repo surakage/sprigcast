@@ -5125,8 +5125,11 @@ class MainWindow(QMainWindow):
         none.triggered.connect(lambda: self._link_pair(scene.id, None))
         if others:
             menu.addSeparator()
+        from sprigcast.app.menu_look import twin_names
+
+        names = twin_names(others, scene.canvas, always=True)  # (Petal, build 16 row 24: "(vertical) (vertical)")
         for other in others:
-            action = menu.addAction(tr("{value}   ({canvas})", value=literal(other.name), canvas=other.canvas))
+            action = menu.addAction(literal(names[other.id]))
             action.setCheckable(True)
             action.setChecked(partner == other.id)
             action.triggered.connect(lambda _=False, oid=other.id: self._link_pair(scene.id, oid))

@@ -93,3 +93,19 @@ def test_no_plain_menus_left_in_the_reviewed_windows():
     for name in ("view_rewards", "view_run", "quiz_packs", "go_live_sheet", "lights_window", "list_cards"):
         text = (app / f"{name}.py").read_text(encoding="utf-8")
         assert " QMenu(" not in text, name
+
+
+def test_link_with_and_projector_rows_never_repeat_a_canvas_or_read_alike():
+    """(row 24) "Starting soon (vertical) (vertical)", and two rows both saying "Be right back"."""
+    from types import SimpleNamespace as S
+
+    from sprigcast.app.menu_look import twin_names
+
+    scenes = [S(id="a", name="Be right back", canvas="horizontal"), S(id="b", name="Be right back", canvas="vertical"),
+              S(id="c", name="Starting soon (vertical)", canvas="vertical"), S(id="d", name="Ending", canvas="vertical"),
+              S(id="e", name="Gaming", canvas="horizontal"), S(id="f", name="Gaming", canvas="horizontal")]
+    names = twin_names(scenes, "horizontal")
+    assert names == {"a": "Be right back", "b": "Be right back (vertical)", "c": "Starting soon (vertical)",
+                     "d": "Ending", "e": "Gaming", "f": "Gaming 2"}
+    link = twin_names(scenes[1:4], "horizontal", always=True)
+    assert link == {"b": "Be right back (vertical)", "c": "Starting soon (vertical)", "d": "Ending (vertical)"}
