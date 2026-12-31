@@ -1148,3 +1148,21 @@ def test_a_transition_after_a_long_quiet_spell_looks_the_same(device):
             canvas.render("b", at)
         canvas.render_transition("a", "b", spec, 0.5, 42.0)
         assert canvas.read_bgra() == want
+
+
+def test_what_the_quick_drawing_leaves_out_is_in_the_shader_by_that_name():
+    """gl_compositor.cpp quick_program fixes these at off by their line in the shader; one renamed there would be left
+    in without a word, and a plain picture would be slow again on Ubuntu 22.04 without a graphics driver (300 ms
+    instead of 18 at 1080p). The pictures themselves: every golden case above draws through it on llvmpipe."""
+    from pathlib import Path
+
+    src = Path(__file__).resolve().parents[1] / "native" / "core" / "src"
+    code = (src / "gl_compositor.cpp").read_text(encoding="utf-8")
+    code = code[code.index("Program *quick_program("):code.index("sampler_units(p);\n    return &p;")]
+    names = [(kind, name) for listed, kind in re.findall(r"for \(const char \*name : \{(.*?)\}\) fix\(\"(\w+)\", name", code)
+             for name in re.findall(r'"(\w+)"', listed)]
+    names += re.findall(r'fix\("(\w+)", "(\w+)"', code)
+    assert len(names) == 12, names
+    shader = (src / "shader_gl.h").read_text(encoding="utf-8")
+    for kind, name in names:
+        assert f"uniform {kind} {name};" in shader, name
