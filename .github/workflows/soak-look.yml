@@ -1,0 +1,40 @@
+name: Soak look (scratch, not for main)
+on:
+  push:
+    branches: ["claude/soak-look-*"]
+permissions:
+  contents: read
+jobs:
+  look:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {tag: test-0.7-15, set: "", n: 1}
+          - {tag: test-0.7-15, set: "", n: 2}
+          - {tag: test-0.7-15, set: "SPRIGCAST_ONE_SHADER=1", n: 1}
+          - {tag: test-0.7-15, set: "SPRIGCAST_ONE_SHADER=1", n: 2}
+          - {tag: test-0.7-14, set: "", n: 1}
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Soak
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QTWEBENGINE_CHROMIUM_FLAGS: --no-sandbox
+        run: |
+          cd "$RUNNER_TEMP"
+          gh release download "${{ matrix.tag }}" --repo "$GITHUB_REPOSITORY" --pattern '*.dmg' --dir dl
+          ls -la dl
+          dmg=$(ls dl/*.dmg | grep -i -E 'x86_64|intel' | head -1)
+          hdiutil attach "$dmg" -mountpoint "$RUNNER_TEMP/vol" -nobrowse -quiet
+          cp -R vol/SprigCast.app app.app
+          PY="$PWD/app.app/Contents/Resources/python/bin/python3.12"
+          if [ -n "${{ matrix.set }}" ]; then export "${{ matrix.set }}"; fi
+          mkdir -p soak
+          "$PY" "$GITHUB_WORKSPACE/.github/sanity/soak.py" --python "$PY" --out "$PWD/soak" --minutes 15 --cores "" --launch "$PWD/app.app/Contents/MacOS/SprigCast" || true
+          echo "=== FILES"; find soak -type f | xargs ls -la
+          echo "=== APPLOG"; find soak -name '*.log*' -type f | sort | while read f; do echo "--- $f"; cat "$f"; done
