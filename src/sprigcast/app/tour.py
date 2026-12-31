@@ -91,6 +91,8 @@ class Stop:
     # Pip says `plain` instead and nothing waits
     can: Callable[["Tour"], bool] | None = None
     plain: str = ""
+    # (Lichen, 0.7 build 15) what a said stop rings instead, when its try spot isn't there (None: nothing)
+    plain_target: Callable[["Tour"], tuple[QWidget, QRect] | None] | None = None
     # (user 2026-12-20 "dont let pip cover the area it is working with") where the person does the work (the
     # command editor, say), kept clear of the card as the lit spot is
     work: Callable[["Tour"], tuple[QWidget, QRect] | None] | None = None
@@ -247,6 +249,32 @@ def _library_tab(sprigs: bool):
             library.set_tab(PART_ROOT if sprigs else "")
 
     return prepare
+
+
+def _sprigs_section(tour: Tour) -> tuple[QWidget, QRect] | None:
+    """(Lichen, 0.7 build 15) the Sprigs section of Build's list, under Blooms: its heading and the rows shown."""
+    from sprigcast.app.library import PART_ROOT, ROLE_FOLDER
+
+    library = getattr(tour.window, "library", None)
+    tree = getattr(library, "tree", None)
+    if tree is None or _shown(tree) is None:
+        return None
+    root = tree.invisibleRootItem()
+    head = next((root.child(i) for i in range(root.childCount())
+                 if root.child(i).data(0, ROLE_FOLDER) == PART_ROOT and not root.child(i).isHidden()), None)
+    if head is None:
+        return None
+    rect = tree.visualItemRect(head)
+    stack = [head]
+    while stack:
+        item = stack.pop()
+        if item is not head:
+            rect = rect.united(tree.visualItemRect(item))
+        if item.isExpanded():
+            stack.extend(item.child(i) for i in range(item.childCount()) if not item.child(i).isHidden())
+    view = tree.viewport()
+    rect = rect.intersected(view.rect())
+    return (view, rect) if rect.isValid() and not rect.isEmpty() else None
 
 
 def _tabs_and_add(tour: Tour) -> tuple[QWidget, QRect] | None:
@@ -657,6 +685,27 @@ def _section_of(tip: str):
     return find
 
 
+def _timed_work(tour: Tour):
+    """(Lichen, 0.7 build 15: the card cut When They Send's last line) the messages list and When They Send, as one."""
+    from PySide6.QtWidgets import QLabel
+
+    found = _section_of("Add a message")(tour)
+    if found is None:
+        return None
+    widget, rect = found
+    win = widget.window()
+    area = QRect(widget.mapTo(win, rect.topLeft()), rect.size())
+    for label in win.findChildren(QLabel):
+        if label.isVisible() and label.text().replace("&", "") in (tt("When They Send"), tr("When They Send")):
+            frame = label.parentWidget()
+            while frame is not None and not (isinstance(frame, QFrame) and frame.height() > 120):
+                frame = frame.parentWidget()
+            if frame is not None and not frame.isWindow() and frame.isVisible():
+                area = area.united(QRect(frame.mapTo(win, QPoint(0, 0)), frame.size()))
+            break
+    return win, area
+
+
 def _first_strip(tour: Tour):
     """App Split's first channel (Music)."""
     tool = tour.tool_window()
@@ -864,7 +913,8 @@ def _stops() -> list[Stop]:
              "or right away if Put It In did it."),
              _attr("library"), mode="build", done=_newest_sprig_in_a_bloom, prepare=sprigs_tab,
              can=_made_one, plain=tr("Right-click a sprig in the Sprigs card, then Add To, then Pick Blooms…, and tick "
-                                     "the blooms it goes in. Change it once and it changes in all of them.")),
+                                     "the blooms it goes in. Change it once and it changes in all of them."),
+             plain_target=_sprigs_section),
         Stop(tr("Build"), tr("Add an audio file"), tr("Try it: pick your bloom in Blooms, then press the + beside Sound, "
              "under the canvas. Pick Audio File, press Choose a File and open a song or sound clip. It goes in Sound, not "
              "on the canvas, and plays while that bloom is on air. Next lights up once it's in."), _attr("sound_strips"),
@@ -991,7 +1041,7 @@ def _stops() -> list[Stop]:
         Stop(tr("Menus"), tr("Add a timed message"), tr("Your turn. Press the green + beside Messages, type a line "
              "like Follow so you never miss a stream!, and press Enter. Tick the places it goes to. When They Send, "
              "on the same tab, sets how often they go out and how busy chat must be first."),
-             _tool_button("Add a message"), inside="chat_bot/timed", work=_section_of("Add a message"), done=_grew(_timed_written, "timed"),
+             _tool_button("Add a message"), inside="chat_bot/timed", work=_timed_work, done=_grew(_timed_written, "timed"),
              can=_can_chat_bot, plain=tr("On Chat Bot's Timed Actions tab, the green + beside Messages adds a "
              "message: type the line and tick the places it goes to.")),
         Stop(tr("Menus"), tr("Sound"), tr("{where} Tools has Sound, for everything you hear: your mic and desktop sound, "
@@ -1435,7 +1485,7 @@ class Tour(QObject):
             return stop
         from dataclasses import replace
 
-        return replace(stop, text=stop.plain or stop.text, done=None, inside=None, target=None, can=None)
+        return replace(stop, text=stop.plain or stop.text, done=None, inside=None, target=stop.plain_target, can=None)
 
     def _go(self, index: int) -> None:
         self.at = index
@@ -1933,10 +1983,11 @@ class Tour(QObject):
 
     def _never_cover(self) -> tuple[QRect, ...]:
         """(Dew, 0.7 build 6: the card sat on Apply and Save on Going Live and Canvas) Settings' foot buttons."""
-        if self.host is None or self.host is not self._settings:
+        if self.host is None or self.host is self.window:
             return ()
         rects = []
-        for name in ("apply_button", "save_button"):
+        # (Lichen, 0.7 build 15: the card sat on the Chat window's Done) a Tools window's Done too
+        for name in ("apply_button", "save_button", "done_button"):
             button = getattr(self.host, name, None)
             if button is not None and button.isVisible():
                 rects.append(QRect(button.mapTo(self.host, QPoint(0, 0)), button.size()).adjusted(-8, -8, 8, 8))
