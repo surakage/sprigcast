@@ -1428,7 +1428,7 @@ const fr = <String, String>{
   'Sugar Skull': 'Tête de mort',
   'Sunkissed': 'Hâlé',
   'Sunpetal Tonic': 'Tonique solpétale',
-  'Sunset Shades': 'Soleil couchant',
+  'Sunset Shades': 'Lunettes de soleil',
   'Superhero': 'Super-héros',
   'Surprise Me': 'Surprenez-moi',
   'Swap': 'Échanger',
