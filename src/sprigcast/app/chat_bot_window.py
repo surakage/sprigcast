@@ -148,6 +148,9 @@ SNUG_EDIT_W = 420  # (es/fr at 1024x768: 422 left the Commands page 1 px wider t
 
 
 def _widths(parent: QWidget | None) -> tuple[int, int]:
+    page_room = getattr(parent, "page_room", None)
+    if callable(page_room) and page_room() < LIST_W + EDIT_W + 16:  # (the Chat window's page beside its full rail)
+        return SNUG_W, SNUG_EDIT_W
     room = screen_room(parent)
     # (One Chat) inside the Chat window its rail takes HOST_SIDE px of the screen's width too
     if room is not None and room.width() - getattr(parent, "HOST_SIDE", 0) < WIDTH + 2 * 24:

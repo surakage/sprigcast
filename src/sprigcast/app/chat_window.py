@@ -119,12 +119,15 @@ class ChatWindow(RailWindow):
         except RuntimeError:  # this window is gone
             pass
 
+    def page_room(self) -> int:
+        """The page's width beside the full rail (its words at full size), as the window is now."""
+        return self.width() - max(self._sw.SIDE_WIDTH, self._widest_row()) - 2 * 30
+
     def stacks_columns(self) -> bool:
-        """(Petal, build 16) Commands' two columns can't sit beside the slim rail: below COMPACT_BELOW they stack."""
+        """(Petal, build 16) Commands' two columns can't sit beside the rail even at their snug widths: they stack."""
         from sprigcast.app.chat_bot_window import SNUG_EDIT_W, SNUG_W
 
-        page = self.width() - max(self._sw.SIDE_WIDTH, self._widest_row()) - 2 * 30  # the page's room by the full rail
-        return page < SNUG_W + SNUG_EDIT_W + 16
+        return self.page_room() < SNUG_W + SNUG_EDIT_W + 16
 
     def rail_sheet(self, narrow: bool) -> str:
         return super().rail_sheet(True) if narrow else "#settingsNav::item { padding: 2px 10px; margin: 1px 0px; }"
