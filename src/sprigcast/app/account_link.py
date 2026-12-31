@@ -174,22 +174,31 @@ def fetch_pictures() -> None:
     if _faked or _client() is None:
         return
     seen = (one().state().get("account") or {})
+    import urllib.error
     import urllib.request
 
     before = dict(_pictures)
     folder = Path(tempfile.gettempdir()) / "sprigcast-account"
     folder.mkdir(exist_ok=True)
-    for n, link in enumerate(seen.get("links") or ()):
+    from sprigcast.output.oauth_loopback import HEADERS
+
+    for link in seen.get("links") or ():
         address = str(link.get("picture") or "")
         if address.startswith("https://") and address not in _pictures:
+            place = str(link.get("place") or "?")
             try:
-                with urllib.request.urlopen(address, timeout=10) as answer:  # noqa: S310 (https only)
+                # (Dew, build 15) Discord's picture didn't come: its CDN turns away Python's own User-Agent
+                ask = urllib.request.Request(address, headers={"User-Agent": HEADERS["User-Agent"]})
+                with urllib.request.urlopen(ask, timeout=10) as answer:  # noqa: S310 (https only)
                     data = answer.read(200_000)
-                path = folder / f"link-{n}.img"
+                # named by its address, not its place in the list: a new link moved the others onto each other's files
+                path = folder / f"link-{hashlib.sha256(address.encode()).hexdigest()[:16]}.img"
                 path.write_bytes(data)
                 _pictures[address] = str(path)
-            except OSError:
-                log.info("account: a sign-in's picture didn't come")
+            except urllib.error.HTTPError as exc:
+                log.info("account: %s's picture didn't come (%d)", place, exc.code)
+            except OSError as exc:
+                log.info("account: %s's picture didn't come (%s)", place, type(exc).__name__)
     shown = seen.get("picture") or {}
     if shown.get("kind") == "upload" and f"upload:{shown.get('ver')}" not in _pictures:
         try:

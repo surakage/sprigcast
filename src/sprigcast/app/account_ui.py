@@ -1462,6 +1462,7 @@ def link_service(service: str, parent: QWidget | None) -> bool:
         return False
     except account.CodeNeeded as exc:
         if (account.state() or {}).get("two_step"):
+            log.info("account: asking for the two-step code to link %s", service)
             return ask_code(parent, tt("Link {name}?", name=account.NAMES[service]), "Link||account",
                             lambda code: account.link(service, code))
         _say(parent, exc)  # two-step off: a careful action wants a sign-in in the last 15 minutes
