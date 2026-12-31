@@ -76,3 +76,6 @@ once in N ms (…)`.
 
 Build 17 trial 3 (Dew, first garden switch after start, 376 ms in `_refresh_properties` on Live): Build's inspector
 refreshes once it shows; `inspector: the refresh put off until it showed took N ms` (INFO at 50 ms or more).
+
+Build 17 last trial (Dew): a Hotkeys search on screen waits SEARCH_PAUSE_MS (220 ms) after the last letter; the
+`hotkeys: the search …` line now names the layout change correctly (the words are already new when it reads them).
