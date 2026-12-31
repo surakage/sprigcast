@@ -183,3 +183,17 @@ def test_brand_kit_and_its_lights_show_no_stray_window(monkeypatch):
         for w in made:
             w.close()
             w.deleteLater()
+
+
+
+def test_a_picture_sprigs_settings_open():
+    """(Petal, build 16) opening a Picture sprig's settings failed: "CardDialog" wasn't imported in by_bloom.py."""
+    from PySide6.QtWidgets import QApplication, QDialog
+
+    from sprigcast.app.by_bloom import PictureCard
+
+    QApplication.instance() or QApplication([])
+    dialog = PictureCard({"path": ""}, [("b1", "Main"), ("b2", "Break")])
+    assert isinstance(dialog, QDialog)
+    dialog.close()
+    dialog.deleteLater()
