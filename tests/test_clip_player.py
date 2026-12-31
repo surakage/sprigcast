@@ -445,6 +445,36 @@ def test_the_captions_words_read_on_any_border_and_a_long_one_reaches_the_clips_
         assert last < image.height() - 1  # it ends inside the picture
 
 
+def test_added_from_sprigs_it_is_its_own_sprig_not_one_inside_another(cp):
+    """(Lichen, Linux build 16) added from the Sprigs side, the clip player's sprig went inside an empty sprig: that
+    sprig held only another sprig, so it had no gear and Properties opened it as a group."""
+    from sprigcast.app.main_window import MainWindow
+    from sprigcast.core.scene import PART_KIND, Canvas, Scene, SceneCollection, SourceConfig
+
+    col = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)],
+                          scenes=[Scene(id="b", name="Break", canvas="horizontal")])
+    folder = SimpleNamespace(id="plugins-folder")
+    did = []
+    window = SimpleNamespace(collection=col, sprig_canvas="horizontal", selected_scene_id=None,
+                             _plugins_folder=lambda: folder, _changed=lambda: did.append("changed"),
+                             _refresh_all=lambda: None, _show_part_editor=lambda: did.append("editor"),
+                             _say=lambda text: None, _refresh_scenes=lambda: None)
+    config = SourceConfig(id="clips-1", kind="clip_player", name="Random Clip Player", settings={})
+    cls = type(create_source("clip_player", "x", {}))
+    assert MainWindow._new_plugin_sprig(window, cls, config) is True
+    parts = [s for s in col.scenes if s.kind == "part"]
+    assert len(parts) == 1  # one sprig, the clip player's own
+    sprig = parts[0]
+    assert window.selected_scene_id == sprig.id and sprig.folder == "plugins-folder"
+    kinds = [col.source(i.source).kind for i in sprig.items]
+    assert kinds == ["clip_player", "clip_frame"]  # the clip and its frame, no sprig inside it
+    assert not any(c.kind == PART_KIND for c in col.sources)  # placed in no bloom yet, and no stray placement
+    assert not col.scenes[0].items
+    placed = SourceConfig(id="p", kind=PART_KIND, name="x", settings={"scene": sprig.id})
+    col.sources.append(placed)
+    assert MainWindow._sprig_settings_leaf(window, placed, "horizontal") is config  # its gear opens its settings
+
+
 def test_a_double_click_on_the_canvas_opens_its_settings_not_the_group(cp):
     """(Dew, build 16) a double-click on Random Clip Player in Build opened its sprig as a group ("Esc to finish")."""
     from types import SimpleNamespace

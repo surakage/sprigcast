@@ -1618,6 +1618,21 @@ def fit_widgets() -> None:
         aligned(self, *args, **kwargs)
         wheel_guard.number_room(self)  # centred: room on both sides
     QAbstractSpinBox.setAlignment = set_alignment
+    symbols = QAbstractSpinBox.setButtonSymbols
+
+    def set_button_symbols(self, which, *args, **kwargs):
+        # (Petal, build 16: Subscriber Perks' boxes looked empty) with the app's style sheet NoButtons leaves the
+        # number 1 px wide: the arrows are taken away by the sheet instead, so every such box shows its number
+        if which == QAbstractSpinBox.ButtonSymbols.NoButtons:
+            kind = type(self).__name__ if type(self).__name__ in ("QSpinBox", "QDoubleSpinBox") else "QAbstractSpinBox"
+            rule = (f"{kind}::up-button, {kind}::down-button {{ subcontrol-origin: margin; width: 0px; height: 0px;"
+                    " border: none; }")
+            if rule not in self.styleSheet():
+                self.setStyleSheet(self.styleSheet() + rule)
+            log.debug("number box %r: no arrows, taken away by the sheet", self.objectName() or self.accessibleName())
+            return None
+        return symbols(self, which, *args, **kwargs)
+    QAbstractSpinBox.setButtonSymbols = set_button_symbols
 
     def before(cls, name: str, menu_at) -> None:
         call = getattr(cls, name)

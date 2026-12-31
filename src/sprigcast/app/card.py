@@ -982,8 +982,9 @@ class CardDialog(QDialog):
                 self._cross.hide()
         yes = QPushButton(tt(primary))
         yes.setStyleSheet(PRIMARY_PILL + theme.CANCEL_COLORS if close
-                          else SAVE_PILL if primary in ("Save", tr("Save")) or self._flat  # (Petal 409) flat: light green, dark words
-                          else PRIMARY_PILL)
+                          # (Petal 409; build 16 rows 13 and 30) every pop-up's main button is Save's light green with
+                          # dark words: Choose, Add and the like were dark green in Light
+                          else SAVE_PILL)
         yes.setDefault(True)
         yes.setProperty("enterPresses", True)  # (card.EnterRule: Enter presses it)
         self._main_button = yes

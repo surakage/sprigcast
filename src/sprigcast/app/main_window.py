@@ -921,6 +921,9 @@ class StartWatch(QObject):
                       else "full screen" if obj.isFullScreen() else "maximized" if obj.isMaximized() else "normal")
 
 
+MODE_SLOW_MS = 120  # a switch between Main and Build slower than this is logged, part by part
+
+
 class MainWindow(QMainWindow):
     _record_finished = Signal(object, bool)  # a recording's files are closed (from the thread that waited)
     _phone_turn_wake = Signal()  # a phone's stream changed size (render thread): refit its leaf now
@@ -4881,25 +4884,47 @@ class MainWindow(QMainWindow):
             self.mode_actions[mode].setChecked(True)
             return
         self.mode = mode
+        # (Dew, build 16: the switch to Main held 342 and 922 ms) each part of a switch, timed, and how long until
+        # the window was free again (what it laid out and drew after): logged when the whole is slow
+        laps = [("", time.perf_counter())]
+
+        def lap(name: str) -> None:
+            laps.append((name, time.perf_counter()))
         if mode == "live":
             QTimer.singleShot(1500, self, self._check_reach)
         self.mode_actions[mode].setChecked(True)
         self.panels.set_mode(mode)
+        lap("panels")
         editable = mode == "build"
         self._exit_in_place()
         self._place_canvases()
+        lap("canvases")
         self._show_part_editor()
+        lap("part editor")
         # Live shows what's on air, Build the bloom picked there: the "Empty bloom" card of a bloom picked in
         # Build stayed over the on-air picture in Live (2026-11-20).
         self._refresh_previews()
         for preview in self.previews.values():
             preview.editable = editable
             preview.update()
+        lap("previews")
         self._apply_canvas_view()
+        lap("canvas view")
         self._show_mode_bar(mode)
+        lap("mode bar")
         if self.notes.isVisible():
             self.notes._place()  # to the foot of this screen's canvas card
         QSettings().setValue("window/mode", mode)
+        lap("the rest")
+        here = 1000 * (laps[-1][1] - laps[0][1])
+        parts = ", ".join(f"{name} {round(1000 * (at - laps[i][1]))}" for i, (name, at) in enumerate(laps[1:]))
+
+        def settled() -> None:
+            after = 1000 * (time.perf_counter() - laps[-1][1])
+            if here + after >= MODE_SLOW_MS:
+                log.info("mode: the switch to %s held %.0f ms (%s), then %.0f ms laying out and drawing",
+                         self.MODES.get(mode, mode), here, parts, after)
+        QTimer.singleShot(0, self, settled)
 
     # Build mode's canvas tabs ---------------------------------------------------------
 
@@ -6091,7 +6116,14 @@ class MainWindow(QMainWindow):
                 graphics = event.graphics
                 # No picture at all stays said until SprigCast closes (it went after 10 s, and a virtual PC with
                 # no graphics driver showed a black preview and nothing else, test build 16, 2026-11-28).
-                self.statusBar().showMessage(event.message.split("\n")[0], 0 if graphics else 10000)
+                from sprigcast import sprigcore
+
+                if graphics and event.message == sprigcore.missing_message():
+                    # (Petal, build 16 row 14) the window's red engine line already says it and how to fix it: a
+                    # second, blue line without "Install SprigCast again" stayed beside it
+                    log.info("graphics: engine file missing; its red line says it, not the status bar")
+                else:
+                    self.statusBar().showMessage(event.message.split("\n")[0], 0 if graphics else 10000)
                 if graphics:
                     log.warning("graphics: no picture; telling the streamer: %s", " ".join(event.message.split()))
                     msgbox.critical(self, tr("SprigCast"), event.message)
@@ -11316,7 +11348,30 @@ class MainWindow(QMainWindow):
         False then, with that sprig selected, and _add_from_class carries on."""
         folder = self._plugins_folder()
         size = getattr(cls, "own_sprig", None)
-        if size and not callable(getattr(cls, "place_new", None)):
+        place_new = getattr(cls, "place_new", None)
+        if callable(place_new):
+            # (Lichen, Linux build 16) a plugin that makes its own sprig (Random Clip Player and its frame): let it,
+            # on a stand-in, so it isn't put inside an empty sprig of ours. It was: the sprig held only the clip
+            # player's sprig, so it had no gear, Properties opened it as a group and its settings couldn't be found
+            self.collection.sources.append(config)
+            stand_in = Scene(id=self.collection.new_id("part"), name="", canvas=self.sprig_canvas, kind="part")
+            before = {s.id for s in self.collection.scenes}
+            place_new(self.collection, stand_in, config)
+            made = [s for s in self.collection.scenes if s.id not in before and s.kind == "part"]
+            placed = {i.source for i in stand_in.items}
+            self.collection.sources = [c for c in self.collection.sources if c.id not in placed]  # (no bloom yet)
+            if not made:
+                log.warning("plugin sprig: %s made no sprig of its own", config.kind)
+                return True
+            made[0].folder = folder.id
+            self.selected_scene_id = made[0].id
+            log.info("plugin sprig: %s made its own sprig (%d things)", config.kind, len(made[0].items))
+            self._changed()
+            self._refresh_all()
+            self._show_part_editor()
+            self._say(tr("{name} is in Sprigs, in Plugins. Put it in a bloom with + Add.", name=repr(config.name)))
+            return True
+        if size:
             self.collection.sources.append(config)
             start = Scene(id="", name="", canvas=self.sprig_canvas)  # the canvas tab you're on (user 2026-12-09)
             part = self.collection.own_sprig(start, config.id, tuple(size), config.name,
