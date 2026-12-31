@@ -936,6 +936,9 @@ class ChatBotWindow(CardDialog):
 
     def __init__(self, parent: QWidget | None = None, run: Callable | None = None, page: str = "commands"):
         self.list_w, self.edit_w = _widths(parent)
+        # (Petal, build 16) in a narrow Chat window, whose rail keeps its words, Commands' list and editor sit one
+        # above the other instead of side by side and cut at the right
+        self.stacked = bool(getattr(parent, "stacks_columns", lambda: False)())
         super().__init__("Chat Bot", parent, width=WIDTH - (LIST_W - self.list_w) - (EDIT_W - self.edit_w))
         self.add_close("pack:chat", theme.ACCENT)
         self.run = run or _Runner(self)
@@ -1476,15 +1479,19 @@ class ChatBotWindow(CardDialog):
     def _commands_page(self, page: QWidget) -> None:
         """Fill Commands' page, already in its place in the window (each box here is placed before it's filled)."""
         page.setStyleSheet("background: transparent;")
-        row = QHBoxLayout(page)
+        row = QVBoxLayout(page) if self.stacked else QHBoxLayout(page)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(16)
+        if self.stacked:
+            log.info("chat bot: Commands' list and editor are stacked (narrow Chat window)")
 
         frame, box = section("", 10)
         frame.setObjectName("cmdList")  # (Petal, One Chat) no card: the list starts at the page's left edge
         frame.setStyleSheet("#cmdList { background: transparent; border: none; }")
         box.setContentsMargins(0, 4, 0, 0)
         frame.setFixedWidth(self.list_w)
+        if self.stacked:
+            frame.setMinimumHeight(340)  # (in the page's scroll: room for several commands before the editor)
         row.addWidget(frame)
         top = QHBoxLayout()
         title = QLabel(tt("Commands"))

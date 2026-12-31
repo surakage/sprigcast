@@ -1173,9 +1173,24 @@ class SettingsWindow(SimplePages, QDialog):
         self._compact = compact
         self._side_panel.setFixedWidth(SIDE_COMPACT if compact else SIDE_WIDTH)
         self._side_layout.setContentsMargins(*((10, 12, 10, 14) if compact else (12, 12, 12, 14)))
-        self._expert_label.setVisible(not compact)
+        # (Petal, build 16) folded, the switch keeps a short label: its word sits above it, small, not gone
+        from PySide6.QtWidgets import QBoxLayout
+
+        row = self._expert_row
+        row.setDirection(QBoxLayout.Direction.TopToBottom if compact else QBoxLayout.Direction.LeftToRight)
+        row.setSpacing(2 if compact else 10)
+        stretch = row.itemAt(1)
+        if stretch is not None and stretch.spacerItem() is not None:
+            grow = QSizePolicy.Policy.Minimum if compact else QSizePolicy.Policy.Expanding
+            stretch.spacerItem().changeSize(0, 0, grow, QSizePolicy.Policy.Minimum)
+            row.invalidate()
+        align = Qt.AlignmentFlag.AlignHCenter if compact else Qt.AlignmentFlag(0)
+        row.setAlignment(self._expert_label, align)
+        row.setAlignment(self.expert, align)
+        self._expert_label.setStyleSheet("font-size: 11px;" if compact else "")
+        self._expert_label.setVisible(True)
         more = self._expert_label.toolTip()
-        self.expert.setToolTip(f"{tt('Expert')}: {more}" if compact else more)  # (its name isn't beside it then)
+        self.expert.setToolTip(more)
         self._say_page()
         for row, name in enumerate(TABS):
             item = self.tabs.item(row)

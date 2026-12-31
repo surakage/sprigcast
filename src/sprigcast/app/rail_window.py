@@ -105,6 +105,10 @@ class RailWindow(QDialog):
     ROW_H = RAIL_ROW  # a page's row in the rail (a long rail asks for less: it fits with no scrolling)
     SIZE = (1180, 720)
     COMPACT_BELOW = 1000
+    # (Petal, build 16) a narrow window keeps the rail's words, one line each in a slimmer rail that scrolls, instead
+    # of folding to icons (Chat's sixteen icons told nothing apart and hid Bot Account below)
+    KEEP_WORDS = False
+    NARROW_SIDE = 170
 
     EDGE_PAGES: frozenset = frozenset()  # pages with no inset: they draw their own tinted bars to the edge
 
@@ -302,7 +306,8 @@ class RailWindow(QDialog):
     def _say_page(self) -> None:
         """"Sound"; with the rail folded to its icons, the open page's name after it, as Settings (Dew, build 12)."""
         page = next((tt(p[1]) for p in self.PAGES if _is_page(p) and p[0] == self.current_page()), "")
-        self.heading.setText(f"{tt(self.TITLE)} › {page}" if self._compact and page else tt(self.TITLE))
+        folded = self._compact and not self.KEEP_WORDS  # (a rail that keeps its words names the page itself)
+        self.heading.setText(f"{tt(self.TITLE)} › {page}" if folded and page else tt(self.TITLE))
 
     def page_shown(self, key: str) -> None:
         """For a window that has something to start or stop with a page."""
@@ -398,9 +403,54 @@ class RailWindow(QDialog):
             if short > 0:
                 needs[key] = self.width() + short  # the window width at which this page fits beside the full rail
                 self._set_compact(True)
+                if self.KEEP_WORDS:
+                    QTimer.singleShot(0, self, self._check_narrow)
         elif self.width() >= needs.get(key, 0):
             self._set_compact(False)
             QTimer.singleShot(0, self, self._fit_page)  # (a page never measured beside the full rail: measured now)
+
+    def _check_narrow(self) -> None:
+        """Beside the slim rail a page's rows still have to fit: one cut at the right edge is a fault to fix in that
+        page (wrap it or stack its columns), said once a page and width in the log."""
+        if not self.isVisible() or not self._compact:
+            return
+        if self.layout() is not None:
+            self.layout().activate()
+        short = self._page_short()
+        said = self.__dict__.setdefault("_cut_said", set())
+        if short > 0 and (self.current_page(), self.width()) not in said:
+            said.add((self.current_page(), self.width()))
+            log.warning("%s: page %s is cut %d px at the right beside the slim rail (window %d px wide)",
+                        self.TITLE, self.current_page(), short, self.width())
+
+    def rail_sheet(self, narrow: bool) -> str:
+        """The rail's own style: a window can give its rows less padding; narrow, the words are 12 px."""
+        return "#settingsNav { font-size: 12px; } #settingsNav::item { padding: 2px 6px; margin: 1px 0px; }" \
+            if narrow else ""
+
+    def _narrow_side(self) -> int:
+        """The slim rail: as wide as its longest name needs at 12 px with an 18 px icon, at least NARROW_SIDE."""
+        from PySide6.QtGui import QFont, QFontMetrics
+
+        font = QFont(self.rail.font())
+        font.setPixelSize(12)
+        font.setWeight(QFont.Weight.Bold)
+        metrics = QFontMetrics(font)
+        widest = max((metrics.horizontalAdvance(tt(p[1])) for p in self.PAGES if _is_page(p)), default=0)
+        bar = self.rail.verticalScrollBar().sizeHint().width()
+        # the icon and its gap, the row's padding and edge, the side's margins, the scroll bar and a little air
+        return max(self.NARROW_SIDE, widest + 18 + 8 + 2 * 6 + 2 + 2 * 8 + bar + 6)
+
+    def _set_narrow(self, narrow: bool) -> None:
+        self._compact = narrow
+        self.rail.setStyleSheet(self.rail_sheet(narrow))
+        icon = 18 if narrow else self._sw.NAV_ICON
+        self.rail.setIconSize(QSize(icon, icon))
+        side = self._narrow_side() if narrow else max(self._sw.SIDE_WIDTH, self._widest_row())
+        self._side.setFixedWidth(side)
+        self._side_box.setContentsMargins(*((8, 12, 8, 14) if narrow else (12, 12, 12, 14)))
+        self._say_page()
+        log.info("%s: the rail keeps its words at %d px (window %d px wide)", self.TITLE, side, self.width())
 
     def _widest_row(self) -> int:
         """(Lichen b4) the rail is as wide as its longest page name needs, so "Levels & Leaderboards" is never cut
@@ -435,6 +485,9 @@ class RailWindow(QDialog):
 
     def _set_compact(self, compact: bool) -> None:
         if compact == self._compact:
+            return
+        if self.KEEP_WORDS:
+            self._set_narrow(compact)
             return
         self._compact = compact
         side = self._sw.SIDE_COMPACT if compact else max(self._sw.SIDE_WIDTH, self._widest_row())
