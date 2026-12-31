@@ -1664,6 +1664,16 @@ class SceneCollection(BaseModel):
                 keys[lent] = combo
         self.hotkeys = keys
 
+    def live_hotkeys(self) -> dict[str, str]:
+        """The keys to listen for: all but those on a linked vertical sprig itself, which rest while it's linked (its
+        key is lent to the sprig it's a layout of). Otherwise both have the same combo and whichever came last in
+        the file won (Dew, build 16)."""
+        resting = {s.id for s in self.scenes if s.kind == "part" and s.shape_of}
+        if not resting:
+            return dict(self.hotkeys)
+        aimed = re.compile(r":sprig:(" + "|".join(map(re.escape, resting)) + r")(?=$|:)")
+        return {action: combo for action, combo in self.hotkeys.items() if not aimed.search(action)}
+
     @staticmethod
     def _sprig_key(action: str, was: str, now: str) -> str | None:
         """A hotkey on sprig `was` itself, aimed at sprig `now` instead (None when it isn't one)."""
