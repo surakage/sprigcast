@@ -2586,6 +2586,7 @@
  "{name} doesn't work on this system ({value}): remove it in Build.": "{name} no funciona en este sistema ({value}): quítalo en Build.",
  "{name} doesn't work on this Windows ({value}): remove it in Build.": "{name} no funciona en este Windows ({value}): quítalo en Build.",
  "Web Pages \u00b7 {value}\u00d7{value2}\nAdd a link in its settings": "Páginas web · {value}×{value2}\nAñade un enlace en sus ajustes",
+ "On Once Connected": "Activo al conectar",
  "Starting Preview…": "Iniciando la vista previa…",
  "Waiting for the renderer…": "Esperando al renderizador…",
  "Waiting for you to approve on Twitch…": "Esperando tu aprobación en Twitch…",
