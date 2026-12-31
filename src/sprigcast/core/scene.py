@@ -1655,7 +1655,20 @@ class SceneCollection(BaseModel):
             for old, new in now.items():
                 action = action.replace(f"{part.id}/{old}", f"{part.id}/{new}")
             keys[action] = combo
+        # A key on the sprig itself ("plugin:freeze:sprig:<id>", Flip's "...:sprig:<id>:sideways") works on `to` while
+        # linked, which shows in its place; `to`'s own key wins. Its own stays as it was, for unlinking (Dew, build
+        # 15: the vertical sprig's Freeze and Flip keys went from Hotkeys while linked).
+        for action, combo in list(keys.items()):
+            lent = self._sprig_key(action, part.id, to.id)
+            if lent is not None and lent not in keys:
+                keys[lent] = combo
         self.hotkeys = keys
+
+    @staticmethod
+    def _sprig_key(action: str, was: str, now: str) -> str | None:
+        """A hotkey on sprig `was` itself, aimed at sprig `now` instead (None when it isn't one)."""
+        found = re.fullmatch(rf"(.+:sprig:){re.escape(was)}((?::[^/]*)?)", action)
+        return f"{found.group(1)}{now}{found.group(2)}" if found else None
 
     def _pool_filters(self, part: Scene) -> None:
         """Just linked: a placement of the sprig and its other canvas's placement share filters from now on
@@ -1716,6 +1729,10 @@ class SceneCollection(BaseModel):
         main = self.linked_sprig(part)
         if main is None:
             return part
+        for action, combo in list(self.hotkeys.items()):  # its own sprig keys are its again: the copies lent go
+            lent = self._sprig_key(action, part.id, main.id)
+            if lent is not None and self.hotkeys.get(lent) == combo:
+                del self.hotkeys[lent]
         by_id = self._by_id()[0]
         made: dict[str, str] = {}  # a thing placed twice in a group gets one copy
         for item in part.items:
