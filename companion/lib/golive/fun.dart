@@ -92,12 +92,12 @@ class GoFun extends ChangeNotifier {
   String get onWords {
     final f = face;
     final look = f != null ? t(f.name) : (smooth > 0 || brighten > 0 ? t('Beauty') : '');
-    return [
-      if (faceLost) t('No face seen'), // first: it never ends in "…"
-      if (look.isNotEmpty && _faceShows) look,
-      if (voice != null) t(voice!.name),
-    ].join(' · ');
+    return [if (look.isNotEmpty && _faceShows) look, if (voice != null) t(voice!.name)].join(' · ');
   }
+
+  /// The chip's words while the face is lost ("No face seen · Sugar Skull"): viewers see the plain camera, so it
+  /// says only that and what's waiting (Petal: nothing else, so nothing is cut).
+  String get lostWords => [t('No face seen'), face != null ? t(face!.name) : t('Beauty')].join(' · ');
 
   FunVoice? get voice => voices.where((v) => v.id == voiceId).firstOrNull;
   FunFace? get face => faces.where((f) => f.id == faceId).firstOrNull;

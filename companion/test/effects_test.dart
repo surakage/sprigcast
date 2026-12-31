@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:sprigcast_companion/api/client.dart';
 import 'package:sprigcast_companion/api/model.dart';
 import 'package:sprigcast_companion/golive/fun.dart';
+import 'package:sprigcast_companion/i18n.dart';
 import 'package:sprigcast_companion/golive/live_screens.dart';
 import 'package:sprigcast_companion/golive/phone_live.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
@@ -93,6 +94,31 @@ void main() {
     }
     final r = Process.runSync('python3', ['tool/face_pack.py', 'check']);
     expect(r.exitCode, 0, reason: '${r.stdout}${r.stderr}');
+  });
+
+  testWidgets('every Face tab name fits two lines on the smallest tile, in every language', (tester) async {
+    final live = PhoneLive();
+    await tester.runAsync(() => live.fun.load('camera'));
+    final was = appLang.value;
+    final cut = <String>[];
+    for (final lang in ['en', 'es', 'fr']) {
+      appLang.value = lang;
+      for (final f in live.fun.faces) {
+        final tp = TextPainter(
+          text: TextSpan(
+            text: t(f.name),
+            style: const TextStyle(fontFamily: 'Nunito', fontWeight: FontWeight.w800, fontSize: 12, height: 1.2),
+          ),
+          maxLines: 2,
+          textDirection: TextDirection.ltr,
+        )..layout(maxWidth: 62);
+        if (tp.didExceedMaxLines) cut.add('$lang: ${t(f.name)}');
+        tp.dispose();
+      }
+    }
+    appLang.value = was;
+    expect(cut, isEmpty, reason: 'names that need a third line on a 62 px tile');
+    live.dispose();
   });
 
   testWidgets('a face filter, makeup and the sliders go to the phone whole', (tester) async {
@@ -263,7 +289,8 @@ void main() {
         // the face lost with a filter on: the chip says so (Petal: a filter is never let go quietly)
         live.onEvent({'type': 'face', 'seen': false});
         await tester.pump();
-        expect(live.fun.onWords, 'No face seen · Sugar Skull · Deep Voice');
+        expect(live.fun.lostWords, 'No face seen · Sugar Skull');
+        expect(live.fun.faceLost, isTrue);
         await shot('fx-on-face-lost');
         live.onEvent({'type': 'face', 'seen': true});
         await tester.pump();
