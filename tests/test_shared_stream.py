@@ -341,6 +341,22 @@ def test_clips_move_to_the_streams_encoder_once_it_holds_as_much_and_back_after(
         enc.holders.discard("recording")
         replay.follow({})
         assert replay.buffers == [enc] and len(pool.encoders) == 1
+        # The stream's rests once the new one has pictures, and keeps the stream's last seconds: both encoding drew
+        # 49 to 55 of 60 frames a second for the clip length (PC, build 16).
+        new = pool.encoders["horizontal"]
+        deadline = time.monotonic() + 10
+        while not new.buffered_seconds and time.monotonic() < deadline:
+            _feed_both(enc, engine, 0.05)
+        replay.follow({})
+        assert enc.paused_since is not None and new.paused_since is None
+        kept, encoded = enc.buffered_seconds, enc.frames
+        assert kept > 0.5 and replay._saved_from() == [enc] and replay.save()[0].exists()
+        enc.links_changed()  # a place letting go of it late doesn't wake it
+        replay.seconds = 10.0  # (as with a longer clip: not full yet)
+        while new.buffered_seconds < kept / 2 and time.monotonic() < deadline:
+            _feed_both(enc, engine, 0.05)
+        assert enc.frames - encoded <= 2 and enc.buffered_seconds == kept and replay._saved_from() == [new]
+        replay.seconds = 1.0
         _feed_both(enc, engine, 2.5)
         replay.follow({})
         assert replay.buffers[0] is pool.encoders["horizontal"] and "replay" not in enc.holders
@@ -349,6 +365,71 @@ def test_clips_move_to_the_streams_encoder_once_it_holds_as_much_and_back_after(
         assert not pool.encoders
     finally:
         enc.stop()
+
+
+def test_clips_leaving_a_second_stream_go_to_the_recordings_encoder_not_a_third_one(tmp_path):
+    """A recording ran on from stream 1 into stream 2. As stream 2 ended the clips started encoders of their own
+    beside stream 2's and the recording's: the card's encoder at 98%, 1,909 frames lost (PC, 2026-12-31)."""
+    from types import SimpleNamespace
+
+    from test_shared_encoder import FakeEngine
+
+    from sprigcast.app.main_window import MainWindow
+    from sprigcast.output.shared import EncoderPool, SharedRecording, SharedReplay
+
+    engine = FakeEngine()
+    pool = EncoderPool(engine)
+    first, second = (SharedStreamEncoder(_Canvas(), 30, 800, "libx264", time.perf_counter()) for _ in range(2))
+    first.start()
+    second.start()
+    recording = SharedRecording.start(pool, [_Canvas()], tmp_path, 800, codec="libx264",
+                                      stream_encoders={"horizontal": first})
+    first.holders.discard("stream")  # stream 1 ended; the recording goes on
+    replay = SharedReplay.start(pool, [_Canvas()], tmp_path, 1.0, 800, codec="libx264",
+                                stream_encoders={"horizontal": second})
+    window = SimpleNamespace(
+        collection=SimpleNamespace(recording=SimpleNamespace(same_as_stream=True, clip_track_ids=lambda: ("clips",))),
+        engine=SimpleNamespace(mixer=SimpleNamespace(same_mix=lambda a, b: True)), recording=recording,
+        streaming=SimpleNamespace(encoders_by_canvas=lambda: {"horizontal": second}))
+
+    def feed(seconds):
+        end = time.perf_counter() + seconds
+        while time.perf_counter() < end:
+            for enc in (first, second):
+                _feed(enc, 0.05)
+
+    try:
+        assert MainWindow._clip_stream_encoders(window) == {"horizontal": second}  # live: the stream's, as before
+        feed(3.0)
+        second.holders.discard("stream")
+        window.streaming = None  # stream 2 ends
+        replay.follow(MainWindow._clip_stream_encoders(window))
+        assert not pool.encoders and "replay" in first.holders and replay.buffers == [second]  # filling up first
+        window.encoders, window.replay = pool, replay
+        assert MainWindow._encode_sessions(window) == 2  # the recording's and the one the clips are leaving
+        feed(5.0)
+        replay.follow(MainWindow._clip_stream_encoders(window))
+        assert not pool.encoders and replay.buffers == [first] and "replay" not in second.holders
+        window.recording = None  # the recording ends: now they need one of their own
+        assert MainWindow._clip_stream_encoders(window) == {}
+    finally:
+        recording.stop()
+        replay.stop(wait=True)
+        first.stop()
+        second.stop()
+
+
+def test_every_quality_twitch_enhanced_sends_counts_as_an_encode():
+    from types import SimpleNamespace
+
+    from sprigcast.app.main_window import MainWindow
+
+    encoders = [SimpleNamespace(running=True) for _ in range(4)]
+    twitch = SimpleNamespace(tracks=[SimpleNamespace(encoder=e) for e in encoders])
+    window = SimpleNamespace(
+        encoders=SimpleNamespace(encoders={}), recording=SimpleNamespace(borrowed={"horizontal": encoders[0]}),
+        replay=None, streaming=SimpleNamespace(shared=[], streamers=[("horizontal", twitch), ("horizontal", object())]))
+    assert MainWindow._encode_sessions(window) == 5
 
 
 def test_close_bitrates_share_one_encoder_within_every_services_limit():

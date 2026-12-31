@@ -687,6 +687,8 @@ def switch(flt: Filter, on: bool) -> None:
         flt.settings = settings
     if on and not flt.enabled and flt.kind == "hang" and "until" in flt.settings:  # (its own Flip Back After, not the
         flt.settings = {k: v for k, v in flt.settings.items() if k != "until"}  # last trigger's time, long up)
+    if on and ("how_now" in flt.settings or "way_now" in flt.settings):  # (by hand: its own way, not the last trigger's)
+        flt.settings = {k: v for k, v in flt.settings.items() if k not in ("how_now", "way_now")}
     flt.enabled = on
 
 
@@ -802,7 +804,7 @@ def _video_effects(filters) -> VideoEffects:
                     until = _hang_by_hand(flt)
                 if until and time.time() >= until:
                     continue  # saved hanging when SprigCast closed, and its time is long up
-                hung = str(s.get("how", "upside_down"))
+                hung = str(flt.settings.get("how_now") or s.get("how", "upside_down"))  # (a trigger's own way)
             elif flt.kind in ("move", "move_sound"):  # a sound move's bounce is drawn as a short move
                 if flt.settings.get("from"):
                     fx.move = move_of(flt.settings)
@@ -810,7 +812,7 @@ def _video_effects(filters) -> VideoEffects:
                 seconds = max(0.1, float(flt.settings.get("for_s") or s.get("seconds", 2.0)))  # (a trigger's own time)
                 turns = flt.settings.get("turns")  # a trigger's own turns; else whole turns at the Speed set
                 turns = float(turns) if turns else max(1.0, float(round(seconds * float(s.get("speed", 0.5)))))
-                turns *= -1.0 if s.get("direction") == "anticlockwise" else 1.0
+                turns *= -1.0 if (flt.settings.get("way_now") or s.get("direction")) == "anticlockwise" else 1.0
                 fx.spin = (turns, seconds, int(flt.settings.get("run", 0)))  # run isn't a field: each trigger bumps it
         elif flt.kind == BACKGROUND:
             mode = str(s["mode"])

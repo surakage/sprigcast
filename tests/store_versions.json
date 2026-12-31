@@ -1,15 +1,15 @@
 {
  "acorn_toss": [
-  103,
-  "0c28f9b7da49ef238a981c6b271ca4ef7ba0964f833b75a13dec26f98cd5b37f"
+  105,
+  "8b3d6685ae39af08043b9d12047fb4559707a005417b267766a7bb5666be6710"
  ],
  "ad_break": [
   73,
   "74de415130f7d8e990963dfa42d0a54dd9e64b45deb32fd11ba518b29130d02b"
  ],
  "alerts": [
-  86,
-  "340686a5c058b8ba2cd9b80589fa0a7b8bbc111e62f3c5a66646dd1e42297188"
+  88,
+  "da0d15619996978a058af6eae08e5476e5cae62217138a4dfb699b518dfad43b"
  ],
  "audio_visualizer": [
   72,
@@ -20,32 +20,32 @@
   "2c2e414baa276ca9ab136b974884b30d2e29c5d862a08d6da54286fa2741340a"
  ],
  "canopy_quiz": [
-  79,
-  "3d089e093b80eb0509f754d54f67a34ab10f579f66d01a7ad250e43c7fc24cc3"
+  80,
+  "4dbfbf13e1de40300e5fbbda692ca49c78a3f9d0cea3b38ae544e2566398246d"
  ],
  "chat_walkers": [
-  93,
-  "85cd301b1900fb56aa21faa08526c0ebc0b626e061049f93b2237fde9b9be35e"
+  97,
+  "3df0ab19337a94f89b7b0358957bc5240dad1503bc830dfa50cf99d06424ed3e"
  ],
  "clip_player": [
-  75,
-  "75459f4b18ddb6d791e0cb562331470a02c628b2cf477364cec817020525629c"
+  76,
+  "3685f282b73feff8a3c123af29623845f2b4bfe9bc5ffe2f07cab1fadcfccfc7"
  ],
  "countdown": [
-  72,
-  "5672386e0251b2c46096862d9a391812a2827502e67b8ed14e0cf37e60a2fd3d"
+  73,
+  "c95b8f28f5f5b47bcc7aa02833320fee4a1aa9eebae95e66208a7f2be3009a01"
  ],
  "cover_art": [
-  72,
-  "539cc2720e385d5de65103cb6a5ffba5b8231e886c12b425f74c3065e4d3c7f8"
+  73,
+  "af870c03a9d89a2e2212a1a119ae36ee14f71d87a3adfd397021416d9ae77273"
  ],
  "critter_battles": [
-  7,
-  "64ce6cdaa0ecf09c949558ff4d457b77c344e59bc8f9c24c9cf91983cc205084"
+  9,
+  "8c6075690434e0302b520ceccf613ca5b53dee96e3a268e3d42740fae91c8ff0"
  ],
  "critter_bingo": [
-  77,
-  "a99347472d33b8e5a6b7b72d374bb4ded2ebd89debd932b9891fe729360f68f5"
+  80,
+  "004c5aeceede3a429f7d36e6db4887a8f5702d557b7152eeae9a9b5957bd2bc1"
  ],
  "critter_catch": [
   109,
@@ -56,16 +56,16 @@
   "1d7776f59c769ba1775b298ccea1d20e8f750c2730d1642a8b54081143348a52"
  ],
  "critter_memes": [
-  81,
-  "58268b05a5fbd803c30bab1ab19316a5d38a0b79036196b2ae0e343c204092dc"
+  83,
+  "5d1ddc42cc219dd74887000e712bb69afe43976cad4c54df90f3033616ed4fd2"
  ],
  "death_count": [
-  72,
-  "0b06041f5ffc59fc6916a0b4cbfcde3989f69eb3db9aa4cd0c6934b8d26de73c"
+  73,
+  "c51550976c0d342f1cc156916e6be9ceff867c5985655decfc78f36e605393ae"
  ],
  "doodle_patch": [
-  2,
-  "c243bcb3ea1872febf9328500c055f6e66522a628ef88222561852bd52d2cde3"
+  5,
+  "ab27b1e6f3e61dd6b33104758893f613fe0432f1d165099a24f97bfac24d993d"
  ],
  "emote_wall": [
   72,
@@ -96,8 +96,8 @@
   "87e0f346ae206c2caa4128fe9ed665813fedf939f194ce708a462baa8d47d998"
  ],
  "letter_race": [
-  76,
-  "7bee9113a3d15650c6c72880397d1a02144bcecb869cabd7ad984e38afdf7114"
+  78,
+  "bf344c97e4af775e9c0ec40f59cf1cbd8b099998e5c26a7414dc09b002617ab1"
  ],
  "live_captions": [
   78,
@@ -124,8 +124,8 @@
   "620429aa9b6c18a54e00efd945ffad4050fea2b2b4cc2832fe1a1dedbd11666c"
  ],
  "picture_peek": [
-  75,
-  "0a3f1fc7971035457b7aef3f6e08f03821c90ace84135b0e90375e8e3353aa03"
+  77,
+  "e821b08418e89e3b4f3ed87fb7b34a4c860f15ebe5d488addc1876f105a895c9"
  ],
  "pinned": [
   71,
@@ -148,8 +148,8 @@
   "565c7be72986089550ff2ec30f8cea314ec55d5bb250cc8e878599edd911d3b8"
  ],
  "punishments": [
-  83,
-  "47fcc88b79820e0d8202b197dff9b539ffb8cc65e8b9f2b105aee94669791adc"
+  84,
+  "8c104c86734f0791c7d40b241aa0c36bb08d070cfb3c62b59d2d903a626bf29b"
  ],
  "roll_call": [
   76,
@@ -172,8 +172,8 @@
   "9c8f63c52898877829467adf07a8d3abfeb9a766dfa10956a96f903fa6c7df1d"
  ],
  "stream_timer": [
-  73,
-  "3cb28e17be48ac48a7ea8a6566f937ecbfac2d06b2c9fb55a7a67fcf45864add"
+  74,
+  "9322edc2432f001ed09510d6b111dfd1fd059a6bf9aa61391da7617fef3be078"
  ],
  "text_to_speech": [
   75,
@@ -184,8 +184,8 @@
   "1edb888de1d8b775fc85db80ef4a5978253ce952928a58f0b58d3b613272cae3"
  ],
  "tier_vote": [
-  84,
-  "6f94cfde439d68f190dffb9cca4d6cda0e1998ebcc2d961b7f3e0cfff883f9ec"
+  90,
+  "379511c62a2a54a47a50d6f7faa61fdaa2d70d3d5ddc5eac9537cd02b1a1c8e2"
  ],
  "video_requests": [
   76,
@@ -196,12 +196,12 @@
   "c19fd2de58e1dc93ff07ff8874c8449e7cad9c8489db53d6ef674a2f8f449e3b"
  ],
  "wheel_puzzle": [
-  83,
-  "acd86880bd991c3ff38b626d37cfff97014bb73078e69a10e100388d3aeded49"
+  86,
+  "29ea05ae767f3ea7b9baab5e7e45ae8417a2ffe9e0bcf3521707145b5e8d6cab"
  ],
  "word_bloom": [
-  87,
-  "ab0235289844d092bc5bcec8e7f3de5cdecd4217acef82594d786d6fc1b1c880"
+  88,
+  "045dba5813957650e1be31d3c2b340d185b9feea68adc9a14ca803db2d8ee546"
  ],
  "word_count": [
   72,

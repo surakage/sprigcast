@@ -535,7 +535,7 @@ class Step:
         self._filling = False
 
         self.words = frame.title_words
-        self.words.setText(tt(MINE_STEP) if self.mine else tt(f"{title} Alerts"))
+        self.words.setText(tt(MINE_STEP) if self.mine else tt("{place} Alerts", place=title))
         self.back_link = QPushButton()
         self.back_link.setObjectName("eventBack")
         self.back_link.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1082,6 +1082,9 @@ class Step:
                 self.reward.addItem(name, key)
             put(self.reward, str(value or ""))
             _fit(self.reward)
+            from sprigcast.app import shown_places
+
+            shown_places.lock(self.reward, self.place)
 
     def _rule_changed(self) -> None:
         if self._filling or self.row is None:

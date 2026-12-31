@@ -163,7 +163,7 @@ from sprigcast.core.events import (
     Stats,
     SwitchBlooms,
 )
-from sprigcast.core import awake, hurry
+from sprigcast.core import awake, hurry, previews
 from sprigcast.core import screens as screen_power
 # Loaded with the window, not at the first internet check a moment after it shows: on the first start after an
 # update that load held the window for 4 s (PC, 2026-11-28).
@@ -184,7 +184,7 @@ from sprigcast.core.scene import (
 )
 from sprigcast.core.source import Source, known_kinds, source_class
 from sprigcast.output.keys import get_key, set_key
-from sprigcast.output.recorder import FLOW_STALL_S, codec_label, codec_short, pick_codec, resolve_codec
+from sprigcast.output.recorder import FLOW_STALL_S, codec_label, codec_short, pick_codec, rate_limits, resolve_codec
 from sprigcast.output.shared import EncoderPool, SharedRecording, SharedReplay
 from sprigcast.output.stream import SERVICES, StreamSession, StreamTarget
 from sprigcast.render.engine import Engine
@@ -751,16 +751,26 @@ def recording_start_words(session, settings) -> str:
     # "Same as the stream": the stream's encoder writes the file, at the stream's bitrate (Dew, 0.7 build 12: "up to
     # 12000 kbps" for files at 7,500 and 5,000)
     lent = getattr(session, "borrowed", None) or {}
+    # A variable bitrate is an average with a higher peak: "up to 12000 kbps" was said of 25 s of busy motion that
+    # came out at 17,491 (Dew, 0.7 build 14). Constant Quality has no bitrate at all.
+    peak = rate_limits(codec, enc, settings.bitrate_kbps)[0]
+    own = (f"constant quality {enc.cq_level}" if enc.rate_control == "cqp"
+           else f"{settings.bitrate_kbps} kbps" if enc.rate_control == "cbr"
+           else f"about {settings.bitrate_kbps} kbps" + (f" (peaks to {peak})" if peak else ""))
     rates = dict.fromkeys(
         f"the stream's {lent[cid].bitrate_kbps} kbps" if hasattr(lent.get(cid), "bitrate_kbps")
-        else f"up to {settings.bitrate_kbps} kbps" for cid, _ in recorders) or [f"up to {settings.bitrate_kbps} kbps"]
+        else own for cid, _ in recorders) or [own]
+    # ...and with the stream's own settings: "vbr, preset p5" was said of a cbr one (Dew, 0.7 build 13)
+    how = ("the stream's settings" if recorders and all(cid in lent for cid, _ in recorders)
+           else f"{enc.rate_control}, preset {preset}")
     return (f"{' and '.join(rates)}, {settings.container}, size {size}, encoder "
-            f"{codec_short(codec) if codec else 'unknown'} ({enc.rate_control}, preset {preset}){sound_words}")
+            f"{codec_short(codec) if codec else 'unknown'} ({how}){sound_words}")
 
 
 PREVIEW_WAIT_S = 3.0  # right-click > Preview: how long a plugin just brought on screen gets to wake
 PREVIEW_HEARD_S = 60.0  # and how long its sound may play in a bloom that isn't on air (the longest alert)
 RECORD_SHORT_SAY = 0.02  # this share of a recording left out by a busy encoder is said while recording
+RECORD_DROPPED_SAY = 0.01  # this share of a recording dropped by the encoder is said while recording
 RECORD_STEP_DOWN = 0.25  # a recording that lost this share of its frames makes the next one a step lighter
 OVERLOAD_RESAY_S = 120  # an encoder still behind is said again this often
 RECORD_MISSED_SAY = 0.05  # this share of a recording's frames not drawn in time is said while recording
@@ -811,6 +821,95 @@ def _page_sound_listed(settings: dict) -> bool:
 
     return sound_to_mixer(settings)
 
+
+def _settings_elsewhere(config) -> bool:
+    """A leaf with no settings of its own, added by its plugin beside another leaf (menu_hidden, no defaults): the
+    clip player's frame. Its settings are that other leaf's."""
+    from sprigcast.core.source import source_class
+
+    cls = source_class(getattr(config, "kind", ""))
+    return bool(cls is not None and getattr(cls, "menu_hidden", False) and not getattr(cls, "defaults", None))
+
+
+class StartWatch(QObject):
+    """(user, build 14: "the blinking screen bug again", then "update the logs to track those blinking across the
+    app") a line in the log for what blinks:
+    - any widget shown with no parent, whenever it happens: it is a window of its own for that moment, and Windows
+      flashes it ("a stray window"), with what showed it and, once it is put in place or hidden, for how long;
+    - SprigCast's own window hidden, shown or minimized and back;
+    - for the first 20 s, every window that shows.
+    Each event of the app passes here (about 3 µs each, ~150 a second at rest); one line a kind per 10 s at most."""
+
+    _one: "StartWatch | None" = None
+    START_S = 20.0
+
+    @classmethod
+    def begin(cls) -> None:
+        app = QApplication.instance()
+        if cls._one is not None or app is None:
+            return
+        watch = cls._one = cls(app)
+        watch.started = time.perf_counter()
+        watch.stray: dict[int, tuple[float, str]] = {}
+        watch.said: dict[str, float] = {}
+        app.installEventFilter(watch)
+
+    def _say(self, kind: str, text: str, *args) -> None:
+        now = time.perf_counter()
+        if now - self.said.get(kind, -60.0) < 10.0:
+            return
+        self.said[kind] = now
+        log.info(text, *args)
+
+    @staticmethod
+    def _caller() -> str:
+        import traceback
+
+        frames = [f for f in traceback.extract_stack(limit=9)[:-3] if "PySide6" not in f.filename]
+        return " < ".join(f"{Path(f.filename).stem}.{f.name}:{f.lineno}" for f in reversed(frames[-5:]))
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802
+        kind = event.type()
+        if kind not in (QEvent.Type.Show, QEvent.Type.Hide, QEvent.Type.ParentChange, QEvent.Type.WindowStateChange):
+            return False
+        if not isinstance(obj, QWidget):
+            return False
+        try:
+            self._seen(obj, kind)
+        except Exception:  # noqa: BLE001 (a log line must never break the app)
+            pass
+        return False
+
+    def _seen(self, obj: QWidget, kind) -> None:
+        now = time.perf_counter()
+        name = f"{type(obj).__name__} {obj.objectName()}".strip()
+        if kind == QEvent.Type.Show:
+            # (a widget shown with no parent takes the plain Window type then: real windows have a title)
+            if (obj.isWindow() and obj.parentWidget() is None and not obj.windowTitle()
+                    and obj.windowType() in (Qt.WindowType.Widget, Qt.WindowType.Window)
+                    and not isinstance(obj, (QMainWindow, QMenu)) and not obj.inherits("QDialog")):
+                self.stray[id(obj)] = (now, name)
+                self._say("stray " + name, "blink: a stray window shows: %s %dx%d, from %s", name, obj.width(),
+                          obj.height(), self._caller())
+            elif isinstance(obj, MainWindow):
+                if getattr(self, "main_seen", False):  # (its first show is the start itself, not a blink: Dew, b15)
+                    self._say("main shown", "blink: SprigCast's window shows again, from %s", self._caller())
+                self.main_seen = True
+            if obj.isWindow() and now - self.started < self.START_S:
+                log.info("start: %.2f s, a window shows: %s %s %dx%d", now - self.started, name,
+                         obj.windowTitle()[:40], obj.width(), obj.height())
+        elif kind in (QEvent.Type.Hide, QEvent.Type.ParentChange):
+            shown = self.stray.pop(id(obj), None)
+            if shown is not None:
+                self._say("stray gone " + name, "blink: the stray %s was a window for %d ms", name,
+                          round(1000 * (now - shown[0])))
+            elif kind == QEvent.Type.Hide and isinstance(obj, MainWindow) and not obj.isMinimized():
+                self._say("main hidden", "blink: SprigCast's window hides, from %s", self._caller())
+        elif kind == QEvent.Type.WindowStateChange and isinstance(obj, MainWindow):
+            self._say("main state", "blink: SprigCast's window is now %s", "minimized" if obj.isMinimized()
+                      else "full screen" if obj.isFullScreen() else "maximized" if obj.isMaximized() else "normal")
+
+
 class MainWindow(QMainWindow):
     _record_finished = Signal(object, bool)  # a recording's files are closed (from the thread that waited)
     _phone_turn_wake = Signal()  # a phone's stream changed size (render thread): refit its leaf now
@@ -822,6 +921,8 @@ class MainWindow(QMainWindow):
     def __init__(self, collection: SceneCollection, scenes_path: Path, plugins_dir: Path | None = None,
                  shelf=None):
         super().__init__()
+        self._laps = [("", time.perf_counter())]  # (Dew, build 14: making the window took 1.8 s, unsplit) its parts
+        StartWatch.begin()
         name_plugin_leaves(collection)  # (user 2026-12-05) "Back in" -> "Break & End Guard"
         self.collection = collection
         self.scenes_path = scenes_path
@@ -1011,6 +1112,7 @@ class MainWindow(QMainWindow):
         self.playlists = Playlists(self)  # a sound file's playlist: the next file when one ends, Next / Previous
         QTimer.singleShot(0, self.playlists, self.playlists.watch)  # the garden it opened with
         self.build_stage.below_card.addWidget(self.sound_strips)
+        self.sound_strips.on_fold = self.build_stage._cap_card
         self.modes = QStackedWidget()
         self.modes.addWidget(self.build_stage)
         self.setCentralWidget(self.modes)
@@ -1019,17 +1121,24 @@ class MainWindow(QMainWindow):
         self.panels = Panels(self)
         self.panels.menu_extras = lambda: [self.custom_docks_action, self.reset_layout_action]
         self._build_scenes_dock()
+        self._lap("build_scenes_dock")
         self._build_sources_dock()
+        self._lap("build_sources_dock")
         self._build_chat_panel()
+        self._lap("build_chat_panel")
         self._build_transitions_dock()
+        self._lap("build_transitions_dock")
         self._build_live_stage()
+        self._lap("build_live_stage")
         self.live_side.panel_slot.addWidget(self.panels.cards["live"])
         self.live_side.on_show_chat = self._show_chat
         self.panels.changed.connect(self._live_column)
         self._sync_chat_hold()
         self._live_column()
         self._build_properties_dock()
+        self._lap("build_properties_dock")
         self._build_item_actions()
+        self._lap("build_item_actions")
         self._fill_bloom_tools()
         self.stats_panel = StatsPanel()
         self._last_stats = None
@@ -1054,6 +1163,7 @@ class MainWindow(QMainWindow):
         self.stats_strip.anchor = lambda: (self.live_side.garden if self.live_side.garden.isVisible()
                                            else getattr(self, "mode_bar", None))
         self._build_menu()
+        self._lap("build_menu")
         self.meter_timer = QTimer(self)
         self.meter_timer.timeout.connect(self._refresh_meter)
         self.meter_timer.start(2000)
@@ -1109,7 +1219,9 @@ class MainWindow(QMainWindow):
         self.mode = "build"
         self._drop_old_thumbs()
         self._build_mode_bar()
+        self._lap("build_mode_bar")
         self._refresh_all()
+        self._lap("refresh_all")
         from sprigcast.app import safe_mode
 
         # Before the saved panels are put back. None in safe mode (a web panel may be what crashed).
@@ -1164,6 +1276,13 @@ class MainWindow(QMainWindow):
         self._clips_follow.timeout.connect(self._follow_stream_with_clips)
         self._clips_follow.start(1000)
         self.set_discord_widget(None)  # Discord mode for PNGtubers: the saved voice widget (nothing runs until used)
+        self._lap("the rest")
+        laps = self._laps
+        log.info("start: the window was made in %d ms (%s)", round(1000 * (laps[-1][1] - laps[0][1])),
+                 ", ".join(f"{name} {round(1000 * (at - laps[i][1]))}" for i, (name, at) in enumerate(laps[1:])))
+
+    def _lap(self, name: str) -> None:
+        self._laps.append((name, time.perf_counter()))
 
     def set_discord_widget(self, url: str | None) -> bool:
         """(user 2026-12-16 guest PNGtubers, step 2) The StreamKit Voice Widget address PNGtubers read who talks on
@@ -4647,6 +4766,24 @@ class MainWindow(QMainWindow):
         self.settings_button.clicked.connect(self._gear_clicked)
         self._gear_watch = GearWatch(self.settings_button, self._gear_clicked)  # logs presses that reach it (PC test: clicks did nothing)
         bar.addWidget(self.settings_button)
+        # (Petal ACCOUNT-SPEC, user 12-30 "they look good") the optional account's picture, last on the right; only
+        # in a build that has accounts
+        from sprigcast.app import account_link as account
+        from sprigcast.app.account_ui import AccountButton
+
+        self.account_button = AccountButton()
+        self.account_button.clicked.connect(lambda: QTimer.singleShot(0, self, self._account_clicked))
+        account_slot = bar.addWidget(self.account_button)
+        account_slot.setVisible(account.available())
+        self._account_slot = account_slot
+        self._account_stop = account.listen(lambda: QTimer.singleShot(0, self, self.account_button.show_state))
+        if account.available():
+            self._account_watch = QTimer(self)
+            self._account_watch.setInterval(60_000)
+            self._account_watch.timeout.connect(self._account_tick)
+            # (Myrtle) the account read is one ask on a worker: soon after the window shows, not 8 s later (the
+            # page stayed locked and the picture old until then)
+            QTimer.singleShot(1000, self, self._account_start)
         self._set_header_clock("Offline", False)
         self._show_pc_tier()
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, bar)
@@ -4654,7 +4791,7 @@ class MainWindow(QMainWindow):
         # (user 2026-12-27) a small holiday effect behind the bar's buttons; rests while live or recording
         from sprigcast.app.holiday_effect import HolidayEffect
 
-        self.holiday_effect = HolidayEffect(bar, busy=lambda: bool(self.__dict__.get("_side_parts")))
+        self.holiday_effect = HolidayEffect(bar, busy=lambda: bool(self.__dict__.get("_side_parts")), title=brand)
         self._show_mode_bar(self.mode)
 
     def _show_pc_tier(self) -> None:
@@ -6348,6 +6485,7 @@ class MainWindow(QMainWindow):
             self._remember_for_undo()
         self._send_to_engine()
         self._sync_push_key()
+        self._keys_follow()
         if getattr(self, "_audio_on_air", None) != self.collection.active_scenes:
             self._audio_shown = None  # another bloom on air: Live's Sound card lists its sounds
         # Every edit: a leaf with sound added or taken out of a bloom brings or takes its strip (Dew, 0.6 test
@@ -6358,6 +6496,14 @@ class MainWindow(QMainWindow):
         control = getattr(self, "control", None)
         if control is not None:
             control.soon()  # apps connected to the control server hear what changed
+
+    def _keys_follow(self) -> None:
+        """The listener takes the garden's keys whenever they changed: linking lends a sprig's keys, removing a
+        sprig drops them, Undo brings them back, an app's edit... (Dew, build 16: a lent Freeze key said "That
+        hotkey's plugin isn't added any more" until Settings was applied, as the listener still had the old one)."""
+        if getattr(self, "hotkeys", None) is not None and self.collection.live_hotkeys() != getattr(
+                self, "_keys_applied", None):
+            self._apply_hotkeys()
 
     def _settings_changed(self, sources) -> None:
         """Only these sources' settings changed, as a plugin keeps its own state (a stream timer started from a
@@ -6493,6 +6639,8 @@ class MainWindow(QMainWindow):
         if saved:
             self.collection.save(self.scenes_path, text)  # the text it was read from: not written out again
         self._send_whole(another_garden)
+        if not another_garden:  # Undo or Redo: keys a step brought back or took away (a garden switch applies its own)
+            self._keys_follow()
         if another_garden and hasattr(self, "sound_strips"):
             self.sound_strips.start_later = True  # Sound's rows from the next turn on, not in this one's redraw
         if another_garden:  # the next rest looks through everything: the old garden's cycles were frozen
@@ -11458,7 +11606,7 @@ class MainWindow(QMainWindow):
         source = getattr(self.engine, "_sources", {}).get(source_id)
         if self._leaf_awake(source_id):
             self.engine.hear(source_id)
-            if source.simulate(simulation):
+            if previews.play(source, simulation):
                 self._preview_over = time.monotonic() + PREVIEW_HEARD_S
                 QTimer.singleShot(int(1000 * PREVIEW_HEARD_S), self, self._end_preview)
                 return
@@ -12557,10 +12705,31 @@ class MainWindow(QMainWindow):
         if part is None:
             return None
         layout = self.collection.shape_for(part, canvas_id)
-        if layout is None or len(layout.items) != 1:
+        if layout is None:
             return None
-        inner = next((c for c in self.collection.sources if c.id == layout.items[0].source), None)
-        return inner if inner is not None and inner.kind != PART_KIND else None
+        inner = [c for i in layout.items for c in self.collection.sources if c.id == i.source]
+        own = [c for c in inner if not _settings_elsewhere(c)]  # (a clip's frame: the clip player's settings)
+        if len(layout.items) != 1 and not (len(own) == 1 and len(inner) == len(layout.items)):
+            return None
+        one = own[0] if own else None
+        return one if one is not None and one.kind != PART_KIND else None
+
+    def _settings_owner(self, config: SourceConfig) -> SourceConfig:
+        """The leaf whose settings this one's are: itself, or for a leaf with none of its own that its plugin put
+        in a sprig with another (Random Clip Player's frame, on top so a double-click picks it), that other leaf.
+        (Lichen, Linux build 15: the clip player's settings opened empty, the frame's.)"""
+        if not _settings_elsewhere(config):
+            return config
+        for part in self.collection.scenes:
+            if part.kind != "part":
+                continue
+            for shape in self.collection.shapes(part):
+                if any(i.source == config.id for i in shape.items):
+                    others = [c for i in shape.items if i.source != config.id for c in self.collection.sources
+                              if c.id == i.source and c.kind != PART_KIND and not _settings_elsewhere(c)]
+                    if len(others) == 1:
+                        return others[0]
+        return config
 
     def _edit_source_settings(self, config: SourceConfig | None = None) -> bool:
         """Double-click or Properties: the leaf's pop-up (config: another leaf's, such as the one inside a
@@ -12596,6 +12765,7 @@ class MainWindow(QMainWindow):
                 self._open_part_item()
                 return False
             config = inner
+        config = self._settings_owner(config)
         if self._is_sound_file(config):  # (user 2026-12-19) a sound file has one settings window: its Sound one
             self._open_sound_pop(config.id)
             return False
@@ -13409,14 +13579,20 @@ class MainWindow(QMainWindow):
         return tuple(dict.fromkeys(tracks))
 
     def _clip_stream_encoders(self) -> dict:
-        """Canvas id -> the live stream's encoder clips may keep their seconds in ("Same as stream" on, and the
+        """Canvas id -> the stream's encoder clips may keep their seconds in ("Same as stream" on, and the
         clips track hearing exactly what the stream hears, and every other track clips keep encoded there too);
         empty when they keep their own encoder."""
         rec = self.collection.recording
         if not rec.same_as_stream or os.environ.get("SPRIGCAST_OWN_CLIP_ENCODER"):
             return {}
         streaming = self.streaming
-        if streaming is None or not hasattr(streaming, "encoders_by_canvas"):
+        # A recording that went on after its stream ended still runs that stream's encoders. Clips leaving a later
+        # stream go to those: a third set for them held the card's encoder at 98% for half a minute and the recording
+        # lost 1,909 frames (PC, 2026-12-31).
+        kept = {cid: enc for cid, enc in (getattr(self.recording, "borrowed", None) or {}).items()
+                if getattr(enc, "running", False)}
+        live = streaming is not None and hasattr(streaming, "encoders_by_canvas")
+        if not live and not kept:
             return {}
         wanted = rec.clip_track_ids()
         if "clips" in wanted:  # the Clips mix comes from the stream's own sound: only while they hear the same
@@ -13425,13 +13601,14 @@ class MainWindow(QMainWindow):
             if same is None or not same("stream", "clips"):
                 return {}
         try:
-            found = getattr(streaming, "clip_encoders", streaming.encoders_by_canvas)()
+            found = getattr(streaming, "clip_encoders", streaming.encoders_by_canvas)() if live else {}
         except Exception:  # clips keep their own encoder
             log.exception("clips: asking the stream for its encoders failed")
             return {}
         # Tracks picked after going live aren't in the stream's encoder: clips keep their own then, all tracks kept
         own = [t for t in wanted if t != "clips"]
-        return {cid: enc for cid, enc in found.items() if all(t in getattr(enc, "tracks", ()) for t in own)}
+        return {cid: enc for cid, enc in [*kept.items(), *found.items()]
+                if all(t in getattr(enc, "tracks", ()) for t in own)}
 
     def _follow_stream_with_clips(self) -> None:
         """About once a second: clips move to the stream's encoder while live and back after (SharedReplay.follow)."""
@@ -13585,7 +13762,7 @@ class MainWindow(QMainWindow):
         if getattr(session, "_wrapped_up", False):
             return
         session._wrapped_up = True
-        self._record_pending = None
+        self._record_pending = self._rec_note_for = None
         errors = session.errors
         names = ", ".join(p.name for p in session.paths)
         if session.paths:
@@ -13595,7 +13772,8 @@ class MainWindow(QMainWindow):
         eased = int(getattr(session, "eased", 0))
         missed = int(getattr(session, "missed", 0))
         missing = float(getattr(session, "missing_share", lambda: 0.0)())
-        log_with_memory(log, "recording stopped after %.0f s: %s; %d frames dropped%s%s%s%s; memory: %s",
+        still = float(getattr(session, "stood_still", 0.0) or 0.0)
+        log_with_memory(log, "recording stopped after %.0f s: %s; %d frames dropped%s%s%s%s%s; memory: %s",
                         session.elapsed, names or "no files", session.dropped,
                         f", {eased} left out while the encoder was behind" if eased else "",
                         f", {missed} not drawn in time (this {systems.MACHINE} drew slower than the frame rate; these counts "
@@ -13603,7 +13781,9 @@ class MainWindow(QMainWindow):
                         "; no picture reached the file, so nothing was saved" if missing >= 0.995 else
                         f"; about {missing:.0%} of the recording's frames are missing from the file"
                         if missing >= 0.01 and (eased or missed or session.dropped) else "",
-                        f"; errors: {errors}" if errors else "")
+                        f"; errors: {errors}" if errors else "",
+                        f"; this {systems.MACHINE} stood still for {still:.0f} s meanwhile (not counted as missing)"
+                        if still >= 1 else "")
         self._rest_soon()
         if missing >= RECORD_STEP_DOWN and not errors:
             self._step_down_recording(session, missing)
@@ -13627,8 +13807,15 @@ class MainWindow(QMainWindow):
 
         # A MOV is repotted once it's whole: finish_mp4 rewrites it first, on its own thread.
         whole = _Repotted(self)  # carries "finished" back to the window
-        whole.done.connect(lambda _done: self.repot(movs, delete, then=step_done) if movs else step_done([]),
-                           Qt.ConnectionType.QueuedConnection)
+
+        def file_whole(_done) -> None:
+            whole.deleteLater()  # it lives with the window, and kept every finished recording's encoders with it
+            if movs:
+                self.repot(movs, delete, then=step_done)
+            else:
+                step_done([])
+
+        whole.done.connect(file_whole, Qt.ConnectionType.QueuedConnection)
         # MP4s and MOVs were written crash-safe: now plain files (with their chapter marks), in the background.
         if finish_later(session.paths, done=whole.done.emit, chapters=getattr(session, "chapters", None)) is None:
             whole.done.emit([])
@@ -13688,13 +13875,26 @@ class MainWindow(QMainWindow):
             codec_short(session.recorders[0][1].codec) if session.recorders else codec_short(pick_codec())
         dropped = session.dropped
         text = f"{'❚❚ PAUSED' if getattr(session, 'paused', False) else '● REC'} {clock}  ·  {codec}"
-        short = dropped  # with what was left out on purpose once that is more than a moment's worth
-        if getattr(session, "short_share", lambda: 0.0)() >= RECORD_SHORT_SAY:
-            short += int(getattr(session, "eased", 0))
-        notes = [f"{short} frames left out: the encoder is behind"] if short else []
-        if seconds >= 10 and getattr(session, "missed_share", lambda: 0.0)() >= RECORD_MISSED_SAY:
+        # Said once a real share of the file is short, not for a frame or two: "This recording is missing frames
+        # (your PC is behind)" came up for 2 frames 52 minutes into a recording (about 1 in 190,000) and for 3 in
+        # its first 48 s (user's PC, 2026-12-30; user: a report that turns out false costs their trust). The health
+        # word says Busy from 1% (health_word.RECORD_SOME), and the stop line still counts every frame.
+        due = sum(max(1.0, session.elapsed * getattr(rec, "fps", 30)) for _, rec in getattr(session, "recorders", ())) or 1.0
+        short = dropped + int(getattr(session, "eased", 0))
+        enough = seconds >= 10 and (dropped / due >= RECORD_DROPPED_SAY or
+                                    getattr(session, "short_share", lambda: 0.0)() >= RECORD_SHORT_SAY)
+        notes = [f"{short} frames left out: the encoder is behind"] if short and enough else []
+        # What it missed as it started isn't this computer being behind: going live with a recording said so, with the
+        # advice to pick a smaller size, for 58 frames of its first second (user's PC, build 16; 1 more in 570 s).
+        if session.elapsed <= START_S + 1:  # the engine's count comes once a second
+            self._rec_early = (session, int(getattr(session, "missed", 0)))
+        early = getattr(self, "_rec_early", None)
+        early = early[1] if early is not None and early[0] is session else 0
+        missed = int(getattr(session, "missed", 0)) - early
+        if seconds >= 10 and missed > 0 and \
+                getattr(session, "missed_share", lambda: 0.0)() * missed / (missed + early) >= RECORD_MISSED_SAY:
             # This computer draws slower than the frame rate: the file is the right length but not as smooth.
-            notes.append(f"{session.missed} frames not drawn in time: this {systems.MACHINE} is behind")
+            notes.append(f"{missed} frames not drawn in time: this {systems.MACHINE} is behind")
         warn = bool(notes)
         if notes and getattr(self, "_rec_note_for", None) is not session:
             # Said once per recording as a note over the window, in every mode: the running count sits in Live's
@@ -14027,6 +14227,8 @@ class MainWindow(QMainWindow):
             button.setStyleSheet(theme.hue_disc_style(size, theme.HEADER_HUES[hue])
                                  + (checked if button is self.menu_button else ""))
             button.setFixedSize(size, size)
+        if getattr(self, "account_button", None) is not None:
+            self.account_button.set_size(size)
         # The canvas's own round buttons (Screenshot, Pop out) beside them keep the same size, so the row reads as
         # one set at every width (they stayed 38 while the header's went to 32: a mixed row).
         for button in (self.screenshot_button, self.pop_canvas_button):
@@ -14298,12 +14500,11 @@ class MainWindow(QMainWindow):
         self._wake_up()
         try:
             from sprigcast.app.output_page import stream_delay
-            from sprigcast.render import gpu_share
 
             # A recording that runs already keeps its own encoders beside Twitch's, and so does one that doesn't use
-            # the stream's settings: then Twitch's get a graphics device of their own (about 350 MB more).
+            # the stream's settings.
             rec = self.collection.recording
-            gpu_share.encoders_apart = self.recording is not None or not rec.same_as_stream and (
+            two_sets = self.recording is not None or not rec.same_as_stream and (
                 rec.record_when_live or self.replay is not None)
             self.streaming = StreamSession.start(self.engine, targets,
                                                  resolve_codec(self.collection.stream_encoder, streaming=True),
@@ -14343,7 +14544,7 @@ class MainWindow(QMainWindow):
                                    getattr(services.get(t.output_id), "twitch_account", False) for t in targets)
         self._stream_status_at = 0.0
         self._refresh_stream_status()
-        if gpu_share.encoders_apart and any(getattr(t, "enhanced", None) is not None for t in targets):
+        if two_sets and any(getattr(t, "enhanced", None) is not None for t in targets):
             self.encoders.make_room()
         self._record_with_stream()
         self._replay_with_stream()
@@ -14703,8 +14904,10 @@ class MainWindow(QMainWindow):
         from sprigcast.app import optimize
 
         streamers = [st for _, st in session.streamers]
-        proven = optimize.proven_kbps(streamers, self.collection.stream_encoder.audio_kbps, session.elapsed)
-        optimize.remember_proven(QSettings(), proven)
+        audio = self.collection.stream_encoder.audio_kbps
+        proven = optimize.proven_kbps(streamers, audio, session.elapsed)
+        # Each stream's outcome is kept too: Optimize plans from what real streams did, not the speed test alone
+        optimize.remember_proven(QSettings(), proven, optimize.stream_outcome(streamers, audio, session.elapsed))
         if proven is not None:
             if proven:
                 log.info("upload: this stream proved %d kbps fits", proven)
@@ -14833,11 +15036,81 @@ class MainWindow(QMainWindow):
             push.apply(audio.push_key, active=audio.push_mode != "off")
 
     def _apply_hotkeys(self) -> None:
-        self.hotkeys.apply(self.collection.hotkeys)
+        self._keys_applied = live = self.collection.live_hotkeys()
+        self.hotkeys.apply(live)
         if self.collection.hotkeys and self.hotkeys.mode == "window":
             self.statusBar().showMessage(tr("Global hotkeys aren't available here; they work while SprigCast is focused."), 10000)
 
     # Settings window -------------------------------------------------------------
+
+    def _account_clicked(self) -> None:
+        """Signed out: Sign In at once. Signed in: the account's menu under the picture, right edges in line."""
+        from sprigcast.app import account_link as account
+        from sprigcast.app import account_ui
+
+        if not account.signed_in():
+            account_ui.sign_in(self)
+            return
+        button = self.account_button
+        menu = account_ui.account_menu(self, lambda: self._open_settings("Account"),
+                                       lambda: account_ui._try(self, account.back_up_now), account.sign_out)
+        button.open = True
+        button.update()
+        try:
+            menu.exec(button.mapToGlobal(QPoint(button.width() - account_ui.MENU_WIDE, button.height() + 6)))
+        finally:
+            button.open = False
+            button.update()
+            menu.deleteLater()
+
+    def _account_start(self) -> None:
+        """(Root's client) the account's own work: busy while live or recording, a backup after a change (its
+        tick, on a worker), and the account read once at start."""
+        from sprigcast.app import account_link
+
+        try:
+            client = account_link.one()
+        except account_link.NotReady:
+            return
+        client.busy = lambda: self.streaming is not None or self.recording is not None
+        self._account_seen = self._account_stamp()
+        threading.Thread(target=self._account_read, name="account read", daemon=True).start()
+        self._account_watch.start()
+
+    @staticmethod
+    def _account_read() -> None:
+        from sprigcast.app import account_link
+
+        try:
+            if account_link.one().signed_in():
+                account_link.one().refresh()
+                account_link.fetch_pictures()
+        except Exception:  # noqa: BLE001 (offline at start: the menu shows the last words it has)
+            log.info("account: couldn't read the account at start", exc_info=True)
+
+    def _account_stamp(self) -> tuple:
+        """When the garden and the settings were last written: a change means a backup is due."""
+        from PySide6.QtCore import QSettings
+
+        stamps = []
+        for path in (self.scenes_path, Path(QSettings().fileName())):
+            try:
+                stamps.append(path.stat().st_mtime)
+            except OSError:
+                stamps.append(0.0)
+        return tuple(stamps)
+
+    def _account_tick(self) -> None:
+        from sprigcast.app import account_link
+
+        client = account_link.one()
+        if not client.signed_in():
+            return
+        stamp = self._account_stamp()
+        if stamp != getattr(self, "_account_seen", None):
+            self._account_seen = stamp
+            client.something_changed()
+        threading.Thread(target=client.tick, name="account backup", daemon=True).start()
 
     def _gear_clicked(self) -> None:
         log.info("settings: gear clicked (window %s)", "active" if self.isActiveWindow() else "not active")
@@ -15742,7 +16015,9 @@ class MainWindow(QMainWindow):
             out.update(recording=True,
                        record_due=max(0.0, now["rec_s"] - before.get("rec_s", now["rec_s"])) * sum(rates),
                        record_lost=max(0, now["lost"] - before.get("lost", now["lost"])),
-                       record_start=now["rec_s"] <= START_S)
+                       # The whole second a recording's start reaches into: at 3.04 s it was past the start, and the
+                       # frames missed at 2.5 s said Struggling (PC, build 15: 0 of 44,487 lost over that stream)
+                       record_start=now["rec_s"] <= START_S or before.get("rec_s", START_S) < START_S)
         self._out_before = now
         return out
 
@@ -15922,11 +16197,29 @@ class MainWindow(QMainWindow):
 
     def use_light_settings(self, why: str = "") -> bool:
         """Offer the light settings (720p, 30 fps, fast encoder). True if they were applied."""
+        if self.streaming is not None or self.recording is not None:
+            msgbox.information(self, tr("Light settings"), tr("Stop streaming and recording first."))
+            return False
+        with self._clips_paused():
+            return self._use_light_settings(why)
+
+    @contextlib.contextmanager
+    def _clips_paused(self):
+        """(Dew, build 13: Optimize and Light settings refused while Clips was on, as it is for many people) Clips
+        stop for the check and come back after it, with the settings it picked."""
+        paused = self.replay is not None
+        if paused:
+            log.info("clips: paused for a check of this PC")
+            self._toggle_replay(False)
+        try:
+            yield
+        finally:
+            if paused and self.replay is None and self.streaming is None and self.recording is None:
+                self._toggle_replay(True)
+
+    def _use_light_settings(self, why: str = "") -> bool:
         from sprigcast.app import lowend
 
-        if self.streaming is not None or self.recording is not None or self.replay is not None:
-            msgbox.information(self, tr("Light settings"), tr("Stop streaming, recording and the replay buffer first."))
-            return False
         cpu = pick_codec() == "libx264"
         facts = lowend.pc_facts()
         older = bool(lowend.older_reasons(facts))
@@ -16008,14 +16301,18 @@ class MainWindow(QMainWindow):
         """Optimize for this PC: check the PC, set what fits and say why (Fine-tune for the hands-on choices).
         Only the first start asks what SprigCast is for first. True if any settings were applied."""
         one_click = not first_run
-        from sprigcast.app import lowend
+        if self.streaming is not None or self.recording is not None:
+            msgbox.information(self, tr("Optimize for this PC"), tr("Stop streaming and recording first."))
+            return False
+        with self._clips_paused():
+            return self._optimize(first_run, wants, one_click)
+
+    def _optimize(self, first_run: bool, wants: tuple[bool, bool] | None, one_click: bool) -> bool:
         from PySide6.QtWidgets import QDialog
 
+        from sprigcast.app import lowend
         from sprigcast.app.wizard import OptimizeWizard
 
-        if self.streaming is not None or self.recording is not None or self.replay is not None:
-            msgbox.information(self, tr("Optimize for this PC"), tr("Stop streaming, recording and the replay buffer first."))
-            return False
         wizard = OptimizeWizard(self.collection, lowend.waiting_fps(), first_run=first_run, parent=self,
                                 one_click=one_click)
         wizard.loads = self._load_now  # the open garden as it draws now, and the graphics card
@@ -16600,7 +16897,8 @@ class MainWindow(QMainWindow):
                     "(Garden check says when it doesn't)")
         # No graphics-card encoder is how this PC is, not something going wrong: quiet, not a warning that kept
         # Garden check at "A few bumps" for good on PCs without one. An encoder that can't keep up is said above.
-        checks.append(("GPU encoder", True if gpu else None, tip))
+        # (Lichen, Linux build 15) named for what it is: "GPU Encoder" with a grey dot read as if there were one
+        checks.append(("GPU encoder", True, tip) if gpu else ("CPU encoding", None, tip))
         return checks
 
     def _recording_kbps(self) -> int | None:
@@ -16614,14 +16912,22 @@ class MainWindow(QMainWindow):
         return len(canvases) * (rec.bitrate_kbps + rec.encoder.audio_kbps * tracks)
 
     def _encode_sessions(self) -> int:
-        """Video encodes running now: one per canvas for recording and clips, one per shared stream group,
-        one per other destination."""
-        count = len(getattr(getattr(self, "encoders", None), "encoders", {}) or {})
+        """Video encodes running now, each once: recording and clips, shared stream groups, other destinations,
+        each quality of Twitch Enhanced Broadcasting, and a stream's encoder that a recording or the clips kept
+        running after it ended (six ran where the log said 2: PC, 2026-12-31)."""
+        found = list((getattr(getattr(self, "encoders", None), "encoders", None) or {}).values())
         if self.streaming is not None:
             shared = getattr(self.streaming, "shared", [])
             linked = {id(link) for enc in shared for link in enc.links}
-            count += len(shared) + sum(1 for _, st in self.streaming.streamers if id(st) not in linked)
-        return count
+            found += shared
+            for _, st in self.streaming.streamers:
+                if id(st) not in linked:
+                    found += [t.encoder for t in getattr(st, "tracks", None) or () if hasattr(t, "encoder")] or [st]
+        found += (getattr(getattr(self, "recording", None), "borrowed", None) or {}).values()
+        replay = getattr(self, "replay", None)
+        found += getattr(replay, "buffers", None) or []
+        found += [enc for enc, _borrowed in (getattr(replay, "_next", None) or {}).values()]
+        return len({id(enc) for enc in found if getattr(enc, "running", True)})
 
     def _open_logs(self) -> None:
         from sprigcast.app.logbook import log_dir

@@ -529,9 +529,9 @@ def test_an_hour_of_kept_aside_objects_says_which_kinds_piled_up(monkeypatch):
     monkeypatch.setattr(pacing, "_kept_kinds", {})
     counts = iter([1000, 1000, 50_000])
     monkeypatch.setattr(gc, "get_freeze_count", lambda: next(counts))
-    assert pacing._note_kept([(1,)] * 10, now=0.0) is None
-    assert pacing._note_kept([{}] * 3, now=1800.0) is None
-    line = pacing._note_kept([(2,)] * 5, now=3700.0)
+    assert pacing._note_kept([tuple] * 10, now=0.0) is None
+    assert pacing._note_kept([dict] * 3, now=1800.0) is None
+    line = pacing._note_kept([tuple] * 5, now=3700.0)
     assert line.startswith("python objects kept aside grew 49,000 in 62 min to 50,000; 18 went aside, most of them "
                            "tuple 15, dict 3")
 
@@ -548,7 +548,7 @@ def test_a_slow_pile_of_kept_aside_objects_is_said_once_it_is_big(monkeypatch):
     monkeypatch.setattr(gc, "get_freeze_count", lambda: count[0])
     said = []
     for hour in range(13):
-        said.append(pacing._note_kept([{}], now=3601.0 * hour))
+        said.append(pacing._note_kept([dict], now=3601.0 * hour))
         count[0] += 4000
     lines = [line for line in said if line]
     assert len(lines) == 2 and lines[0].startswith("python objects kept aside grew 20,000 in 300 min to 170,000; 6 went")

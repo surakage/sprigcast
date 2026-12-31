@@ -209,11 +209,10 @@ def qapp_lists():
 
 
 def _cards(pu, qapp_lists, monkeypatch, effects, filters=None):
-    from sprigcast.app import plugin_steps, punishment_cards
+    from sprigcast.app import punishment_cards
     from sprigcast.app.settings_dialog import SettingsDialog
     from sprigcast.core.scene import Canvas, Filter, SceneCollection, SourceConfig
 
-    monkeypatch.setattr(plugin_steps, "_needs_sign_in", lambda *a, **k: None)
     cls = pu.PunishmentsSource
     garden = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)])
     garden.sources = [
@@ -691,6 +690,17 @@ def test_a_flip_filter_lasts_the_punishments_seconds(pu, monkeypatch):
     effect = pu.parse_effects("Over | filter | cam | 10 | 300 | none | off | chat | f1 | hang")[0]
     assert pu._run_effect(api, effect) == ""
     assert asked[-1] == ("hang.start", {"source": "cam", "seconds": 10}) and pu.TRACK.lit is None
+    sprig = pu.parse_effects("Over | filter | p-frame | 10 | 300 | none | off | chat | hang | hang")[0]
+
+    def by_sprig(name, data):
+        if "source" in data:
+            raise pu.ApiError("not_found", "no such source")
+        return asked.append((name, data)) or {"filters": [row]}
+
+    api.run, was = by_sprig, api.run
+    assert pu._run_effect(api, sprig) == ""
+    assert asked[-1] == ("hang.start", {"sprig": "p-frame", "seconds": 10, "added": True})  # not where it has no Flip
+    api.run = was
     row.update(on=True, settings={"seconds": 5, "until": 900.0})  # closed in the middle: still on, its time is up
     assert pu._run_effect(api, effect) == ""
     row["settings"] = {"seconds": 5}  # by hand

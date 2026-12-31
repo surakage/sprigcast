@@ -6,6 +6,7 @@ down to 45."""
 from __future__ import annotations
 
 from collections.abc import Callable
+import logging
 
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
@@ -25,6 +26,8 @@ from PySide6.QtWidgets import (
 from sprigcast.app import theme
 from sprigcast.app.settings_parts import CardRow, PictureCard
 from sprigcast.core.lang import tr, tt
+
+log = logging.getLogger(__name__)
 
 HEAD = 62
 ROW_LEAST, ROW_MOST = 45, 60
@@ -417,6 +420,19 @@ class PageCards(QWidget):
         return self.width() - (max(0, page.width() - self._port.width()) if page is not None else 0)
 
     def _lay(self) -> None:
+        import time
+
+        began = time.perf_counter()
+        try:
+            self._lay_cards()
+        finally:
+            took = 1000 * (time.perf_counter() - began)
+            if took >= 50:  # (Dew, build 15: a search held 345 ms in here; how often, and how many cards, says why)
+                self.__dict__["_slow_lays"] = self.__dict__.get("_slow_lays", 0) + 1
+                log.info("settings: laying out %d cards took %.0f ms (slow %d times on this page)",
+                         len(self.cards()), took, self._slow_lays)
+
+    def _lay_cards(self) -> None:
         width = self._room() if self.isVisible() else 1200
         columns = self._shared(self._fits(width))
         while self.across.count():  # last time's columns: their cards come out, they go

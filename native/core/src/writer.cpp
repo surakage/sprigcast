@@ -10,6 +10,7 @@
 #include "ffmpeg.h"
 #include "writer.h"
 #include "big_file.h"
+#include "sound_share.h"
 
 #ifdef __APPLE__
 namespace sc {
@@ -101,6 +102,12 @@ bool waiting_card_upload() {
 }
 #endif
 
+// Each sound track encoded by an encoder of its own, as before 0.7 build 15 (sound_share.h).
+bool own_sound_encoders() {
+    const std::string said = env_text("SPRIGCAST_OWN_SOUND_ENCODERS");
+    return !said.empty() && said != "0";
+}
+
 struct Error : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
@@ -142,8 +149,9 @@ double thread_ms() {
 }
 
 struct Track {
-    AVCodecContext *enc = nullptr;
+    AVCodecContext *enc = nullptr;  // the headers come from it, and it...
     AVStream *stream = nullptr;
+    sc::SoundShare::Track share;  // ...encodes only with SPRIGCAST_OWN_SOUND_ENCODERS=1: else this does (sound_share.h)
     std::vector<float> waiting;  // stereo, interleaved: sound not yet a whole encoder frame
     int64_t next_pts = 0;        // in samples
 };
@@ -241,7 +249,17 @@ struct Core {
         std::vector<sc::RegionBox> regions;  // writer_regions: what moved in it (an encoder hint, may be empty)
     };
     std::deque<Picture> pictures;
-    std::vector<std::deque<std::vector<float>>> sounds;          // per track, blocks not yet taken
+    struct Sound {
+        std::vector<float> stereo;
+        int64_t silent = 0;  // instead of samples: this many frames of silence (the computer stood still that long)
+    };
+    std::vector<std::deque<Sound>> sounds;                       // per track, blocks not yet taken
+    void take_sound(std::deque<Sound> &from, std::vector<float> &into);
+    bool long_silence() const {
+        return std::any_of(sounds.begin(), sounds.end(), [](const auto &q) {
+            return std::any_of(q.begin(), q.end(), [](const Sound &s) { return s.silent > 0; });
+        });
+    }
     std::vector<FramePtr> spare;                                 // NV12 frames to fill again
     bool finishing = false, done = false;
     std::atomic<bool> abort{false};
@@ -345,6 +363,7 @@ struct Core {
     AVCodecContext *venc = nullptr;
     AVStream *vstream = nullptr;
     std::vector<Track> audio;
+    bool share_sound = false;  // sound another output has encoded already is taken from it (sound_share.h)
     AVPacket *pkt = nullptr;
 
     void run();
@@ -359,6 +378,7 @@ struct Core {
     bool upload_busy_told = false;   // logged once that the card kept every texture of it too long
 #endif
     void write_packets(AVCodecContext *enc, AVStream *stream, AVPacket *use = nullptr, uint64_t *work = nullptr);
+    void write_packet(AVPacket *p, AVRational tb, const char *encoder, AVStream *stream);
     bool dts_told = false;  // logged once that the encoder's decode times ran ahead
     void encode_video(AVFrame *frame, bool key = false);
     bool caption(AVFrame *frame);
@@ -414,6 +434,16 @@ struct Core {
                       share(encoder), share(work_sound), share(work_upload), share(work_packets),
                       std::max(0.0, 100.0 - share(encoder + work_sound + work_upload + work_packets)),
                       1000.0 * hand_s / n, 1000.0 * take_s / n, 1000.0 * encode_longest_s);
+        sc::log_line(SC_LOG_INFO, text);
+        uint64_t blocks = 0, taken = 0;
+        for (const Track &t : audio) {
+            blocks += t.share.blocks();
+            taken += t.share.shared();
+        }
+        if (!blocks) return;
+        std::snprintf(text, sizeof text, "writer: %.0f%% of its sound (%d track%s) was encoded once for it and another "
+                      "output", 100.0 * static_cast<double>(taken) / static_cast<double>(blocks),
+                      static_cast<int>(audio.size()), audio.size() == 1 ? "" : "s");
         sc::log_line(SC_LOG_INFO, text);
     }
 
@@ -481,6 +511,8 @@ void Core::open() {
         t.enc->time_base = AVRational{1, RATE};
         if (global) t.enc->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
         must(ff.avcodec_open2(t.enc, aac, nullptr), "the sound encoder");
+        t.share.setup(audio_kbps, global);
+        share_sound = !own_sound_encoders() && t.enc->frame_size == sc::SoundShare::BLOCK;
         t.stream = ff.avformat_new_stream(out, nullptr);
         if (!t.stream) throw std::bad_alloc();
         t.stream->time_base = t.enc->time_base;
@@ -638,44 +670,49 @@ void Core::write_packets(AVCodecContext *enc, AVStream *stream, AVPacket *use, u
                 if (to) *to += thread_work() - before;
             }
         } counted{work, work ? thread_work() : 0};
-        // FFmpeg's AMD encoder takes decode times from a list of the frames handed in, apart from the
-        // pictures it gives back; on an older Radeon (tester PC 2026-11-22, Radeon R2) that list ran a
-        // frame ahead, so every stream ended at its second frame with "pts < dts" -> "Invalid argument".
-        if (sc::even_out_dts(p->pts, p->dts) && !dts_told) {
-            dts_told = true;
-            sc::log_line(SC_LOG_INFO, std::string("writer: ") + enc->codec->name
-                         + " gave decode times after the picture times; using the picture times");
-        }
-        if (packets) {  // for the caller to take: copied out, in the encoder's own time base
-            Out o;
-            o.track = stream->index;
-            o.key = (p->flags & AV_PKT_FLAG_KEY) != 0;
-            o.pts = p->pts;
-            o.dts = p->dts;
-            o.tb = enc->time_base;
-            o.data.assign(p->data, p->data + p->size);
-            ff.av_packet_unref(p);
-            keep_packet(o);
-            offer_links(o);
-            std::lock_guard<std::mutex> hold(lock);
-            bytes += o.data.size();
-            if (!hand_out.load()) continue;
-            if (outs.size() >= 4096) throw WriteError("the encoded packets weren't taken for a minute");
-            outs.push_back(std::move(o));
-            continue;
-        }
-        ff.av_packet_rescale_ts(p, enc->time_base, stream->time_base);
-        p->stream_index = stream->index;
-        const int size = p->size;
-        const double began = now_s();
-        const int w = ff.av_interleaved_write_frame(out, p);  // takes the packet's data, leaves it blank
-        const double spent = now_s() - began;
-        if (w < 0) throw WriteError("writing: " + av_text(w));
-        std::lock_guard<std::mutex> hold(lock);
-        bytes += static_cast<uint64_t>(size);
-        write_seconds += spent;
-        longest_write = std::max(longest_write, spent);
+        write_packet(p, enc->time_base, enc->codec->name, stream);
     }
+}
+
+// One packet on its way: to the caller, the clips, the links and files, or straight into the output's own.
+void Core::write_packet(AVPacket *p, AVRational tb, const char *encoder, AVStream *stream) {
+    // FFmpeg's AMD encoder takes decode times from a list of the frames handed in, apart from the
+    // pictures it gives back; on an older Radeon (tester PC 2026-11-22, Radeon R2) that list ran a
+    // frame ahead, so every stream ended at its second frame with "pts < dts" -> "Invalid argument".
+    if (sc::even_out_dts(p->pts, p->dts) && !dts_told) {
+        dts_told = true;
+        sc::log_line(SC_LOG_INFO, std::string("writer: ") + encoder
+                     + " gave decode times after the picture times; using the picture times");
+    }
+    if (packets) {  // for the caller to take: copied out, in the encoder's own time base
+        Out o;
+        o.track = stream->index;
+        o.key = (p->flags & AV_PKT_FLAG_KEY) != 0;
+        o.pts = p->pts;
+        o.dts = p->dts;
+        o.tb = tb;
+        o.data.assign(p->data, p->data + p->size);
+        ff.av_packet_unref(p);
+        keep_packet(o);
+        offer_links(o);
+        std::lock_guard<std::mutex> hold(lock);
+        bytes += o.data.size();
+        if (!hand_out.load()) return;
+        if (outs.size() >= 4096) throw WriteError("the encoded packets weren't taken for a minute");
+        outs.push_back(std::move(o));
+        return;
+    }
+    ff.av_packet_rescale_ts(p, tb, stream->time_base);
+    p->stream_index = stream->index;
+    const int size = p->size;
+    const double began = now_s();
+    const int w = ff.av_interleaved_write_frame(out, p);  // takes the packet's data, leaves it blank
+    const double spent = now_s() - began;
+    if (w < 0) throw WriteError("writing: " + av_text(w));
+    std::lock_guard<std::mutex> hold(lock);
+    bytes += static_cast<uint64_t>(size);
+    write_seconds += spent;
+    longest_write = std::max(longest_write, spent);
 }
 
 void Core::encode_video(AVFrame *frame, bool key) {
@@ -1031,6 +1068,13 @@ bool Core::finish_move() {
 void Core::encode_sound(Track &t, bool flush) {
     const int n = t.enc->frame_size > 0 ? t.enc->frame_size : 1024;
     size_t at = 0;
+    const auto give = [&](AVPacket *p) { write_packet(p, t.enc->time_base, t.enc->codec->name, t.stream); };
+    while (share_sound && t.waiting.size() - at >= static_cast<size_t>(n) * 2) {
+        t.share.begin(t.next_pts);
+        t.share.encode(t.waiting.data() + at, t.next_pts, give);
+        at += static_cast<size_t>(n) * 2;
+        t.next_pts += n;
+    }
     while (t.waiting.size() - at >= static_cast<size_t>(n) * 2) {
         FramePtr f(ff.av_frame_alloc());
         if (!f) throw std::bad_alloc();
@@ -1052,7 +1096,9 @@ void Core::encode_sound(Track &t, bool flush) {
         write_packets(t.enc, t.stream);
     }
     t.waiting.erase(t.waiting.begin(), t.waiting.begin() + static_cast<std::ptrdiff_t>(at));
-    if (flush) {
+    if (flush && share_sound) {
+        t.share.finish(give);
+    } else if (flush) {
         must(ff.avcodec_send_frame(t.enc, nullptr), "finishing the sound");
         write_packets(t.enc, t.stream);
     }
@@ -2286,6 +2332,24 @@ void Core::close_all(bool trailer) {
 #endif
 }
 
+// What waits of a track, up to a long silence, and of that two seconds at a time: an hour of it would be 1.4 GB.
+void Core::take_sound(std::deque<Sound> &from, std::vector<float> &into) {
+    int64_t room = 2 * RATE;
+    while (!from.empty()) {
+        Sound &next = from.front();
+        if (next.silent > 0) {
+            const int64_t now = std::min(room, next.silent);
+            into.resize(into.size() + static_cast<size_t>(now) * 2, 0.0f);
+            next.silent -= now;
+            room -= now;
+            if (next.silent > 0) return;
+        } else {
+            into.insert(into.end(), next.stereo.begin(), next.stereo.end());
+        }
+        from.pop_front();
+    }
+}
+
 void Core::run() {
     sc::name_thread(L"SprigCast writer");
     work_began = thread_work();
@@ -2314,10 +2378,13 @@ void Core::run() {
                     return std::any_of(sounds.begin(), sounds.end(), [](const auto &q) { return !q.empty(); });
                 });
                 if (abort.load()) break;
-                for (size_t i = 0; i < sounds.size(); ++i) {
-                    for (auto &block : sounds[i]) sound[i].insert(sound[i].end(), block.begin(), block.end());
-                    sounds[i].clear();
+                if (long_silence()) {  // packets come much faster than their time: whoever takes them keeps up
+                    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+                    while (outs.size() > 2048 && hand_out.load() && !abort.load() &&
+                           std::chrono::steady_clock::now() < until)
+                        wake.wait_for(hold, std::chrono::milliseconds(5));
                 }
+                for (size_t i = 0; i < sounds.size(); ++i) take_sound(sounds[i], sound[i]);
                 begins = sound_from;
                 if (!pictures.empty()) {
                     picture = std::move(pictures.front());
@@ -2328,7 +2395,7 @@ void Core::run() {
                 const bool leaving = leave.exchange(false);
                 moving = leaving && hw_frames != nullptr;
                 dropped = leaving && mover != nullptr;
-                last = finishing && pictures.empty() && !picture.frame;
+                last = finishing && pictures.empty() && !picture.frame && !long_silence();
                 if (switch_wanted && !last) {
                     switching = true;
                     switch_to.swap(switch_codec);
@@ -2714,7 +2781,9 @@ void writers_leave_device(void *device) {
 namespace {
 int core_audio(Core &c, int track, const float *stereo, int frames) {
     if (track < 0 || track >= c.tracks) return sc::fail(SC_ERR_ARGUMENT, "sc_writer_audio: no such track");
-    std::vector<float> block(stereo, stereo + static_cast<size_t>(frames) * 2);
+    Core::Sound block;
+    if (stereo) block.stereo.assign(stereo, stereo + static_cast<size_t>(frames) * 2);
+    else block.silent = frames;
     {
         std::lock_guard<std::mutex> hold(c.lock);
         if (c.state == SC_WRITER_FAILED || c.state == SC_WRITER_FINISHED || c.finishing) return SC_WRITER_REFUSED;

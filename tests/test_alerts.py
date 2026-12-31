@@ -481,3 +481,65 @@ def test_a_card_takes_its_alerts_own_words_look():
     assert look(**neon, follow_own_look=True, follow_card_color="#112233").card[:7] == "#112233"
     scene = al.event_settings({**base, "follow_text_font": "Pacifico", "follow_scene": al.alert_stage.SCENE_NAMES[1][0]}, event)
     assert not scene.get("own_font")  # a scene draws its own words
+
+
+def test_a_garden_switch_reads_alert_sounds_one_at_a_time_and_no_more_than_are_kept(monkeypatch):
+    """Dew, build 14: four workers decoding alert sounds at once in three of four 1.4-2.6 s waits."""
+    import threading
+
+    from sprigcast.store import alerts as al
+
+    reading, most, seen = [0], [0], []
+    lock = threading.Lock()
+
+    def read(path):
+        with lock:
+            reading[0] += 1
+            most[0] = max(most[0], reading[0])
+        seen.append(path)
+        threading.Event().wait(0.01)
+        with lock:
+            reading[0] -= 1
+        return al.np.zeros((4, 2), dtype=al.np.float32)
+
+    monkeypatch.setattr(al, "read_sound", read)
+    sounds = al._Sounds()
+    paths = [f"s{n}.wav" for n in range(al.SOUNDS_KEPT + 4)]
+    sounds.preload(["", *paths, paths[0]])
+    al._sound_lane().submit(lambda: None).result(5)
+    assert most[0] == 1 and seen == paths[:al.SOUNDS_KEPT]
+    assert all(sounds.get(p) is not None for p in paths[:al.SOUNDS_KEPT])
+
+
+def test_a_refunded_redeem_shows_no_alert(al, monkeypatch):
+    """(user 2026-12-31) "when i redeemed roll call, and it said i already redeemed it the overlay still showed on
+    screen that it was done": a redeem its plugin turns down has no Points card, whichever hears it first."""
+    from sprigcast import community
+
+    monkeypatch.setattr(community, "twitch_call", lambda *a: None)
+    ours, kick = community.OwnReward("Roll Call", 100), community.KickReward("Roll Call", 100, key="test:kick")
+    monkeypatch.setattr(community, "_REWARDS", [ours, kick])
+    ours.id, kick.id = "R", "K"
+    source = create_source("alerts", "a", {"kick_redeem_on": True})
+    clock = [100.0]
+    monkeypatch.setattr(al.time, "monotonic", lambda: clock[0])
+    shown = lambda: (lambda s: s and s.event.ref)(source._next(clock[0]))  # noqa: E731
+
+    assert source.offer(ev("redeem", reward="Roll Call", reward_id="R", ref="again"))
+    assert shown() is None  # its plugin hasn't answered yet
+    ours.settle("again", False)
+    clock[0] += 1
+    assert shown() is None and not source._waiting
+
+    kick.settle("kick-again", False)  # the plugin heard it first
+    source.offer(StreamEvent("redeem", "kick", user="Fern", user_id="1", reward="Roll Call", reward_id="K", ref="kick-again"))
+    source.offer(ev("redeem", reward="Roll Call", reward_id="R", ref="first"))
+    ours.settle("first", True)
+    clock[0] += 1
+    assert shown() == "first"  # one that counts shows as before, and the refunded one before it held nothing up
+
+    clock[0] += 60
+    shown()
+    clock[0] += 5
+    source.offer(ev("redeem", reward="Hydrate", reward_id="other", ref="o"))  # another app's: at once
+    assert shown() == "o"

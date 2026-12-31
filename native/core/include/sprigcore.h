@@ -475,9 +475,11 @@ enum {
 /* An engine on adapter `adapter` (-1 = Windows' default) or the software renderer (SC_DEVICE_WARP). It starts
  * drawing at 60 frames a second with no canvases. */
 SC_API int sc_engine_create(int adapter, int flags, sc_engine **out);
-/* Stops the threads and frees everything. If the frame thread is stuck it is left behind (and its memory with
- * it) rather than waited on forever. */
+/* Stops the threads and frees everything. If the frame thread is stuck it is left behind rather than waited on, and
+ * freed once its frame ends. */
 SC_API void sc_engine_destroy(sc_engine *engine);
+/* How many engines are left behind now, their frame still not ended. */
+SC_API int sc_engines_left_behind(void);
 SC_API int sc_engine_set_rate(sc_engine *engine, int fps_num, int fps_den);
 /* Canvas slot `index` (0 .. SC_ENGINE_CANVASES - 1) at width x height; 0 x 0 removes it. */
 SC_API int sc_engine_canvas_set(sc_engine *engine, int index, int width, int height);
@@ -727,7 +729,8 @@ SC_API int sc_encoder_device(void *engine_device, void **device);
 SC_API void sc_com_release(void *unknown);
 /* Checks of the crash gates (tests only), done by the frame thread on its next frame: kind 1 throws a C++
  * exception, 2 writes through a null pointer, 3 acts as if the graphics card was lost (the engine rebuilds),
- * 4 stalls the frame for 3 s (the watchdog reports it hung, then it goes on). */
+ * 4 stalls the frame for 3 s (the watchdog reports it hung, then it goes on), 5 for 8 s (sc_engine_destroy leaves it
+ * behind). */
 SC_API int sc_engine_debug_fault(sc_engine *engine, int kind);
 
 /* ---- Video and sound files (phase 3) -------------------------------------------------------------------------
@@ -1423,6 +1426,14 @@ SC_API int sc_faces_info(sc_faces_status *out);
 SC_API double sc_faces_clock(void);
 /* Stops looking and lets go of the models now (the off switch; sc_faces_want starts it again). */
 SC_API int sc_faces_stop(void);
+
+#ifndef _WIN32
+/* Mac and Linux: sc_freeze_beat is called again and again by a thread that needs Python's lock. Once it hasn't been for
+ * `seconds`, a line goes to `file` and `with_signal` is raised on the watching thread (Python's faulthandler answers
+ * it with every thread's place). One watch a process. Looked up by name (no interface bump). */
+int sc_freeze_watch(int file, int seconds, int with_signal); /* (no SC_API: not in the Windows library) */
+void sc_freeze_beat(void);
+#endif
 
 #ifdef __APPLE__
 /* How busy each graphics chip is, in the shape `ioreg -r -d 1 -w 0 -c IOAccelerator` prints ("+-o <name>" then

@@ -1,0 +1,14 @@
+- Accounts: two-step sign-in shows as on with your recovery codes, Link signs you in first (Discord too), backups include your Main garden, and your picture shows as soon as SprigCast opens.
+- SprigCast opens in one smoother step, with fewer things blinking in at start.
+- Plugin Previews and test events never post in your real chat.
+- Garden switches are quicker: Sound strips are reused and the first switch after a restart no longer stalls on hotkeys.
+- Streams and recordings use less CPU: each sound is encoded once and shared.
+- Sound stays with the picture after the computer stood still for minutes.
+- A finished recording no longer holds memory.
+- Settings search: Enter goes to the result and Settings stays open. Phone & Guests opens faster.
+- Spanish and French: Alerts and about 60 other words are translated now.
+- Linking a vertical sprig keeps its cards, Sprouts and hotkeys pointed at it.
+- Flip, Freeze and Spin punishments only play where the sprig has that filter.
+- Lucky Leaf Wheel, Chat Walkers Battle Royales and Holiday Effects run lighter.
+- Acorn Toss sounds stay under -4 dB at 100%.
+- Linux: plain pictures draw about 15 times quicker without a graphics driver.

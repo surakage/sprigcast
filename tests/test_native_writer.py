@@ -842,6 +842,46 @@ def test_the_mixer_feeds_a_writers_sound_itself_in_order_and_a_pause_leaves_soun
     assert both[0] == both[1]
 
 
+@pytest.mark.parametrize("packets", [False, True])
+def test_sound_stays_with_the_picture_after_the_computer_stood_still_for_minutes(player_lib, tmp_path, monkeypatch,  # noqa: F811
+                                                                                 packets):
+    """Lichen, 0.7 test build 13: a virtual machine stood still for 108 s while recording. Only the first 60 s went out
+    as silence, so the file's sound was 48 s ahead of its picture from then on."""
+    lost_s = 200
+    monkeypatch.setenv("SPRIGCAST_MIXER_LOST_MS", str(lost_s * 1000))
+    path = tmp_path / "still.mkv"
+    writer = sprigcore.Writer(str(path), "libx264", W, H, fps=30, video_kbps=300, keyframe_frames=30,
+                              video_options={"preset": "ultrafast"}, audio_tracks=2, packets=packets)
+    mixer = sprigcore.SoundMixer(clocked=True)
+    ends = {}
+    try:
+        writer.video(nv12(100), 0)
+        tap = mixer.add_tap([0, 1])
+        mixer.tap_writer(tap, writer)
+        mixer.tap_go(tap)
+        end = time.monotonic() + 2.0
+        while time.monotonic() < end:
+            while packets and (p := writer.take_packet()) is not None:
+                ends[p[0]] = p[2] / 48000
+            time.sleep(0.005)
+        blocks = mixer.wait(-1, 1000)
+        stats = finished(writer)
+        assert stats.state_name == "finished", stats.error_text
+        while packets and (p := writer.take_packet()) is not None:
+            ends[p[0]] = p[2] / 48000
+    finally:
+        mixer.close()
+        writer.close()
+    expected = blocks * 1024 / 48000
+    assert expected == pytest.approx(lost_s + 2, abs=0.6)
+    if packets:
+        assert ends[1] == pytest.approx(expected, abs=0.2) and ends[2] == ends[1]
+        return
+    with av.open(str(path)) as f:
+        last = {p.stream.index: float(p.pts * p.time_base) for p in f.demux() if p.pts is not None}
+    assert last[1] == pytest.approx(expected, abs=0.2) and last[2] == pytest.approx(expected, abs=0.2)
+
+
 @pytest.mark.skipif(not sprigcore.available(), reason="sprigcore.dll isn't built here")
 def test_a_canvas_is_drawn_only_as_often_as_its_places_take_frames(player_lib, tmp_path):  # noqa: F811
     """CRGPlays 2026-11-27: the vertical canvas at 60 fps fed only TikTok at 30, and was drawn 60 times a second

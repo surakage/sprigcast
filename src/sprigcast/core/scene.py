@@ -1622,6 +1622,7 @@ class SceneCollection(BaseModel):
             if config.name == part.name:  # its other blooms call it by the new name too
                 config.name = to.name if to.name.lower().endswith("(vertical)") else f"{to.name} (Vertical)"
         self._retarget(part, to)
+        self._repoint(part, to, now)
         self._pool_filters(to)
         self.sources = [c for c in self.sources if not (c.kind == PART_KIND and c.settings.get("scene") == part.id)]
         part.shape_of, part.folder, part.states, part.state = to.id, None, [], None
@@ -1629,6 +1630,55 @@ class SceneCollection(BaseModel):
         part.name = to.name if to.name.lower().endswith("(vertical)") else f"{to.name} (Vertical)"
         for source_id in dict.fromkeys(held):
             self.remove_source_if_unused(source_id)
+
+    def _repoint(self, part: Scene, to: Scene, now: dict[str, str]) -> None:
+        """What named the vertical sprig names the one it's a layout of now: plugins' settings (a punishment card,
+        a Sprout) by its id, which is only a layout's after linking, and hotkeys on a thing in it by the thing it
+        holds now (gift strip thread, build 14: the vertical Elgato's cards showed "part-68" with no filter, and its
+        Freeze hotkey on part-68/capture-4 went when capture-4 became capture-2)."""
+        word = re.compile(rf"(?<![\w-]){re.escape(part.id)}(?![\w-])")
+
+        def moved(value):
+            if isinstance(value, str):
+                return word.sub(to.id, value) if part.id in value else value
+            if isinstance(value, list):
+                return [moved(v) for v in value]
+            if isinstance(value, dict):
+                return {k: moved(v) for k, v in value.items()}
+            return value
+
+        for config in self.sources:
+            if config.kind not in (PART_KIND, "scene") and part.id in json.dumps(config.settings):
+                config.settings = moved(config.settings)
+        keys = {}
+        for action, combo in self.hotkeys.items():
+            for old, new in now.items():
+                action = action.replace(f"{part.id}/{old}", f"{part.id}/{new}")
+            keys[action] = combo
+        # A key on the sprig itself ("plugin:freeze:sprig:<id>", Flip's "...:sprig:<id>:sideways") works on `to` while
+        # linked, which shows in its place; `to`'s own key wins. Its own stays as it was, for unlinking (Dew, build
+        # 15: the vertical sprig's Freeze and Flip keys went from Hotkeys while linked).
+        for action, combo in list(keys.items()):
+            lent = self._sprig_key(action, part.id, to.id)
+            if lent is not None and lent not in keys:
+                keys[lent] = combo
+        self.hotkeys = keys
+
+    def live_hotkeys(self) -> dict[str, str]:
+        """The keys to listen for: all but those on a linked vertical sprig itself, which rest while it's linked (its
+        key is lent to the sprig it's a layout of). Otherwise both have the same combo and whichever came last in
+        the file won (Dew, build 16)."""
+        resting = {s.id for s in self.scenes if s.kind == "part" and s.shape_of}
+        if not resting:
+            return dict(self.hotkeys)
+        aimed = re.compile(r":sprig:(" + "|".join(map(re.escape, resting)) + r")(?=$|:)")
+        return {action: combo for action, combo in self.hotkeys.items() if not aimed.search(action)}
+
+    @staticmethod
+    def _sprig_key(action: str, was: str, now: str) -> str | None:
+        """A hotkey on sprig `was` itself, aimed at sprig `now` instead (None when it isn't one)."""
+        found = re.fullmatch(rf"(.+:sprig:){re.escape(was)}((?::[^/]*)?)", action)
+        return f"{found.group(1)}{now}{found.group(2)}" if found else None
 
     def _pool_filters(self, part: Scene) -> None:
         """Just linked: a placement of the sprig and its other canvas's placement share filters from now on
@@ -1689,6 +1739,10 @@ class SceneCollection(BaseModel):
         main = self.linked_sprig(part)
         if main is None:
             return part
+        for action, combo in list(self.hotkeys.items()):  # its own sprig keys are its again: the copies lent go
+            lent = self._sprig_key(action, part.id, main.id)
+            if lent is not None and self.hotkeys.get(lent) == combo:
+                del self.hotkeys[lent]
         by_id = self._by_id()[0]
         made: dict[str, str] = {}  # a thing placed twice in a group gets one copy
         for item in part.items:
@@ -3636,12 +3690,23 @@ class SceneCollection(BaseModel):
         before = {s.id: s.name for s in self.sources}
         configs = list(self.sources)
         self.scenes = [s for s in self.scenes if s not in shapes]
+        self._drop_keys_of(shapes)
         for shape in shapes:
             for item in shape.items:
                 self.remove_source_if_unused(item.source)
         self._drop_unplaced_leaders(configs)
         left = {s.id for s in self.sources}
         return sorted((name for sid, name in before.items() if sid not in left), key=str.casefold)
+
+    def _drop_keys_of(self, shapes: list[Scene]) -> None:
+        """Hotkeys on a removed sprig ("plugin:freeze:sprig:<id>", Flip's ":sideways") or on a thing in it
+        ("...:item:<id>/<thing>") go with it, so their keys are free again. Undo brings them back with the sprig, as
+        it brings the whole garden back (Dew, build 15: part-43's two keys stayed saved)."""
+        ids = {s.id for s in shapes}
+        if not ids or not self.hotkeys:
+            return
+        aimed = re.compile(r":(?:sprig|item):(" + "|".join(map(re.escape, ids)) + r")(?=$|[:/])")
+        self.hotkeys = {action: combo for action, combo in self.hotkeys.items() if not aimed.search(action)}
 
     def _drop_unplaced_leaders(self, before: list[SourceConfig]) -> None:
         """A tall twin removed takes its leader (the source it follows) with it when nothing places the leader: a

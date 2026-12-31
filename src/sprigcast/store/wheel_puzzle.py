@@ -61,12 +61,13 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 log = logging.getLogger(__name__)
 
 NAME = "Lucky Leaf Wheel"  # (Thyme 2026-12-25) PLUGIN below spells it out: the store reads the header as plain values
-PLUGIN = {"id": "wheel_puzzle", "name": "Lucky Leaf Wheel", "version": 83, "adds": "Source",
+PLUGIN = {"id": "wheel_puzzle", "name": "Lucky Leaf Wheel", "version": 86, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Spin the wheel, call letters and solve the hidden phrase: chat plays together, you host, and "
                    "viewers earn Leaves.",
-          "new": "A board that lasts: this month's points, games and wins, with !wheel stats and !wheel top. Each game opens with a toss-up for everyone, and a free letter turns when chat goes quiet."}
+          "new": "Every !solve gets an answer in chat: right, wrong, or why it can't count yet. "
+                 "Before: A board that lasts: this month's points, games and wins, with !wheel stats and !wheel top. Each game opens with a toss-up for everyone, and a free letter turns when chat goes quiet."}
 
 KIND = "wheel_puzzle"
 CHAT_READERS.add(KIND)
@@ -86,6 +87,7 @@ GAME = wp.Game()
 # This month's board, kept between games per Twitch account (user 2026-12-27: wins and points that last): each
 # viewer's points and games this month, with their wins; the month's winner is kept when the month turns
 BOARD = sg.account_board("wheel_puzzle.json")
+VERDICTS = sg.Verdicts()
 _STATE: dict[str, Any] = {"seen": None, "version": -1, "settings": {}, "pack": None, "pack_key": None, "played": []}
 
 
@@ -271,6 +273,8 @@ def _happened(events: list[dict] | None, settings: dict[str, Any]) -> None:
     """What the game did, for chat and the Leaves."""
     for event in events or ():
         kind = event["kind"]
+        if kind in ("solved", "unsolved", "bonus_won", "bonus_lost"):
+            VERDICTS.clear()  # the answer is up: a "Not it" still waiting would come too late
         if kind == "start":
             if event["mode"] == "contestants":
                 _say(community.words(JOIN_WORDS, name=_title(settings),
@@ -295,6 +299,10 @@ def _happened(events: list[dict] | None, settings: dict[str, Any]) -> None:
             n = event["count"]
             _say(f"Quiet out there, so here's a free letter: {event['letter']} ({n} tile{'' if n == 1 else 's'}).",
                  settings)
+        elif kind == "letter" and GAME.mode == "contestants" and GAME.kind == "spin" and event.get("by"):
+            n = event["count"]
+            _say(f"Yes, @{event['by']}! {event['letter']} is on {n} tile{'' if n == 1 else 's'}." if n
+                 else f"No {event['letter']}, @{event['by']}.", settings)
         elif kind == "turn" and event.get("name"):
             _say(f"@{event['name']} it's your turn: !spin, !buy <vowel> or !solve <answer>.", settings)
         elif kind == "claim":
@@ -391,6 +399,66 @@ def _stats(key: str, name: str) -> str:
             f"{'' if games == 1 else 's'}, {wins} win{'' if wins == 1 else 's'}. Your best game: {best:,}.")
 
 
+def _cant_solve(key: str, now: float) -> str:
+    """Why this viewer's try at the puzzle can't count now, in words for them ("" when it can)."""
+    game = GAME
+    if game.claim is not None and game.claim[0] != key:
+        return f"{game.claim[1]} is solving right now."
+    if game.mode == "contestants" and game.kind == "spin" and key != game.mover:
+        return "Only the contestant at the wheel can solve."
+    if key in game.locked:
+        return "You've had your try at this one."
+    wait = game.wrong_until.get(key, 0) - now
+    return f"You can try again in {int(math.ceil(wait))} seconds." if wait > 0 else ""
+
+
+def _solve(key: str, name: str, platform: str, guess: str, settings: dict[str, Any], now: float) -> None:
+    """!solve from chat: every one is answered there, right or wrong, or why it couldn't count (user 2026-12-30)."""
+    state = GAME.state
+    why = ("The game is paused." if GAME.held else
+           "That puzzle is over. The next one comes soon." if state == "between" else
+           "No puzzle is up right now." if state in ("stopped", "over", "joining") or GAME.puzzle is None else
+           "Only the Bonus Round player answers this one." if state in wp.BONUS_STATES and key != GAME.bonus_player else
+           "Pick your letters first." if state == "bonus_pick" else
+           _cant_solve(key, now) if state not in wp.BONUS_STATES else "")
+    if not why and not guess.strip() and (state == "bonus_solve" or not settings.get("solve_lock", True)):
+        why = "Type !solve, then the whole answer."
+    if why:
+        many = "Wait a little before another try: {names}." if why.startswith("You can try again") else why + " ({names})"
+        VERDICTS.add(platform, name, f"@{name} {why}", many, now, once_s=10.0)
+        return
+    if state == "bonus_solve":
+        _bonus_guess(key, name, platform, guess, settings, now)
+        return
+    events = (GAME.solve(key, name, platform, guess, now, settings) if guess.strip()
+              else GAME.claim_solve(key, name, platform, now, settings))
+    _happened(events, settings)
+    if any(e["kind"] == "wrong_solve" and e.get("quiet") for e in events):  # (the rest _happened said)
+        again = _cant_solve(key, now)
+        VERDICTS.add(platform, name, f"Not it, @{name}. {again or 'Try again!'}", "Not it: {names}.")
+    elif not events:
+        VERDICTS.add(platform, name, f"@{name} The puzzle can't be solved right now.",
+                     "The puzzle can't be solved right now. ({names})", now, once_s=10.0)
+
+
+def _bonus_guess(key: str, name: str, platform: str, guess: str, settings: dict[str, Any], now: float) -> None:
+    events = GAME.bonus_guess(key, guess, now, settings)
+    _happened(events, settings)
+    if not events and guess.strip() and not GAME.held:
+        VERDICTS.add(platform, name, f"Not it, @{name}. Keep trying!", "Not it: {names}.")
+
+
+def _move(key: str, name: str, platform: str, what: str, arg: str, settings: dict[str, Any], now: float) -> None:
+    """A contestant's spin, vowel or letter: one that can't be played is answered too."""
+    events = GAME.move(key, what, arg, now, settings)
+    _happened(events, settings)
+    for event in events or ():
+        said = {"bad_letter": f"{event.get('letter') or 'That'} can't be called now.",
+                "cant_buy": f"A vowel costs {event.get('cost', 0):,} points."}.get(event["kind"])
+        if said:
+            VERDICTS.add(platform, name, f"@{name} {said}", said + " ({names})")
+
+
 def command(text: str, name: str, key: str, platform: str, boss: bool, settings: dict[str, Any],
             now: float) -> str | None:
     """A ! line from chat that is ours: what it did, or None (not ours)."""
@@ -400,17 +468,12 @@ def command(text: str, name: str, key: str, platform: str, boss: bool, settings:
     rest = " ".join(parts[1:])
     here = (platform,)
     if first == "!solve":
-        if GAME.state == "bonus_solve":
-            _happened(GAME.bonus_guess(key, rest, now, settings), settings)
-        elif rest.strip():
-            _happened(GAME.solve(key, name, platform, rest, now, settings), settings)
-        elif settings.get("solve_lock", True):
-            _happened(GAME.claim_solve(key, name, platform, now, settings), settings)
+        _solve(key, name, platform, rest, settings, now)
         return "solve"
     if first == "!join":
         return "join" if GAME.join(key, name, platform, settings) else ""
     if first in ("!spin", "!buy") and GAME.mode == "contestants":
-        _happened(GAME.move(key, first[1:], rest.strip()[:1], now, settings), settings)
+        _move(key, name, platform, first[1:], rest.strip()[:1], settings, now)
         return first[1:]
     if first != f"!{word}":
         return None
@@ -466,8 +529,10 @@ def read_chat(settings: dict[str, Any], now: float) -> None:
             _happened(GAME.answer(key, message.text, now, settings), settings)  # the solver's line is the answer
             continue
         if GAME.state in wp.BONUS_STATES and key == GAME.bonus_player and not message.text.startswith("!"):
-            play = GAME.bonus_letters if GAME.state == "bonus_pick" else GAME.bonus_guess
-            _happened(play(key, message.text, now, settings), settings)
+            if GAME.state == "bonus_pick":
+                _happened(GAME.bonus_letters(key, message.text, now, settings), settings)
+            else:
+                _bonus_guess(key, name, message.platform, message.text, settings, now)
             continue
         if message.text.startswith("!"):
             command(message.text, name, key, message.platform, bool(MODS & set(message.badges)), settings, now)
@@ -476,7 +541,7 @@ def read_chat(settings: dict[str, Any], now: float) -> None:
         if not letter:
             continue
         if GAME.mode == "contestants" and GAME.kind == "spin":
-            _happened(GAME.move(key, "letter", letter, now, settings), settings)
+            _move(key, name, message.platform, "letter", letter, settings, now)
         else:
             GAME.vote(key, name, message.platform, letter, now)
     _STATE["seen"], _STATE["seen_same"] = newest, [line for line in lines if line.at == newest]
@@ -486,6 +551,10 @@ def tick(settings: dict[str, Any], now: float) -> None:
     """Once a second on the window thread: chat's letters and solves, then the game's clock."""
     read_chat(settings, now)
     _happened(GAME.tick(now, settings), settings)
+    if settings.get("say_in_chat", True):
+        VERDICTS.tell(settings, now)
+    else:
+        VERDICTS.clear()
 
 
 def look_now(api) -> None:
@@ -620,15 +689,9 @@ def from_viewer(key: str, name: str, do: str, value: str, puzzle: str, now: floa
             events = game.bonus_guess(key, value, now, settings)
             _happened(events, settings)
             return _told(events, name, settings) or "Not it. Keep trying!"
-        if game.claim is not None and game.claim[0] != key:
-            return f"{game.claim[1]} is solving right now."
-        if mine and key != game.mover:
-            return "Only the contestant at the wheel can solve."
-        if key in game.locked:
-            return "You've had your try at this one."
-        wait = game.wrong_until.get(key, 0) - now
-        if wait > 0:
-            return f"You can try again in {int(math.ceil(wait))} seconds."
+        why = _cant_solve(key, now)
+        if why:
+            return why
         if not value.strip():
             events = game.claim_solve(key, name, "twitch", now, settings) if settings.get("solve_lock", True) else []
         else:
@@ -947,190 +1010,61 @@ def wheel_face(wedges: tuple, family: str):
     return face
 
 
-def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
-    from PySide6.QtCore import QPointF, QRectF, Qt
-    from PySide6.QtGui import (
-        QColor,
-        QFont,
-        QFontMetricsF,
-        QLinearGradient,
-        QPainterPath,
-        QPen,
-        QRadialGradient,
-    )
+WHEEL_BOX = (-12.0, 150.0, 560.0, 560.0)  # where the wheel stands on the card (x, y, width, height)
+BOARD_BOX = (520.0, 26.0, 736.0, 262.0)  # the board
+TILE_GAP = 3.0
+TILE_W = (BOARD_BOX[2] - 40 - TILE_GAP * (wp.COLUMNS - 1)) / wp.COLUMNS
+TILE_H = (BOARD_BOX[3] - 40 - TILE_GAP * (wp.ROWS - 1)) / wp.ROWS
+WORDS_BOX = (556.0, 414.0, 664.0, 74.0)  # what's happening now, in the panel under the board
+BAR_BOX = (556.0, 492.0, 664.0, 9.0)  # the time left, under those words
 
-    from sprigcast.core.style import qcolor
 
-    image, p = painted.canvas(W, H, detail)
-    text_color = qcolor(str(settings.get("text_color") or "#f4f1e8"))
-    accent = qcolor(str(settings.get("accent_color") or "#2fae5a"))
-    gold = qcolor(str(settings.get("value_color") or "#f4c03c"))
-    base = qcolor(str(settings.get("card_color") or "#10201af2"))
-    muted = QColor(text_color.red(), text_color.green(), text_color.blue(), 150)
-    family = str(settings.get("font") or "") or "Nunito"
-    state = v.get("state")
+def tile_spot(row: int, column: int) -> tuple[float, float]:
+    return (BOARD_BOX[0] + 20 + column * (TILE_W + TILE_GAP), BOARD_BOX[1] + 20 + row * (TILE_H + TILE_GAP))
 
-    def alpha(color: QColor, a: int) -> QColor:
-        return QColor(color.red(), color.green(), color.blue(), a)
 
-    def font(size: float, weight=QFont.Weight.Bold) -> QFont:
-        f = QFont(family)
-        f.setPixelSize(max(1, round(size)))
-        f.setWeight(weight)
-        return f
+def tile_turn(order: int, step: int | None) -> tuple[float, bool, bool]:
+    """A turning letter's tile number `order`, `step` frames into the turn (None: it's over): how wide it looks
+    (0 to 1), whether it's lit, and whether its letter shows."""
+    if step is None:
+        return 1.0, False, True
+    step -= int(order * TILE_GAP_S * SPIN_FPS)
+    if step < 0:
+        return 1.0, False, False
+    if step < TURN_STEPS:
+        share = step / TURN_STEPS
+        return abs(math.cos(math.pi * share)), True, share >= 0.5
+    return 1.0, step < TURN_STEPS * 3, True
 
-    def fitted(words: str, size: float, wide: float, weight=QFont.Weight.Bold) -> float:
-        while size > 10 and QFontMetricsF(font(size, weight)).horizontalAdvance(words) > wide:
-            size -= 1
-        return size
 
-    def text(rect: QRectF, words: str, size: float, color: QColor, align=Qt.AlignmentFlag.AlignLeft,
-             weight=QFont.Weight.Bold, fit: bool = True) -> None:
-        p.setFont(font(fitted(words, size, rect.width(), weight) if fit else size, weight))
-        p.setPen(color)
-        p.drawText(rect, int(align | Qt.AlignmentFlag.AlignVCenter), words)
+def paint_tile(p, letter: str, lit: bool, family: str, gold) -> None:
+    """One wooden tile with its letter ("": hidden), its corner at 0, 0."""
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QColor, QFont
+
+    box, wood = QRectF(0, 0, TILE_W, TILE_H), _image("tile-face.webp")
+    p.setPen(Qt.PenStyle.NoPen)
+    if not wood.isNull():
+        p.drawImage(box, wood)
+    else:
+        p.setBrush(QColor("#f7f1e3"))
+        p.drawRoundedRect(box, 5, 5)
+    if lit:
+        p.setBrush(QColor(gold.red(), gold.green(), gold.blue(), 90))
+        p.drawRoundedRect(box.adjusted(3, 3, -3, -3), 4, 4)
+    if letter:
+        font = QFont(family)
+        font.setPixelSize(max(1, round(TILE_H * 0.62)))
+        font.setWeight(QFont.Weight.Black)
+        p.setFont(font)
+        p.setPen(QColor("#221c16"))
+        p.drawText(box, int(Qt.AlignmentFlag.AlignCenter), letter)
         p.setPen(Qt.PenStyle.NoPen)
 
-    # the card: a deep green stage with warm light where the wheel stands
-    card = QPainterPath()
-    card.addRoundedRect(QRectF(4, 4, W - 8, H - 8), 36, 36)
-    back = QLinearGradient(0, 0, 0, H)
-    back.setColorAt(0.0, base.lighter(135))
-    back.setColorAt(1.0, base)
-    p.fillPath(card, back)
-    p.save()
-    p.setClipPath(card)
-    glow = QRadialGradient(QPointF(268, 430), 520)
-    glow.setColorAt(0.0, alpha(gold, 46))
-    glow.setColorAt(1.0, alpha(gold, 0))
-    p.fillRect(QRectF(0, 0, W, H), glow)
 
-    # the wheel: its turning face, then the rim, bulbs and leaf pointer that stay still
-    wheel = QRectF(-12, 150, 560, 560)
-    shadow = QRadialGradient(wheel.center() + QPointF(10, 22), wheel.width() * 0.5)
-    shadow.setColorAt(0.80, QColor(0, 0, 0, 120))
-    shadow.setColorAt(1.0, QColor(0, 0, 0, 0))
-    p.fillRect(wheel.adjusted(-40, -40, 60, 60), shadow)
-    face = wheel_face(tuple(v.get("wedges") or wp.DEFAULT_WEDGES), family)
-    p.save()
-    p.translate(wheel.center())
-    p.rotate(360.0 * float(v.get("wheel") or 0.0) - 90.0)  # that part of the wheel comes under the pointer on top
-    p.drawImage(QRectF(-wheel.width() / 2, -wheel.height() / 2, wheel.width(), wheel.height()), face)
-    p.restore()
-    rim = _image("rim.webp")
-    if not rim.isNull():
-        p.drawImage(wheel, rim)
-    p.restore()
-    p.setBrush(Qt.BrushStyle.NoBrush)
-    p.setPen(QPen(alpha(gold, 90), 3))
-    p.drawPath(card)
-    p.setPen(Qt.PenStyle.NoPen)
-
-    # the title, over the wheel
-    title = _title(settings)
-    text(QRectF(34, 22, 470, 54), title, 40, gold, weight=QFont.Weight.Black)
-    sub = ""
-    if v.get("rounds") and state not in ("stopped", "over", "joining"):
-        sub = {"tossup": "Toss-Up", "speed": "Speed Round"}.get(v.get("kind"), "Puzzle") + \
-              f" {v['round']} of {v['rounds']}"
-        if not v["round"]:
-            sub = "Opening Toss-Up"
-        if v.get("kind") == "bonus":
-            sub = "Bonus Round"
-    if state == "paused":
-        sub = "Paused"
-    if sub:
-        text(QRectF(36, 76, 470, 34), sub, 24, muted)
-
-    # the board: 4 rows of 15 wooden tiles
-    area = QRectF(520, 26, 736, 262)
-    frame = QPainterPath()
-    frame.addRoundedRect(area, 22, 22)
-    wood = QLinearGradient(area.topLeft(), area.bottomLeft())
-    wood.setColorAt(0.0, QColor("#5a3820"))
-    wood.setColorAt(1.0, QColor("#3a2414"))
-    p.fillPath(frame, wood)
-    p.setPen(QPen(QColor("#d8aa55"), 3))
-    p.setBrush(Qt.BrushStyle.NoBrush)
-    p.drawRoundedRect(area.adjusted(6, 6, -6, -6), 17, 17)
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor("#1e140c"))
-    p.drawRoundedRect(area.adjusted(11, 11, -11, -11), 13, 13)
-    rows = v.get("board") or ("#" * wp.COLUMNS,) * wp.ROWS
-    empty, shown_tile = _image("tile-empty.webp"), _image("tile-face.webp")
-    gap = 3.0
-    tw = (area.width() - 40 - gap * (wp.COLUMNS - 1)) / wp.COLUMNS
-    th = (area.height() - 40 - gap * (wp.ROWS - 1)) / wp.ROWS
-    turning = v.get("turning")
-    order = 0
-    for r, row in enumerate(rows):
-        for c, ch in enumerate(row):
-            box = QRectF(area.x() + 20 + c * (tw + gap), area.y() + 20 + r * (th + gap), tw, th)
-            if ch == "#":
-                if not empty.isNull():
-                    p.drawImage(box, empty)
-                continue
-            squeeze, lit, show = 1.0, False, ch != "_"
-            if turning and ch == turning[0]:  # this letter's tiles turn over one after another
-                step = turning[1] - int(order * TILE_GAP_S * SPIN_FPS)
-                order += 1
-                if step < 0:
-                    show = False
-                elif step < TURN_STEPS:
-                    share = step / TURN_STEPS
-                    squeeze = abs(math.cos(math.pi * share))
-                    show = share >= 0.5
-                    lit = True
-                elif step < TURN_STEPS * 3:
-                    lit = True
-            if squeeze < 1.0:
-                box = QRectF(box.center().x() - tw * squeeze / 2, box.y(), max(1.0, tw * squeeze), th)
-            if not shown_tile.isNull():
-                p.drawImage(box, shown_tile)
-            else:
-                p.setBrush(QColor("#f7f1e3"))
-                p.drawRoundedRect(box, 5, 5)
-            if lit:
-                p.setBrush(alpha(gold, 90))
-                p.drawRoundedRect(box.adjusted(3, 3, -3, -3), 4, 4)
-            if show and ch != "_":
-                p.setFont(font(th * 0.62, QFont.Weight.Black))
-                p.setPen(QColor("#221c16"))
-                p.drawText(box, int(Qt.AlignmentFlag.AlignCenter), ch)
-                p.setPen(Qt.PenStyle.NoPen)
-
-    right = QRectF(area.x(), area.bottom() + 12, area.width(), H - area.bottom() - 36)
-    if v.get("category"):
-        words = str(v["category"]).upper()
-        wide = QFontMetricsF(font(24, QFont.Weight.Black)).horizontalAdvance(words) + 64
-        pill = QRectF(right.center().x() - wide / 2, right.y(), wide, 40)
-        p.setBrush(accent)
-        p.drawRoundedRect(pill, 20, 20)
-        text(pill, words, 24, QColor("#fffaee"), Qt.AlignmentFlag.AlignCenter, QFont.Weight.Black)
-        # the alphabet: called letters go dark, vowels are gold
-        called = set(v.get("called") or "")
-        x, y = right.x() + 14, right.y() + 54
-        step = (right.width() - 28) / 26
-        for ch in "ABCDEFGHIJKLMNOPQRSTUVWXYZ":
-            box = QRectF(x, y, step - 4, 32)
-            used = ch in called
-            p.setBrush(QColor(255, 255, 255, 22) if used else QColor("#f6d678") if ch in wp.VOWELS
-                       else QColor("#f7f1e3"))
-            p.drawRoundedRect(box, 6, 6)
-            text(box, ch, 19, alpha(text_color, 90) if used else QColor("#281e18"), Qt.AlignmentFlag.AlignCenter,
-                 QFont.Weight.Black, fit=False)
-            x += step
-
-    if v.get("credit"):  # where this saying comes from, small, under the wheel's title
-        text(QRectF(36, 110, 300, 22), str(v["credit"]), 14, alpha(text_color, 130))
-
-    # the panel: what's happening, then the scores
-    panel = QRectF(right.x() + 14, right.y() + 102, right.width() - 28, right.bottom() - right.y() - 102)
-    p.setBrush(QColor(8, 16, 12, 200))
-    p.setPen(QPen(alpha(gold, 150), 2))
-    p.drawRoundedRect(panel, 18, 18)
-    p.setPen(Qt.PenStyle.NoPen)
-    inner = panel.adjusted(22, 12, -22, -12)
+def _words(v: dict[str, Any], settings: dict[str, Any]) -> tuple[str, str, str]:
+    """What's happening now: the panel's heading, its line, and the hint on its right."""
+    state = v.get("state")
     command = _command_word(settings)
     head, line, hint = "", "", "!solve to answer"
     if state == "stopped":
@@ -1192,17 +1126,213 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
         who, secs = v["claim"]
         head, hint = f"{who} is solving", f"{secs} s"
         line = f"Only {who}'s next message counts: the whole answer"
-    text(QRectF(inner.x(), inner.y(), inner.width() * 0.62, 40), head, 32, gold, weight=QFont.Weight.Black)
-    if hint:
-        text(QRectF(inner.x() + inner.width() * 0.62, inner.y(), inner.width() * 0.38, 40), hint, 19,
-             alpha(accent.lighter(150), 230), Qt.AlignmentFlag.AlignRight)
-    text(QRectF(inner.x(), inner.y() + 40, inner.width(), 32), line, 22, text_color)
+    return head, line, hint
+
+
+def _bar_color(v: dict[str, Any], settings: dict[str, Any]) -> str:
+    return "#ff7a6b" if v.get("secs", 99) <= 3 else str(settings.get("accent_color") or "#2fae5a")
+
+
+def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0, layer: str = "all"):
+    """The card as one picture. `layer` gives one part of it alone, for the engine to stack (see Layers): "back" is
+    the stage behind the wheel, "front" what is over the wheel's turning face and stays a while (its rim, the board
+    without a turning letter's tiles, the scores), "words" only what's happening now (WORDS_BOX)."""
+    from PySide6.QtCore import QPointF, QRectF, Qt
+    from PySide6.QtGui import (
+        QColor,
+        QFont,
+        QFontMetricsF,
+        QLinearGradient,
+        QPainterPath,
+        QPen,
+        QRadialGradient,
+    )
+
+    from sprigcast.core.style import qcolor
+
+    if layer == "words":
+        image, p = painted.canvas(int(WORDS_BOX[2]), int(WORDS_BOX[3]), detail)
+        p.translate(-WORDS_BOX[0], -WORDS_BOX[1])
+    else:
+        image, p = painted.canvas(W, H, detail)
+    text_color = qcolor(str(settings.get("text_color") or "#f4f1e8"))
+    accent = qcolor(str(settings.get("accent_color") or "#2fae5a"))
+    gold = qcolor(str(settings.get("value_color") or "#f4c03c"))
+    base = qcolor(str(settings.get("card_color") or "#10201af2"))
+    muted = QColor(text_color.red(), text_color.green(), text_color.blue(), 150)
+    family = str(settings.get("font") or "") or "Nunito"
+    state = v.get("state")
+
+    def alpha(color: QColor, a: int) -> QColor:
+        return QColor(color.red(), color.green(), color.blue(), a)
+
+    def font(size: float, weight=QFont.Weight.Bold) -> QFont:
+        f = QFont(family)
+        f.setPixelSize(max(1, round(size)))
+        f.setWeight(weight)
+        return f
+
+    def fitted(words: str, size: float, wide: float, weight=QFont.Weight.Bold) -> float:
+        while size > 10 and QFontMetricsF(font(size, weight)).horizontalAdvance(words) > wide:
+            size -= 1
+        return size
+
+    def text(rect: QRectF, words: str, size: float, color: QColor, align=Qt.AlignmentFlag.AlignLeft,
+             weight=QFont.Weight.Bold, fit: bool = True) -> None:
+        p.setFont(font(fitted(words, size, rect.width(), weight) if fit else size, weight))
+        p.setPen(color)
+        p.drawText(rect, int(align | Qt.AlignmentFlag.AlignVCenter), words)
+        p.setPen(Qt.PenStyle.NoPen)
+
+    def say_now() -> None:
+        head, line, hint = _words(v, settings)
+        box = QRectF(*WORDS_BOX)
+        text(QRectF(box.x(), box.y(), box.width() * 0.62, 40), head, 32, gold, weight=QFont.Weight.Black)
+        if hint:
+            text(QRectF(box.x() + box.width() * 0.62, box.y(), box.width() * 0.38, 40), hint, 19,
+                 alpha(accent.lighter(150), 230), Qt.AlignmentFlag.AlignRight)
+        text(QRectF(box.x(), box.y() + 40, box.width(), 32), line, 22, text_color)
+
+    if layer == "words":
+        say_now()
+        p.end()
+        return image
+
+    # the card: a deep green stage with warm light where the wheel stands
+    card = QPainterPath()
+    card.addRoundedRect(QRectF(4, 4, W - 8, H - 8), 36, 36)
+    wheel = QRectF(*WHEEL_BOX)
+    if layer != "front":
+        back = QLinearGradient(0, 0, 0, H)
+        back.setColorAt(0.0, base.lighter(135))
+        back.setColorAt(1.0, base)
+        p.fillPath(card, back)
+    p.save()
+    p.setClipPath(card)
+    if layer != "front":
+        glow = QRadialGradient(QPointF(268, 430), 520)
+        glow.setColorAt(0.0, alpha(gold, 46))
+        glow.setColorAt(1.0, alpha(gold, 0))
+        p.fillRect(QRectF(0, 0, W, H), glow)
+        shadow = QRadialGradient(wheel.center() + QPointF(10, 22), wheel.width() * 0.5)
+        shadow.setColorAt(0.80, QColor(0, 0, 0, 120))
+        shadow.setColorAt(1.0, QColor(0, 0, 0, 0))
+        p.fillRect(wheel.adjusted(-40, -40, 60, 60), shadow)
+    if layer == "back":
+        p.restore()  # (ended with it still saved, Qt said so in the log: the 24/7 Mac, 2026-12-31)
+        p.end()
+        return image
+
+    # the wheel: its turning face, then the rim, bulbs and leaf pointer that stay still
+    if layer == "all":
+        face = wheel_face(tuple(v.get("wedges") or wp.DEFAULT_WEDGES), family)
+        p.save()
+        p.translate(wheel.center())
+        p.rotate(wheel_turn(v))
+        p.drawImage(QRectF(-wheel.width() / 2, -wheel.height() / 2, wheel.width(), wheel.height()), face)
+        p.restore()
+    rim = _image("rim.webp")
+    if not rim.isNull():
+        p.drawImage(wheel, rim)
+    p.restore()
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.setPen(QPen(alpha(gold, 90), 3))
+    p.drawPath(card)
+    p.setPen(Qt.PenStyle.NoPen)
+
+    # the title, over the wheel
+    title = _title(settings)
+    text(QRectF(34, 22, 470, 54), title, 40, gold, weight=QFont.Weight.Black)
+    sub = ""
+    if v.get("rounds") and state not in ("stopped", "over", "joining"):
+        sub = {"tossup": "Toss-Up", "speed": "Speed Round"}.get(v.get("kind"), "Puzzle") + \
+              f" {v['round']} of {v['rounds']}"
+        if not v["round"]:
+            sub = "Opening Toss-Up"
+        if v.get("kind") == "bonus":
+            sub = "Bonus Round"
+    if state == "paused":
+        sub = "Paused"
+    if sub:
+        text(QRectF(36, 76, 470, 34), sub, 24, muted)
+
+    # the board: 4 rows of 15 wooden tiles
+    area = QRectF(*BOARD_BOX)
+    frame = QPainterPath()
+    frame.addRoundedRect(area, 22, 22)
+    wood = QLinearGradient(area.topLeft(), area.bottomLeft())
+    wood.setColorAt(0.0, QColor("#5a3820"))
+    wood.setColorAt(1.0, QColor("#3a2414"))
+    p.fillPath(frame, wood)
+    p.setPen(QPen(QColor("#d8aa55"), 3))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawRoundedRect(area.adjusted(6, 6, -6, -6), 17, 17)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor("#1e140c"))
+    p.drawRoundedRect(area.adjusted(11, 11, -11, -11), 13, 13)
+    rows = v.get("board") or ("#" * wp.COLUMNS,) * wp.ROWS
+    empty = _image("tile-empty.webp")
+    turning = v.get("turning")
+    order = 0
+    for r, row in enumerate(rows):
+        for c, ch in enumerate(row):
+            x, y = tile_spot(r, c)
+            if ch == "#":
+                if not empty.isNull():
+                    p.drawImage(QRectF(x, y, TILE_W, TILE_H), empty)
+                continue
+            squeeze, lit, show = 1.0, False, ch != "_"
+            if turning and ch == turning[0]:  # this letter's tiles turn over one after another
+                if layer == "front":
+                    continue  # (the engine turns them: Layers)
+                squeeze, lit, show = tile_turn(order, turning[1])
+                order += 1
+            p.save()
+            p.translate(x + TILE_W * (1 - squeeze) / 2, y)
+            p.scale(max(1.0 / TILE_W, squeeze), 1.0)
+            paint_tile(p, ch if show and ch != "_" else "", lit, family, gold)
+            p.restore()
+
+    right = QRectF(area.x(), area.bottom() + 12, area.width(), H - area.bottom() - 36)
+    if v.get("category"):
+        words = str(v["category"]).upper()
+        wide = QFontMetricsF(font(24, QFont.Weight.Black)).horizontalAdvance(words) + 64
+        pill = QRectF(right.center().x() - wide / 2, right.y(), wide, 40)
+        p.setBrush(accent)
+        p.drawRoundedRect(pill, 20, 20)
+        text(pill, words, 24, QColor("#fffaee"), Qt.AlignmentFlag.AlignCenter, QFont.Weight.Black)
+        # the alphabet: called letters go dark, vowels are gold
+        called = set(v.get("called") or "")
+        x, y = right.x() + 14, right.y() + 54
+        step = (right.width() - 28) / 26
+        for ch in "ABCDEFGHIJKLMNOPQRSTUVWXYZ":
+            box = QRectF(x, y, step - 4, 32)
+            used = ch in called
+            p.setBrush(QColor(255, 255, 255, 22) if used else QColor("#f6d678") if ch in wp.VOWELS
+                       else QColor("#f7f1e3"))
+            p.drawRoundedRect(box, 6, 6)
+            text(box, ch, 19, alpha(text_color, 90) if used else QColor("#281e18"), Qt.AlignmentFlag.AlignCenter,
+                 QFont.Weight.Black, fit=False)
+            x += step
+
+    if v.get("credit"):  # where this saying comes from, small, under the wheel's title
+        text(QRectF(36, 110, 300, 22), str(v["credit"]), 14, alpha(text_color, 130))
+
+    # the panel: what's happening, then the scores
+    panel = QRectF(right.x() + 14, right.y() + 102, right.width() - 28, right.bottom() - right.y() - 102)
+    p.setBrush(QColor(8, 16, 12, 200))
+    p.setPen(QPen(alpha(gold, 150), 2))
+    p.drawRoundedRect(panel, 18, 18)
+    p.setPen(Qt.PenStyle.NoPen)
+    inner = panel.adjusted(22, 12, -22, -12)
+    if layer != "front":
+        say_now()
     if v.get("left") is not None:
-        bar = QRectF(inner.x(), inner.y() + 78, inner.width(), 9)
+        bar = QRectF(*BAR_BOX)
         p.setBrush(QColor(255, 255, 255, 30))
         p.drawRoundedRect(bar, 4.5, 4.5)
-        if v["left"] > 0:
-            p.setBrush(QColor("#ff7a6b") if v.get("secs", 99) <= 3 else accent)
+        if v["left"] > 0 and layer != "front":
+            p.setBrush(qcolor(_bar_color(v, settings)))
             p.drawRoundedRect(QRectF(bar.x(), bar.y(), max(9.0, bar.width() * v["left"]), bar.height()), 4.5, 4.5)
     rows_y = inner.y() + 98
     teams = v.get("teams") or ()
@@ -1226,6 +1356,145 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
         worth = f"{score:,}" + (f"  ·  {leaves:,} Leaves" if leaves else "")
         text(QRectF(inner.x() + inner.width() * 0.5, y, inner.width() * 0.5, row_h), worth, row_h * 0.74, gold,
              Qt.AlignmentFlag.AlignRight)
+    p.end()
+    return image
+
+
+def wheel_turn(v: dict[str, Any]) -> float:
+    """How far the wheel's face is turned, in degrees: that part of the wheel comes under the pointer on top."""
+    return 360.0 * float(v.get("wheel") or 0.0) - 90.0
+
+
+class Layers:
+    """The card in pictures for the native engine to stack: the stage, the wheel's turning face, what is over it, and
+    the words that say what's happening. The engine keeps each on the graphics card, and turns the wheel, turns a
+    called letter's tiles and shortens the time bar itself, so none of those send a picture. The whole card was
+    painted and sent for each frame of a spin (Maple 2026-12-30, the 24/7 stream on a 2018 MacBook Pro: 5.1 ms a
+    frame, drawn every second frame to keep up), then still for each frame of a letter's tiles and each step of the
+    bar, 13 to 30 times a second in a Speed Round (5.0 to 5.4 ms there, 2026-12-31)."""
+
+    places = ()  # (core/painted.Aside hands over, unchanged, what has `places`)
+    width, height = W, H
+
+    def __init__(self, back, face, front, words, bars=(), tiles=(), spots=(), detail: float = 1.0,
+                 slot: int = 0):
+        self.back, self.face, self.front, self.words = back, face, front, words
+        self.bars = bars  # the time bar, full: in its colour, and for the last seconds
+        self.tiles = tiles  # the turning letter's tile, by (lit, its letter shows)
+        self.spots = spots  # ...and where it stands on the board
+        self.detail = detail if detail > 0 else 1.0
+        self.slot = slot  # which of two names the front goes by: a new one never shows with the last one's list
+
+    def turned(self, degrees: float, left: float | None = None, late: bool = False, step: int | None = None):
+        """The card with the wheel turned this far, this share of the time `left` (None: no bar; `late`: its last
+        seconds), and the turning letter `step` frames into its turn (None: over)."""
+        from sprigcast.core import drawn
+
+        def put(name: str, image, *box) -> None:  # (named by its picture: a new one never shows with the last list)
+            d.image(f"wheel:{name}:{image.cacheKey()}", image, *box)
+
+        d = drawn.Drawn(W, H)
+        x, y, wide, high = WHEEL_BOX
+        put("back", self.back, 0, 0, W, H)
+        d.save()
+        d.translate(x + wide / 2, y + high / 2)
+        d.rotate(degrees)
+        put("face", self.face, -wide / 2, -high / 2, wide, high)
+        d.restore()
+        d.image(f"wheel:front:{self.slot}", self.front, 0, 0, W, H)  # (two names, not one for each: it's the big one)
+        k = self.detail
+        for order, (x, y) in enumerate(self.spots):
+            squeeze, lit, show = tile_turn(order, step)
+            image = self.tiles[(lit, show)]
+            wide, high = image.width() / k, image.height() / k
+            if squeeze < 1.0:
+                put("tile", image, x + TILE_W * (1 - squeeze) / 2, y, max(1.0, wide * squeeze), high)
+            else:  # (on whole pixels, so it's as sharp as the tiles round it)
+                put("tile", image, round(x * k) / k, round(y * k) / k, wide, high)
+        put("words", self.words, *WORDS_BOX)
+        if left and self.bars:  # the full bar's start, then its round end
+            image, (x, y, wide, high) = self.bars[1 if late else 0], BAR_BOX
+            px, tall = image.width() / wide, image.height()
+            end = high / 2
+            start = max(high, wide * min(1.0, left)) - end
+            key = f"wheel:bar:{image.cacheKey()}"
+            d.image(key, image, x, y, start, high, (0, 0, start * px, tall))
+            d.image(key, image, x + start, y, end, high, ((wide - end) * px, 0, end * px, tall))
+        return d
+
+
+# What each picture over the wheel shows (the rest of view() is told to the engine frame by frame, see video_frame)
+FRONT_SHOWS = ("state", "kind", "round", "rounds", "board", "category", "called", "credit", "teams", "results", "top",
+               "left", "turning")
+
+
+def layered(v: dict[str, Any]) -> dict[str, Any]:
+    """view() without what the engine moves by itself: the wheel, the time bar's length, a turning tile's step."""
+    out = {k: x for k, x in v.items() if k != "wheel"}
+    if out.get("left") is not None:
+        out["left"] = 1.0
+    if out.get("turning"):
+        out["turning"] = (out["turning"][0], 0)
+    return out
+
+
+def paint_layers(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0,
+                 kept: dict[str, tuple] | None = None) -> Layers:
+    """The card's pictures (v: layered()). `kept` (one for each source) holds the last ones: only a picture that
+    shows something new is painted again. The stage and the face change only with the look or the wedges."""
+    from sprigcast.core.style import qcolor
+
+    kept = {} if kept is None else kept
+    look = tuple(str(settings.get(k) or "") for k in ("card_color", "value_color")) + (detail,)
+    back = _ART.get(("back", look))
+    if back is None:
+        for old in [k for k in _ART if isinstance(k, tuple) and k[0] == "back"]:
+            _ART.pop(old, None)
+        back = _ART[("back", look)] = paint(v, settings, detail, "back")
+    family = str(settings.get("font") or "") or "Nunito"
+    face = wheel_face(tuple(v.get("wedges") or wp.DEFAULT_WEDGES), family)
+    every = (repr(sorted(settings.items())), detail)
+
+    def keep(name: str, shows, make):
+        shows = (shows, every)
+        if name not in kept or kept[name][0] != shows:
+            kept[name] = (shows, make(), 1 - kept[name][2] if name in kept else 0)
+        return kept[name][1]
+
+    front = keep("front", _key({k: v[k] for k in FRONT_SHOWS if k in v}), lambda: paint(v, settings, detail, "front"))
+    words = keep("words", _words(v, settings), lambda: paint(v, settings, detail, "words"))
+    bars: tuple = ()
+    if v.get("left") is not None:
+        bars = keep("bars", "", lambda: tuple(_bar(_bar_color({"secs": secs}, settings), detail) for secs in (99, 0)))
+    tiles, spots = {}, ()
+    if v.get("turning"):
+        letter = v["turning"][0]
+        gold = qcolor(str(settings.get("value_color") or "#f4c03c"))
+        tiles = keep("tiles", letter, lambda: {
+            (lit, show): _tile(letter if show else "", lit, family, gold, detail)
+            for lit in (False, True) for show in (False, True)})
+        spots = tuple(tile_spot(r, c) for r, row in enumerate(v.get("board") or ()) for c, ch in enumerate(row)
+                      if ch == letter)
+    return Layers(back, face, front, words, bars, tiles, spots, detail, kept["front"][2])
+
+
+def _tile(letter: str, lit: bool, family: str, gold, detail: float):
+    image, p = painted.canvas(math.ceil(TILE_W), math.ceil(TILE_H), detail)
+    paint_tile(p, letter, lit, family, gold)
+    p.end()
+    return image
+
+
+def _bar(color: str, detail: float):
+    """The time bar, full."""
+    from PySide6.QtCore import QRectF, Qt
+
+    from sprigcast.core.style import qcolor
+
+    image, p = painted.canvas(int(BAR_BOX[2]), int(BAR_BOX[3]), detail)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(qcolor(color))
+    p.drawRoundedRect(QRectF(0, 0, BAR_BOX[2], BAR_BOX[3]), 4.5, 4.5)
     p.end()
     return image
 
@@ -1389,6 +1658,7 @@ class WheelPuzzleSource(Source):
         super().__init__(source_id, settings)
         self._frame = painted.Frame()
         self._card = painted.Aside(self._frame)
+        self._kept: dict[str, tuple] = {}  # the card's pictures over the wheel, kept while they show the same
         self.status = "ok"
         self._heard = GAME.cues[-1][0] if GAME.cues else 0  # a moment from before this leaf came isn't played
         self._playing: list[list] = []  # [sound, at] playing now; at < 0: it starts that many samples from now
@@ -1442,18 +1712,39 @@ class WheelPuzzleSource(Source):
     def size(self) -> tuple[int, int]:
         return W, H
 
+    _layers: Layers | None = None  # the card's pictures on the graphics card now (the native engine)
+    _moves: tuple = ()  # ...and how they stand: the wheel's turn, the time left, a turning letter's step
+
     def update(self, settings: dict[str, Any]) -> None:
         super().update(settings)
         self._card.forget()
 
     def sleep(self) -> None:
         self._frame.release()
+        self._layers, self._kept = None, {}  # (a new one: the last picture may still be being made with the old)
 
-    def video_frame(self) -> np.ndarray | None:
+    def video_frame(self):
+        from sprigcast.core import drawn
+
         settings = {**self.defaults, **self.settings}
         shown = view(time.monotonic())
-        key = (_key(shown), repr(sorted(settings.items())), self.detail)
-        return self._card.picture(key, paint, shown, settings, self.detail)
+        look = (repr(sorted(settings.items())), self.detail)
+        if not drawn.wanted():
+            self._layers = None
+            return self._card.picture((_key(shown), *look), paint, shown, settings, self.detail)
+        # the native engine stacks the card's pictures and moves what moves on them (the wheel, a letter's tiles, the
+        # time bar): a picture is painted and sent only when what it says changes
+        still = layered(shown)
+        landed = self._card.picture(("layers", _key(still), *look), paint_layers, still, settings, self.detail,
+                                    self._kept)
+        turning = shown.get("turning")
+        moves = (wheel_turn(shown), shown.get("left"), shown.get("secs", 99) <= 3, turning[1] if turning else None)
+        if landed is not None:
+            self._layers = landed
+        elif self._layers is None or moves == self._moves:
+            return None
+        self._moves = moves
+        return self._layers.turned(*moves)
 
 
 # Right-click > Preview: this plugin's own moments ----------------------------------------------------------------

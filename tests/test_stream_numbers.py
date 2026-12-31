@@ -204,7 +204,8 @@ def test_a_place_waiting_on_one_that_never_connected_goes_out_at_its_own_bitrate
     assert enc.share_cap(now) is None  # nobody live yet
     twitch.connected, twitch._first_live_at = True, now
     assert enc.share_cap(now + 5) is None  # places connect a few seconds apart at the start
-    assert enc.share_cap(now + shared_stream.WAIT_FOR_OTHERS_S) == 4500
+    # (a hair past the wait: (now + 15) - now rounds to 14.999999... for some clock readings, and failed at random)
+    assert enc.share_cap(now + shared_stream.WAIT_FOR_OTHERS_S + 0.001) == 4500
     caplog.set_level(logging.INFO, logger="sprigcast.output.shared_stream")
     enc._look_at_cap(now + 20)
     assert enc._send_kbps == 4500 and enc.current_kbps == 4500

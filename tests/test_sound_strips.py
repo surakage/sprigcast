@@ -639,10 +639,13 @@ def test_a_garden_switch_makes_its_strips_after_its_own_redraw():
     strips.resize(1200, 300)
     strips.show_sound([Sound(id="old", name="Old")], {})
     strips.show()
+    old = strips.strips["old"]
     new = [Sound(id=f"n{i}", name=f"Sound {i}") for i in range(7)]
     strips.start_later = True
     strips.show_sound(new, {})
-    assert strips.strips == {} and strips.empty.isHidden() and strips.chips["all"].text() == "All 7"
+    # none made: the old garden's strip, of the same type, shows the first new sound
+    assert strips.strips == {"n0": old} and old.sound_id == "n0" and old.full_name == "Sound 0"
+    assert strips.empty.isHidden() and strips.chips["all"].text() == "All 7"
     app.processEvents()
     assert strips.strips
     more = [Sound(id="first", name="A First"), *new]
@@ -656,3 +659,79 @@ def test_a_garden_switch_makes_its_strips_after_its_own_redraw():
     strips.show_sound([], {})
     assert not strips.empty.isHidden() and not strips.strips
     strips.hide()
+
+
+def test_a_garden_switch_reuses_strips_of_the_same_type():
+    """(Dew, PC build 14) each new strip going into the row held the window 367-456 ms on a switch to Main: a strip
+    of the old garden shows a new sound of its type instead; other types and sound files get new ones."""
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance() or QApplication([])
+    from sprigcast.app.sound_card import Sound
+    from sprigcast.app.sound_strips import SoundStrips
+
+    opened = []
+    strips = SoundStrips(lambda *a: None, opened.append)
+    strips.resize(1200, 300)
+    strips.show_sound([Sound(id="mic", name="Mic"), Sound(id="song", name="Song")],
+                      {"mic": "audio_input", "song": "media"})
+    strips.show()
+    mic, song = strips.strips["mic"], strips.strips["song"]
+    strips.start_later = True
+    strips.show_sound([Sound(id="desk", name="Desktop"), Sound(id="voice", name="Voice", volume_db=-6.0)],
+                      {"desk": "audio_output", "voice": "audio_input"})
+    assert strips.strips == {"voice": mic}
+    assert mic.full_name == "Voice" and mic.fader.db == -6.0 and mic.more.accessibleName().endswith("Voice")
+    mic.more.click()
+    assert opened == ["voice"]
+    for _ in range(6):
+        app.processEvents()
+    assert list(strips.strips) == ["desk", "voice"] and strips.strips["voice"] is mic
+    assert strips.strips["desk"] is not song and strips.strips["desk"].kind == "audio_output"
+    assert [w for i in range(strips.row.count()) if (w := strips.row.itemAt(i).widget())] == \
+        [strips.strips["desk"], mic]
+    strips.hide()
+
+
+def test_a_folded_sound_card_gives_its_room_to_the_canvas(tmp_path, monkeypatch):
+    """(Lichen, Linux build 13 at 1280x800) folding Sound left an empty full-height card with its title in the
+    middle: folded it is one row, and Build's canvas card grows into the room."""
+    import time
+
+    import keyring
+    from PySide6.QtCore import QCoreApplication, QSettings
+    from PySide6.QtWidgets import QApplication
+
+    monkeypatch.setattr(keyring, "get_password", lambda *a: None)
+    app = QApplication.instance() or QApplication([])
+    QCoreApplication.setOrganizationName("SprigCastFoldTest")
+    QSettings().clear()
+    from sprigcast.app.main_window import MainWindow
+    from sprigcast.core.scene import Canvas, Scene, SceneCollection, SourceConfig
+
+    col = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)],
+                          sources=[SourceConfig(id="mic", kind="audio_input", name="Mic")],
+                          scenes=[Scene(id="a", name="A", canvas="horizontal")], active_scenes={"horizontal": "a"})
+    w = MainWindow(col, tmp_path / "scenes.json")
+
+    def pump(s=0.4):
+        end = time.time() + s
+        while time.time() < end:
+            app.processEvents()
+
+    try:
+        w.resize(1280, 800)
+        w.show()
+        w.sound_strips.set_open(True)
+        pump()
+        card_open, sound_open = w.build_stage.card.height(), w.sound_strips.height()
+        w.sound_strips.set_open(False)
+        pump()
+        assert w.sound_strips.height() <= w.sound_strips.head.sizeHint().height() + 24 < sound_open
+        assert w.build_stage.card.height() > card_open
+        w.sound_strips.set_open(True)
+        pump()
+        assert w.sound_strips.height() == sound_open and w.build_stage.card.height() == card_open
+    finally:
+        w.close()
+        QSettings().clear()

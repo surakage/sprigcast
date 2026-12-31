@@ -113,6 +113,12 @@ class SimplePages:
         return PageCards([starts, closes, self._about_card()], [self._updates_card(), other, data],
                          [file, self._logs_card()])
 
+    def _account_page(self) -> QWidget:
+        """Account (Petal ACCOUNT-SPEC): the optional SprigCast account. Its cards come again with each change."""
+        from sprigcast.app.account_ui import account_page
+
+        return account_page(self, lambda: bool(self.streaming or self.recording))
+
     def _building_page(self) -> QWidget:
         """Building: snapping, what shows on the canvas, projectors (was General › Editing)."""
         return self._editing_part()
@@ -497,7 +503,8 @@ class SimplePages:
         self.holiday_effect.setCurrentIndex(max(0, self.holiday_effect.findData(picked)))
         _snug(self.holiday_effect)
         effect_row = line("Effect", self.holiday_effect)
-        effect_row.setVisible(self.holiday_on.isChecked())  # (Petal: nothing to pick while it's off)
+        if not self.holiday_on.isChecked():  # (Petal: nothing to pick while it's off; shown before it's in its card,
+            effect_row.hide()  # it was a window of its own, build 15)
         self.holiday_on.toggled.connect(effect_row.setVisible)
         born = holiday_effect.birthday()
         self.birth_month = QComboBox()

@@ -27,7 +27,8 @@ CORE = ROOT / "native" / "core"
 MEDIA_SOURCES = ("base.cpp", "ffmpeg.cpp", "media.cpp", "writer.cpp", "mixer.cpp", "capture.cpp", "playback.cpp",
                  "visual.cpp", "camera_reader_v4l2.cpp",  # Linux's own camera reader (empty elsewhere)
                  "asio_host.cpp",  # ASIO (Windows only; stand-ins elsewhere)
-                 "memory_cap.cpp")  # the PC's memory (memory_cap.h)
+                 "memory_cap.cpp",  # the PC's memory (memory_cap.h)
+                 "freeze_note.cpp")  # what stood still, for crash.log (Mac and Linux)
 
 
 def build_media_lib(out, compiler: str = "g++") -> None:

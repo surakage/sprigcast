@@ -8,6 +8,8 @@ Light on purpose (user rule: looks never cost PC speed):
 - 15 ticks a second (half that on a weak PC, just as fast across the bar), and only while SprigCast is the window in
   front: the timer stops when another window is in front, when SprigCast is minimized or hidden, and while live or
   recording, so the stream gets the PC's power;
+- with no graphics driver, where the CPU draws the whole window again for each move, the pieces stay still (a Linux
+  PC without a card spent over half a core on them, 0.7 test build 13);
 - Settings > Look (Appearance) > Holiday Effects: a switch, then Auto (by the calendar, core/seasons.py) or one
   effect to keep; and the streamer's birthday, which plays a few fireworks spelling Happy Birthday once that day;
 - the first time it opens in a new year, fireworks spell Happy New Year (not when the switch is off).
@@ -104,6 +106,14 @@ def effect_for(choice: str, today: _dt.date | None = None, born: tuple[int, int]
     return choice if choice in EFFECTS else None
 
 
+def _cpu_draws() -> bool:
+    """No graphics driver: the engine's picture, and the window with it, is drawn by the CPU."""
+    from sprigcast.app.lowend import software_drawing
+    from sprigcast.render import card
+
+    return bool(software_drawing(card.RENDERER))
+
+
 def setting_changed() -> None:
     """Settings saved a new pick: every top bar shows it now."""
     for effect in list(_shown):
@@ -123,13 +133,14 @@ class _Piece:
 class HolidayEffect(QWidget):
     """Lies over the top bar, under its buttons and words (lowered), and lets every click through."""
 
-    def __init__(self, bar: QWidget, busy=lambda: False) -> None:
+    def __init__(self, bar: QWidget, busy=lambda: False, title: QWidget | None = None) -> None:
         super().__init__(bar)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._bar = bar
         self._busy = busy  # live or recording: the effect rests
+        self._title = title  # the name at the bar's left: bare text, so pieces stay off it
         self._timer = QTimer(self)
         self._timer.setInterval(TICK_MS)
         self._timer.timeout.connect(self._tick)
@@ -137,6 +148,7 @@ class HolidayEffect(QWidget):
         self._day: _dt.date | None = None  # the day the pieces were made for
         self._pieces: list[_Piece] = []
         self._clock = 0.0
+        self._still = False  # the CPU draws everything here: a picture, no movement
         self._watched: QObject | None = None
         self._rng = random.Random()
         bar.installEventFilter(self)
@@ -159,11 +171,11 @@ class HolidayEffect(QWidget):
             looks = holiday_pieces.looks(self._effect, light, self.devicePixelRatioF() or 1.0)
             mix = [look for look in looks for _ in range(look.count)]
             self._rng.shuffle(mix)  # (every look shows, in a new order along the bar)
-            width = max(1, self.width())
+            width, left = max(1, self.width()), self._left()
             for i, look in enumerate(mix):
                 piece = _Piece()
                 piece.move, piece.frames = look.move, look.frames
-                piece.x = (i + self._rng.random() * .8) / len(mix) * width
+                piece.x = (i + self._rng.random() * .8) / len(mix) * (width - left) + left
                 piece.y = self._rng.uniform(-10, self.height())
                 piece.speed = self._rng.uniform(14, 26)  # px a second
                 piece.sway = self._rng.uniform(2, 6)
@@ -207,6 +219,10 @@ class HolidayEffect(QWidget):
                 and not self._busy():
             self._maybe_new_year(window)
             self._maybe_birthday(window)
+        if not self._still and _cpu_draws():
+            self._still = True
+            self.update()
+        wanted = wanted and not self._still
         if wanted and not self._timer.isActive():
             from sprigcast.core import engine_level
 
@@ -265,6 +281,10 @@ class HolidayEffect(QWidget):
             if old > 0 and self._pieces and old != self.width():
                 for piece in self._pieces:
                     piece.x = piece.x * self.width() / old
+                    if self._still and piece.x < self._left():
+                        piece.x = self._somewhere()
+                    if self._still:
+                        piece.box = self._place(piece)
         elif kind in (QEvent.Type.ActivationChange, QEvent.Type.WindowStateChange, QEvent.Type.Show,
                       QEvent.Type.Hide, QEvent.Type.ParentChange):
             self._run()
@@ -281,18 +301,39 @@ class HolidayEffect(QWidget):
 
     def _seen(self, piece: _Piece) -> float:
         """How clear a piece is now, 0 to 1 (0 = nothing to paint: a sparkle between glints, a burst gone out)."""
+        if self._still:
+            return 1.0
         if piece.move == TWINKLE:
             return max(0.0, math.sin(2 * math.pi * .5 * self._clock + piece.phase)) ** 2
         return 0.0 if piece.move == POP and int(piece.angle) % BURST >= LIT else 1.0
 
+    def _left(self) -> int:
+        """Where the pieces' part of the bar starts: right of the name, with room for half a piece and its sway."""
+        title = self._title
+        if title is None or not isValid(title) or not title.isVisible():
+            return 0
+        return min(title.mapTo(self._bar, title.rect().topRight()).x() + 20, self.width() // 2)
+
+    def _somewhere(self) -> float:
+        return self._rng.uniform(self._left(), max(1, self.width()))
+
     def _settle(self, piece: _Piece) -> None:
-        """A height where the whole piece is inside the bar."""
-        half = piece.frames[0].height() / (piece.frames[0].devicePixelRatio() or 1.0) / 2 + 1
-        piece.y = self._rng.uniform(half, max(half, self.height() - half))
+        """A spot for a piece that stays in place: all of it inside the bar, and not behind a button if there's room."""
+        ratio = piece.frames[0].devicePixelRatio() or 1.0
+        half = piece.frames[0].height() / ratio / 2 + 1
+        covered = [w.geometry() for w in self._bar.children()
+                   if isinstance(w, QWidget) and w is not self and w.isVisible()
+                   and (type(w) is not QWidget or w.children())]  # (a bare one is only space between the buttons)
+        for _ in range(12):
+            piece.x = self._somewhere()
+            piece.y = self._rng.uniform(half, max(half, self.height() - half))
+            spot = self._place(piece)  # (the box it is painted in)
+            if not any(spot.intersects(rect) for rect in covered):
+                return
 
     def _frame_of(self, piece: _Piece) -> int:
         if piece.move == POP:
-            return int(piece.angle) % BURST
+            return BURST // 3 if self._still else int(piece.angle) % BURST
         if len(piece.frames) == TURNS:
             return int(piece.angle) % TURNS
         if len(piece.frames) > 1:  # wing beats, 8 a second
@@ -300,17 +341,22 @@ class HolidayEffect(QWidget):
         return 0
 
     def _tick(self) -> None:
+        if _cpu_draws():  # (what draws is known from the engine's first picture on)
+            self._run()
+            return
         step = self._timer.interval() / 1000
         self._clock += step
         width, height = self.width(), self.height()
         dirty = QRegion()
+        left = self._left()
         for piece in self._pieces:
             before = piece.box
+            if piece.move in (TWINKLE, POP) and piece.x < left:  # (the bar was laid out after the pieces were made)
+                self._settle(piece)
             if piece.move == POP:
                 piece.angle += step * 8
                 if piece.angle >= BURST:  # gone out: the next one somewhere else
                     piece.angle -= BURST
-                    piece.x = self._rng.uniform(0, width)
                     self._settle(piece)
             elif piece.move != TWINKLE:
                 piece.y += piece.speed * step
@@ -318,16 +364,25 @@ class HolidayEffect(QWidget):
                 piece.angle += piece.spin * TURNS * step
                 if piece.y > height + EDGE:
                     piece.y = -EDGE
-                    piece.x = self._rng.uniform(0, width)
+                    piece.x = self._somewhere()
                 elif piece.y < -EDGE:
                     piece.y = height + EDGE
-                    piece.x = self._rng.uniform(0, width)
+                    piece.x = self._somewhere()
                 if piece.x > width + 12:
                     piece.x = -12
-                elif piece.x < -12:
-                    piece.x = width + 12
+                    if left:  # (it would come in over the name: back the way it came)
+                        piece.x, piece.drift = width + 12, -piece.drift
+                elif piece.x < (left or -12):
+                    if piece.drift and left:  # turns round at the name
+                        piece.x, piece.drift = left, abs(piece.drift)
+                    else:
+                        piece.x = self._somewhere() if left else width + 12
             piece.box = self._place(piece)
             seen = self._seen(piece)
+            if piece.move == TWINKLE and piece.seen and not seen:  # gone dark: it glints somewhere else next
+                dirty += before
+                self._settle(piece)
+                piece.box = self._place(piece)
             if (seen or piece.seen) and (before != piece.box or piece.move == TWINKLE
                                          or len(piece.frames) not in (1, TURNS)):
                 dirty += before

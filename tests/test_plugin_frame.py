@@ -143,10 +143,47 @@ def test_the_cleared_look_petal_spec(app):
     numbers = [w.text() for line, _t, _f in d.step_lines for w in line.findChildren(QLabel) if w.text().isdigit()]
     assert numbers == [str(i + 1) for i in range(len(d.step_lines))]
     assert all(card.property("panelCard") for card in d.step_cards.values())
+    from sprigcast.app.plugin_steps import PANEL_ROWS
+
+    assert PANEL_ROWS in d.step_page.styleSheet() and "border: none" in PANEL_ROWS  # said once, for every row on it
     for row in d.step_page.findChildren(QFrame, "setRow"):
-        assert "border: none" in row.styleSheet()
+        assert not row.styleSheet() or "border: none" in row.styleSheet()
     looks = [r for r in d.step_page.findChildren(QFrame, "setRow") if hasattr(r, "colour_cells")]
     assert looks and looks[0].isHidden()  # "Frame" hides both colours: the "Colors" heading goes too
     shut = [h.panel for h in d.step_panels[d.step_cards["Sounds"]]]
     assert shut and getattr(shut[0], "shut_fold", None) is not None and not shut[0].shut_fold.isChecked()
     d.close()
+
+
+def test_the_sample_is_painted_once_for_an_opening(app, monkeypatch):
+    """(user 12-30 "speed them up") the pop-up sizes its Preview by the very picture it then shows."""
+    from sprigcast.app import source_preview
+
+    painted = []
+    monkeypatch.setattr(source_preview, "_as_rgba", lambda *a, **k: painted.append(a) or None)
+    grab = source_preview.SampleGrab(_plugin(defaults={"words": "Hi"}))
+    for _ in range(3):
+        source_preview.shown(grab, grab.cls, {"words": "Hi"})
+    assert len(painted) == 1
+    source_preview.shown(grab, grab.cls, {"words": "Bye"})
+    assert len(painted) == 2
+
+
+def test_a_long_pick_stands_beside_its_name_whenever_it_is_measured(app):
+    """A 26-letter pick went beside or under its name by whether its bold ink had been set when it was measured."""
+    from PySide6.QtWidgets import QHBoxLayout, QWidget
+
+    from sprigcast.app import settings_parts, theme
+    from sprigcast.app.card import combo
+    from sprigcast.app.settings_dialog import BOLD_COMBO
+
+    was = app.font(), app.styleSheet()
+    theme.apply_theme(app, "slothbloom")  # the app's own font: the limit is in its letters
+    try:
+        home = QWidget()
+        for more in ("", BOLD_COMBO):
+            box = combo(26, more=more)
+            assert isinstance(settings_parts.SetRow("Voice Service", box, parent=home).layout(), QHBoxLayout)
+    finally:
+        app.setFont(was[0])
+        app.setStyleSheet(was[1])

@@ -7,7 +7,7 @@ full release plus decimals (Beta 0.4). Each new section is grouped as Added, Cha
 
 ## Beta 0.7 (not released yet)
 
-Everything merged after Beta 0.6.1. Goes to testers as 0.7 test builds (0.7 test build 1 has #2144 to #2170; build 2 adds #2171 and #2177 to #2183; build 3 adds #2184 to #2280; build 4 adds #2281 to #2540; build 5 adds #2541 to #2654; build 6 adds #2655 to #2789; build 7 adds #2790 to #2831; build 8 adds #2832 to #2872; build 9 adds #2873 to #2878; build 10 adds #2879 and #2880; build 11 adds #2881; build 12 adds #2882 to #2992).
+Everything merged after Beta 0.6.1. Goes to testers as 0.7 test builds (0.7 test build 1 has #2144 to #2170; build 2 adds #2171 and #2177 to #2183; build 3 adds #2184 to #2280; build 4 adds #2281 to #2540; build 5 adds #2541 to #2654; build 6 adds #2655 to #2789; build 7 adds #2790 to #2831; build 8 adds #2832 to #2872; build 9 adds #2873 to #2878; build 10 adds #2879 and #2880; build 11 adds #2881; build 12 adds #2882 to #2992; build 13 adds #2993 to #3021; build 14 adds #3022 to #3056; build 15 adds #3057 to #3090; build 16 adds #3091 to #3110).
 
 In 0.7 test build 12, connect Twitch again once if you want Chat Walkers' "Everyone in Chat", which needs a new
 Twitch permission (#2968). Five games now fetch their pictures when you add them, so the downloads are smaller (#2896).
@@ -25,6 +25,12 @@ In 0.7 test build 7, connect Twitch again once for the moderation permissions (#
 become one Blooms list, with a ".before-one-list" copy kept (#2809).
 
 ### Added
+
+- An optional SprigCast account (Settings > Account, or the picture in the top bar). Sign in with Twitch,
+  YouTube, Kick, TikTok or Discord to get a profile picture and a safety net that backs up your blooms, plugin
+  settings and Look, and brings them back on another PC (Restore From My Account in Get Started). Everything is
+  encrypted, and stream keys and sign-ins never leave your PC. Optional two-step sign-in with any authenticator
+  app, plus recovery codes. Accounts are for 13 and up (#3042, #3047, #3051, #3053, #3055, #3056).
 
 - Holiday Effects: small pieces drift through the top bar, a different mix for each of 14 holidays and seasons
   (snowflakes, candy canes, clovers, butterflies, fireworks, pumpkins...), by the calendar or one you pick. They rest
@@ -138,6 +144,33 @@ become one Blooms list, with a ".before-one-list" copy kept (#2809).
 
 ### Changed
 
+- Settings opens without making every page first, and without stray windows (#3094). Store plugin actions are read
+  from the code pack, so start no longer holds for them (#3092). Garden Check's All Good says only what is so:
+  "CPU Encoding" where there is no graphics card encoder (#3106).
+
+- Streams and recordings encode each sound once and share it between outputs, so long streams with a recording
+  or Clips use less CPU (#3076). Linux without a graphics driver draws plain pictures about 15 times quicker
+  (#3081). SprigCast loads less at once as it opens, so it opens in one steadier step (#3088, #3089).
+- Garden switches reuse Sound strips of the same type (#3061) and space out alert sounds and camera maps (#3072).
+  Lucky Leaf Wheel 86 (#3067), Chat Walkers' Battle Royales (#3078) and Tier Vote 87 (#3080) draw lighter.
+- Tester notes and the update pop-up show a plain-words list per build (#3074, #3090).
+
+- Warnings and Optimize follow what really happened: no Busy at start-up, no "PC is behind" note for a frame or
+  two, no "encoder overloaded" or "can't keep up" during a network hang, and Optimize remembers real stream
+  outcomes (#3045, #3033, #3039, #3036).
+- Plugin settings open about a quarter faster (#3050). Plugin games tell viewers in chat if they were right or
+  wrong (#3048). Critter Battles work with one or two critters (#3054). Lucky Leaf Wheel: the engine turns the
+  wheel (#3046) and a Bible category of 109 puzzles (#3052).
+- Linked sprigs: only a changed filter carries over, and unlink keeps placements and the old name (#3027).
+
+- The older engine is gone: Sapwood draws and mixes everything on every system, also on Windows PCs with no
+  working graphics card, in safe mode and on software-drawn Macs (#2998, #2999, #3003, #3004, #3006). After
+  Sapwood starts again, encoders go back on the graphics card and sound keeps its time (#3005).
+- Sprigs that are off screen aren't read for sound until they're back (#3015).
+- One Twitch page, one Ducking page and one way to close a window; look, order and wording fixes from the
+  build 12 window check (#3011, #3017). Tier Vote gets a right-click Preview (#3009); Preview menus in
+  Spanish and French (#3010).
+
 - Sign in with TikTok is back in Settings → Stream and Accounts: TikTok approved the app (as "SlothBloom"), so
   SprigCast now uses its production key. If you signed in with TikTok during testing, sign in again.
 
@@ -213,6 +246,62 @@ become one Blooms list, with a ".before-one-list" copy kept (#2809).
   (#2873, #2877, #2895, #2905, #2912, #2919, #2942, #2948, #2950, #2959, #2969).
 
 ### Fixed
+
+- Build 15 checks: Tier Vote 88 and 89 never restart the engine when a vote starts or ends while its card paints,
+  and the Tier Board says why it is off (#3096, #3098). A recording that runs into a second stream no longer loses
+  frames when that stream ends with Clips on (#3101). Going live with a recording no longer says Struggling for
+  frames missed as it started (#3104). A stuck Sapwood is freed once its frame ends and starts again by itself
+  (#3103).
+- Accounts: Discord's profile picture now shows after linking (#3093). A redeem its plugin refunds no longer shows
+  a Points alert (#3091). Test in Doodle Patch, Death Count and Critter Bingo shows the event you pick (#3097).
+- Removing a sprig frees its hotkeys (#3102), and a linked sprig keeps the hotkeys set on the vertical sprig
+  (#3095). Random Clip Player: Add makes the player, and its settings open from its frame and sprig (#3107,
+  #3108). The status pill's bars stay still where the CPU draws (#3105). Brand Kit Lights, Settings search,
+  Hotkeys keys and Loudness words from the build 15 window check (#3099). Pip's tour matches (#3109).
+
+- Build 14 checks: plugin Previews and made-up test events never post in the real chat (#3060, #3062). Settings
+  search Enter goes to the result, "Español" shows whole, Lights words, Phone & Guests opens faster (#3070).
+  Spanish and French: Alerts and about 60 other words that stayed English (#3071).
+- Accounts: after turning on two-step sign-in, the page shows it on with your recovery codes count, instead of off
+  and "None Yet" with an error. Link signs you in to that platform first (Discord too), then asks for your
+  two-step code. Backups now include your Main garden, your garden list and your output settings; old backups
+  that missed Main are never restored, and a new whole one is made soon after updating. Your picture and account
+  show as soon as SprigCast opens (#3087).
+- Sound stays with the picture after the computer stood still for minutes (#3079), and a recording doesn't count
+  a machine freeze as missing frames (#3077). A finished recording is let go from memory (#3082).
+- First garden switch after a restart no longer holds on hotkeys (#3069). Twitch sign-in is read from the
+  password store once a minute (#3068), the scam list once a day (#3073), and the page helper skips Chrome's
+  extension list (#3075). A capture card no longer blinks a few seconds after start (#3086).
+- Linking a vertical sprig keeps its cards, Sprouts and hotkeys (#3084). Flip, Freeze and Spin punishments play
+  only where the sprig has that filter (#3085). Acorn Toss stays under -4 dB at 100% (#3059, #3066). Holiday
+  Effects stay still where the CPU draws everything (#3057, #3083). Recording start line shows the real bitrate
+  (#3063). Folded Sound gives Build's canvas the room (#3065).
+
+- Build 13 window check: plugin pop-ups' top edge, Brand Kit's menu on Lights, Ducking search, Optimize while
+  Clips is on (#3041); holds from the hotkey listener and memory maps (#3040) and Picture Peek at go-live (#3049).
+- Sound: a file's sound is back on its clock after a gap (#3025), a leaving sound isn't handed back first (#3026),
+  no jolt in desktop sound about every 6 minutes (#3028), App Sound taken from an output is read by the engine
+  (#3029), and a muted, off-air or sleeping copy of Pond Cast, Acorn Toss, Critter Memes or Doodle Patch no
+  longer takes the sounds from the one you hear (#3031, #3032).
+- Chat Walkers: house walkers don't pile up, wide critters stay on screen, no flat critter after the picture
+  download (#3044). Tier Vote's Test plays and ends (#3038). Offline Lock keeps Shield Mode across a restart
+  (#3043). Holiday Effects: more stars in quiet months, pieces stay off the SprigCast name (#3037).
+- Mac and Linux: a freeze writes where every thread was to crash.log (#3035). A tidy no longer breaks another
+  thread's work (#3034). API: item.add, sound settings, plugins.simulate (#3024). Spanish and French (#3023).
+
+- Holiday Effects stay still on a computer without a graphics driver, where moving them took over half a CPU core.
+- Holiday Effects: more stars for Black History Month and Veterans Day, and nothing drifts over the SprigCast name.
+- Build 12: once a plugin had used a redemption queue, Critter Catch catches, Baskets, critter health and Acorn
+  Toss extras stopped being saved and were lost at close; a redeem right after a restart could be missed (#3000).
+- Phone & Guests > Guest Link no longer starts a guest link by itself; a plugin's Settings button opens the right
+  window; Brand Kit > Lights no longer holds; Optimize, Sap, Bot Account, Garden Check and plugin pop-ups no longer
+  cut off or jump (#3017).
+- No hold just after start or when switching gardens (#2995, #3001). Tier Vote's closed settings and Tier Board are
+  let go (#2993); Acorn Toss settings open in about a quarter of the time (#2994).
+- Linking a vertical sprig keeps both placements' filters (#3018).
+- API: plugins.simulate says when busy, record.stop lists its files with a record.saved event, a plugin's own
+  sound counts on the native door, a media sprig takes "file" as its path (#2997, #3002, #3008). A recording's
+  start line says the stream's bitrate when it shares the stream's encoder (#3007).
 
 - Chat Bot: the raffle's !join only works while a raffle is open, and situational commands are left out of the
   command lists (#2156).

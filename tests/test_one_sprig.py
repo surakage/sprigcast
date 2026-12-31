@@ -204,3 +204,79 @@ def test_what_a_bloom_hides_in_it_stays_hidden_and_its_other_blooms_take_the_nam
     placed[0].name = vertical.name
     col.link_sprig(vertical, col.scene("s1"))
     assert placed[0].settings["hide"] == ["np0"] and placed[0].name == "Camera (Vertical)"
+
+
+def test_linking_points_cards_and_hotkeys_at_what_the_vertical_sprig_holds_now():
+    """Gift strip thread, build 14: after linking the vertical Elgato, its punishment cards showed "part-68" with no
+    filter, and its Freeze hotkey on part-68/capture-4 went (capture-4 became capture-2)."""
+    col = _garden()
+    col.sources.append(SourceConfig(id="pun", kind="punishments", name="Punishments", settings={
+        "effects": "Freeze | filter | sv | 10 | 100\nOther | filter | sv2 | 5 | 50", "list": [{"target": "sv"}]}))
+    col.hotkeys = {"plugin:freeze:item:sv/cv": "Ctrl+Alt+F", "scene:b1": "Ctrl+1"}
+    col.link_sprig(col.scene("sv"), col.scene("s1"))
+    settings = col.source("pun").settings
+    assert settings["effects"] == "Freeze | filter | s1 | 10 | 100\nOther | filter | sv2 | 5 | 50"  # (not sv2)
+    assert settings["list"] == [{"target": "s1"}]
+    assert col.hotkeys == {"plugin:freeze:item:sv/c1": "Ctrl+Alt+F", "scene:b1": "Ctrl+1"}
+
+
+def test_keys_on_the_vertical_sprig_itself_work_while_linked_and_come_back_after():
+    """Dew, build 15: "T15 V" had Freeze and Flip keys on the sprig itself; while linked they were gone from Hotkeys."""
+    col = _garden()
+    col.hotkeys = {"plugin:freeze:sprig:sv": "Ctrl+F", "plugin:hang:sprig:sv:sideways": "Ctrl+H",
+                   "plugin:hang:sprig:s1:sideways": "Ctrl+J", "plugin:freeze:sprig:sv2": "Ctrl+K"}
+    col.link_sprig(col.scene("sv"), col.scene("s1"))
+    assert col.hotkeys["plugin:freeze:sprig:s1"] == "Ctrl+F"
+    assert col.hotkeys["plugin:hang:sprig:s1:sideways"] == "Ctrl+J"  # the horizontal sprig's own key wins
+    assert "plugin:freeze:sprig:s2" not in col.hotkeys and col.hotkeys["plugin:freeze:sprig:sv2"] == "Ctrl+K"
+    live = col.live_hotkeys()  # the vertical's own rest while linked: one action per combo is listened for
+    assert "plugin:freeze:sprig:sv" not in live and live["plugin:freeze:sprig:s1"] == "Ctrl+F"
+    col.unlink_sprig(col.scene("sv"))
+    assert col.live_hotkeys() == col.hotkeys
+    assert col.hotkeys == {"plugin:freeze:sprig:sv": "Ctrl+F", "plugin:hang:sprig:sv:sideways": "Ctrl+H",
+                           "plugin:hang:sprig:s1:sideways": "Ctrl+J", "plugin:freeze:sprig:sv2": "Ctrl+K"}
+
+
+def test_the_control_api_finds_a_linked_vertical_sprig_by_its_old_id():
+    from sprigcast.control.native import NativeApi
+    from test_control_native import FakeHost
+
+    col = _garden()
+    col.link_sprig(col.scene("sv"), col.scene("s1"))
+    api = NativeApi(FakeHost(col))
+    assert api._sprig({"sprig": "sv"}).id == "s1"  # a punishment or Sprout saved before linking still plays
+    col.scene("sv").own_name = "T15 V"
+    assert api._sprig({"sprig": "T15 V"}).id == "s1"  # one that names it in words too (Dew, build 15)
+
+
+def test_removing_a_sprig_frees_its_hotkeys():
+    """Dew, build 15: after part-43 was removed, its Freeze and Flip keys stayed saved in the garden."""
+    col = _garden()
+    col.hotkeys = {"plugin:freeze:sprig:sv": "F7", "plugin:hang:sprig:sv:sideways": "F8",
+                   "plugin:freeze:item:sv/cv": "F9", "plugin:freeze:sprig:sv2": "F10", "scene:bv": "F11"}
+    col.remove_sprig(col.scene("sv"))
+    assert col.hotkeys == {"plugin:freeze:sprig:sv2": "F10", "scene:bv": "F11"}
+
+
+def test_the_listener_takes_the_gardens_keys_when_they_change():
+    """Dew, build 16: after linking, the key still fired the vertical's resting action until Settings was applied."""
+    from types import SimpleNamespace
+
+    from sprigcast.app.main_window import MainWindow
+
+    col = _garden()
+    col.hotkeys = {"plugin:freeze:sprig:sv": "Ctrl+F"}
+    told = []
+    window = SimpleNamespace(collection=col, hotkeys=SimpleNamespace(apply=told.append, mode="global"))
+    window._apply_hotkeys = lambda: MainWindow._apply_hotkeys(window)
+    window.statusBar = lambda: SimpleNamespace(showMessage=lambda *a: None)
+    MainWindow._keys_follow(window)
+    assert told == [{"plugin:freeze:sprig:sv": "Ctrl+F"}]
+    MainWindow._keys_follow(window)
+    assert len(told) == 1  # nothing changed: the listener isn't touched
+    col.link_sprig(col.scene("sv"), col.scene("s1"))
+    MainWindow._keys_follow(window)
+    assert told[-1] == {"plugin:freeze:sprig:s1": "Ctrl+F"}
+    col.remove_sprig(col.scene("s1"))
+    MainWindow._keys_follow(window)
+    assert told[-1] == {}

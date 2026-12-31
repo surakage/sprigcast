@@ -47,6 +47,7 @@ from sprigcast.app.sound_card import (  # the garden's sound types: these change
     GROUPS,
     type_of,
 )
+from sprigcast.core import opening
 from sprigcast.core.lang import tr, tt
 
 LOW, HIGH = -60.0, 12.0  # the fader's range, as on the Tune page
@@ -79,8 +80,10 @@ MEDIA_TICK_MS, MEDIA_READ_S, MEDIA_IDLE_S = 250, 1.5, 3.0  # a sound file's line
 # a shorter fader and the where-it-plays line in the tooltip, so Sound stays open and the canvas gets the height
 SHORT_STRIP_H = 150
 SNUG_SEARCH = 124  # Sound's search in a short window's one-line title row: "Find a sound" still whole
+OPENING_LOOK_MS = 500  # while SprigCast opens and Build is hidden: how often its waiting strips look again
 STRIPS_AT_ONCE = 4  # new strips made there and then when sounds are added; the rest wait for the next turns
-STRIPS_A_TURN = 2  # and this many on each of those (a garden switch makes them all)
+STRIPS_A_TURN = 1  # and this many on each of those (a garden switch makes them all): each new strip going into the
+# row held the window 180-230 ms on the PC (Dew, build 14), so one a turn
 PAUSE_INK = "#e0901c"  # Live's paused amber (live_stage.PAUSED_INK): a sound file's Pause
 BUTTON_PX, ICON_PX = 28, 16  # the round mute and gear buttons, and their icons
 FOLD_KEY = "build/sound_strips_open"
@@ -541,6 +544,16 @@ class Strip(QFrame):
         self.show_sound(sound)
         self.row_mode = None  # laid out as a Slimmest column now: SoundStrips lays it out as a row if wanted
         self.set_row(row, grid)
+
+    def take(self, sound) -> None:
+        """Show another sound of the same type (a garden switch): cheaper than a new strip."""
+        self.sound_id = sound.id
+        self._shown = None
+        self.fader.level = 0.0
+        self.fader.update()
+        self.more.setAccessibleName(tr("Settings for {name}", name=sound.name))
+        self.set_selected(False)
+        self.show_sound(sound)
 
     def set_selected(self, on: bool) -> None:
         if getattr(self, "_selected", None) == on:
@@ -1899,6 +1912,10 @@ class SoundStrips(QFrame):
             self._fit_head()  # what fits now that the search and its pills show again
         if on and self._media_strips():
             self._media_soon()
+        if self.on_fold is not None:
+            self.on_fold()
+
+    on_fold: Callable[[], None] | None = None  # Build's stage gives the room to the canvas, or back to Sound
 
     def _pick(self, key: str) -> None:
         self.showing = key
@@ -2028,6 +2045,19 @@ class SoundStrips(QFrame):
             kinds_now = getattr(self, "_kinds", {})
             kept = {sid: strip for sid, strip in self.strips.items()
                     if sid in shape and kinds_now.get(sid) == kinds.get(sid)}
+            # A strip going away whose type a new sound has takes that sound instead: a garden switch swaps
+            # every sound, and making each strip again held the window 367-456 ms a turn (Dew, PC build 14)
+            new = [s for s in sounds if s.id not in kept]
+            for sid, strip in list(self.strips.items()):
+                if sid in kept or strip is self._docked or strip.kind == "media" or strip.editor is not None:
+                    continue
+                sound = next((s for s in new if kinds.get(s.id, "") == strip.kind), None)
+                if sound is not None:
+                    new.remove(sound)
+                    strip.take(sound)
+                    kept[sound.id] = strip
+                    del self.strips[sid]
+                    self.strips[sound.id] = strip
             for sid, strip in self.strips.items():
                 if sid not in kept:
                     if strip is self._docked:  # its line comes home before it goes
@@ -2042,10 +2072,11 @@ class SoundStrips(QFrame):
                     self.row.insertWidget(at, kept[sid])
             self.strips = {sid: kept[sid] for sid in shape if sid in kept}
             self._kinds = dict(kinds)
-            if self._make_some(sounds, kinds, tags, 0 if self.start_later else STRIPS_AT_ONCE):
+            hidden = opening.on() and not self.isVisible()  # SprigCast opens on Live: Build's strips can wait
+            if self._make_some(sounds, kinds, tags, 0 if self.start_later or hidden else STRIPS_AT_ONCE):
                 self._shape = None  # not all made yet: another call looks again
                 self._later = (sounds, kinds, tags, had)
-                self._batch_timer.start()
+                self._batch_timer.start(OPENING_LOOK_MS if hidden else 0)
             self.start_later = False
             self.set_open(self.is_open)
         self._kinds = dict(kinds)
@@ -2077,8 +2108,9 @@ class SoundStrips(QFrame):
                 strip.add_media(self.on_media)
                 self._media_soon()
             self._fill_strip(strip, sound, tags)
-            strip.setVisible(self._lets(sound.id, strip))
             self.row.insertWidget(sum(s.id in self.strips for s in sounds[:at]), strip)
+            strip.setVisible(self._lets(sound.id, strip))  # in the row first: a strip shown with no parent flashed
+            # as a window of its own at each start and garden switch (user, build 14)
             self.strips[sound.id] = strip
         if made:
             self.strips = {s.id: self.strips[s.id] for s in sounds if s.id in self.strips}
@@ -2110,10 +2142,13 @@ class SoundStrips(QFrame):
         """The next few strips; what the whole card shows (counts, types, its title's row) once, with the last."""
         if self._later is None:
             return
+        if opening.on() and not self.isVisible():
+            self._batch_timer.start(OPENING_LOOK_MS)
+            return
         sounds, kinds, tags, had = self._later
         if self._make_some(sounds, kinds, tags, STRIPS_A_TURN):
             self._widths()
-            self._batch_timer.start()
+            self._batch_timer.start(0)
             return
         self._later = None
         self._shape = tuple(s.id for s in sounds)
@@ -2171,6 +2206,8 @@ class SoundStrips(QFrame):
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
+        if self._later is not None:
+            self._batch_timer.start(0)  # Build picked while SprigCast still opens: its strips now
         if self._media_strips():
             self._media_soon()
 

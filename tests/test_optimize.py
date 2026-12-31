@@ -305,6 +305,71 @@ def test_a_lighter_clean_stream_keeps_the_most_proven():
     assert optimize.load_proven(s) == 0
 
 
+class _Kept(dict):
+    def setValue(self, k, v):
+        self[k] = v
+
+    def value(self, k, default=None):
+        return self.get(k, default)
+
+    def remove(self, k):
+        self.pop(k, None)
+
+
+def test_a_month_old_clean_stream_proves_nothing_today():
+    """User 2026-12-30: Optimize must follow what really happens; a proof kept forever outlived the line it ran on."""
+    import time as _time
+
+    s = _Kept()
+    optimize.remember_proven(s, 13660)
+    assert optimize.load_proven(s) == 13660
+    assert optimize.load_proven(s, now=_time.time() + 31 * 86400) == 0
+    s.remove(optimize.PROVEN_AT)  # saved by a build from before its time was kept: still counts
+    assert optimize.load_proven(s) == 13660
+
+
+def test_streams_that_lost_frames_on_the_network_outweigh_the_speed_test():
+    """User's PC, 0.7 build 13: the speed test read 36 Mbps the same day three streams at 13.7 Mbps to Twitch
+    dropped frames and reconnected. Repeated trouble lowers the plan; one bad evening among clean streams doesn't."""
+    now = __import__("time").time()
+    bad = [{"when": now - 3600 * i, "kbps": 13660, "ok": False} for i in range(3)]
+    assert optimize.trouble_limit(bad, now) == int(13660 * optimize.TROUBLE_SHARE)
+    assert optimize.trouble_limit(bad[:1], now) is None  # once is no pattern
+    clean = [{"when": now - 86400, "kbps": 13660, "ok": True} for _ in range(5)]
+    assert optimize.trouble_limit(clean + bad, now) is None  # it mostly ran clean at that rate
+    old = [{"when": now - 20 * 86400, "kbps": 13660, "ok": False} for _ in range(3)]
+    assert optimize.trouble_limit(old, now) is None  # more than two weeks ago
+    note = optimize.history_note(bad + clean[:1], now)
+    assert note.startswith("Your last 4 streams (2 weeks): 1 ran clean at up to 13.7 Mbps and 3 lost frames")
+    assert "planned under 10.9 Mbps" in note
+    # The plan follows it: 36 Mbps on the test, but the streams say less
+    p = optimize.PcProfile(**STRONG, upload_kbps=36000)
+    p.extra["stream_history"] = bad
+    import math
+
+    assert optimize.usable_upload(p) == math.ceil(int(13660 * optimize.TROUBLE_SHARE) / optimize.UPLOAD_SHARE)
+    p.extra["stream_history"] = clean + bad
+    assert optimize.usable_upload(p) == 36000
+
+
+def test_a_finished_stream_is_kept_as_clean_or_troubled():
+    NS = SimpleNamespace if "SimpleNamespace" in globals() else __import__("types").SimpleNamespace
+
+    def st(**kw):
+        return NS(**{"frames": 3600, "dropped": 0, "reconnects": 0, "autopilot": None, "bitrate_kbps": 6000,
+                     **kw})
+
+    good = optimize.stream_outcome([st()], 160, 3600)
+    assert good["ok"] and good["kbps"] == 6160
+    bad = optimize.stream_outcome([st(dropped=500, reconnects=2)], 160, 3600)
+    assert not bad["ok"] and bad["kbps"] == 6160
+    assert optimize.stream_outcome([st()], 160, 30) is None  # too short to say
+    s = _Kept()
+    for _ in range(optimize.HISTORY_KEEP + 5):
+        optimize.remember_proven(s, 0, bad)
+    assert len(optimize.load_history(s)) == optimize.HISTORY_KEEP and optimize.load_proven(s) == 0
+
+
 def test_upload_speed_adds_up_what_several_connections_carry():
     """PC check 2026-11-19: 11.4 Mbps measured on a line that had carried 23 Mbps of streams for an hour.
     One connection alone tops out below the line; streams to three places are three connections."""

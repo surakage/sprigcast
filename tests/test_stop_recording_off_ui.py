@@ -162,3 +162,39 @@ def test_a_file_on_an_encoder_that_keeps_running_ends_off_the_ui_thread():
     for item in later:
         item.stop()
     assert enc.waited and Pool.released == [("recording", "h")]
+
+
+@pytest.mark.parametrize("ending", [".mkv", ".mp4"])
+def test_a_finished_recording_is_let_go(tmp_path, monkeypatch, ending):
+    """(soak, 12-31) what carried "the file is whole" back to the window was never deleted, and through it every
+    finished recording's encoders stayed until SprigCast closed: 6 sound encoders and 5 locks more each time."""
+    import gc
+    import weakref
+
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from test_build_easy import _window
+
+    from sprigcast.output import naming
+
+    monkeypatch.setattr(naming, "finish_mp4", lambda path, chapters=None: None)
+    _col, w = _window(tmp_path, monkeypatch, "SprigCastLetsGo")
+
+    class Finished:
+        errors, dropped, elapsed, chapters = [], 0, 12.0, {}
+        paths = [tmp_path / f"one{ending}"]
+
+    try:
+        monkeypatch.setattr(w, "repot", lambda files, delete=False, then=None: then([]))
+        session = Finished()
+        gone = weakref.ref(session)
+        w._rec_note_for = session
+        w._recording_stopped(session)
+        del session
+        until = time.monotonic() + 5
+        while gone() is not None and time.monotonic() < until:
+            QCoreApplication.processEvents()
+            QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+            gc.collect()
+        assert gone() is None
+    finally:
+        w.close()

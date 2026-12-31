@@ -53,10 +53,10 @@ from sprigcast.plugin_hooks import output_since, register_hotkeys, register_item
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "stream_timer", "name": "Stream Timer", "version": 73, "adds": "Source",
+PLUGIN = {"id": "stream_timer", "name": "Stream Timer", "version": 74, "adds": "Source",
           "works_with": "Works on its own",
           "about": "How long you've been live, a countdown or a stopwatch, in a small card on stream.",
-          "new": "Simpler settings: one Quick Start with what you set first, the rest under More."}
+          "new": "The words at zero stay on one line. Before: long words broke in two."}
 
 KIND = "stream_timer"
 H = cards.H
@@ -209,8 +209,12 @@ def added(settings: dict[str, Any], seconds: float, now: float) -> dict[str, Any
 # Drawing ------------------------------------------------------------------------------------------
 
 
+DONE_SHRINK = 0.75  # a Done text may be drawn this much smaller than the time, to fit the same box
+
+
 def card_words(text: str, label: str, counting: bool) -> cards.Words:
-    return cards.Words(text, label, small_on_top=True, badge="sprig" if counting else "sprig_quiet")
+    return cards.Words(text, label, small_on_top=True, badge="sprig" if counting else "sprig_quiet",
+                       shrink=1.0 if any(c.isdigit() for c in text) else DONE_SHRINK)  # (a Done text: timer_width)
 
 
 def longest(settings: dict[str, Any]) -> str:
@@ -233,7 +237,7 @@ def timer_width(longest_text: str, text: str, label: str, look=None) -> int:
     if any(c.isdigit() for c in text):
         shown.append(cards.Words(cards.even(text), label))
     else:
-        shown.append(cards.Words(text, label, shrink=0.75))
+        shown.append(cards.Words(text, label, shrink=DONE_SHRINK))
     return cards.card_width(shown, look)
 
 

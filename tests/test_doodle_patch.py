@@ -139,8 +139,15 @@ def test_the_leaf_shows_a_drawing_in_turn_and_take_down_clears_it(doodles):
         assert source.simulate("twitch:card")
         _settle(d.QUEUE[-1])
         frame = source.video_frame()
-        assert frame is not None and d.showing() and said[-1] == "MossyMarshmallow's drawing is on screen!"
+        assert frame is not None and d.showing() and not said  # (Dew 12-31) a Preview never reaches the real chat
         assert d.take_down() and not d.showing()
+        with d._LOCK:
+            d._PICS["real"] = d.sample_drawing()
+        assert d.show({"pic": "real", "style": "card", "name": "Fern", "bits": 250})
+        _settle(d.QUEUE[-1])
+        source.video_frame()
+        assert said == ["Fern's drawing is on screen!"]  # a viewer's is still said
+        assert d.take_down()
         assert source.video_frame() is not None  # the clear frame
         assert source.read_block(256).shape == (256, 2)
         assert d.DoodlePatchSource.sample({}).width() > 0
@@ -172,3 +179,26 @@ def test_its_settings_follow_the_shared_pop_up():
     assert pick.count() == 16 and pick.currentText() == "1,500 Bits"
     assert dialog.values()["card_bits"] == "1500"
     dialog.close()
+
+
+def test_the_settings_test_plays_the_card_picked(doodles):
+    """(Dew, build 15) "A Small Corner" showed the Big Card. Each pick plays its own card where it lands, its time
+    running down, and nothing goes in line, on screen or in chat."""
+    d, *_ = doodles
+    cls = d.DoodlePatchSource
+    widths = []
+    for style in ("corner", "card", "spotlight"):
+        film = cls.film({"corner": "top_left"}, f"twitch:{style}")
+        assert film.steady and film.seconds == d.FILM_S
+        picture = film.picture(2.0)
+        assert (picture.width(), picture.height()) == (480, 270)
+        drawn_at = [x for x in range(3, picture.width() - 3) if picture.pixelColor(x, 135 if style == "spotlight" else 40).alpha()]
+        widths.append(len(drawn_at))
+        assert picture.pixelColor(1, 200).alpha()  # the canvas's edge
+        assert (drawn_at[0] < 15) == (style != "spotlight")
+        assert film.picture(1.0) != film.picture(3.0)  # the time bar
+        assert (film.sound() is None) == (style == "corner")
+        assert cls.film({"sound": False}, f"twitch:{style}").sound() is None
+    assert widths[0] < widths[1] < widths[2]
+    assert cls.film({}, "twitch:nothing") is None
+    assert not d.QUEUE and not d.showing()

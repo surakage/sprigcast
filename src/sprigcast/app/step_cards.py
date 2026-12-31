@@ -252,7 +252,8 @@ def wide_card(name: str, note: str = "", icon: str = "", tip: str = "") -> Card:
     words.addWidget(card.words)
     # (Dew, build 6: a picked reward's name was cut, "Throw a Honey ...") the second line wraps once before it's cut
     card.note = _note(note, 2)
-    card.note.setVisible(bool(note))
+    if not note:  # (never shown before it's on its card: Qt makes a window of it for that moment)
+        card.note.hide()
     words.addWidget(card.note)
     words.addStretch(1)
     row.addLayout(words, 1)
@@ -280,7 +281,11 @@ class Grid(QFrame):
 
     def deal(self) -> None:
         shown = [c for c in self.cards if not c.isHidden()]
-        self.setVisible(bool(shown))
+        if self.parentWidget() is not None or not shown:
+            self.setVisible(bool(shown))
+        else:  # (user, build 14: blinking) shown before it has a parent it flashed as a window of its own: a fresh
+            self.setAttribute(Qt.WidgetAttribute.WA_WState_ExplicitShowHide, False)  # widget shows with its panel
+            self.setAttribute(Qt.WidgetAttribute.WA_WState_Hidden, False)
         if shown == self.dealt:
             return
         self.dealt = shown
@@ -321,6 +326,10 @@ class Grid(QFrame):
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         self.fit()
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        self.updateGeometry()  # cards that grew a line while their step was hidden: its panel hears of it only now
 
 
 class _Tile(QAbstractButton):

@@ -87,6 +87,52 @@ def say(text: str, settings: dict[str, Any], where: Iterable[str] | None = None,
         log.debug("chat game: nothing said", exc_info=True)
 
 
+def named(names: list[str], most: int = 6) -> str:
+    """"Fern, Ivy and 3 more": a chat line's names, however many answered."""
+    more = len(names) - most
+    return ", ".join(names[:most]) + (f" and {more} more" if more > 0 else "")
+
+
+class Verdicts:
+    """Right or wrong, told to each viewer in the chat they answered in (user 2026-12-30 "all plugin games give feed
+    back if right or wrong"). One answer gets its own words; answers that come close together share a line, so a busy
+    chat isn't flooded and no platform's limit is met. The words never hold the answer."""
+
+    EVERY_S = {"youtube": 60.0, "tiktok": 15.0}  # YouTube lines cost quota, TikFinity lets two out every 15 seconds
+    WHAT = "right or wrong"  # chat_bot.ANSWER_LINES: YouTube gives these a small share of the day's lines
+
+    def __init__(self, every_s: float = 4.0):
+        self.every_s = every_s
+        self.waiting: dict[str, dict[str, dict[str, str]]] = {}  # place -> the many words -> {name: their own words}
+        self.said_at: dict[str, float] = {}
+        self.told: dict[tuple[str, str, str], float] = {}
+
+    def add(self, place: str, name: str, alone: str, many: str, now: float = 0.0, once_s: float = 0.0) -> None:
+        """`alone`: the line when nobody else answered; `many`: the shared one, with {names}. `once_s`: say this to
+        them again only after so long."""
+        if once_s:
+            who = (place, name, many)
+            if now - self.told.get(who, float("-inf")) < once_s:
+                return
+            if len(self.told) > 500:
+                self.told.clear()
+            self.told[who] = now
+        self.waiting.setdefault(place, {}).setdefault(many, {})[name] = alone
+
+    def clear(self) -> None:
+        """The puzzle is over: what wasn't said yet is about an answer everyone now knows."""
+        self.waiting.clear()
+
+    def tell(self, settings: dict[str, Any], now: float) -> None:
+        for place in list(self.waiting):
+            if now - self.said_at.get(place, float("-inf")) < self.EVERY_S.get(place, self.every_s):
+                continue
+            kinds = self.waiting.pop(place)
+            self.said_at[place] = now
+            say(" ".join(next(iter(who.values())) if len(who) == 1 else many.replace("{names}", named(list(who)))
+                         for many, who in kinds.items()), settings, (place,), what=self.WHAT)
+
+
 def reward(key: str, name: str, leaves: int, settings: dict[str, Any], why: str) -> int:
     if not settings.get("give_leaves", True) or leaves <= 0:
         return 0

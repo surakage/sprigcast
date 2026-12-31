@@ -1,6 +1,6 @@
 """Encoders and the graphics device the engine draws on: SprigCast's own NVENC opens on it and takes finished frames there
-(render/native_bridge.py CardFrame), nothing copied through memory. The encoders of a second group (Twitch's, beside a
-recording's) get a device of their own (encoder_device)."""
+(render/native_bridge.py CardFrame), nothing copied through memory. Twitch's encoders, which take theirs from
+memory, get a device of their own (encoder_device)."""
 
 from __future__ import annotations
 
@@ -67,24 +67,22 @@ class EncoderDevice:
             sprigcore.com_release(pointer)
 
 
-encoders_apart = False  # set when going live: other encoders will run beside Twitch's (MainWindow)
 _encoders = None  # weakref to the EncoderDevice in use
 
 
 def encoder_device() -> tuple:
-    """(device, holder) for an encoder that takes its pictures from memory: a device of the encoders' own on the
-    engine's card, one for all of them, kept while a holder is. (the engine's, None) where there can't be one, unless
-    encoders_apart (or SPRIGCAST_ENCODERS_APART=1), or with SPRIGCAST_ENCODERS_ON_ENGINE=1; (None, None) as native_device(). The device has a reference of the caller's.
+    """(device, holder) for an encoder that takes its pictures from memory (Twitch's): a device of the encoders' own on
+    the engine's card, one for all of them, kept while a holder is. (the engine's, None) where there can't be one, or
+    with SPRIGCAST_ENCODERS_ON_ENGINE=1; (None, None) as native_device(). The device has a reference of the caller's.
 
-    On the engine's own device Twitch's four encoders and two for clips or a recording held up its frame thread:
-    23% of frames drawn late, 4% apart (PC, RTX 5060 Ti, 2026-12-29), 0.1% with only one of the two groups. The
-    second device costs about 350 MB, so only when both groups will run."""
+    On the engine's own device its frame thread waited while Twitch's four opened: 37 and 58 frames not drawn in the
+    first second of going live, none apart, for 60 MB more (PC, RTX 5060 Ti, build 16, 2026-12-31). And with two more
+    for clips or a recording beside them, 23% of frames were drawn late all along, 4% apart (2026-12-29)."""
     global _encoders
     from sprigcast import sprigcore
 
     engine = native_device()
-    apart = encoders_apart or os.environ.get("SPRIGCAST_ENCODERS_APART")
-    if engine is None or not apart or os.environ.get("SPRIGCAST_ENCODERS_ON_ENGINE"):
+    if engine is None or os.environ.get("SPRIGCAST_ENCODERS_ON_ENGINE"):
         return engine, None
     with _lock:
         held = _encoders() if _encoders is not None else None

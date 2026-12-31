@@ -692,6 +692,9 @@ def run() -> None:
         logging.warning("could not save the path: %s", exc)
     garden_at = time.perf_counter() - began
     loading()
+    from sprigcast.core import opening
+
+    opening.begin()  # what nobody needs in the first seconds waits (core/opening.py)
     made = _pacing.watch_slow_step("making the window")  # says where it is if this takes over 5 s
     try:
         window = MainWindow(collection, scenes_path, plugins_dir, shelf=shelf)
@@ -758,6 +761,7 @@ def run() -> None:
     pacing.collect_on_main_thread()  # Qt objects in cycles are never freed on another thread (crashed tests)
     pacing.watch_gc()  # logs slow garbage collections (they made the late frames in long streams)
     beat_ms, watch_s = pacing.watch_window()  # SPRIGCAST_UI_STALL_MS=50: every window stall from 50 ms, with where
+    pacing.note_freezes(logbook._crash_file)  # Mac, Linux: and when everything stops for good, where each thread was
     pacing.watch_stalls(interval=watch_s)  # names the thread whenever something holds everything up for 200 ms
     from sprigcast.app.file_pick import quiet_file_pickers
 
@@ -767,6 +771,7 @@ def run() -> None:
         beat.setTimerType(Qt.PreciseTimer)
     beat.timeout.connect(pacing.ui_beat)
     beat.start(beat_ms)
+    QTimer.singleShot(opening.AFTER_SHOWN_MS, opening.over)
     QTimer.singleShot(8000, pacing.tame_gc)  # once start-up is done: freeze what it made
     collect = QTimer(window)  # then a small collection every few seconds instead of a long one every ten minutes
     collect.timeout.connect(lambda: pacing.housekeeping("tidy", pacing.tidy))

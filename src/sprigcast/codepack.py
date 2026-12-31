@@ -11,7 +11,8 @@ compiles the modules as it needs them, so that start is slower.
 
 The file: MAGIC, Python's own number for its compiled code, the index's length, the index (marshal: "modules" is
 name -> (offset, length, package?, path from the folder that holds sprigcast), "headers" is a store plugin's file
-name -> its PLUGIN lines), then each module's code (marshal), one after another.
+name -> its PLUGIN lines, "actions" is a store plugin's file name -> the Control API actions it registers), then
+each module's code (marshal), one after another.
 """
 
 from __future__ import annotations
@@ -50,6 +51,7 @@ class Pack:
         self._start = len(head) + size
         self.modules: dict[str, tuple[int, int, bool, str]] = index["modules"]
         self.headers: dict[str, dict] = index["headers"]
+        self.actions: dict[str, list[str]] | None = index.get("actions")  # None in a pack made before build 15
         self._lock = allocate_lock()
 
     def file_of(self, name: str) -> str:

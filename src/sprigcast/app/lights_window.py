@@ -394,7 +394,7 @@ class LightsWindow(CardDialog):
         self.rule_note.hide()
         self.rules_frame_box.addWidget(self.rule_note)
         self.rules_frame_box.addWidget(pop_look.text(
-            tr("Also by right-clicking a bloom, then Lights. Hotkeys for your lights are in Settings › Hotkeys."),
+            tr("Also in Build, by right-clicking a bloom, then Lights. Hotkeys for your lights are in Settings › Hotkeys."),
             pop_look.NOTE))
 
         self.viewers = ViewersPage(self)
@@ -745,8 +745,9 @@ class ViewersPage:
             box_.setToolTip(tr("{place}: a reward that asks viewers for text, made in Tools › Chat › Rewards", place=tr(name)))
             box_.activated.connect(lambda _i, b=box_, k=f"{place}_reward": self._save(**{k: b.currentData()}))
             rewards += [mark, box_]
-            for widget in (mark, box_):
-                widget.setHidden(place in gone)
+            if place in gone:  # (only hidden: setHidden(False) before it's in its line showed it as a window of
+                mark.hide()  # its own, build 15)
+                box_.hide()
         self.twitch_reward, self.kick_reward = rewards[1], rewards[3]
         line("Rewards", *rewards, tip="A reward viewers type a color into (Tools › Chat › Rewards: turn on Viewer Types Text)")
 
@@ -876,9 +877,10 @@ def fill_bloom_menu(menu: QMenu, bloom_id: str, window) -> None:
     key = key_lights.bloom_key(bloom_id)  # (this garden's bloom: ids repeat from garden to garden)
     now = key_lights.rule(key)
     group = []
-    for value, label in ((key_lights.USE, "Use Lights As They Are Now"), (key_lights.ON, "Turn Lights On"),
-                         (key_lights.OFF, "Turn Lights Off"),
-                         (None, "Leave Lights Alone")):
+    # (Dew, PC build 14) the rules' own words, as the Lights window says them: the menu is already under Lights
+    words = dict(RULE_CHOICES)
+    for value, label in ((key_lights.USE, words[key_lights.USE]), (key_lights.ON, words[key_lights.ON]),
+                         (key_lights.OFF, words[key_lights.OFF]), (None, words[""])):
         action = menu.addAction(tt(label))
         action.setCheckable(True)
         action.setChecked(now == value)

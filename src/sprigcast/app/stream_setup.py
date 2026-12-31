@@ -874,6 +874,7 @@ class StreamSetup(CardDialog):
         p = optimize.PcProfile(wants_stream=True, wants_record=self.records)
         p.extra["collection"] = self.collection
         p.extra["proven_kbps"] = optimize.load_proven(QSettings())
+        p.extra["stream_history"] = optimize.load_history(QSettings())
         p.extra[optimize.SAMPLES] = []
         known = int(QSettings().value(optimize.MEASURED, 0) or 0)
         p.upload_kbps = known or None

@@ -666,6 +666,53 @@ def test_picture_peek_round(monkeypatch, quiet, tmp_path):
     assert pp.GAME.state == "guessing"
 
 
+def test_verdicts_share_a_line_in_a_busy_chat_and_stay_in_their_own(monkeypatch):
+    said = []
+    monkeypatch.setattr(sg, "say", lambda text, settings, where=None, what="": said.append((text, where, what)))
+    v = sg.Verdicts()
+    v.add("twitch", "Fern", "Not it, @Fern.", "Not it: {names}.")
+    v.tell({}, 10.0)
+    assert said == [("Not it, @Fern.", ("twitch",), "right or wrong")]
+    for n in range(9):
+        v.add("twitch", f"V{n}", f"Not it, @V{n}.", "Not it: {names}.")
+    v.add("youtube", "Ivy", "Not it, @Ivy.", "Not it: {names}.")
+    v.tell({}, 11.0)
+    assert said[1:] == [("Not it, @Ivy.", ("youtube",), "right or wrong")]  # Twitch had a line a second ago
+    v.tell({}, 14.0)
+    assert said[-1][0] == "Not it: V0, V1, V2, V3, V4, V5 and 3 more." and len(said) == 3
+    v.add("youtube", "Ivy", "Not it, @Ivy.", "Not it: {names}.")
+    v.tell({}, 40.0)
+    v.clear()
+    v.tell({}, 200.0)
+    assert len(said) == 3  # YouTube waits a minute, and the puzzle was over by then
+    for at in (300.0, 305.0, 311.0):
+        v.add("kick", "Moss", "@Moss wait.", "Not yet: {names}.", at, once_s=10.0)
+        v.tell({}, at)
+    assert len(said) == 5
+
+
+def test_picture_peek_says_right_or_wrong(monkeypatch, quiet, tmp_path):
+    """User 2026-12-30: "all plugin games give feed back if right or wrong"."""
+    from sprigcast.store import picture_peek as pp
+
+    for name in ("Sunny Carp", "Red Fox (fox)"):
+        (tmp_path / f"{name}.png").write_bytes(b"")
+    feed = Feed()
+    _fresh(pp, monkeypatch, feed)
+    monkeypatch.setattr(pp, "GAME", pp.Game(random.Random(1)))
+    monkeypatch.setattr(pp, "VERDICTS", sg.Verdicts())
+    settings = {**pp.PicturePeekSource.defaults, **{k: k == "pic_folder" for k in pp.KINDS}, "folder": str(tmp_path)}
+    pp.tick(settings, 0.0)
+    right = pp.GAME.name
+    other = "fox" if right == "Sunny Carp" else "sunny carp"
+    feed.say(_message(other), _message("hello all", "kick", "Ivy", "2"))
+    pp.tick(settings, 5.0)
+    assert quiet.said == ["Not it, @Fern. Keep looking!"]  # plain talk isn't a guess
+    feed.say(_message(right))
+    pp.tick(settings, 10.0)
+    assert quiet.said[1].startswith(f"Fern got it: {right}!") and len(quiet.said) == 2
+
+
 def test_picture_peek_uses_the_village_critters():
     from sprigcast.store import picture_peek as pp
 
@@ -787,7 +834,8 @@ def test_picture_peek_settings_follow_the_shared_pop_up(monkeypatch, quiet):
     assert steps["Quick Start"] == ["reveal", "only_live", "play_twitch", "play_youtube", "play_kick", "play_tiktok"]
     assert steps["Pictures"] == [*pp.KINDS, "folder"] and set(cls.switch_cards) == set(pp.KINDS)
     assert cls.keep_one == (pp.KINDS,)  # one kind of picture always stays on
-    assert steps["Rounds"] == ["round_s", "auto_restart", "next_s", "say_rounds", "give_leaves", "most_leaves"]
+    assert steps["Rounds"] == ["round_s", "auto_restart", "next_s", "say_guesses", "say_rounds", "give_leaves",
+                               "most_leaves"]
     assert steps["Leaderboard"] == ["monthly_reset", "say_winner"]
     placed = [k for keys in steps.values() for k in keys]
     assert sorted(placed) == sorted(cls.defaults) and set(cls.step_tabs) == set(steps)
@@ -937,6 +985,22 @@ def test_letter_race_places_only_answers_that_fit_the_category(monkeypatch, quie
     assert not own.answer("twitch:1", "Fern", "twitch", "bear") and own.answer("twitch:1", "Fern", "twitch", "beeches")
     free, settings = _letter_round(lr, monkeypatch, Feed(), "Something I said on stream", "B")  # nothing to check against
     assert free.allowed is None and free.answer("twitch:1", "Fern", "twitch", "banana")
+
+
+def test_letter_race_says_if_an_answer_counts(monkeypatch, quiet):
+    from sprigcast.store import letter_race as lr
+
+    feed = Feed()
+    monkeypatch.setattr(lr, "VERDICTS", sg.Verdicts())
+    game, settings = _letter_round(lr, monkeypatch, feed)
+    quiet.said.clear()
+    feed.say(_message("bear"), _message("banana", user="Ivy", uid="2"), _message("table", user="Moss", uid="3"),
+             _message("but why is it so late", user="Rue", uid="4"))
+    lr.tick(settings, 1.0)
+    assert quiet.said == [f"Yes, @Fern, that counts! Not one for {game.category}, @Ivy. Try again!"]
+    feed.say(_message("banana", user="Ash", uid="5"))
+    lr.tick({**settings, "say_rounds": False}, 9.0)
+    assert len(quiet.said) == 1
 
 
 def test_letter_race_asks_only_letters_a_category_has_answers_for():
@@ -2460,6 +2524,114 @@ def test_tier_vote_has_a_right_click_preview(monkeypatch):
     assert cls.sample(dict(cls.defaults), simulation="drag") is not None
 
 
+def test_tier_vote_bars_move_without_a_new_picture(monkeypatch):
+    """Maple 2026-12-30 (the 24/7 Mac, build 14): Tier Vote took 5.0 to 5.1 ms a frame and was drawn every second
+    frame, because the whole card was painted and sent again for each step of the time bar and of a vote bar. With
+    the native engine the card is stacked from kept pictures and the engine draws the bars: a bar's step sends no
+    picture, a vote sends only the small one with the numbers, and the stacked card looks like the painted one.
+    Without the engine the card is one painted picture, as before."""
+    import numpy as np
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.core import drawn, painted
+    from sprigcast.store import tier_vote as tv
+
+    _app = QApplication.instance() or QApplication([])
+    cls = tv.TierVoteSource
+    settings = dict(cls.defaults)
+
+    def same(v, most=0.002):  # the stacked card against the card painted in one (edges may differ by a hair)
+        whole = np.array(painted.Frame()(tv.paint(v, settings, 1.0)), copy=True).astype(int)
+        still = {k: x for k, x in v.items() if k not in tv.MOVED}
+        stacked = np.array(tv.paint_layers(still, settings, 1.0).at(v).picture(), copy=True).astype(int)
+        off = (np.abs(stacked - whole).max(axis=2) > 48).mean()
+        assert stacked.shape == whole.shape and off < most, (off, sorted(v))
+
+    base = tv.sample_view(False, None)
+    for more in ({}, {"bar": 0.13}, {"held": True}, {"votes": {}, "picked": False}, {"fresh": 0.5},
+                 {"tiers": tv.tiers_of("Love It | #ff6b6b\nFine | #f2b84b\nNope | #6bc5ff"),
+                  "placed": {"Love It": ["Cookies"], "Fine": [], "Nope": []}, "votes": {"Fine": 3, "Nope": 1},
+                  "picks": {}}):
+        same({**base, **more})
+    landing = {**base, "placed": {**base["placed"], "A": ["Chips", "Fruit"]}}
+    for t in (0.0, 0.3, 0.7, 0.9, 1.1):
+        same({**landing, "landed": ("Fruit", "A", t), **({"fresh": t} if t < tv.FLY_S else {})})
+    assert not tv.stacked({**base, "party": 0.1}) and not tv.stacked(tv.sample_view(True, None))
+
+    monkeypatch.setattr(painted, "DRAW_ASIDE", False)  # painted at once, so each frame's answer is its own
+    monkeypatch.setattr(tv, "GAME", tv.Game())
+    monkeypatch.setattr(tv, "_STATE", {"held": False})
+    monkeypatch.setattr(tv.sg, "say", lambda *a, **k: None)
+    monkeypatch.setattr(tv.sg, "live_now", lambda *a, **k: False)
+    clock = [5000.0]
+    monkeypatch.setattr(tv.time, "monotonic", lambda: clock[0])
+    play = {**settings, "pictures": False, "say_rounds": False, "vote_s": 20}
+
+    def run(engine: bool):
+        monkeypatch.setattr(drawn, "ENGINE", engine)
+        tv.GAME.__init__()
+        leaf = cls("x", play)
+        tv.start_now(play, clock[0])
+        clock[0] += 2.0  # the first item has popped in
+        sent, lists, seen = [], 0, set()
+        for frame in range(30 * 6):
+            clock[0] += 1 / 30
+            if frame == 60:
+                assert tv.GAME.vote("twitch:1", "Fern", "twitch", "A")
+            out = leaf.video_frame()
+            if out is None:
+                continue
+            if isinstance(out, drawn.Drawn):
+                lists += 1
+                for place in out.places:
+                    if (place.key, place.image.cacheKey()) not in seen:
+                        seen.add((place.key, place.image.cacheKey()))
+                        sent.append((place.key.split(":")[1], place.image.width() * place.image.height()))
+            else:
+                sent.append(("card", out.shape[0] * out.shape[1]))
+        return sent, lists
+
+    painted_sent, lists = run(False)
+    assert lists == 0 and len(painted_sent) > 30 and {kind for kind, _px in painted_sent} == {"card"}
+    sent, lists = run(True)
+    assert lists > 30  # the bars still step, as lists of what goes where
+    kinds = [kind for kind, _px in sent]
+    assert kinds.count("under") == 1  # the card itself: sent once
+    assert kinds.count("words") == 2 and 6 <= kinds.count("clock") <= 8  # a vote: its numbers; a second: the clock
+    assert sum(px for _kind, px in sent) < sum(px for _kind, px in painted_sent) / 15
+
+
+def test_tier_vote_tests_move_and_end_in_the_settings_preview():
+    """Dew, build 13: in the settings window, Test > "A Vote" made no visible change and "I Drag" stood still. Both
+    are films now: the vote's clock runs down and its item lands in the tier that won; in I Drag the waiting items
+    go into rows one by one. Each has an end, and the streamer's own tiers are used."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.store import tier_vote as tv
+
+    _app = QApplication.instance() or QApplication([])
+    cls = tv.TierVoteSource
+    assert cls.film(dict(cls.defaults), "nope") is None
+    vote = cls.film(dict(cls.defaults), "vote")
+    assert vote.seconds == tv.FILM_S and vote.sound() is None
+    early, late, landed = vote.view(0.5), vote.view(3.5), vote.view(tv.FILM_VOTE_S + 0.2)
+    assert early["state"] == "voting" and early["item"] == "Popcorn"
+    assert sum(early["votes"].values()) < sum(late["votes"].values()) and early["bar"] > late["bar"]
+    assert early["left"] != late["left"]
+    assert "Popcorn" in landed["placed"]["A"] and landed["landed"][:2] == ("Popcorn", "A") and landed["item"] == "Fruit"
+    drag = cls.film(dict(cls.defaults), "drag")
+    first, last = drag.view(0.0), drag.view(tv.FILM_S)
+    assert first["state"] == "ranking" and len(first["tray"]) == 5 and last["tray"] == []
+    assert sum(len(v) for v in last["placed"].values()) == 8
+    seen = {len(drag.view(t / 4)["tray"]) for t in range(int(tv.FILM_S * 4) + 1)}
+    assert seen == {0, 1, 2, 3, 4, 5}  # one at a time
+    own = cls.film({**cls.defaults, "tiers": "Love It | #ff6b6b\nNope | #6bc5ff"}, "vote")
+    assert set(own.view(5.0)["placed"]) == {"Love It", "Nope"} and "Popcorn" in sum(own.view(5.0)["placed"].values(), [])
+    for film in (vote, drag, own):
+        for t in (0.0, 2.0, tv.FILM_VOTE_S + 0.1, tv.FILM_S, 99.0):
+            assert film.picture(t) is not None
+
+
 def test_tier_vote_settings_and_board_are_let_go_when_closed():
     """Dew 2026-12-30 (build 12 review): each opening of Tier Vote's settings stayed in memory, because the tiers
     editor's class was made anew for each pop-up and held it. The classes are made once; a closed pop-up and a
@@ -2930,3 +3102,271 @@ def test_layered_paints_and_places_like_a_painter():
     paint(p)
     got = p.finish().picture().astype(int)
     assert np.abs(np.asarray(painted.Frame()(whole)).astype(int) - got).max() <= 4
+
+
+def test_tier_vote_tiles_are_never_windows_of_their_own():
+    """Bramble 2026-12-31 (build 14, the user saw windows blink as they open): a new tier tile was shown before it
+    had a place in the editor, so Windows flashed it as a small window. Every tile belongs to the editor first."""
+    from types import SimpleNamespace
+
+    from PySide6.QtCore import QEvent, QObject
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.store import tier_vote as tv
+
+    app = QApplication.instance() or QApplication([])
+
+    class Watch(QObject):
+        shown: list = []
+
+        def eventFilter(self, thing, event):  # noqa: N802
+            if event.type() == QEvent.Type.Show and thing.isWidgetType() and thing.isWindow():
+                self.shown.append(type(thing).__name__)
+            return False
+
+    watch = Watch()
+    app.installEventFilter(watch)
+    try:
+        tiles = tv.tier_tiles("", SimpleNamespace())
+        assert tiles.tiles and tiles.add.parent() is tiles and all(t.parent() is tiles for t in tiles.tiles)
+        tiles.show()
+        while tiles.add.isVisible():
+            tiles.add_one()
+        assert len(tiles.tiles) == tv.MOST_TIERS
+    finally:
+        app.removeEventFilter(watch)
+    assert watch.shown == [type(tiles).__name__]
+    tiles.close()
+    tiles.deleteLater()
+
+
+def test_tier_vote_never_hands_a_late_painting_to_the_wrong_side(monkeypatch):
+    """Alder 2026-12-31 (24/7 show, Tier Vote 87): a vote that ended while its card was still being painted gave the
+    engine's stack to the engine as pixels ("int() argument must be ... not 'Layers'", and the engine was started
+    again); a vote that began while the list was still being painted took a plain picture for the stack. A painting
+    of the other kind, landing late, is dropped."""
+    import numpy as np
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.core import drawn, painted, workers
+    from sprigcast.store import tier_vote as tv
+
+    QApplication.instance() or QApplication([])
+
+    class Late:  # a painting held back until the test lets it land
+        def __init__(self, work):
+            self.work, self.out = work, None
+
+        def done(self):
+            return self.out is not None
+
+        def result(self):
+            return self.out
+
+        def land(self):
+            self.out = self.work()
+
+    held: list[Late] = []
+    monkeypatch.setattr(workers, "picture", lambda work, name="": held.append(Late(work)) or held[-1])
+    monkeypatch.setattr(painted, "DRAW_ASIDE", True)
+    monkeypatch.setattr(drawn, "ENGINE", True)
+    monkeypatch.setattr(tv, "GAME", tv.Game())
+    monkeypatch.setattr(tv, "_STATE", {"held": False})
+    monkeypatch.setattr(tv.sg, "say", lambda *a, **k: None)
+    monkeypatch.setattr(tv.sg, "live_now", lambda *a, **k: False)
+    clock = [5000.0]
+    monkeypatch.setattr(tv.time, "monotonic", lambda: clock[0])
+    cls = tv.TierVoteSource
+    play = {**cls.defaults, "pictures": False, "say_rounds": False, "vote_s": 20}
+    leaf = cls("x", play)
+
+    def frames(n=3):
+        out = []
+        for _ in range(n):
+            clock[0] += 1 / 30
+            out.append(leaf.video_frame())
+        return out
+
+    def right(out, stacks):
+        for frame in out:
+            assert frame is None or isinstance(frame, drawn.Drawn if stacks else np.ndarray), type(frame)
+
+    # the list (one painted picture) is still being painted when a vote starts
+    right(frames(), False)
+    assert len(held) == 1 and not held[0].done()
+    tv.start_now(play, clock[0])
+    clock[0] += 2.0
+    assert tv.stacked(tv.view(clock[0]))
+    right(frames(), True)
+    held[0].land()  # the list's picture, late: not the stack
+    right(frames(), True)
+    for late in held:
+        late.out is None and late.land()
+    got = frames()
+    right(got, True)
+    assert any(isinstance(frame, drawn.Drawn) for frame in got)
+
+    # the vote's stack is still being painted when the vote is stopped
+    assert tv.GAME.vote("twitch:1", "Fern", "twitch", "A")  # its numbers: a new stack is painted
+    before = len(held)
+    right(frames(), True)
+    assert len(held) == before + 1 and not held[-1].done()
+    tv.stop(play, clock[0])
+    assert not tv.stacked(tv.view(clock[0]))
+    right(frames(), False)
+    held[before].land()  # the stack, late: not pixels
+    right(frames(), False)
+    for late in held:
+        late.out is None and late.land()
+    got = frames()
+    right(got, False)
+    assert any(isinstance(frame, np.ndarray) for frame in got)
+
+
+def test_tier_board_says_why_it_is_off_without_a_tier_vote():
+    """(the PC check of 0.7 test build 15) Opened from Tools with no Tier Vote on any bloom, the Tier Board's "I Drag"
+    did nothing and nothing said why. It says so, its picks look off, and they come back with a Tier Vote."""
+    from types import SimpleNamespace
+
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.store import tier_vote as tv
+
+    app = QApplication.instance() or QApplication([])
+    api = SimpleNamespace(col=SimpleNamespace(sources=[]))
+    board = tv.BoardWindow(api)
+    board.show()
+    board.refresh()
+    app.processEvents()
+    assert board.note.isVisible() and "Tier Vote" in board.note_words.text()
+    for pick in (board.lists, board.mode, board.rows):
+        assert not pick.isEnabled() and pick.graphicsEffect() is not None
+    for off in (board.voting, board.b_vote, board.b_over, board.b_save):  # (Dew, build 16) the foot looked usable
+        assert off.graphicsEffect() is not None
+    api.col.sources.append(SimpleNamespace(kind=tv.KIND, settings={}))  # added while the board is open
+    board.refresh()
+    assert not board.note.isVisible() and board.voting.graphicsEffect() is None
+    assert board.b_vote.graphicsEffect() is None and board.b_over.graphicsEffect() is None
+    for pick in (board.lists, board.mode, board.rows):
+        assert pick.isEnabled() and pick.graphicsEffect() is None
+    board.close()
+    board.deleteLater()
+
+
+def test_tier_board_keeps_its_height_while_a_list_is_ranked(monkeypatch):
+    """(Dew, build 16) The Tier Board changed height on the switch to I Drag and again after each drop. The tray
+    keeps room for the whole list; in Chat Votes the rows share that room evenly (Petal), so the board is one height
+    whoever ranks, from the start."""
+    from types import SimpleNamespace
+
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.store import tier_vote as tv
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(tv, "GAME", tv.Game())
+    monkeypatch.setattr(tv.sg, "say", lambda *a, **k: None)
+    monkeypatch.setattr(tv.sg, "live_now", lambda *a, **k: False)
+    full = tv.board_spots({}, [str(n) for n in range(20)], 600.0)
+    few = tv.board_spots({}, ["1"], 600.0)
+    kept = tv.board_spots({}, ["1"], 600.0, None, 20)
+    assert few["height"] < full["height"] == kept["height"]
+    plain = tv.board_spots({"A": ["x"]}, None, 600.0)
+    filled = tv.board_spots({"A": ["x"]}, None, 600.0, None, 0, full["height"])
+    assert abs(filled["height"] - full["height"]) < 0.01 and plain["height"] < filled["height"]
+    tall = {box[3] for box in filled["rows"].values()}
+    assert len(tall) == 1 and tall.pop() > tv.BOARD_ROW  # the rows share the room evenly
+    (_item, _tier, _n, (_x, y, _w, h)), row = filled["tiles"][0], filled["rows"]["A"]
+    assert abs((y + h / 2) - (row[1] + row[3] / 2)) < 0.01  # its card in the middle of the taller row
+
+    items = ", ".join(f"Item {n}" for n in range(1, 13))
+    src = SimpleNamespace(kind=tv.KIND, settings={"mode": "chat", "pictures": False, "find_online": "off",
+                                                  "say_rounds": False, "lists": "Things | " + items})
+    api = SimpleNamespace(col=SimpleNamespace(sources=[src]))
+
+    def play():
+        return {**tv.TierVoteSource.defaults, **src.settings}
+
+    from PySide6.QtCore import QRect
+
+    from sprigcast.app import card
+
+    monkeypatch.setattr(card, "screen_room", lambda _w=None: QRect(0, 0, 1920, 1040))
+    board = tv.BoardWindow(api)
+    board.show()
+    assert board.most_rows() == 1040 - tv.BOARD_CHROME  # on a small screen the taller rows stop where it fits
+
+    def height():
+        for _ in range(3):
+            board.refresh()
+            app.processEvents()
+        return board.rows.height(), board.height()
+
+    tall = height()  # nothing started yet, Chat Votes: already as tall as the list will need
+    tv.start_now(play(), 0.0, {"list": "Things"})
+    assert height() == tall
+    src.settings["mode"] = "mine"
+    tv.start_now(play(), 1.0, {"list": "Things"})
+    assert height() == tall
+    for n in range(1, 12):  # all but the last: the list isn't done
+        assert tv.GAME.move(f"Item {n}", "SABCDF"[n % 6])
+        assert height() == tall, n
+    src.settings["mode"] = "chat"
+    tv.start_now(play(), 2.0, {"list": "Things"})
+    assert height() == tall
+    board.close()
+    board.deleteLater()
+
+
+def test_letter_race_reads_its_answers_on_a_worker_before_the_first_game(monkeypatch):
+    """Maple 2026-12-31: the first game cleaned all 48,000 answers on the window's thread and held it for 329 ms.
+    Now a worker reads them ahead, a game waits for the next look, and no answer is cleaned again."""
+    import threading
+
+    from sprigcast import letter_words as lw
+    from sprigcast.store import letter_race as lr
+
+    settings = dict(lr.LetterRaceSource.defaults)
+    api = SimpleNamespace(col=SimpleNamespace(sources=[SimpleNamespace(kind=lr.KIND, settings=settings)]))
+    go, read_on, ticks, load = threading.Event(), [], [], lw.load
+
+    def slow():
+        read_on.append(threading.current_thread())
+        assert go.wait(10)
+        return load()
+
+    monkeypatch.setattr(lw, "_LISTS", None)
+    monkeypatch.setattr(lw, "load", slow)
+    monkeypatch.setattr(lr, "_READING", [])
+    monkeypatch.setattr(lr, "tick", lambda *_a: ticks.append(lw.ready()))
+    lr.look_now(api)
+    lr.look_now(api)
+    assert not ticks  # still being read: the window goes on, and no game starts
+    go.set()
+    lr._READING[0].result(10)
+    lr.look_now(api)
+    assert ticks == [True] and len(read_on) == 1 and read_on[0] is not threading.main_thread()
+
+    cleaned, plain = [], sg.plain
+    monkeypatch.setattr(sg, "plain", lambda text: cleaned.append(text) or plain(text))
+    assert "bear" in lw.answers("An animal")
+    assert cleaned == ["", "An animal"]  # the streamer's own answers and the category's name, not the 7,600 packed ones
+
+
+def test_letter_race_answers_are_packed_as_they_are_compared():
+    """The game reads the packed words as they are, so each must already be in the form an answer is compared in."""
+    from sprigcast import letter_words as lw
+
+    lists = lw.load()
+    assert len(lists) == 30
+    assert not [w for words in lists.values() for w in words.split("|") if not w or lw.key(w) != w]
+
+
+@pytest.mark.parametrize("broken", [b"not packed", b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x02\xff"])
+def test_letter_race_plays_on_when_its_answers_cannot_be_read(monkeypatch, tmp_path, broken):
+    from sprigcast import letter_words as lw
+
+    (tmp_path / "answers.txt.gz").write_bytes(broken)
+    monkeypatch.setattr(lw, "FILE", tmp_path / "answers.txt.gz")
+    monkeypatch.setattr(lw, "_LISTS", None)
+    assert lw.load() == {} and lw.ready() and lw.answers("An animal") is None  # any answer with the letter counts

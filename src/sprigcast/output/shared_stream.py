@@ -38,6 +38,7 @@ from sprigcast.output.stream import (
     SEND_TIMEOUT,
     SEVERITY,
     ended_with_the_stream,
+    held_up,
     log_live,
     plain_reason,
     REFUSED_SAY,
@@ -150,6 +151,7 @@ class SharedStreamEncoder(FileTap, ReplayBuffer):
     keeps running until the recording lets go, then `on_last_let_go` takes it off the picture and stops it.
     """
 
+    clips_rest = False  # the stream ended and the clips' next encoder fills up: this one only keeps (SharedReplay)
     eases = False  # a stream steers its bitrate instead (auto-pilot, backlog)
 
     def __init__(self, canvas, fps: int, bitrate_kbps: int, codec: str, start_time: float, out_size=None,
@@ -272,6 +274,8 @@ class SharedStreamEncoder(FileTap, ReplayBuffer):
         """A link connected or dropped. With no destination taking the packets and nobody else using them (a
         "Same as stream" recording, clips), encoding is wasted work: the encoder rests (paused) until a link is
         back. The 3-way test on 2026-11-18 kept an encoder busy for 10 min for a Kick that never connected."""
+        if self.clips_rest:
+            return
         with self._hold_lock:
             wanted = any(link._ready for link in self.links) or self.holders != {"stream"} or self.seconds > 0 \
                 or self.file_path is not None or self._templates is None  # not open yet: links wait for it
@@ -437,6 +441,7 @@ class StreamLink(LiveClock):
         self._ready = False  # connected and has stream headers: packets are wanted
         self._started = False  # the first keyframe went out (everything before it is skipped)
         self._congested = False
+        self.peak_backlog = 0.0  # the most picture that waited to go out, in seconds (summary's held_up)
         self.delay_s = 0.0  # Settings → Stream → Quality → Stream delay
         self._delay_line = None
         self._sender = None  # the engine sends this connection itself (sprigcore.StreamLinkSender)
@@ -592,13 +597,16 @@ class StreamLink(LiveClock):
         loss = lost / max(1, sent + lost)
         # Named by what held it up, as a stream of its own does: frames dropped while the upload wasn't the wait
         # are the shared encoder's, and "upload too slow" sent streamers to lower a bitrate that wasn't the cause.
-        waiting_on_network = (sample[3] - last[3]) / (now - last[0]) > 0.5
+        behind = self.backlog_seconds()
+        # Picture piling up to be sent is the connection too, as for a stream of its own (stream.py _judge_health):
+        # frames are let go here only for that backlog.
+        waiting_on_network = ((sample[3] - last[3]) / (now - last[0]) > 0.5 or behind >= NETWORK_BEHIND_S
+                              or bool(getattr(self, "_congested", False)))
         why = "upload too slow for this bitrate" if waiting_on_network else "encoder overloaded"
         if loss > 0.05:
             return "bad", f"dropping {loss:.0%} of frames: {why}"
         if lost:
             return "warning", f"falling behind: {why}"
-        behind = self.backlog_seconds()
         if behind > 1.0:
             return "warning", f"network slow, {behind:.1f} s behind"
         return "good", f"live, {self.delay_s:g} s delay" if self.delay_s > 0 else "live"
@@ -635,6 +643,9 @@ class StreamLink(LiveClock):
         line += self.short_note()
         if loss > 0.01 and waiting > 0.5:
             line += ". Your upload can't keep up: lower this output's bitrate"
+        elif loss > 0.01 and held_up(self):
+            line += (f". The drops came while the connection was held up ({held_up(self)}): the frames waiting to be "
+                     "sent were let go so the stream could catch up")
         return line + "."
 
     # Encoder thread: packets in ----------------------------------------------------------
@@ -657,6 +668,7 @@ class StreamLink(LiveClock):
                 return
         elif self.backlog_seconds() > MAX_BACKLOG:
             self._congested = True
+            self.peak_backlog = max(self.peak_backlog, self.backlog_seconds())
             if len(self.shared.links) < 2:  # alone on its encoder: a keyframe now lets it rejoin soon
                 self.shared.request_keyframe()
             # With others on the same encoder it waits for the next regular keyframe: forcing one each time a slow
@@ -742,6 +754,8 @@ class StreamLink(LiveClock):
                 self.mux_seconds, self.behind_seconds = base[3] + stats.send_seconds, base[4] + stats.behind_seconds
                 self.longest_stall = max(self.longest_stall, stats.longest_send)
                 self._backlog_bytes, self._congested = stats.backlog_bytes, bool(stats.congested)
+                if self.connected:
+                    self.peak_backlog = max(self.peak_backlog, self.backlog_seconds())
                 return stats
 
             watch = StallWatch()

@@ -257,8 +257,11 @@ def twitch_call(job: Callable, *args) -> None:
 def say(text: str) -> None:
     """A line in your own Twitch chat (on a helper thread): as the chat bot's account when one is signed in, else
     as yours."""
+    from sprigcast.core import previews
     from sprigcast.output import twitch_auth
 
+    if previews.on():
+        return  # made up: never in the real chat
     login = twitch_auth.connected_account() if text else None
     if not login:
         return
@@ -356,6 +359,26 @@ def taken_words(titles) -> str:
     return blocked[0] + (f" ({len(blocked) - 1} more like it.)" if len(blocked) > 1 else "")
 
 
+_GIVEN_BACK: dict[str, None] = {}  # redemptions whose points went back, the newest last
+
+
+def _given_back(redemption_id: str) -> None:
+    _GIVEN_BACK[str(redemption_id)] = None
+    while len(_GIVEN_BACK) > 500:
+        _GIVEN_BACK.pop(next(iter(_GIVEN_BACK)))
+
+
+def given_back(event) -> bool:
+    """Did this redemption's plugin turn it down (a second Roll Call today, a First Five place that's taken)?"""
+    return str(getattr(event, "ref", "") or "") in _GIVEN_BACK
+
+
+def of_a_plugin(event) -> bool:
+    """Is this a redemption of a reward one of SprigCast's plugins runs?"""
+    rid = str(getattr(event, "reward_id", "") or "")
+    return bool(rid) and any(r.id == rid for r in list(_REWARDS))
+
+
 class OwnReward:
     """A channel point reward SprigCast made for one plugin: ensure() makes or finds it (once, on a helper thread).
 
@@ -415,6 +438,8 @@ class OwnReward:
         from sprigcast.output import twitch_auth
 
         if self.id and redemption_id:
+            if not keep:
+                _given_back(redemption_id)
             twitch_call(twitch_auth.settle, self.id, redemption_id, keep)
 
     def change(self, title: str | None = None, cost: int | None = None, paused: bool | None = None,
@@ -772,6 +797,8 @@ class KickReward:
         from sprigcast import rewards
 
         if self.id and redemption_id:
+            if not keep:
+                _given_back(redemption_id)
             twitch_call(rewards.kick_settle, [redemption_id], keep)
 
     def change(self, title: str | None = None, cost: int | None = None, paused: bool | None = None,

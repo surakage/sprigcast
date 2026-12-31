@@ -121,6 +121,7 @@ struct Snapshot {
 // uniforms' places and the quad it draws.
 struct Program {
     GLuint id = 0, vao = 0, vbo = 0;
+    bool failed = false;  // it wasn't made: not tried again
     std::unordered_map<std::string, GLint> at;
     GLint where(const char *name) {
         auto found = at.find(name);
@@ -163,6 +164,9 @@ struct FaceArt;
 
 struct Compositor {
     Program program;
+    // Without a graphics card (Mesa's llvmpipe): the same program with what a plain picture doesn't use left out, one
+    // for each way of reading it (gl_compositor.cpp quick_program).
+    std::map<int, Program> quick;
     std::unordered_map<uint64_t, ItemShader> shaders;   // sc_shader_set, by id
     std::map<std::pair<uint64_t, uint64_t>, Shaded> shaded;  // (source, shader)
     bool cuts_said = false;    // and that only what moves is drawn again

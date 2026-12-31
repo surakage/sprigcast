@@ -308,10 +308,32 @@ def test_sounds_that_ran_dry_are_summed_up_in_the_log(caplog):
     assert len(told) == 1 and told[0].levelno == logging.INFO and "gaps you hear" not in told[0].getMessage()
     # a sound the engine captures says how fast its device really delivers, and what Windows said it lost
     mixer._capture_now = {"Elgato sound": (100.0, 48_000 * 100, 2, 48000, 2)}
-    mixer._capture_then = {"Elgato sound": (70.0, 48_000 * 70, 0, 48000, 2)}
-    assert mixer._capture_note("Elgato sound") == (" (engine capture, 48000 Hz 2 ch: delivered 48,000 a second"
+    then = {"Elgato sound": (70.0, 48_000 * 70, 0, 48000, 2)}
+    assert mixer._capture_note("Elgato sound", then) == (" (engine capture, 48000 Hz 2 ch: delivered 48,000 a second"
                                                    f" of 48,000, 2 lost by {SYSTEM_NAME})")
-    assert mixer._capture_note("Mic") == ""
+    assert mixer._capture_note("Mic", {}) == ""
+
+
+def test_desktop_sound_that_stopped_is_not_called_gaps(caplog):
+    """"sound ran dry (gaps you hear): desktop-audio 4 times ... 0 lost by Windows" as a video ended (Dew, 0.7 build
+    13): Windows sends nothing while nothing plays."""
+    import logging
+
+    def dry(seconds_that_came: float, lost: int = 0, played: bool = True) -> str | None:
+        mixer = NativeMixer.__new__(NativeMixer)
+        mixer._capture_played = {"desktop-audio"} if played else set()
+        mixer._capture_now = {"desktop-audio": (10.0, 480_000, 0, 48000, 2)}
+        mixer._note_short({"desktop-audio": 0}, now=0.0)
+        mixer._note_short({"desktop-audio": 0}, now=31.0)  # a window ends: what had come by then
+        mixer._capture_now = {"desktop-audio": (40.0, 480_000 + int(48_000 * seconds_that_came), lost, 48000, 2)}
+        return mixer._note_short({"desktop-audio": 4}, now=62.0, loud={"desktop-audio": -15.0})
+
+    with caplog.at_level(logging.INFO):
+        assert dry(4.0) is None  # 26 of the 30 s never came, none lost: nothing played
+    assert "sound stopped and started" in caplog.text and "gaps you hear" not in caplog.text
+    assert "delivered 48,000 a second" in dry(30.0)  # it all came, late: real gaps
+    assert "1 lost" in dry(4.0, lost=1)  # Windows lost some
+    assert dry(4.0, played=False)  # a microphone or capture card that sends too little is choppy
 
 
 def test_python_sounds_ask_the_engine_for_a_cushion_and_voices_do_not():

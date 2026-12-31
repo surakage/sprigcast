@@ -183,6 +183,9 @@ class _Row(QWidget):
                 box.currentIndexChanged.connect(tip)
                 tip()
                 box.currentIndexChanged.connect(self.changed)
+                from sprigcast.app import shown_places
+
+                shown_places.lock(box, place)
             elif kind in ("choice", "leaf"):
                 from sprigcast.app.card import ElideCombo
 

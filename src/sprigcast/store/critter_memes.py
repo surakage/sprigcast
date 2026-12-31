@@ -50,19 +50,20 @@ import numpy as np
 from sprigcast import meme_moods, plugin_store
 from sprigcast.chat.feed import FEED
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import drawn, painted
+from sprigcast.core import drawn, painted, previews
 from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_memes", "name": "Critter Memes", "version": 81, "adds": "Source",
+PLUGIN = {"id": "critter_memes", "name": "Critter Memes", "version": 83, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "The SprigCast Twitch extension, and !meme in Twitch, YouTube and Kick chat",
           "needs": ("The SprigCast Twitch extension, for viewers to make memes with pictures (optional)",
                     "The Chat Bot with Points on, for !meme in chat (optional)",
                     "A camera on stream, for Snap the Streamer (optional)",),
           "about": "Viewers caption our critters, your own pictures or your webcam; you say yes, it pops up on stream.",
-          "new": "Its settings are three short steps now, and what viewers caption is a row of cards."}
+          "new": "A Preview no longer says its sample meme in your chat, or keeps it on the Meme Wall. "
+                 "Before: Added twice? One that's muted or off air no longer keeps the other one silent."}
 
 KIND = "critter_memes"
 W, H = 1920, 1080
@@ -100,7 +101,8 @@ _SETTINGS: dict[str, Any] = {}
 _ON: set[str] = set()  # the Critter Memes leaves loaded now (none: a yes gives the points back)
 _LAST: dict[str, float] = {}  # viewer -> when their last meme was sent (Each Viewer Waits)
 _SNAPS: dict[str, Any] = {}  # "cam<n>" -> its webcam still (QImage), until it shows or is said no to
-_POPS: list[int] = [0]  # memes started since the mixer last looked (Pop Sound)
+_POPS: list[float] = [0.0]  # when the last one showed that has a sound (time.monotonic())
+_HEARD: dict[Any, float] = {}  # where it's heard (Source.heard_on) -> the last of those given there
 
 
 def _n(settings: dict[str, Any], key: str, default: float, low: float, high: float) -> float:
@@ -530,6 +532,7 @@ def show(meme: dict) -> bool:
         return False  # Blocked Words changed since it was sent
     row = {k: str(meme.get(k) or "") for k in ("id", "top", "bottom", "name", "mood", "look", "snap")}
     row["seed"] = int(meme.get("seed") or 0)
+    row["made_up"] = previews.on()
     if meme.get("anon"):
         row["name"] = ""  # (the Yes card's row still names the viewer for you; the meme doesn't)
     if row["snap"]:
@@ -992,7 +995,8 @@ class CritterMemesSource(Source):
         if simulation != "twitch:meme":
             return False
         look = self.settings.get("look") if self.settings.get("look") in LOOK_IDS else "classic"
-        return show({**SAMPLE, "look": look, "seed": random.randrange(1 << 30), "mood": "random"})
+        with previews.quiet():
+            return show({**SAMPLE, "look": look, "seed": random.randrange(1 << 30), "mood": "random"})
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
@@ -1040,7 +1044,7 @@ class CritterMemesSource(Source):
                 if meme["picture"] is False:
                     continue  # it couldn't be made
                 _NOW.update(meme=meme, at=now)
-                _POPS[0] += 1
+                _POPS[0] = now
                 self._started(meme)
             showing = dict(_NOW)
         if not showing:
@@ -1076,6 +1080,8 @@ class CritterMemesSource(Source):
 
     def _started(self, meme: dict) -> None:
         """A meme's first moment on screen: said in chat, kept on the Meme Wall (both off this thread)."""
+        if meme.get("made_up"):
+            return  # a Preview's: never in the real chat, nor on the wall
         settings = dict(self.settings)
         if settings.get("say_chat", True):
             from sprigcast import community
@@ -1093,9 +1099,12 @@ class CritterMemesSource(Source):
     # Sound (mixer thread): a pop as each meme shows ----------------------------------------------------------------
 
     def read_block(self, count: int) -> np.ndarray:
-        if _POPS[0]:
-            _POPS[0] = 0
-            if self.settings.get("sound", True):
+        shown, where = _POPS[0], self.heard_on
+        # One that's silent (muted, off air, asleep) takes no sound: another one may be heard. Once for each place it's
+        # heard, and never late
+        if shown and _HEARD.get(where) != shown and not self.asleep and where != () and self.settings.get("sound", True):
+            _HEARD[where] = shown
+            if time.monotonic() - shown < 1.0:
                 self._playing.append([pop_sound(), 0])
         if not self._playing:
             if self._quiet is None or len(self._quiet) != count:

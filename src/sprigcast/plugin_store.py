@@ -107,6 +107,14 @@ def _header_in(tree) -> dict | None:
     return None
 
 
+_ACTION_NAME = re.compile(r'register_action\(\s*"([a-zA-Z0-9_]+\.[a-zA-Z0-9_]+)"')
+
+
+def actions_in(text: str) -> list[str]:
+    """The Control API actions a plugin file registers ("roll.spin"), read without running it."""
+    return _ACTION_NAME.findall(text)
+
+
 _shipped: list[tuple[Path, dict]] | None = None  # SprigCast's own store folder's headers, read once a run (catalog)
 
 

@@ -35,6 +35,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 # name: (width, height, pixel ratio, free part as (left, top, right, bottom) taken off for the system's bars)
+# A window that fails to open with one of these is a fault in the code (or in this check's own list), not this machine.
+CODE_FAULTS = (NameError, ImportError, AttributeError, TypeError)
+
 SCREENS = {
     "1024x768": (1024, 768, 1.0, (0, 0, 0, 48)),     # a small laptop, Windows taskbar
     "1280x800": (1280, 800, 1.0, (64, 32, 0, 0)),     # Ubuntu: top bar and the dock on the left (Lichen's VM)
@@ -107,10 +110,10 @@ WINDOWS = {
     "sound-ducking": "w.open_sound('ducking')",
     "sound-tracks": "w.open_sound('tracks')",
     "lights": "w.open_lights()",
-    "lights-two": "two_lights(); w.open_lights().show_page('lights')",
-    "lights-rules": "two_lights(); w.open_lights().show_page('rules')",
-    "lights-color": "two_lights(True); w.open_lights().show_page('lights')",
-    "lights-viewers": "two_lights(True); w.open_lights().show_page('viewers')",
+    "lights-two": "two_lights(); lights_page('lights')",
+    "lights-rules": "two_lights(); lights_page('rules')",
+    "lights-color": "two_lights(True); lights_page('lights')",
+    "lights-viewers": "two_lights(True); lights_page('viewers')",
     "optimize": "w.open_optimizer()",
     "getting-started": "w.open_getting_started()",
     "garden-check": "w._open_garden_check()",
@@ -119,7 +122,7 @@ WINDOWS = {
     "about": "w._show_about()",
     "support": "w._open_tip_page()",
     "report": "w.report_problem()",
-    "ducking": "w._open_ducking()",
+    "ducking": "w.open_sound('ducking')",
     "stream-details": "w.open_stream_details()",
     "help": "w.open_help()",
     "phone-guests-add": "w.open_phone_guests('add')",
@@ -632,6 +635,13 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
     for kind in _leaf_kinds():
         windows[f"leaf-{kind}"] = f"leaf_settings(w, col, {kind!r})"
 
+    def lights_page(page: str) -> None:
+        """Brand Kit's Lights (0.7), on one of its own pages: the window's own page first, then the Lights part's."""
+        kit = w.open_lights()
+        kit.ensure("lights")
+        kit._finish_lights()
+        kit._lights.show_page(page)
+
     def leaf_settings(win, collection, kind: str) -> None:
         config = SourceConfig(id=f"sizecheck-{kind}", kind=kind, name=kind.replace("_", " ").title(), settings={})
         collection.sources.append(config)
@@ -652,12 +662,17 @@ def child(screen_name: str, out: str, pictures: str, names: list[str]) -> None:
             exec(windows[name], {"w": w, "col": col, "pick_leaf": pick_leaf, "first_sound": first_sound, "sound_file": sound_file, "live_sounds": live_sounds, "long_names": long_names, "ad_break_card": ad_break_card,
                                    "word_bloom_card": word_bloom_card, "plugin_card": plugin_card,
                                  "two_lights": two_lights,
-                                 "leaf_settings": leaf_settings, "QTimer": QTimer})
+                                 "leaf_settings": leaf_settings, "lights_page": lights_page, "QTimer": QTimer})
             settle(SETTLE if name.startswith("main-") else 0.3)
-        except Exception as error:  # noqa: BLE001  (a window that can't open here is named, not a failure)
+        except Exception as error:  # noqa: BLE001  (a window that can't open here is named...)
             results.setdefault(name, [])
             print(f"skip {screen_name} {name}: {type(error).__name__}: {error}", file=sys.stderr)
-            if os.environ.get("SIZECHECK_TRACE"):
+            if isinstance(error, CODE_FAULTS):
+                # ... but a fault in the code is a failure: Picture's settings failed to open on every system for
+                # days ("CardDialog" not imported) with the check green, only "skip" in its log (Petal, build 16)
+                results[name].append(f"didn't open: {type(error).__name__}: {error}")
+                traceback.print_exc()
+            elif os.environ.get("SIZECHECK_TRACE"):
                 traceback.print_exc()
         if name.startswith("main-"):
             record(w)

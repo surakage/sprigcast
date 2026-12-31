@@ -100,7 +100,7 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     **{name: {"type": "string", "accepts": "id"} for name in ("rewardId", "outcomeId", "redemption", "userId")},
     **{name: {"type": "integer"} for name in ("cost", "cooldownSeconds", "maxPerStream", "maxPerViewer",
                                               "pointsPerVote")},
-    **{name: {"type": "boolean"} for name in ("needsInput", "skipQueue", "liveOnly", "paused", "show")},
+    **{name: {"type": "boolean"} for name in ("needsInput", "skipQueue", "liveOnly", "paused", "show", "added")},
     "choices": {"type": "array", "items": "string"},
     "outcomes": {"type": "array", "items": "string"},
     "as": {"type": "string", "values": ["me", "bot"], "default": "me"},

@@ -1262,6 +1262,8 @@ class NativeMixer:
                 name = getattr(source, "name", None) or getattr(source, "id", "?")
                 self.__dict__.setdefault("_capture_now", {})[name] = (now, st["frames"], st["gaps"], st["rate"],
                                                                      st["channels"])
+                played = self.__dict__.setdefault("_capture_played", set())  # hears what plays, not a device
+                (played.discard if judged_by_speed(sound.capture_key) else played.add)(name)
                 if self._watch_speed(source, sound, now, st):
                     continue
                 if getattr(source, "engine_apps", None) is not None:
@@ -1522,6 +1524,7 @@ class NativeMixer:
 
     SHORT_EVERY_S = 30.0  # how often sounds that ran dry are summed up in the log
     SHORT_AT_LEAST = 3  # a sound ran dry at least this often in that time (one now and then is a pause)
+    STOPPED_S = 0.5  # what plays on the computer, missing this much of that time with nothing lost: it had stopped
     SHORT_SILENT_DB = -60.0  # a sound never louder than this in that time: a gap in silence isn't heard
 
     def _note_short(self, totals: dict, now: float | None = None, loud: dict | None = None,
@@ -1550,8 +1553,17 @@ class NativeMixer:
                         and (loud is None or loudest.get(n, 0.0) > self.SHORT_SILENT_DB)), key=lambda nc: -nc[1])
         window.clear()
         loudest.clear()
+        then, self._capture_then = self.__dict__.get("_capture_then", {}), dict(self.__dict__.get("_capture_now", {}))
         if not worst:
             return None
+        # Windows sends desktop and App Sound only while something plays, so each stop reads as running dry: "gaps you
+        # hear: desktop-audio 4 times" as a video ended (Dew, 0.7 build 13). Said apart too, as information.
+        stopped = [(n, c) for n, c in worst if self._only_stopped(n, then)]
+        worst = [(n, c) for n, c in worst if (n, c) not in stopped]
+        if stopped:
+            log.info("sound stopped and started in the last %.0f s: %s (%s sends nothing while nothing plays, and it "
+                     "lost nothing)", self.SHORT_EVERY_S,
+                     ", ".join(f"{name} {count} times" for name, count in stopped), SYSTEM_NAME)
         # A web page's sound comes in bursts (an alert, a stinger): it runs dry when each one ends, and when the
         # page is shown or hidden. Five pages "ran dry (gaps you hear)" at every Be Right Back switch and the
         # streamer heard nothing (2026-11-28), so those are said apart, as information, without that claim.
@@ -1566,17 +1578,27 @@ class NativeMixer:
         if not worst:
             return None
         line = (f"sound ran dry (gaps you hear) in the last {self.SHORT_EVERY_S:.0f} s: "
-                + ", ".join(f"{name} {count} times{self._capture_note(name)}" for name, count in worst))
-        self._capture_then = dict(self.__dict__.get("_capture_now", {}))
+                + ", ".join(f"{name} {count} times{self._capture_note(name, then)}" for name, count in worst))
         log.warning(line)
         return line
 
-    def _capture_note(self, name: str) -> str:
+    def _only_stopped(self, name: str, then: dict) -> bool:
+        """Desktop or App Sound on Windows that ran dry because nothing played for a while: STOPPED_S or more of the
+        window never came, and Windows says none of it was lost. Sound that only came late is all there in the end."""
+        before, now_st = then.get(name), self.__dict__.get("_capture_now", {}).get(name)
+        if name not in self.__dict__.get("_capture_played", ()) or before is None or now_st is None:
+            return False
+        t1, frames1, gaps1, rate, _ = now_st
+        if gaps1 != before[2] or frames1 < before[1] or not rate:
+            return False  # lost some, or opened again since
+        return (t1 - before[0]) - (frames1 - before[1]) / rate >= self.STOPPED_S
+
+    def _capture_note(self, name: str, then: dict) -> str:
         """For a sound the engine captures: how fast its device really delivers and how often Windows said it lost
-        samples, since the last line. A device that gives fewer than 48,000 a second (its clock, or a capture card
+        samples, in this window (since `then`). A device that gives fewer than 48,000 a second (its clock, or a capture card
         following its HDMI source's) runs dry however much is kept ahead."""
         now_st = self.__dict__.get("_capture_now", {}).get(name)
-        then = self.__dict__.get("_capture_then", {}).get(name)
+        then = then.get(name)
         if now_st is None:
             return ""
         t1, frames1, gaps1, rate, channels = now_st

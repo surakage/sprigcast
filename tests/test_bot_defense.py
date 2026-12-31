@@ -203,3 +203,48 @@ def test_a_random_tail_does_not_hide_a_hate_raid():
     guard.run = lambda *a, **k: None
     lines = [f"this streamer is the worst ever go away x{n}f{n * 7}" for n in range(6)]
     assert any(guard.line(_newcomer(n, text), text) for n, text in enumerate(lines))
+
+
+def test_offline_lock_is_kept_when_sprigcast_closes_and_comes_off_at_the_next_go_live(tmp_path):
+    """Closed (or updated) while locked: the next start still knows the Shield Mode is Offline Lock's."""
+    path = tmp_path / "bot-defense.json"
+    clock = Clock()
+    first = bot_defense.BotDefense(path=path, clock=clock)
+    first.run = lambda job, *args: None
+    first.apply({"offline_lock": True}, save=False)
+    first.tick(True)
+    first.tick(False)
+    clock.now += 400
+    first.tick(False)
+    assert first.locked
+    again = bot_defense.BotDefense(path=path, clock=clock)
+    jobs = []
+    again.run = lambda job, *args: jobs.append((job.__name__, args[0]))
+    assert again.locked and again.get()["offline_lock"]
+    again.tick(True)  # SprigCast's first look finds the stream live
+    assert jobs == [("_shield", False)] and not again.locked
+    assert not bot_defense.BotDefense(path=path, clock=clock).locked
+    again.tick(True)
+    assert len(jobs) == 1
+
+
+def test_turning_offline_lock_off_while_locked_turns_shield_mode_off(defense):
+    guard, _, clock, jobs = defense
+    guard.tick(True)
+    guard.tick(False)
+    clock.now += 400
+    guard.tick(False)
+    guard.apply({"offline_lock": False}, save=False)
+    assert [(name, args[0]) for name, args in jobs] == [("_shield", True), ("_shield", False)] and not guard.locked
+    guard.apply({"hate_raid": False}, save=False)
+    assert len(jobs) == 2
+
+
+def test_shield_mode_the_streamer_turned_on_is_left_alone(tmp_path):
+    path = tmp_path / "bot-defense.json"
+    bot_defense.BotDefense(path=path).apply({"offline_lock": True})
+    guard = bot_defense.BotDefense(path=path)
+    jobs = []
+    guard.run = lambda job, *args: jobs.append(job.__name__)
+    guard.tick(True)
+    assert jobs == [] and not guard.locked

@@ -183,7 +183,7 @@ def _end_aside() -> None:
 
 # Removed on purpose by SprigCast itself, so never put back: canvas changes waiting for a restart (applied
 # once), the upload a clean stream proved (forgotten after trouble) and settings of features taken out.
-NEVER_BACK = ("video/pending", "upload/proven_kbps")
+NEVER_BACK = ("video/pending", "upload/proven_kbps", "upload/proven_at")
 # Paired devices are never copied or put back: a list from an older copy brings back devices you removed and
 # drops ones paired since (PC test 2026-11-18: the pre-wipe list replaced the current harness pairing).
 NEVER_KEPT = ("control/devices",)

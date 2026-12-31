@@ -38,7 +38,7 @@ SHOWN: dict[str, tuple[tuple[int, ...], tuple[str, ...]]] = {
     # SprigCast's own helpers that take text to show
     "_row": ((0, 1), ()), "section": ((0,), ()), "_section": ((0, 1), ()), "Stop": ((0, 1, 2), ()),
     "add_buttons": ((0, 1, 2, 3), ()), "add_button": ((0,), ()), "_hint": ((0,), ()), "field_label": ((0,), ()),
-    "_say": ((0,), ()), "_saved_note": ((0,), ()), "ask_text": ((1, 2), ()), "_label": ((0,), ()),
+    "_say": ((0,), ()), "_saved_note": ((0,), ()), "ask_text": ((1, 2), ()), "ask_code": ((1, 2), ()), "_label": ((0,), ()),
     "_pill": ((0,), ()), "heading": ((0,), ()), "_heading": ((0,), ()), "add_tab": ((1,), ()),
     "MessageCard": ((0, 1), ()), "PopUp": ((0,), ()), "CardDialog": ((0,), ()), "_with_button": ((1,), ()),
     "_field": ((0,), ()), "_name": ((0,), ()), "_card": ((0,), ()), "_link": ((0,), ()), "_menu": ((0,), ()),
@@ -251,7 +251,17 @@ def strings(root: Path = PACKAGE) -> list[str]:
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and re.search(r"[A-Za-z]{2}", node.value) \
                 and not (helper and _NOT_TEXT.match(node.value)):  # a helper may also take an icon's or a key's name
             found.add(node.value)
+        elif isinstance(node, ast.IfExp):  # tt("Delete Alert" if mine else "Delete Version")
+            text(node.body, helper)
+            text(node.orelse, helper)
+        elif isinstance(node, ast.BoolOp):  # tr(note or "Nothing Yet")
+            for value in node.values:
+                text(value, helper)
+        elif isinstance(node, ast.Name):  # for row, words in (("command", "Already used."), ...): tr(words)
+            for value in named.pop(node.id, ()):  # taken out: a name can be set from itself
+                text(value, helper)
 
+    named: dict[str, list[ast.expr]] = {}  # in the function being read: each name's written-out words
     supers: dict[int, str] = {}  # super().__init__(...) in a class: its first base's helper (CardDialog's title)
     for tree in trees:
         for cls in ast.walk(tree):
@@ -262,23 +272,54 @@ def strings(root: Path = PACKAGE) -> list[str]:
                             and node.func.attr == "__init__" and isinstance(node.func.value, ast.Call) \
                             and _name(node.func.value.func) == "super":
                         supers[id(node)] = base
-    for tree in trees:
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Call):
-                continue
-            name = supers.get(id(node)) or _name(node.func)
-            if name in ("tr", "tt", "machine_words"):  # (its words go on to tr/tt, or are shown)
-                if node.args:
-                    text(node.args[0])
-            elif name in helpers:
-                spots, words = helpers[name]
-                for at in spots:
-                    if at < len(node.args):
-                        text(node.args[at], True)
-                for kw in node.keywords:
-                    if kw.arg in words:
-                        text(kw.value, True)
+    for node, words_of in _calls(trees):
+        named = dict(words_of)
+        name = supers.get(id(node)) or _name(node.func)
+        if name in ("tr", "tt", "machine_words"):  # (its words go on to tr/tt, or are shown)
+            if node.args:
+                text(node.args[0])
+        elif name in helpers:
+            spots, words = helpers[name]
+            for at in spots:
+                if at < len(node.args):
+                    text(node.args[at], True)
+            for kw in node.keywords:
+                if kw.arg in words:
+                    text(kw.value, True)
     return sorted(found)
+
+
+def _calls(trees):
+    """Each call in the package, with the words its function gives each name (_names)."""
+    for tree in trees:
+        todo: list[tuple[ast.AST, dict[str, list[ast.expr]]]] = [(tree, {})]
+        while todo:
+            node, names = todo.pop()
+            if isinstance(node, ast.Call):
+                yield node, names
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                names = {**names, **_names(node)}
+            todo.extend((child, names) for child in ast.iter_child_nodes(node))
+
+
+def _names(function: ast.AST) -> dict[str, list[ast.expr]]:
+    """{name: what it's set to} in a function, for a plain text, a choice of two, or a loop over a written-out table."""
+    plain = (ast.Constant, ast.IfExp)
+    out: dict[str, list[ast.expr]] = {}
+    for node in ast.walk(function):
+        if isinstance(node, ast.Assign) and isinstance(node.value, plain):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    out.setdefault(target.id, []).append(node.value)
+        elif isinstance(node, (ast.For, ast.comprehension)) and isinstance(node.iter, (ast.Tuple, ast.List)):
+            for row in node.iter.elts:
+                if isinstance(node.target, ast.Name) and isinstance(row, plain):
+                    out.setdefault(node.target.id, []).append(row)
+                elif isinstance(node.target, ast.Tuple) and isinstance(row, (ast.Tuple, ast.List)):
+                    for target, value in zip(node.target.elts, row.elts):
+                        if isinstance(target, ast.Name) and isinstance(value, plain):
+                            out.setdefault(target.id, []).append(value)
+    return out
 
 
 def _texts(value) -> list[str]:
@@ -370,7 +411,17 @@ def plugin_strings() -> list[str]:
     found: set[str] = set(sd.LABELS.values()) | set(sd.TIPS.values()) | _statuses()
     found.update(names.STATUS_LINES)
     found.update(word for pair in names.THINGS.values() for word in pair)
-    for cls in list(source_mod._REGISTRY.values()):
+    kinds = list(source_mod._REGISTRY.values())
+    for name, mod in list(sys.modules.items()):  # a store plugin that isn't a source kind (Critter Faces) has a pop-up too
+        if name.startswith("sprigcast.store."):
+            kinds += [c for c in vars(mod).values() if isinstance(c, type) and c.__module__ == name
+                      and getattr(c, "kind", None) and isinstance(getattr(c, "defaults", None), dict)
+                      and c not in kinds]
+    for cls in kinds:
+        for table in dict(getattr(cls, "tables", None) or {}).values():  # a table's column heads
+            found.update(col[0] for col in table if isinstance(col, (tuple, list)) and col and isinstance(col[0], str))
+        for spec in dict(getattr(cls, "word_tiles", None) or {}).values():
+            found.update(spec.get("columns") or ())
         found.update(_texts(getattr(cls, "label", None)))
         found.update(_step_words(cls))
         found.update(label for _sim, label, _place in source_preview.simulations_of(
@@ -424,6 +475,14 @@ def plugin_strings() -> list[str]:
         found.update(what for what, _where in extension_window.PARTS.values())
     except Exception as exc:  # noqa: BLE001
         print(f"(extension parts left out: {type(exc).__name__})", file=sys.stderr)
+    try:  # Alerts' own page: the tabs and names it keeps in tuples
+        from sprigcast.app import alerts_page
+
+        found.update(words for _id, words in (*alerts_page.TABS, alerts_page.HOW))
+        found.update((alerts_page.MINE_STEP, *alerts_page.WHO_NAMES.values(), *alerts_page.UNITS.values(),
+                      *(unit for unit in alerts_page.CHEER_UNITS.values() if unit.isalpha())))
+    except Exception as exc:  # noqa: BLE001
+        print(f"(Alerts' page left out: {type(exc).__name__})", file=sys.stderr)
     try:  # a game's right-click entries: ACTIONS {id: (hotkey words, fn, menu label)}, tt()'d by the item menu
         import importlib
         import pkgutil

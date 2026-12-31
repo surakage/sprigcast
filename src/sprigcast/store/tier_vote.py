@@ -75,7 +75,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 84, "adds": "Source",
+PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 90, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Chat ranks things into S to F tiers together, one item at a time, on your stream.",
@@ -1276,9 +1276,10 @@ def type_line(tiers: Tiers | None, command: bool) -> str:
 _BASE: list = [None]  # (key, picture) of the card's still part, kept so a moving bar doesn't draw the list again
 
 
-def _list(p, v: dict[str, Any], settings: dict[str, Any], detail: float):
+def _list(p, v: dict[str, Any], settings: dict[str, Any], detail: float, rows: str = "all"):
     """The card's still part: its glass and title, the topic, the tiers and what's placed in them. Returns the pen
-    and the item in flight (drawn last, over everything)."""
+    and the item in flight (drawn last, over everything). rows (for paint_layers, while an item lands) "skip":
+    without the inside of the row it lands in; "only": nothing but that inside."""
     from PySide6.QtCore import QRectF, Qt
     from PySide6.QtGui import QColor, QFont
 
@@ -1288,9 +1289,10 @@ def _list(p, v: dict[str, Any], settings: dict[str, Any], detail: float):
     block = name_block(v)
     left = 48 + block + 8  # where a tier's row starts, right of its name block
     numbered = bool(v.get("item")) and "number" in how
-    pen = sg.frame(p, W, H, settings, str(settings.get("title") or "Tier Vote"), "",
-                   f"Type {how} in chat" if v.get("item") else "")
-    if v.get("topic"):
+    only = rows == "only"
+    pen = sg.Pen(p, settings) if only else sg.frame(p, W, H, settings, str(settings.get("title") or "Tier Vote"), "",
+                                                    f"Type {how} in chat" if v.get("item") else "")
+    if v.get("topic") and not only:
         pen.text(QRectF(48, 94, 780, 44), v["topic"], 30, pen.text_color, weight=QFont.Weight.DemiBold)
     (top, row_h, step), wide = rows_of(v)
     landed = v.get("landed")
@@ -1299,21 +1301,26 @@ def _list(p, v: dict[str, Any], settings: dict[str, Any], detail: float):
     for i, (tier, tint) in enumerate(tiers):
         y = top + i * step
         color = QColor(tint)
-        hit = landed is not None and landed[1] == tier and landed[2] >= FLY_S * 0.8
+        lands = landed is not None and landed[1] == tier
+        hit = lands and landed[2] >= FLY_S * 0.8
         glow = max(0.0, 1 - (landed[2] - FLY_S * 0.8) / 0.5) if hit else 0.0  # the row lights up as an item lands
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(color)
         round_ = min(18.0, row_h * 0.3)
-        p.drawRoundedRect(QRectF(48, y, block, row_h), round_, round_)
-        ink = QColor("#1b1b12" if dark_words(tint) else "#ffffff")
-        lead = 0.0
-        if numbered:  # the line says "or its number": each tier shows its own, small, at the left of its block
-            lead = min(22.0, row_h * 0.62)
-            faint = QColor(ink)
-            faint.setAlpha(235)
-            pen.text(QRectF(52, y, lead, row_h), str(i + 1), min(15.0, row_h * 0.42), faint, center, black, fit=False)
-        pen.text(QRectF(54 + lead, y, block - 12 - lead, row_h), tier,
-                 min(42.0 if len(tier) <= 2 else 28.0, row_h * 0.6), ink, center, black)
+        if not only:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(color)
+            p.drawRoundedRect(QRectF(48, y, block, row_h), round_, round_)
+            ink = QColor("#1b1b12" if dark_words(tint) else "#ffffff")
+            lead = 0.0
+            if numbered:  # the line says "or its number": each tier shows its own, small, at the left of its block
+                lead = min(22.0, row_h * 0.62)
+                faint = QColor(ink)
+                faint.setAlpha(235)
+                pen.text(QRectF(52, y, lead, row_h), str(i + 1), min(15.0, row_h * 0.42), faint, center, black,
+                         fit=False)
+            pen.text(QRectF(54 + lead, y, block - 12 - lead, row_h), tier,
+                     min(42.0 if len(tier) <= 2 else 28.0, row_h * 0.6), ink, center, black)
+        if (only and not lands) or (rows == "skip" and lands):
+            continue
         p.setPen(Qt.PenStyle.NoPen)  # (Petal) no outline on a row: the name's white ink drew one on dark tiers
         wash = QColor(color)
         wash.setAlpha(int(30 + 110 * glow))
@@ -1330,13 +1337,15 @@ def _list(p, v: dict[str, Any], settings: dict[str, Any], detail: float):
             _chip(p, pen, spot, words, size, color, file=art.get(words), detail=detail)
             if words in picks:
                 _mark(p, pen, spot, picks[words], tier, dict(tiers))
-    if v.get("credit"):
+    if v.get("credit") and not only:
         pen.text(QRectF(left, top + step * len(tiers) - 6, wide, 20), "Pictures: Wikipedia", 14, pen.dim,
                  Qt.AlignmentFlag.AlignRight, fit=False)
     return pen, flying
 
 
-def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
+def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0, part: str = "all"):
+    """The whole card. part "under" (for paint_layers): without the clock at the top right, the vote's bars and
+    its numbers, which the native engine stacks over it."""
     from PySide6.QtCore import QRectF, Qt
     from PySide6.QtGui import QPainter
 
@@ -1346,7 +1355,9 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
              f"Next list in {v['next']}" if v.get("next") else "")
     (top, _row_h, step), wide = rows_of(v)
     art = v.get("art") or {}
-    if "landed" in v:  # an item in flight and its row's glow: the list changes every picture
+    if "landed" in v and part == "under":  # (the row it lands in and the item itself are pictures of their own)
+        pen, flying = _list(p, v, settings, detail, "skip")[0], None
+    elif "landed" in v:  # an item in flight and its row's glow: the list changes every picture
         pen, flying = _list(p, v, settings, detail)
     else:
         # The list is drawn once and kept (Maple, Intel Mac, 0.7 test build 4: the whole card was drawn again for
@@ -1364,10 +1375,10 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
         p.drawImage(QRectF(0, 0, W, H), kept[1])
         p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
         pen, flying = sg.Pen(p, settings), None
-    if right:
-        pen.text(QRectF(W * 0.5, 36, W * 0.5 - 48, 60), right, 28, align=Qt.AlignmentFlag.AlignRight)
+    if right and part == "all":
+        pen.text(QRectF(*CLOCK_BOX), right, 28, align=Qt.AlignmentFlag.AlignRight)
     if v.get("item"):
-        _votes(p, pen, v, detail)
+        _votes(p, pen, v, detail, part)
     elif v.get("tray"):
         _tray(p, pen, v, detail)
     elif v.get("mine") and v.get("state") in ("ranking", "done", "waiting"):
@@ -1404,18 +1415,31 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
         pen.text(QRectF(600, H - 84, W - 648, 50), f"Next list: {ideas['topic']} · {word} your idea", 22, pen.gold,
                  Qt.AlignmentFlag.AlignRight)
     if flying is not None:  # over everything: from the vote to its place on the list
-        words, size, spot, color, t = flying
-        k = sg.ease_out(t)
-        file = art.get(words)
-        bw, bh = _box(file) if file else (0.0, 0.0)
-        big = QRectF(1050 - bw / 2, 228 - bh / 2, bw, bh) if file else QRectF(884, 170, 332, 64)
-        at = QRectF(big.x() + (spot.x() - big.x()) * k, big.y() + (spot.y() - big.y()) * k,
-                    big.width() + (spot.width() - big.width()) * k, big.height() + (spot.height() - big.height()) * k)
-        _chip(p, pen, at, words, 40 + (size - 40) * k, color, solid=1 - k * 0.7, file=file, detail=detail, moving=True)
+        _fly(p, pen, flying, art, detail)
     if "party" in v:
         sg.confetti(p, QRectF(48 + name_block(v) + 8, top, wide, step * len(v.get("tiers") or TIERS)), v["party"])
     p.end()
     return image
+
+
+def fly_box(flying, art: dict[str, str]):
+    """Where the item in flight is now, on its way from the vote to its place on the list."""
+    from PySide6.QtCore import QRectF
+
+    words, _size, spot, _color, t = flying
+    k = sg.ease_out(t)
+    file = art.get(words)
+    bw, bh = _box(file) if file else (0.0, 0.0)
+    big = QRectF(1050 - bw / 2, 228 - bh / 2, bw, bh) if file else QRectF(884, 170, 332, 64)
+    return QRectF(big.x() + (spot.x() - big.x()) * k, big.y() + (spot.y() - big.y()) * k,
+                  big.width() + (spot.width() - big.width()) * k, big.height() + (spot.height() - big.height()) * k)
+
+
+def _fly(p, pen, flying, art: dict[str, str], detail: float) -> None:
+    words, size, _spot, color, t = flying
+    k = sg.ease_out(t)
+    _chip(p, pen, fly_box(flying, art), words, 40 + (size - 40) * k, color, solid=1 - k * 0.7, file=art.get(words),
+          detail=detail, moving=True)
 
 
 def _tray(p, pen, v: dict[str, Any], detail: float) -> None:
@@ -1501,28 +1525,65 @@ def _mark(p, pen, rect, mine: str, tier: str, colors: dict[str, str] | None = No
              QFont.Weight.Black, fit=False)
 
 
-def _votes(p, pen, v: dict[str, Any], detail: float = 1.0) -> None:
-    """The item chat votes on now: its picture and name, the time left and a bar for each tier."""
+def vote_rows(v: dict[str, Any], pictured: bool) -> dict[str, Any]:
+    """Where the vote panel's bars are: {"more", "bar_y", "name_y", "name_size", "name_w", "longest", "bar_x",
+    "bar_w", "tall", "round", "rows": [(tier, tint, y)]}. One place for the painter and for the engine's bars."""
+    tiers = v.get("tiers") or START_TIERS
+    more = 34.0 if len(tiers) > len(TIERS) else 0.0  # seven tiers and up: the panel runs lower, for bigger bars
+    # with a picture: it sits on top, and the name, time bar and vote bars move down and sit closer
+    name_y, name_size, bar_y, first, pitch, tall = (328, 32, 356, 374, 32, 26) if pictured \
+        else (202, 46, 252, 278, 46, 36)
+    if len(tiers) != len(TIERS):  # more or fewer tiers: their bars share the same room
+        gap = (pitch - tall) if len(tiers) < len(TIERS) else 4.0
+        pitch = (pitch * len(TIERS) + more) / len(tiers)
+        tall = pitch - gap
+    longest = max(len(name) for name, _c in tiers)
+    name_w = 40.0 if longest <= 2 else min(124.0, 40.0 + (longest - 2) * 9.0)  # the names' column, then the bars
+    return {"more": more, "bar_y": bar_y, "name_y": name_y, "name_size": name_size, "name_w": name_w,
+            "longest": longest, "bar_x": 892 + name_w, "bar_w": 320 - name_w, "tall": tall,
+            "round": min(12.0, tall / 2), "rows": [(tier, tint, first + i * pitch) for i, (tier, tint) in enumerate(tiers)]}
+
+
+def vote_shares(v: dict[str, Any]) -> dict[str, tuple[float, bool]]:
+    """Each tier's bar right now: {tier: (its share 0 to 1, sliding from the vote before, whether it leads)}."""
+    votes, before = v.get("votes") or {}, v.get("before")
+    total, was = sum(votes.values()), sum((before or {}).values())
+    k = sg.ease_out(v["slide"] / SLIDE_S) if before is not None and "slide" in v else 1.0
+    most = max(votes.values(), default=0)
+    out = {}
+    for tier, n in votes.items():
+        now, then = n / max(1, total), (before or {}).get(tier, 0) / max(1, was)
+        out[tier] = (then + (now - then) * k, n == most and n > 0)
+    for tier in (before or {}):
+        if tier not in out:
+            out[tier] = ((before[tier] / max(1, was)) * (1 - k), False)
+    return out
+
+
+def _votes(p, pen, v: dict[str, Any], detail: float = 1.0, part: str = "all") -> None:
+    """The item chat votes on now: its picture and name, the time left and a bar for each tier. part "under": the
+    panel without what moves (bars, the item's name popping in) and what a vote changes (numbers); "over": only
+    those numbers; "name": only the item's name and picture."""
     from PySide6.QtCore import QRectF, Qt
     from PySide6.QtGui import QColor, QFont
 
     black, center = QFont.Weight.Black, Qt.AlignmentFlag.AlignCenter
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(255, 255, 255, 16))
-    tiers = v.get("tiers") or START_TIERS
-    more = 34.0 if len(tiers) > len(TIERS) else 0.0  # seven tiers and up: the panel runs lower, for bigger bars
-    p.drawRoundedRect(QRectF(864, 146, 372, 462 + more), 28, 28)
-    votes, before = v.get("votes") or {}, v.get("before")
-    total, was = sum(votes.values()), sum((before or {}).values())
-    k = sg.ease_out(v["slide"] / SLIDE_S) if before is not None and "slide" in v else 1.0
+    under, over = part in ("all", "under"), part in ("all", "over")
+    votes = v.get("votes") or {}
+    total = sum(votes.values())
     grow = sg.pop((v["fresh"] - 0.25) / 0.4) if "fresh" in v else 1.0  # it pops in once the last one has left
     file = (v.get("art") or {}).get(v["item"])
     bw, bh = _box(file) if file else (0.0, 0.0)
     picture = _picture(file, round(bw * detail), round(bh * detail)) if file else None
-    # with a picture: it sits on top, and the name, time bar and vote bars move down and sit closer
-    name_y, name_size, bar_y, first, pitch, tall = (328, 32, 356, 374, 32, 26) if picture is not None \
-        else (202, 46, 252, 278, 46, 36)
-    if grow > 0:
+    at = vote_rows(v, picture is not None)
+    more, name_y, name_size, bar_y = at["more"], at["name_y"], at["name_size"], at["bar_y"]
+    name_w, longest, bar_x, bar_w, tall, round_ = (at[k] for k in ("name_w", "longest", "bar_x", "bar_w", "tall",
+                                                                  "round"))
+    if under:
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(255, 255, 255, 16))
+        p.drawRoundedRect(QRectF(*PANEL_BOX[:3], PANEL_BOX[3] + more), 28, 28)
+    if grow > 0 and part in ("all", "name"):
         p.save()
         p.translate(1050, 228 if picture is not None else name_y)
         p.scale(grow, grow)
@@ -1534,34 +1595,27 @@ def _votes(p, pen, v: dict[str, Any], detail: float = 1.0) -> None:
             pen.text(QRectF(-174, -38, 348, 76), v["item"], name_size, pen.gold, center, black)
         p.restore()
     bar = float(v.get("bar", 1.0))
-    sg.time_bar(p, QRectF(888, bar_y, 324, 10), bar, pen.accent if bar > 0.25 else QColor("#ff6b6b"))
-    most = max(votes.values(), default=0)
-    if len(tiers) != len(TIERS):  # more or fewer tiers: their bars share the same room
-        gap = (pitch - tall) if len(tiers) < len(TIERS) else 4.0
-        pitch = (pitch * len(TIERS) + more) / len(tiers)
-        tall = pitch - gap
-    longest = max(len(name) for name, _c in tiers)
-    name_w = 40.0 if longest <= 2 else min(124.0, 40.0 + (longest - 2) * 9.0)  # the names' column, then the bars
-    bar_x, bar_w = 892 + name_w, 320 - name_w
-    for i, (tier, tint) in enumerate(tiers):
-        y = first + i * pitch
+    if under:
+        sg.time_bar(p, QRectF(*TIME_BAR[:2], TIME_BAR[2], TIME_BAR[3]).translated(0, bar_y),
+                    bar if part == "all" else 0.0, pen.accent if bar > 0.25 else QColor(LOW_TIME))
+    shares = vote_shares(v)
+    for tier, tint, y in at["rows"]:
         n = votes.get(tier, 0)
-        now, then = n / max(1, total), (before or {}).get(tier, 0) / max(1, was)
-        share = then + (now - then) * k
-        leads = n == most and n > 0
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(255, 255, 255, 20))
-        round_ = min(12.0, tall / 2)
-        p.drawRoundedRect(QRectF(bar_x, y, bar_w, tall), round_, round_)
-        color = QColor(tint)
-        if share > 0.004:
-            fill = QColor(color)
+        share, leads = shares.get(tier, (0.0, False))
+        if under:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(255, 255, 255, 20))
+            p.drawRoundedRect(QRectF(bar_x, y, bar_w, tall), round_, round_)
+        if share > 0.004 and part == "all":
+            fill = QColor(tint)
             fill.setAlpha(255 if leads else 150)
             p.setBrush(fill)
             p.drawRoundedRect(QRectF(bar_x, y, max(24.0, bar_w * share), tall), round_, round_)
-        pen.text(QRectF(884, y, name_w, tall), tier, min(22.0, tall * 0.82) if longest > 2 else tall * 0.78,
-                 QColor(name_ink(tint)), center if longest <= 2 else Qt.AlignmentFlag.AlignLeft, black)
-        if n:
+        if under:
+            pen.text(QRectF(884, y, name_w, tall), tier, min(22.0, tall * 0.82) if longest > 2 else tall * 0.78,
+                     QColor(name_ink(tint)), center if longest <= 2 else Qt.AlignmentFlag.AlignLeft, black)
+        if n and over:
+            now = n / max(1, total)
             words = f"{round(now * 100)}%"
             inside = bar_w * share > 74
             pen.text(QRectF(bar_x + 12, y, 200, tall) if inside
@@ -1569,10 +1623,200 @@ def _votes(p, pen, v: dict[str, Any], detail: float = 1.0) -> None:
                      words, max(tall * 0.56, min(tall * 0.8, 12.0)),
                      QColor("#1b1b12" if dark_words(tint) else "#ffffff") if inside
                      else pen.text_color, weight=black)
-    words = f"{total} vote{'' if total == 1 else 's'}" if total else "Be the first to vote"
-    if v.get("picked"):
-        words += " · streamer's pick is in"
-    pen.text(QRectF(884, 566 + more, 332, 34), words, 20, pen.gold if v.get("picked") else pen.dim, center)
+    if over:
+        words = f"{total} vote{'' if total == 1 else 's'}" if total else "Be the first to vote"
+        if v.get("picked"):
+            words += " · streamer's pick is in"
+        pen.text(QRectF(884, 566 + more, 332, 34), words, 20, pen.gold if v.get("picked") else pen.dim, center)
+
+
+# The vote's card as pictures the native engine stacks -----------------------------------------------------------
+# (Maple 2026-12-30, the 24/7 stream on a 2018 MacBook Pro, build 14: 5.0 to 5.1 ms a frame, so the card was drawn
+# every second frame.) While chat votes, the whole card was painted and sent again for each step of the time bar
+# (5 a second) and of a growing vote bar (20 a second). Now the engine keeps the card's still part and draws the
+# bars itself: a step of a bar sends no picture, and a vote or a new second sends two small ones.
+
+CLOCK_BOX = (W * 0.5, 36.0, W * 0.5 - 48, 60.0)  # "4 of 8 · 0:12", top right
+PANEL_BOX = (864.0, 146.0, 372.0, 462.0)  # the vote panel (34 lower with seven tiers and up)
+TIME_BAR = (888.0, 0.0, 324.0, 10.0)  # (its y comes from vote_rows)
+LOW_TIME = "#ff6b6b"
+MOVED = ("bar", "slide", "before")  # what of a vote's view the engine moves: never a reason to paint
+_UNDER: list = [None]  # (key, picture) of the card under the bars
+_CAPS: dict = {}  # a bar's rounded ends, by color, size and detail
+_WORDS: list = [None]  # (key, picture) of the numbers a vote changes
+_CLOCK: list = [None]  # (key, picture) of the clock at the top right
+
+
+_NAME: list = [None]  # (key, picture, box) of the item's name and picture, once it has popped in
+_ROW: list = [None]  # (key, picture, box, the item in flight) of the row an item lands in
+EDGE = 6.0  # a moving part's picture reaches this far past its box (a pick's badge, a soft edge)
+
+
+def stacked(v: dict[str, Any]) -> bool:
+    """A vote's card, which the engine can stack (also while the item before lands and the new one pops in)."""
+    return bool(v.get("item")) and "party" not in v
+
+
+def _part(box: tuple[float, float, float, float], detail: float):
+    """A see-through picture of only `box` of the card, and a painter on it in the card's own units."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QImage, QPainter
+
+    x, y, w, h = box
+    image = QImage(max(1, round(w * detail)), max(1, round(h * detail)), QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(Qt.GlobalColor.transparent)
+    p = QPainter(image)
+    for hint in (QPainter.RenderHint.Antialiasing, QPainter.RenderHint.TextAntialiasing,
+                 QPainter.RenderHint.SmoothPixmapTransform):
+        p.setRenderHint(hint)
+    p.scale(image.width() / w, image.height() / h)
+    p.translate(-x, -y)
+    return image, p
+
+
+def _cap(rgba: tuple[int, int, int, int], round_: float, tall: float, detail: float):
+    """A bar's two rounded ends as one small picture (left half, right half)."""
+    key = (rgba, round(round_, 2), round(tall, 2), detail)
+    found = _CAPS.get(key)
+    if found is None:
+        from PySide6.QtCore import QRectF, Qt
+        from PySide6.QtGui import QColor
+
+        found, p = _part((0.0, 0.0, 2 * round_, tall), detail)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(*rgba))
+        p.drawRoundedRect(QRectF(0, 0, 2 * round_, tall), round_, round_)
+        p.end()
+        if len(_CAPS) > 64:
+            _CAPS.clear()
+        _CAPS[key] = found
+    return found
+
+
+def _bar(d, rgba: tuple[int, int, int, int], x: float, y: float, w: float, tall: float, round_: float,
+         detail: float) -> None:
+    """A rounded bar for the engine: its two ends as pictures and one color between them, met on whole pixels."""
+    cap = _cap(rgba, round_, tall, detail)
+    half = cap.width() / 2
+    left, right = round((x + round_) * detail) / detail, round((x + w - round_) * detail) / detail
+    d.image(f"tier-vote:cap:{rgba}:{round_:.2f}:{tall:.2f}", cap, left - round_, y, round_, tall, (0, 0, half, cap.height()))
+    if right > left:
+        d.fill(rgba, left, y, right - left, tall)
+    d.image(f"tier-vote:cap:{rgba}:{round_:.2f}:{tall:.2f}", cap, right, y, round_, tall,
+            (half, 0, half, cap.height()))
+
+
+class Layers:
+    """A vote's card for the engine: the still card, the numbers a vote changes, the clock and what moves on its
+    own (the item's name, the row an item lands in, the item in flight), with where the bars go. at(view) stacks
+    them with the bars as they are now."""
+
+    places = ()  # (core/painted.Aside hands over, unchanged, what has `places`)
+    width, height = W, H
+
+    def __init__(self, under, words, clock, rows: dict[str, Any], accent: tuple[int, int, int, int], detail: float,
+                 over: list[tuple[str, Any, tuple[float, float, float, float]]]):
+        self.under, self.words, self.clock, self.rows, self.accent = under, words, clock, rows, accent
+        self.detail, self.over = detail, over
+
+    def at(self, v: dict[str, Any]):
+        from PySide6.QtGui import QColor
+
+        from sprigcast.core import drawn
+
+        d = drawn.Drawn(W, H)
+        d.image("tier-vote:under", self.under, 0, 0, W, H)
+        rows, bar = self.rows, float(v.get("bar", 1.0))
+        if bar > 0:
+            low = QColor(LOW_TIME)
+            x, _y, wide, tall = TIME_BAR
+            _bar(d, self.accent if bar > 0.25 else (low.red(), low.green(), low.blue(), 255), x, rows["bar_y"],
+                 max(tall, wide * min(1.0, bar)), tall, tall / 2, self.detail)
+        shares = vote_shares(v)
+        for tier, tint, y in rows["rows"]:
+            share, leads = shares.get(tier, (0.0, False))
+            if share > 0.004:
+                c = QColor(tint)
+                _bar(d, (c.red(), c.green(), c.blue(), 255 if leads else 150), rows["bar_x"], y,
+                     max(24.0, rows["bar_w"] * share), rows["tall"], rows["round"], self.detail)
+        d.image("tier-vote:words", self.words, PANEL_BOX[0], PANEL_BOX[1], PANEL_BOX[2], PANEL_BOX[3] + rows["more"])
+        d.image("tier-vote:clock", self.clock, *CLOCK_BOX)
+        for key, image, box in self.over:
+            d.image(key, image, *box)
+        return d
+
+
+def paint_layers(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0) -> Layers:
+    """A vote's pictures (v: the view without what MOVED names). The card under the bars is kept until the list,
+    the item or the look changes; a vote or a new second paints only the numbers or the clock, and an item landing
+    or popping in only its own small picture."""
+    from PySide6.QtCore import QRectF, Qt
+
+    landed, art = v.get("landed"), v.get("art") or {}
+    still = {k: x for k, x in v.items()
+             if k not in ("votes", "left", "number", "of", "held", "picked", "fresh", "landed", *MOVED)}
+    if landed is not None:  # (while it lands, the row it lands in is a picture of its own)
+        still["landed"] = (*landed[:2], 0.0)
+    key = (detail, repr(sorted(settings.items())), repr(sorted(still.items())))
+    kept = _UNDER[0]
+    if kept is None or kept[0] != key:
+        kept = _UNDER[0] = (key, paint({**still, "votes": {}, "left": "", "number": 0, "of": 0}, settings, detail,
+                                       "under"))
+    file = (v.get("art") or {}).get(v["item"])
+    rows = vote_rows(v, bool(file) and _picture(file, *(round(n * detail) for n in _box(file))) is not None)
+    look = (detail, repr(sorted(settings.items())))
+    # (each kept while it reads the same: a vote in the same second sends no clock, a new second no numbers)
+    said = (look, repr(sorted((v.get("votes") or {}).items())), bool(v.get("picked")), repr(rows))
+    if _WORDS[0] is None or _WORDS[0][0] != said:
+        words, p = _part((*PANEL_BOX[:3], PANEL_BOX[3] + rows["more"]), detail)
+        _votes(p, sg.Pen(p, settings), v, detail, "over")
+        p.end()
+        _WORDS[0] = (said, words)
+    right = f"{v['number']} of {v['of']} · " + ("Paused" if v.get("held") else v["left"])
+    if _CLOCK[0] is None or _CLOCK[0][0] != (look, right):
+        clock, p = _part(CLOCK_BOX, detail)
+        sg.Pen(p, settings).text(QRectF(*CLOCK_BOX), right, 28, align=Qt.AlignmentFlag.AlignRight)
+        p.end()
+        _CLOCK[0] = ((look, right), clock)
+    words, clock = _WORDS[0][1], _CLOCK[0][1]
+    from sprigcast.core.style import qcolor
+
+    tint = qcolor(str(settings.get("accent_color") or "#8fd16a"))  # (sg.Pen's accent)
+    accent = (tint.red(), tint.green(), tint.blue(), tint.alpha())
+    over = []
+    # (popping in, it swells a little past the panel's top and sides for a moment)
+    box = (PANEL_BOX[0] - 20, PANEL_BOX[1] - 30, PANEL_BOX[2] + 40, rows["bar_y"] - 2 - PANEL_BOX[1] + 30)
+    named = (look, v["item"], file, v.get("fresh"), repr(rows))
+    if _NAME[0] is None or _NAME[0][0] != named:  # the item's name: a picture a frame only while it pops in
+        name, p = _part(box, detail)
+        _votes(p, sg.Pen(p, settings), v, detail, "name")
+        p.end()
+        _NAME[0] = (named, name)
+    over.append(("tier-vote:name", _NAME[0][1], box))
+    if landed is not None:
+        (top, row_h, step), wide = rows_of(v)
+        tiers = names_of(v.get("tiers") or START_TIERS)
+        y = top + (tiers.index(landed[1]) if landed[1] in tiers else 0) * step
+        box = (48 + name_block(v) + 8 - EDGE, y - EDGE, wide + 2 * EDGE, row_h + 2 * EDGE)
+        hit = landed[2] >= FLY_S * 0.8  # (its glow; before that the row stands still: painted once)
+        in_row = (look, repr(v["placed"]), repr(sorted(art.items())), repr(sorted((v.get("picks") or {}).items())),
+                  repr(v.get("tiers")), landed[:2], landed[2] if hit else None, landed[2] >= FLY_S, box)
+        if _ROW[0] is None or _ROW[0][0] != in_row:
+            row, p = _part(box, detail)
+            _pen, flying = _list(p, {**v, "landed": (*landed[:2], landed[2] if hit else 0.0)}, settings, detail, "only")
+            p.end()
+            _ROW[0] = (in_row, row, flying)
+        over.append(("tier-vote:row", _ROW[0][1], box))
+        flying = _ROW[0][2]
+        if flying is not None and landed[2] < FLY_S:
+            flying = (*flying[:4], landed[2] / FLY_S)
+            at = fly_box(flying, art).adjusted(-EDGE, -EDGE, EDGE, EDGE)
+            box = (at.x(), at.y(), at.width(), at.height())
+            chip, p = _part(box, detail)
+            _fly(p, sg.Pen(p, settings), flying, art, detail)
+            p.end()
+            over.append(("tier-vote:flying", chip, box))
+    return Layers(kept[1], words, clock, rows, accent, detail, over)
 
 
 PREVIEWS = {"vote": "A Vote", "drag": "I Drag"}  # right-click > Preview
@@ -1597,6 +1841,57 @@ def sample_view(mine: bool = False, tiers: Tiers | None = None) -> dict[str, Any
         votes[rows[row]] = votes.get(rows[row], 0) + n
     return {**base, "state": "voting", "item": "Popcorn", "number": 4, "of": 8, "left": "0:12", "bar": 0.6,
             "votes": votes, "picks": {"Cookies": rows[at[0]], "Chips": rows[at[2]]}, "picked": True}
+
+
+FILM_VOTE_S, FILM_S = 4.0, 6.5  # the Test's vote stays open this long; the whole of either Test
+
+
+class Film:
+    """A Test played in the settings pop-up's own Preview (Dew, build 13: "A Vote" made no visible change and
+    "I Drag" stood still): the made-up list moving. A vote comes in, its clock runs down and the item lands in the
+    tier that won; or, in I Drag, the waiting items go into rows one by one. It touches nothing of a real game."""
+
+    def __init__(self, kind: str, settings: dict[str, Any]):
+        self.kind, self.settings, self.seconds = kind, settings, FILM_S
+        self.tiers = tiers_of(settings.get("tiers"))
+
+    def view(self, t: float) -> dict[str, Any]:
+        rows = names_of(self.tiers)
+        if self.kind == "drag":
+            out = sample_view(True, self.tiers)
+            waiting = list(out["tray"])
+            gone = min(len(waiting), int(t / (FILM_S / (len(waiting) + 1))))
+            for n, item in enumerate(waiting[:gone]):  # one more of them in a row every second or so
+                tier = rows[(2 * n + 1) % len(rows)]
+                out["placed"][tier].append(item)
+                if n == gone - 1:
+                    since = t - gone * (FILM_S / (len(waiting) + 1))
+                    if since < FLY_S + 0.4:
+                        out["landed"] = (item, tier, since)
+            out["tray"] = waiting[gone:]
+            return out
+        out = sample_view(False, self.tiers)
+        if t < FILM_VOTE_S:  # the votes come in while the clock runs down
+            share = min(1.0, (t + 0.4) / (FILM_VOTE_S - 0.6))
+            out["votes"] = {tier: n for tier, n in ((tier, int(n * share)) for tier, n in out["votes"].items()) if n}
+            out.update(left=sg.clock(FILM_VOTE_S - t), bar=max(0.0, 1 - t / FILM_VOTE_S))
+            if t < FLY_S:
+                out["fresh"] = t
+            return out
+        won = max(out["votes"], key=out["votes"].get, default=rows[0])  # the vote closes: it lands, and the next item is up
+        out["placed"][won].append(out["item"])
+        since = t - FILM_VOTE_S
+        out.update(item="Fruit", number=5, votes={}, left=sg.clock(FILM_VOTE_S), bar=1.0, picked=False,
+                   landed=("Popcorn", won, since))
+        if since < FLY_S:
+            out["fresh"] = since
+        return out
+
+    def picture(self, t: float, detail: float = 0.5):
+        return paint(self.view(max(0.0, min(t, self.seconds))), self.settings, detail)
+
+    def sound(self) -> None:
+        return None  # (Tier Vote has no sounds)
 
 
 @register(KIND)
@@ -1684,6 +1979,10 @@ class TierVoteSource(Source):
         # (Dew 2026-12-30) right-click > Preview: the card as it looks in a vote, or while I drag, before a real one
         return [(sid, label, "") for sid, label in PREVIEWS.items()]
 
+    @classmethod
+    def film(cls, settings: dict[str, Any], simulation: str) -> Film | None:
+        return Film(simulation, {**cls.defaults, **settings}) if simulation in PREVIEWS else None
+
     def simulate(self, simulation: str) -> bool:
         """The made-up list part-way through, on the card for a few seconds, in the streamer's own tiers. No vote
         counts, nothing is said in chat and no board changes. With a list on, the card already shows the real one."""
@@ -1697,6 +1996,8 @@ class TierVoteSource(Source):
         super().__init__(source_id, settings)
         self._frame = painted.Frame()
         self._card = painted.Aside(self._frame)
+        self._layers, self._moved = None, None  # a vote's pictures for the engine, and how its bars last stood
+        self._stacks = False  # the last frame asked for was the engine's stack, not one painted picture
         self.status = "ok"
 
     @property
@@ -1709,17 +2010,45 @@ class TierVoteSource(Source):
 
     def sleep(self) -> None:
         self._frame.release()
+        self._layers = None
 
-    def video_frame(self) -> np.ndarray | None:
+    def video_frame(self):
         now = time.monotonic()
         mine, until = _STATE.get("preview") or (False, 0.0)
         if until and (now >= until or GAME.state != "stopped"):  # over, or a real list began
             _STATE.pop("preview", None)
             until = 0.0
         if until:
+            self._way(False)
             return sg.show_card(self, sample_view(mine, tiers_of(self.settings.get("tiers"))), True, paint, W, H)
         shown = view(now)
+        from sprigcast.core import drawn
+
+        if drawn.wanted() and stacked(shown):
+            # the native engine stacks the vote's card and draws its bars: a bar's step paints and sends nothing
+            self._way(True)
+            settings = {**self.defaults, **self.settings}
+            still = {k: x for k, x in shown.items() if k not in MOVED}
+            landed = self._card.picture(("layers", repr(sorted(still.items())), repr(sorted(settings.items())),
+                                         self.detail), paint_layers, still, settings, self.detail)
+            moved = repr([shown.get(k) for k in MOVED])
+            if landed is not None:
+                self._layers = landed
+            elif self._layers is None or moved == self._moved:
+                return None
+            self._moved = moved
+            return self._layers.at(shown)
+        self._way(False)
         return sg.show_card(self, shown, shown["state"] not in ("stopped", "paused"), paint, W, H)
+
+    def _way(self, stacks: bool) -> None:
+        """The card goes from one painted picture to the engine's stack, or back: a painting of the other kind that
+        is still running is never handed over (Alder 2026-12-31: a vote that ended while its card was painted gave
+        the stack to the engine as pixels, and the engine was started again; a vote that began while the list was
+        painted took a plain picture for the stack)."""
+        if stacks != self._stacks:
+            self._stacks, self._layers, self._moved = stacks, None, None
+            self._card.drop()
 
 
 sg.controls(KIND, "Tier Vote", ACTIONS, TierVoteSource.defaults)
@@ -1836,6 +2165,7 @@ def _tier_tiles_class():
             lay.addLayout(self.grid)
             self.tiles: list[_Tile] = []
             self.add = _Tile()
+            self.add.setParent(self)
             self.add.clicked.connect(self.add_one)
             self.card = QFrame()
             self.card.setObjectName("tierCard")
@@ -1906,6 +2236,7 @@ def _tier_tiles_class():
         def deal(self) -> None:
             while len(self.tiles) < len(self.tiers):
                 tile = _Tile("-", "#000000")
+                tile.setParent(self)  # shown with no parent it is a window of its own for a moment: a blink
                 tile.clicked.connect(lambda _on=False, n=len(self.tiles): self.pick(n))
                 self.tiles.append(tile)
             for n, tile in enumerate(self.tiles):
@@ -2049,6 +2380,8 @@ def _tier_tiles_class():
 # as chat votes, with the vote on now beside it, and a placed item can still be dragged to another row.
 
 BOARD_ROW, BOARD_LETTER, BOARD_TILE, BOARD_GAP = 72, 54, (78.0, 60.0), 6.0
+BOARD_BESIDE = 12  # between the rows and Voting Now
+BOARD_CHROME = 146  # the Tier Board's head, foot and edges around its rows
 BOARD_LOW = 60.0  # a row lower than this (eight tiers and up) holds wide tiles: the name beside the picture
 _TOOL: dict[str, Any] = {"window": None}
 
@@ -2060,7 +2393,7 @@ def board_name(tiers: Tiers | None) -> float:
 
 
 def board_spots(placed: dict[str, list[str]], tray: list[str] | None, width: float,
-                tiers: Tiers | None = None) -> dict[str, Any]:
+                tiers: Tiers | None = None, room_for: int = 0, fill: float = 0.0) -> dict[str, Any]:
     """Where everything on the Tier Board is, for its painter and its pointer: {"rows": {tier: (x, y, w, h)},
     "tray": (x, y, w, h) or None, "tiles": [(item, tier or "", place, (x, y, w, h))], "height", "name"}. A row
     with more than fits shrinks its tiles, never cuts one; the tray wraps onto more lines. More or fewer tiers
@@ -2071,6 +2404,10 @@ def board_spots(placed: dict[str, list[str]], tray: list[str] | None, width: flo
     name = board_name(tiers)
     tall = float(BOARD_ROW) if len(names) == len(TIERS) else \
         (len(TIERS) * (BOARD_ROW + BOARD_GAP) - len(names) * BOARD_GAP) / len(names)
+    if tray is None and fill > len(names) * (tall + BOARD_GAP) - BOARD_GAP:
+        # fill: the height the board has with its tray (I Drag). Without one (Chat Votes) the rows share that
+        # room evenly, so the window is one height whoever ranks (Petal, PR 3113)
+        tall = (fill + BOARD_GAP) / len(names) - BOARD_GAP
     room = width - name - 2 * BOARD_GAP
     for tier in names:
         rows[tier] = (0.0, y, width, tall)
@@ -2092,7 +2429,9 @@ def board_spots(placed: dict[str, list[str]], tray: list[str] | None, width: flo
     box = None
     if tray is not None:
         across = max(1, int((width - 28 + BOARD_GAP) // (tw + BOARD_GAP)))
-        down = max(1, -(-len(tray) // across))
+        # room_for: the whole list's count, so the tray keeps its height as items leave it (Dew, build 16: the
+        # window changed height after each drop)
+        down = max(1, -(-max(len(tray), room_for) // across))
         top = y + 6
         box = (0.0, top, width, 36 + 14 + down * (th + BOARD_GAP) - BOARD_GAP + 14)
         for n, item in enumerate(tray):
@@ -2132,6 +2471,20 @@ def _set_setting(api, key: str, value: Any) -> None:
                 except Exception:  # noqa: BLE001 (an API of another version)
                     log.debug("tier vote: the change wasn't announced", exc_info=True)
             return
+
+
+def _dim(widget, dim: bool) -> None:
+    """A pick that can't be used looks it (half as strong), and looks itself again when it can."""
+    if dim == (widget.graphicsEffect() is not None):
+        return
+    if not dim:
+        widget.setGraphicsEffect(None)
+        return
+    from PySide6.QtWidgets import QGraphicsOpacityEffect
+
+    faint = QGraphicsOpacityEffect(widget)
+    faint.setOpacity(0.45)
+    widget.setGraphicsEffect(faint)
 
 
 def open_board(api) -> None:
@@ -2212,8 +2565,14 @@ def _board_class():
 
         def spots(self) -> dict[str, Any]:
             tray = [i for i in GAME.tray if i != self._moving()] if GAME.mine and GAME.state != "stopped" else None
-            return board_spots(GAME.placed if GAME.state != "stopped" else {}, tray, float(self.width()),
-                               self.owner.tiers())
+            tiers, items = self.owner.tiers(), self.owner.items_now()
+            fill = 0.0
+            if tray is None and items:  # as tall as it is with the whole list waiting in the tray
+                fill = board_spots({}, list(items), float(self.width() + self.owner.beside()), tiers,
+                                   len(items))["height"]
+                fill = min(fill, self.owner.most_rows())  # on a small screen: no taller than fits without a scroll
+            return board_spots(GAME.placed if GAME.state != "stopped" else {}, tray, float(self.width()), tiers,
+                               len(items) if tray is not None else 0, fill)
 
         def _moving(self) -> str:
             """The item being dragged, once the pointer has really moved."""
@@ -2418,6 +2777,7 @@ def _board_class():
             self.api = api
             self.art: dict[str, str] = {}
             self._seen = None
+            self._idle: list[str] = []
             self.flat_shell(None)
             plugin_steps.frame_head(self, "pack:layers")  # the settings pop-up's head: line icon, 48 high, its band
             self.body.setContentsMargins(0, 0, 0, 0)
@@ -2440,10 +2800,28 @@ def _board_class():
             well.setStyleSheet(f"#boardWell {{ background: {theme.BG}; border: none; }}")
             middle = QHBoxLayout(well)
             middle.setContentsMargins(14, 14, 14, 14)
-            middle.setSpacing(12)
+            middle.setSpacing(BOARD_BESIDE)
             self.rows = _Rows(self)
             left = QVBoxLayout()
             left.setSpacing(0)
+            # (the PC check of 0.7 test build 15) with no Tier Vote on a bloom the picks did nothing and didn't say why
+            self.note = QWidget()
+            line = QHBoxLayout(self.note)
+            line.setContentsMargins(0, 0, 0, 12)  # on the rows' left edge
+            line.setSpacing(8)
+            mark = QLabel()  # (Petal) amber: it needs you
+            try:
+                from sprigcast.app import menu_look
+
+                mark.setPixmap(menu_look.line_icon("pack:info", 18, theme.WARN).pixmap(18, 18))
+            except Exception:  # noqa: BLE001 (an app without that icon: the words say it)
+                mark.hide()
+            line.addWidget(mark)
+            self.note_words = pop_look.text("Add Tier Vote to a bloom to use the board.",
+                                            f"color: {theme.TEXT_BRIGHT}; font-size: 14px; font-weight: 700;")
+            line.addWidget(self.note_words, 1)
+            self.note.hide()
+            left.addWidget(self.note)
             left.addWidget(self.rows)
             left.addStretch(1)
             middle.addLayout(left, 1)
@@ -2588,6 +2966,23 @@ def _board_class():
 
         # What it shows ---------------------------------------------------------------------------------------------
 
+        def items_now(self) -> list[str]:
+            """The list on the board: the running one, else the one picked."""
+            if GAME.state != "stopped":
+                return list(GAME.items)
+            return self._idle
+
+        def most_rows(self) -> float:
+            """The tallest the rows can be before the window no longer fits its screen."""
+            try:
+                return float(card.screen_room(self).height() - BOARD_CHROME)
+            except Exception:  # noqa: BLE001 (no screen to ask: tests)
+                return 1e9
+
+        def beside(self) -> int:
+            """How much wider the rows are without Voting Now beside them (I Drag)."""
+            return 0 if self.voting.isHidden() else self.voting.width() + BOARD_BESIDE
+
         def tiers(self) -> Tiers:
             """The tiers on the board: the running list's own, else the ones in the settings."""
             if GAME.state != "stopped":
@@ -2629,30 +3024,41 @@ def _board_class():
                 self.bars[tier] = (bar, share)
 
         def refresh(self) -> None:
+            from sprigcast.core.lang import tr  # (words set after it opens stayed English in Spanish and French)
+
             settings = _tool_settings(self.api)
             added = settings is not None
             settings = settings or dict(TierVoteSource.defaults)
             mine = settings.get("mode") == "mine"
             votes = Counter(GAME.votes.values())
             seen = (added, mine, GAME.version, GAME.state, GAME.held_left is not None, tuple(sorted(votes.items())),
-                    repr(GAME.placed), tuple(GAME.tray), tuple(sorted(GAME.art.items())), repr(self.tiers()))
+                    repr(GAME.placed), tuple(GAME.tray), tuple(sorted(GAME.art.items())), repr(self.tiers()),
+                    self.lists.currentText())
             now = time.monotonic()
             if GAME.state == "voting":
                 left = GAME.held_left if GAME.held_left is not None else GAME.ends - now
-                self.left.setText("Paused" if GAME.held_left is not None else f"{max(0, int(left + 0.999))} s")
+                self.left.setText(tr("Paused") if GAME.held_left is not None else f"{max(0, int(left + 0.999))} s")
             if seen == self._seen:
                 return
             self._seen = seen
             self.art = dict(GAME.art) if settings.get("pictures", True) else {}
-            topics = [topic for topic, _items in _lists(settings)]
+            every = _lists(settings)
+            topics = [topic for topic, _items in every]
             if [self.lists.itemText(i) for i in range(self.lists.count())] != topics:
                 self.lists.clear()
                 self.lists.addItems(topics)
             if GAME.topic in topics and GAME.state != "stopped":
                 self.lists.setCurrentIndex(topics.index(GAME.topic))
+            picked = self.lists.currentText()  # the list that waits: the board is as tall as it will be with it
+            self._idle = next((list(items) for topic, items in every if topic == picked), [])
             self.mode.set_value("mine" if mine else "chat")
+            self.note.setVisible(not added)
             for widget in (self.lists, self.mode, self.rows):
                 widget.setEnabled(added)
+                _dim(widget, not added)
+            # (Petal; Dew, build 16) at full strength Voting Now, the foot's buttons and the pick looked usable
+            for widget in (self.voting, self.b_vote, self.b_over, self.b_save):
+                _dim(widget, not added)
             voting = GAME.state == "voting"
             self.voting.setVisible(not mine)
             total = sum(votes.values())
@@ -2678,8 +3084,12 @@ def _board_class():
                     self.thumb.setPixmap(shot)
                 except Exception:  # noqa: BLE001 (a file that went away)
                     self.thumb.hide()
-            self.count.setText(f"{GAME.at + 1} of {len(GAME.items)} · {total} " + ("vote" if total == 1 else "votes")
-                               if voting else "No vote is on")
+            if not voting:
+                self.count.setText(tr("No vote is on"))
+            elif total == 1:
+                self.count.setText(tr("{at} of {of} · 1 vote", at=GAME.at + 1, of=len(GAME.items)))
+            else:
+                self.count.setText(tr("{at} of {of} · {n} votes", at=GAME.at + 1, of=len(GAME.items), n=total))
             if not voting:
                 self.left.setText("")
             self._fill_bars()
@@ -2689,12 +3099,13 @@ def _board_class():
                 share.setText(f"{part}%")
             for button in (self.b_place, self.b_hold, self.b_skip):
                 button.setEnabled(voting)
-            self.b_hold.setText("Resume" if GAME.held_left is not None else "Pause")
+            self.b_hold.setText(tr("Resume") if GAME.held_left is not None else tr("Pause"))
             self.b_vote.setVisible(not mine)
             self.b_vote.setEnabled(added)
-            self.b_vote.setText("Stop Voting" if voting else "Start Voting")
-            self.b_vote.setStyleSheet(theme.REMOVE_PILL + "QPushButton { font-size: 14px; }" if voting
-                                      else self.foot_plain + theme.SAVE_COLORS)
+            self.b_vote.setText(tr("Stop Voting") if voting else tr("Start Voting"))
+            # (Petal) the red pill's own padding made it 2 px taller than the foot's other buttons: a last jump
+            stop_look = theme.REMOVE_PILL + "QPushButton { font-size: 14px; padding: 4px 16px; }"
+            self.b_vote.setStyleSheet(stop_look if voting else self.foot_plain + theme.SAVE_COLORS)
             self.b_over.setEnabled(added and GAME.state != "stopped")
             self.b_save.setEnabled(added and any(GAME.placed.values()))
             self.rows.fit()

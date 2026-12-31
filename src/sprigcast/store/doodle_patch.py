@@ -41,19 +41,20 @@ from typing import Any
 import numpy as np
 
 from sprigcast.control.native import register_action
-from sprigcast.core import drawn, painted
+from sprigcast.core import drawn, painted, previews
 from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "doodle_patch", "name": "Doodle Patch", "version": 2, "adds": "Source",
+PLUGIN = {"id": "doodle_patch", "name": "Doodle Patch", "version": 5, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension (Play › Draw)",
           "needs": ("The SprigCast Twitch extension, for viewers to draw",
                     "The Chat Bot with Points on, for Small Corner (optional)",
                     "Bits turned on for your channel, for Big Card and Spotlight (optional)"),
           "about": "Viewers draw a picture in the Twitch extension; you say yes, it shows on stream with their name.",
-          "new": "Its settings fit the new plugin pop-up: Quick Start turns each way to show on or off with its price (points typed in, Bits picked from 25 to 5,000), then On Stream with its Sounds."}
+          "new": "Test in the settings shows the drawing you pick, at its own size and place, with its chime. "
+                 "Before: A Preview no longer says its sample drawing in your chat."}
 
 KIND = "doodle_patch"
 W, H = 1920, 1080
@@ -84,7 +85,8 @@ _SETTINGS: dict[str, Any] = {}
 _ON: set[str] = set()  # the Doodle Patch leaves loaded now
 _LAST: dict[str, float] = {}  # viewer -> when their last Small Corner was sent (Each Viewer Waits)
 _PICS: dict[str, Any] = {}  # "d<n>" -> the drawing (QImage), until it shows or is said no to
-_CHIMES: list[int] = [0]  # chimes asked for since the mixer last looked
+_CHIMES: list[float] = [0.0]  # when the last one showed that has a sound (time.monotonic())
+_HEARD: dict[Any, float] = {}  # where it's heard (Source.heard_on) -> the last of those given there
 _NEXT = [1]
 
 
@@ -265,7 +267,7 @@ def show(row: dict) -> bool:
     style = str(row.get("style") or "corner")
     style = style if style in STYLES else "corner"
     shown = {"style": style, "name": str(row.get("name") or "")[:40], "bits": int(row.get("bits") or 0),
-             "image": image, "card": None}
+             "image": image, "card": None, "made_up": previews.on()}
     with _LOCK:
         QUEUE.append(shown)
     from sprigcast.core import workers
@@ -491,6 +493,68 @@ def sample_drawing():
     return image
 
 
+def look_at(age: float, stay: float) -> tuple[float, float, float]:
+    """(size, opacity, share of its time left) of a card shown `age` seconds ago that stays `stay`."""
+    grow = min(1.0, age / POP_S)
+    leave = max(0.0, min(1.0, (age - stay) / POP_S))
+    pop = (0.7 + 0.3 * grow + 0.05 * (1 - abs(1 - 2 * grow))) * (1 - 0.3 * leave)
+    return pop, min(1.0, grow * 2) * (1 - leave), max(0.0, 1 - age / stay)
+
+
+def place(card, key: str, settings: dict[str, Any], style: str, age: float, stay: float, bits: int = 0) -> drawn.Drawn:
+    """The card where it lands on stream, `age` seconds after it came in, its time bar running down."""
+    pop, opacity, left = look_at(age, stay)
+    w, h = card.width(), card.height()
+    x, y = spot(settings, style, w, h)
+    d = drawn.Drawn(W, H)
+    d.save()
+    d.translate(x + w / 2, y + h / 2)
+    d.scale(pop, pop)
+    d.opacity(opacity)
+    d.image(key, card, -w / 2, -h / 2, w, h)
+    pad = max(10, w // 50)
+    bar = (139, 77, 255, 255) if bits else (79, 216, 143, 255)
+    d.fill((11, 15, 13, 255), -w / 2 + pad, h / 2 - pad - BAR_H, w - 2 * pad, BAR_H)  # how long it stays
+    d.fill(bar, -w / 2 + pad, h / 2 - pad - BAR_H, (w - 2 * pad) * left, BAR_H)
+    d.restore()
+    return d
+
+
+FILM_S = 5.0  # a Test in the settings pop-up: long enough to see it come in, its time run down, and go
+
+
+class Film:
+    """A Test played in the settings pop-up's own Preview (Dew, build 15: "A Small Corner" looked as if it did
+    nothing, as every pick showed the same Big Card): the picked card at its own size, where it lands on stream, its
+    time running down. Nothing is on a bloom, in line or said in chat."""
+
+    steady = True  # the whole screen, always: where a Small Corner sits can be seen
+
+    def __init__(self, style: str, settings: dict[str, Any]):
+        self.style, self.settings, self.seconds = style, settings, FILM_S
+        self.bits = price(settings, style) if style in BITS_STYLES else 0
+        self.card = make(sample_drawing(), SAMPLE_NAME, style, self.bits)
+
+    def picture(self, t: float, detail: float = 0.25):  # about as many pixels as the Preview has
+        d = place(self.card, "film", self.settings, self.style, max(0.0, t),
+                  self.seconds - POP_S, self.bits)
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QColor, QPainter, QPen
+
+        image = d.paint().scaled(round(W * detail), round(H * detail), Qt.AspectRatioMode.IgnoreAspectRatio,
+                                 Qt.TransformationMode.SmoothTransformation)
+        p = QPainter(image)  # (Petal) a thin line round the canvas: the Preview's box isn't its shape
+        p.setPen(QPen(QColor(EDGE), 2))
+        p.drawRect(1, 1, image.width() - 2, image.height() - 2)
+        p.end()
+        return image
+
+    def sound(self) -> np.ndarray | None:
+        if not STYLES[self.style][3] or not self.settings.get("sound", True):
+            return None
+        return np.clip(chime() * (_n(self.settings, "sound_level", 100, 0, 200) / 100), -1.0, 1.0).astype(np.float32)
+
+
 @register(KIND)
 class DoodlePatchSource(Source):
     label = "Doodle Patch"
@@ -542,6 +606,11 @@ class DoodlePatchSource(Source):
         return [("twitch:corner", "A Small Corner", "twitch"), ("twitch:card", "A Big Card", "twitch"),
                 ("twitch:spotlight", "A Spotlight", "twitch")]
 
+    @classmethod
+    def film(cls, settings: dict[str, Any], simulation: str) -> Film | None:
+        style = simulation.partition(":")[2]
+        return Film(style, {**cls.defaults, **settings}) if style in STYLES else None
+
     def simulate(self, simulation: str) -> bool:
         style = simulation.partition(":")[2]
         if style not in STYLES:
@@ -550,8 +619,9 @@ class DoodlePatchSource(Source):
             pic = f"d{_NEXT[0]}"
             _NEXT[0] += 1
             _PICS[pic] = sample_drawing()
-        return show({"pic": pic, "style": style, "name": SAMPLE_NAME,
-                     "bits": price(self.settings, style) if style in BITS_STYLES else 0})
+        with previews.quiet():
+            return show({"pic": pic, "style": style, "name": SAMPLE_NAME,
+                         "bits": price(self.settings, style) if style in BITS_STYLES else 0})
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
@@ -596,7 +666,7 @@ class DoodlePatchSource(Source):
                     continue  # it couldn't be made
                 _NOW.update(row=row, at=now)
                 if STYLES[row["style"]][3]:
-                    _CHIMES[0] += 1
+                    _CHIMES[0] = now
                 self._started(row)
             showing_now = dict(_NOW)
         if not showing_now:
@@ -609,33 +679,17 @@ class DoodlePatchSource(Source):
         row, age = showing_now["row"], now - showing_now["at"]
         stay = STYLES[row["style"]][0]
         card = row["card"]
-        grow = min(1.0, age / POP_S)
-        leave = max(0.0, min(1.0, (age - stay) / POP_S))
-        pop = (0.7 + 0.3 * grow + 0.05 * (1 - abs(1 - 2 * grow))) * (1 - 0.3 * leave)
-        opacity = min(1.0, grow * 2) * (1 - leave)
-        left = max(0.0, 1 - age / stay)
+        pop, opacity, left = look_at(age, stay)
         key = (id(row), round(pop, 3), round(opacity, 3), round(left, 2))  # the time bar moves in 1% steps
         if key == self._last_key:
             return None
         self._last_key, self._empty_sent = key, False
         self.status = "showing a drawing"
-        w, h = card.width(), card.height()
-        x, y = spot(self.settings, row["style"], w, h)
-        d = drawn.Drawn(W, H)
-        d.save()
-        d.translate(x + w / 2, y + h / 2)
-        d.scale(pop, pop)
-        d.opacity(opacity)
-        d.image(f"doodle:{id(row)}", card, -w / 2, -h / 2, w, h)
-        pad = max(10, w // 50)
-        bar = (139, 77, 255, 255) if row["bits"] else (79, 216, 143, 255)
-        d.fill((11, 15, 13, 255), -w / 2 + pad, h / 2 - pad - BAR_H, w - 2 * pad, BAR_H)  # how long it stays
-        d.fill(bar, -w / 2 + pad, h / 2 - pad - BAR_H, (w - 2 * pad) * left, BAR_H)
-        d.restore()
+        d = place(card, f"doodle:{id(row)}", self.settings, row["style"], age, stay, row["bits"])
         return d if drawn.wanted() else d.picture()
 
     def _started(self, row: dict) -> None:
-        if self.settings.get("say_chat", True):
+        if self.settings.get("say_chat", True) and not row.get("made_up"):  # a Preview's never reaches the real chat
             from sprigcast import community
 
             community.say(f"{row['name']}'s drawing is on screen!" if row.get("name") else "A viewer's drawing is on screen!")
@@ -643,9 +697,12 @@ class DoodlePatchSource(Source):
     # Sound (mixer thread): a soft two-note chime as a Big Card or Spotlight shows ---------------------------------
 
     def read_block(self, count: int) -> np.ndarray:
-        if _CHIMES[0]:
-            _CHIMES[0] = 0
-            if self.settings.get("sound", True):
+        shown, where = _CHIMES[0], self.heard_on
+        # One that's silent (muted, off air, asleep) takes no sound: another one may be heard. Once for each place it's
+        # heard, and never late
+        if shown and _HEARD.get(where) != shown and not self.asleep and where != () and self.settings.get("sound", True):
+            _HEARD[where] = shown
+            if time.monotonic() - shown < 1.0:
                 self._playing.append([chime(), 0])
         if not self._playing:
             if self._quiet is None or len(self._quiet) != count:

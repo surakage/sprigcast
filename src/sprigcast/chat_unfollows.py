@@ -202,7 +202,12 @@ def tick(now: float) -> None:
         try:
             check()
         except Exception as exc:  # noqa: BLE001 (offline, signed out: tried again later)
-            log.info("unfollows: couldn't look: %s", type(exc).__name__)
+            # Twitch's own words too (worded for the streamer, never a token): "TwitchAuthError" alone, once while
+            # going live on builds 12 and 13, couldn't say whether it was the sign-in or Twitch busy (Dew)
+            from sprigcast.output.twitch_auth import TwitchAuthError
+
+            words = f" ({str(exc)[:160]})" if isinstance(exc, TwitchAuthError) and str(exc) else ""
+            log.info("unfollows: couldn't look: %s%s", type(exc).__name__, words)
             RUN.next_at = time.monotonic() + RETRY_S
         finally:
             RUN.busy = False

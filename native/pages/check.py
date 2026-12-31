@@ -114,6 +114,7 @@ def basic(host: RemoteHost) -> list[str]:
     ready = _Ready()
     logging.getLogger("sprigcast.app.browser_helper").addHandler(ready)
     settings = {"url": TONE_PAGE, "width": 640, "height": 360, "audio_to_mixer": True, "mute": False}
+    chrome_key = _plant_chrome_extension()  # (before the helper starts: Chromium reads it at start)
     host.open("check-1", settings)
     first = wait_frame(host, "check-1", 30)
     # (user 2026-12-16 "turn it on") SPRIGCAST_CHECK_SANDBOX=1: the pages must run in Chromium's sandbox
@@ -267,9 +268,39 @@ def basic(host: RemoteHost) -> list[str]:
     lines = log_file.read_text(errors="replace").splitlines() if log_file.is_file() else []
     chatty = [ln for ln in lines if ":VERBOSE" in ln]
     say(f"chromium.log: {len(chatty)} VERBOSE lines")
+    # It keeps out of the person's own Chrome: no reading of the extensions other programs left for it (Dew, 0.7
+    # build 14: "external_registry_loader_win ... Missing value path for key Software\Google\Chrome\Extensions")
+    if chrome_key:
+        _unplant_chrome_extension(chrome_key)
+        looked = [ln for ln in lines if "external_registry_loader" in ln]
+        say(f"chromium.log: {len(looked)} lines reading Chrome's extensions in the registry")
+        if looked:
+            wrong.append(f"the page helper read Chrome's extensions in the registry: {looked[0][:160]}")
     if chatty:
         wrong.append(f"chromium.log has {len(chatty)} VERBOSE lines, e.g. {chatty[0][:160]}")
     return wrong
+
+
+CHROME_EXTENSION = r"Software\Google\Chrome\Extensions\aaaabbbbccccddddeeeeffffgggghhhh"
+
+
+def _plant_chrome_extension() -> str | None:
+    """Windows CI only: an extension entry for Chrome, with no path, as other programs leave them on people's PCs."""
+    if sys.platform != "win32" or not os.environ.get("CI"):
+        return None
+    import winreg
+
+    winreg.CloseKey(winreg.CreateKey(winreg.HKEY_CURRENT_USER, CHROME_EXTENSION))
+    return CHROME_EXTENSION
+
+
+def _unplant_chrome_extension(key: str) -> None:
+    import winreg
+
+    try:
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key)
+    except OSError:
+        pass
 
 
 def page_processes(host: RemoteHost) -> int:

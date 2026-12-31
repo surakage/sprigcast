@@ -206,9 +206,10 @@ def test_struggling_from_drawing_holds_until_clearly_better():
     assert word == "Busy"
 
 
-def test_the_first_seconds_after_a_wake_or_start_say_busy_at_most():
+def test_the_first_seconds_after_a_wake_or_start_say_nothing_of_the_drawing():
     """Maple, Mac build 9: "Struggling (drawing 49 of 60 frames a second)" 37 times, 33 just after a wake and 4 at
-    start. The drawing alone says Busy at most for SETTLE_S, then Struggling if it still can't keep up."""
+    start. Then Busy at most; now the drawing alone says nothing for SETTLE_S (the user's PC said Busy in the first
+    seconds of 30 of 138 start-ups, gone a moment later), then Struggling if it still can't keep up."""
     from sprigcast.app import health_word
 
     now = [0.0]
@@ -218,7 +219,7 @@ def test_the_first_seconds_after_a_wake_or_start_say_busy_at_most():
     for _ in range(12):
         now[0] += 1.0
         words.append(judge.feed(slow)[0])
-    assert words[:7] == ["Busy"] * 7 and words[-1] == "Struggling"  # settled at 8 s: still slow
+    assert words[:7] == ["Smooth"] * 7 and words[-1] == "Struggling"  # settled at 8 s: still slow
     now[0] += 120.0  # the Mac slept
     word, cause = judge.feed(slow)
     assert word != "Struggling" and len(judge.seconds) == 1  # the window starts over after the wake
@@ -254,3 +255,33 @@ def test_dropped_frames_and_reconnects_name_the_place():
     _w, cause = _feed(HealthJudge(settle_s=0), [Second(**live, reconnecting=True,
                                                        reconnecting_places=("Twitch", "TikTok"))] * 3)
     assert cause == "the stream to Twitch and TikTok is reconnecting"
+
+
+def test_start_up_hitches_say_nothing_but_a_stream_losing_frames_still_does():
+    """User's PC, Dec 16-30: "Busy (each frame takes 11.2 ms of its 16.7)" 3-7 s after start, Smooth a second later.
+    While settling, what viewers lose still counts."""
+    now = [0.0]
+    judge = HealthJudge(clock=lambda: now[0])
+    words = []
+    for _ in range(5):
+        now[0] += 1.0
+        words.append(judge.feed(Second(fps=55, target=60, late=3, render_ms=11.2))[0])
+    assert words == ["Smooth"] * 5
+    now[0] += 1.0
+    word, cause = judge.feed(Second(fps=60, target=60, live=True, stream_frames=30, stream_dropped=30,
+                                    stream_backlog=4.0))
+    assert word == "Struggling" and "connection" in cause
+
+
+def test_the_second_a_recordings_start_reaches_into_counts_as_its_start():
+    """PC, build 15: frames missed at 2.5 s, read at 3.04 s, said "Struggling (the recording is missing 6%)"."""
+    import types
+
+    from sprigcast.app.main_window import MainWindow
+
+    window = types.SimpleNamespace(streaming=None, _out_before={"rec_s": 2.04, "lost": 0}, recording=None)
+    for elapsed, lost, start in ((3.04, 22, True), (4.04, 44, False)):
+        window.recording = types.SimpleNamespace(elapsed=elapsed, dropped=lost, eased=0, missed=0,
+                                                 recorders=[("horizontal", types.SimpleNamespace(fps=60))])
+        out = MainWindow._output_second(window)
+        assert out["record_lost"] == 22 and out["record_start"] is start

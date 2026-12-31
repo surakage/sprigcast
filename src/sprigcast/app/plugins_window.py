@@ -789,11 +789,14 @@ def own_name(file_name: str) -> str:
 
 
 def plugin_kind(plugin_id: str) -> str | None:
-    """The leaf kind a store plugin adds, once it's loaded."""
+    """The leaf kind a store plugin adds, once it's loaded: never a part it adds beside it (menu_hidden). Kinds are
+    sorted, and "clip_frame" came before "clip_player": Add on Random Clip Player opened the frame's empty
+    settings, and would have added a bare frame (Lichen, build 15)."""
     from sprigcast.core.source import known_kinds, source_class
 
     module = f"sprigcast_plugin_{plugin_id}"
-    return next((k for k in known_kinds() if getattr(source_class(k), "__module__", "") == module), None)
+    mine = [k for k in known_kinds() if getattr(source_class(k), "__module__", "") == module]
+    return next((k for k in mine if not getattr(source_class(k), "menu_hidden", False)), mine[0] if mine else None)
 
 
 def current_bloom(col) -> str | None:

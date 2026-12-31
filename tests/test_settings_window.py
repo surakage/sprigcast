@@ -5,7 +5,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6.QtWidgets")
 from PySide6.QtCore import QCoreApplication, QEvent, QSettings, Qt  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QComboBox  # noqa: E402
 
 from sprigcast.core.scene import Canvas, SceneCollection, SourceConfig  # noqa: E402
 from sprigcast.app.settings_window import TABS, SettingsWindow  # noqa: E402
@@ -248,6 +248,8 @@ def test_every_page_fits_its_rail_on_a_short_window(app):
     app.processEvents()
     view = w.tabs.viewport().rect()
     for row in range(w.tabs.count()):
+        if w.tabs.item(row).isHidden():
+            continue  # (account) the Account row shows only in a build with accounts
         assert view.contains(w.tabs.visualItemRect(w.tabs.item(row))), TABS[row]
     w.close()
 
@@ -378,7 +380,7 @@ def test_settings_look_titles_pills_and_pages(app):
     from sprigcast.app.settings_window import ABOUT, TABS
 
     assert TABS == ["My Setup", "Going Live", "Recording", "Canvas", "Sound", "Look", "Building", "Performance",
-                    "Hotkeys", "Connections", "App"]
+                    "Hotkeys", "Connections", "App", "Account"]
     w = _window(_collection(), tab="Stream/Quality")
     assert set(ABOUT) == set(TABS) and w.objectName() == "settingsWindow"
     assert [b.text() for b in (w.cancel_button, w.apply_button, w.save_button)] == ["Close", "Apply", "Save"]
@@ -1682,4 +1684,48 @@ def test_destinations_made_again_on_screen_are_never_cut(app):
     assert len(grid.rows) == 5
     for row in grid.rows:  # at once, no events in between
         assert row.height() >= 45 and row.mapTo(body, QPoint(0, row.height())).y() <= body.height()
+    w.close()
+
+
+def test_enter_in_the_search_goes_there_and_keeps_settings_open(app):
+    """(Dew, PC build 14) Enter in the search moved the keyboard to what it found, then pressed Save: Settings
+    closed. "Duck" goes to Sound, marks Ducking, and the window stays."""
+    from PySide6.QtTest import QTest
+
+    from sprigcast.app.settings_window import SetCard
+
+    w = _window(_collection(), tab="My Setup")
+    w.show()
+    w.search.setFocus()
+    QTest.keyClicks(w.search, "Duck")
+    QTest.keyClick(w.search, Qt.Key.Key_Return)
+    assert w.isVisible() and w.result() == 0
+    assert w.current_tab() == "Sound"
+
+    def lit():
+        return [c.title() for c in w.stack.currentWidget().findChildren(SetCard) if c.found]
+
+    import time
+
+    end = time.time() + 1.0  # (the page's last parts are made a tick apart first: Dew, build 15)
+    while not lit() and time.time() < end:
+        app.processEvents()
+    assert lit() == ["Ducking"]
+    assert w.isVisible() and w.result() == 0
+    QTest.keyClick(w, Qt.Key.Key_Escape)
+
+
+def test_the_language_box_shows_every_name_whole(app):
+    """(Dew, PC build 14) "Español" was cut to "Españo"."""
+    w = _window(_collection(), tab="Look")
+    w.show()
+    box = w.findChild(QComboBox, "languagePick")
+    words = max(box.fontMetrics().horizontalAdvance(box.itemText(i)) for i in range(box.count()))
+    from PySide6.QtWidgets import QStyle, QStyleOptionComboBox
+
+    option = QStyleOptionComboBox()
+    box.initStyleOption(option)
+    room = box.style().subControlRect(QStyle.ComplexControl.CC_ComboBox, option,
+                                      QStyle.SubControl.SC_ComboBoxEditField, box)
+    assert box.width() >= box.sizeHint().width() and room.width() >= words
     w.close()

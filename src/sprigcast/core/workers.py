@@ -11,6 +11,8 @@ import logging
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 
+from sprigcast.core import previews
+
 log = logging.getLogger(__name__)
 
 MAX_WORKERS = 4
@@ -58,6 +60,8 @@ def pool() -> ThreadPoolExecutor:
 
 def run(job: Callable, *args, name: str = "") -> Future:
     """Run job(*args) on a shared worker. Errors are logged (and kept on the returned Future)."""
+    job = previews.carry(job)
+
     def logged():
         try:
             return job(*args)
@@ -82,6 +86,8 @@ def picture(job: Callable, *args, name: str = "") -> Future:
         if threading.current_thread() is threading.main_thread():
             warm_qt_enums()  # (the app does this at start; a test or tool that paints straight away does it here)
         _pictures = ThreadPoolExecutor(max_workers=1, thread_name_prefix="sprigcast-pictures")
+
+    job = previews.carry(job)
 
     def logged():
         try:

@@ -604,6 +604,13 @@ def _today(settings: dict[str, Any], base: dict[str, Any] | None = None) -> dict
 _OWN_CARDS = {"#151c19e0", "#151c19e8", "#151c19", "#0b1a12", "#0b1a12e6"}  # the plugins' own card colours
 
 
+def accent_shows(settings: dict[str, Any], base: dict[str, Any] | None = None) -> bool:
+    """Whether a card's own accent colour changes anything in these settings: in the seasonal look it doesn't (the
+    season brings its own), so its row in the settings hides (Petal 12-31)."""
+    one, other = (resolve({**settings, "accent_color": c}, base, calendar=True) for c in ("#ff0000", "#0000ff"))
+    return one != other
+
+
 def _darker(rgba: str) -> str:
     """The glass's lower half: the same colour a third darker."""
     r, g, b = (int(rgba[i:i + 2], 16) for i in (1, 3, 5))

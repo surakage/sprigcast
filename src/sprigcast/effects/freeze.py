@@ -25,7 +25,7 @@ import time
 
 from sprigcast.control.native import ApiError, register_action
 from sprigcast.core.filters import Field, register_filter
-from sprigcast.plugin_hooks import (Place, filter_off, filter_on, find_filter, not_here, on_air_sources,
+from sprigcast.plugin_hooks import (Place, filter_off, filter_on, find_filter, having, not_here, on_air_sources,
                                     place_on_air, place_targets, register_hotkeys, register_place_menu, target_by_id)
 
 PLUGIN = {"id": "freeze", "name": "Freeze", "version": 70, "adds": "Effect",
@@ -142,7 +142,7 @@ def _seconds(data) -> float | None:
 
 def _start(api, data):
     seconds = _seconds(data)
-    return freeze(api, _targets(api, data), seconds)
+    return freeze(api, having(api, data, _targets(api, data), "freeze"), seconds)
 
 
 def _toggle(api, data):
@@ -156,7 +156,7 @@ _WHERE = {"sprig": "?name or id", "source": "?name or id (instead of sprig)",
           "in": "?a bloom or sprig: only the one in there (without it: everywhere it shows)"}
 register_action("freeze.start", "Freeze a sprig (every place it's shown) or one thing in a bloom on its current frame "
                 "for a while (no seconds: its usual time; 0: until freeze.stop).",
-                {**_WHERE, "seconds": "?how long"}, _start)
+                {**_WHERE, "seconds": "?how long", "added": "?true: only where it has a Freeze filter already"}, _start)
 register_action("freeze.stop", "Let a frozen sprig or source move again.", dict(_WHERE),
                 lambda api, data: unfreeze(api, _targets(api, data)))
 register_action("freeze.toggle", "Freeze a sprig or source until toggled again, or let it go if it's frozen.",

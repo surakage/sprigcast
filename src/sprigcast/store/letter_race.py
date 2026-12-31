@@ -45,17 +45,16 @@ import numpy as np
 from sprigcast import community, letter_words as lw, plugin_store, stream_games as sg, word_bloom_sound as sounds
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.control.native import register_action
-from sprigcast.core import painted, showing
+from sprigcast.core import painted, showing, workers
 from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "letter_race", "name": "Letter Race", "version": 76, "adds": "Source",
+PLUGIN = {"id": "letter_race", "name": "Letter Race", "version": 78, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "A letter and a category: chat races to answer, and answers nobody else gave win more Leaves.",
-          "new": "Slower computer? Set Overlay to Hide, Chat Only: nothing is drawn or played, and the whole game goes on in chat. "
-                 "Before: Its settings are short steps of cards: pick the way to play and where chat plays on Quick Start, then Rounds, Categories, Leaves, Sound and Chat, and the Leaderboard with Back Up, Restore and Clear Data."}
+          "new": "The first game starts without a pause in the window."}
 
 KIND = "letter_race"
 CHAT_READERS.add(KIND)
@@ -74,6 +73,7 @@ CATEGORIES = "\n".join((
 MOST_SHOWN, MOST_NAMES = 16, 24
 MODES = [("classic", "Classic"), ("fastest", "Fastest First"), ("many", "Many Answers"),
          ("longest", "Longest Word")]
+WORDS_CHECKED = 3  # a longer line that isn't in the category is chat talking, not a wrong answer
 MANY_EACH = 8  # Many Answers: this many from each viewer in a round
 FIRST_SHARES = (1.0, 0.75, 0.5)  # Fastest First: the first three win this share of Unique Leaves
 STREAK_MOST = 4  # the streak bonus stops growing after this many rounds in a row
@@ -322,8 +322,10 @@ class Game:
 
 
 GAME = Game()
+_READING: list = []  # the worker reading the answer lists, once
 BOARD = sg.account_board("letter_race.json")
 READER = sg.ChatReader()
+VERDICTS = sg.Verdicts()
 _STATE = {"held": False}
 
 
@@ -403,18 +405,34 @@ def tick(settings: dict[str, Any], now: float) -> None:
             blocked = _blocked() or False
         if blocked and blocked.search(text):
             continue
-        GAME.answer(sg.key_of(message), message.user or "Someone", message.platform, text)
+        _answered(message, text)
     if len(GAME.answers) > before:
         GAME.before, GAME.changed_at = before, now
     if len(GAME.answers) > had and GAME.round == round_was:
         GAME.cue("find")
     happened = GAME.tick(now, settings)
+    if happened or not settings.get("say_rounds", True):
+        VERDICTS.clear()  # the board shows how every answer did
+    else:
+        VERDICTS.tell(settings, now)
     if happened == "scored":
         _scored(settings)
     elif happened == "over":
         _over(settings)
     elif happened == "next":
         _start(settings, now)
+
+
+def _answered(message, text: str) -> None:
+    """An answer from chat: whether it counts is said there at once; how rare it was, only when the round is scored."""
+    key, name = sg.key_of(message), message.user or "Someone"
+    before = GAME.refused.get(key)
+    if GAME.answer(key, name, message.platform, text):
+        if GAME.allowed is not None:  # with Check Answers off nothing was checked, so there's nothing to say
+            VERDICTS.add(message.platform, name, f"Yes, @{name}, that counts!", "These count: {names}.")
+    elif GAME.refused.get(key) is not before and len(text.split()) <= WORDS_CHECKED:
+        VERDICTS.add(message.platform, name, f"Not one for {GAME.category}, @{name}. Try again!",
+                     f"Not one for {GAME.category}: {{names}}. Try again!")
 
 
 def _let_in(text: str) -> None:
@@ -453,6 +471,11 @@ def look_now(api) -> None:
         return
     if showing.chat_only(settings):
         settings["say_rounds"] = True  # chat is all there is
+    if not lw.ready():  # read ahead, off the window's thread; a game that could start now waits for the next look
+        if not _READING:
+            _READING.append(workers.run(lw.load, name="letter race answers"))
+        if not _READING[0].done():
+            return
     tick(settings, time.monotonic())
 
 

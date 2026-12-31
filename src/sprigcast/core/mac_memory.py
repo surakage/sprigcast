@@ -115,8 +115,8 @@ def map_parts() -> list[str]:
         parts.append("written to: " + purposes)
     use = MallocUse()
     lib.malloc_zone_statistics(None, ctypes.byref(use))  # (every zone together)
-    parts.append(f"malloc {use.size_in_use / MB:.0f} MB in use in {use.blocks_in_use:,} blocks, "
-                 f"{use.size_allocated / MB:.0f} MB set aside")
+    # Not blocks_in_use: over every zone it grew 26 million an hour whatever the memory did (Maple, the 24/7 Mac).
+    parts.append(f"malloc {use.size_in_use / MB:.0f} MB in use, {use.size_allocated / MB:.0f} MB set aside")
     return parts
 
 

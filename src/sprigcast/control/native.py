@@ -555,20 +555,27 @@ _STORE_ACTIONS: dict[str, str] | None = None
 
 def _store_action_plugins() -> dict[str, str]:
     """Action name -> the store plugin that brings it ("roll.spin" -> "Barrel Roll"), read from the store's files
-    without running them, so an app asking for one that isn't added hears which plugin to add."""
+    without running them, so an app asking for one that isn't added hears which plugin to add.
+
+    An installed SprigCast has the list in its code pack, made at build: reading every store plugin's file here held
+    the window 354 ms when an app's first request came in at start (Dew, build 15 on the PC, 2026-12-31)."""
     global _STORE_ACTIONS
     if _STORE_ACTIONS is None:
-        import re
+        from sprigcast import codepack
+        from sprigcast.plugin_store import STORE_DIR, actions_in, catalog
 
-        from sprigcast.plugin_store import catalog
-
+        pack = codepack.current()
+        packed = pack.actions if pack is not None else None
         found: dict[str, str] = {}
         for plugin in catalog():
-            try:
-                text = plugin.file.read_text(encoding="utf-8")
-            except OSError:
-                continue
-            for name in re.findall(r'register_action\(\s*"([a-zA-Z0-9_]+\.[a-zA-Z0-9_]+)"', text):
+            if packed is not None and plugin.file.parent == STORE_DIR:
+                names = packed.get(plugin.file.name, ())
+            else:
+                try:
+                    names = actions_in(plugin.file.read_text(encoding="utf-8"))
+                except OSError:
+                    continue
+            for name in names:
                 found[name] = plugin.name
         _STORE_ACTIONS = found
     return _STORE_ACTIONS
@@ -750,6 +757,11 @@ class NativeApi:
         parts = self.col.parts()
         part = next((p for p in parts if p.id == wanted), None) or (
             None if _exact(data, key) else next((p for p in parts if p.name == wanted), None))
+        if part is None and wanted:  # a linked vertical sprig's id: the sprig it's a layout of (filters are shared)
+            layouts = [s for s in self.col.scenes if s.kind == "part" and s.shape_of]
+            layout = next((s for s in layouts if s.id == wanted), None) or (  # or its name, before linking or now
+                None if _exact(data, key) else next((s for s in layouts if wanted in (s.name, s.own_name)), None))
+            part = next((p for p in parts if layout is not None and p.id == layout.shape_of), None)
         if part is None:
             raise _missing(f"No sprig called {wanted!r}.", "sprig", wanted)
         return part
@@ -990,7 +1002,9 @@ class NativeApi:
         if getattr(source, "asleep", False):  # running, but no bloom on screen shows it: nobody sees or hears it
             raise ApiError("not_allowed", f"{source_id} isn't on screen in any bloom, so nobody would see or hear "
                                           "the Preview: show a bloom it's in first.", reason="not_on_screen")
-        if not source.simulate(simulation):
+        from sprigcast.core import previews
+
+        if not previews.play(source, simulation):
             # simulate() says False both for an id it doesn't have and for one it can't show now (Pond Cast while
             # another Preview shows, Random Clip Player off its bloom): told apart here (Dew, build 12)
             try:

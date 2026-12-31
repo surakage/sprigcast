@@ -266,6 +266,27 @@ def test_a_new_clip_player_brings_its_frame_in_one_sprig(cp):
     assert getattr(type(create_source("clip_frame", "y", {})), "menu_hidden", False)
 
 
+def test_the_frame_and_the_sprig_open_the_clip_players_settings(cp):
+    """(Lichen, Linux build 15) the pop-up opened empty: a double-click in Build picks the frame (on top), whose
+    settings are the clip player's, and the sprig of two things had no leaf to open."""
+    from types import SimpleNamespace
+
+    from sprigcast.app.main_window import MainWindow
+    from sprigcast.core.scene import PART_KIND, Canvas, Scene, SceneCollection, SourceConfig
+
+    col = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)],
+                          scenes=[Scene(id="b", name="Break", canvas="horizontal")])
+    config = SourceConfig(id="clips-1", kind="clip_player", name="Random Clip Player", settings={})
+    col.sources.append(config)
+    type(create_source("clip_player", "x", {})).place_new(col, col.scenes[0], config)
+    frame = next(c for c in col.sources if c.kind == "clip_frame")
+    sprig = col.source(col.scenes[0].items[-1].source)
+    assert sprig.kind == PART_KIND
+    window = SimpleNamespace(collection=col)
+    assert MainWindow._settings_owner(window, frame) is config
+    assert MainWindow._settings_owner(window, config) is config
+    assert MainWindow._sprig_settings_leaf(window, sprig, "horizontal") is config
+
 def test_it_waits_for_the_raid_clip_and_stops_when_the_stream_and_recording_end(cp, monkeypatch):
     from sprigcast.sources.media import MediaSource
 
@@ -332,3 +353,36 @@ def test_the_title_sits_on_the_clip_in_each_style():
     assert 0 < cp.title_step(now, look, 106.3) < cp.TITLE_STEPS  # fading
     assert cp.title_step(now, look, 107.0) == 0
     assert cp.title_step(now, cp.frame_settings({"title_style": "off"}), 101.0) == 0
+
+
+def test_add_on_its_card_makes_the_clip_player_not_its_frame(cp):
+    """(Lichen, build 15) Add on Random Clip Player opened the frame's empty settings: plugin_kind took the first of
+    the plugin's kinds, sorted, and "clip_frame" comes first."""
+    from sprigcast.app.plugins_window import plugin_kind
+
+    assert plugin_kind("clip_player") == "clip_player"
+
+
+def test_no_store_plugin_adds_a_hidden_part_from_its_card(tmp_path):
+    """Every store plugin's Add gives a kind that's offered, never a part another leaf brings (menu_hidden)."""
+    import sys
+
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.plugins_window import plugin_kind
+    from sprigcast.core.source import source_class
+
+    QApplication.instance() or QApplication([])
+    checked = 0
+    for plugin in plugin_store.catalog():
+        if plugin_store.install(tmp_path / "plugins", plugin) is not None:
+            continue
+        try:
+            kind = plugin_kind(plugin.id)
+            if kind is not None:
+                checked += 1
+                assert not getattr(source_class(kind), "menu_hidden", False), (plugin.id, kind)
+        finally:
+            plugin_store.remove(tmp_path / "plugins", plugin.id)
+            sys.modules.pop(f"sprigcast_plugin_{plugin.id}", None)
+    assert checked >= 5

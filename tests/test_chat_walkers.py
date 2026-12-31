@@ -39,6 +39,9 @@ def cw(tmp_path, monkeypatch):
     monkeypatch.setitem(ignored._CACHE, "data", None)  # Ignore List: never into the next test file's
     said = []
     monkeypatch.setattr(community, "say", said.append)
+    from sprigcast import walker_chat
+
+    monkeypatch.setattr(walker_chat, "INLINE", [True])  # (lines go out on their own thread in the app)
     monkeypatch.setattr(module, "_chat_live", lambda: True)  # chat lines go out only while live
     module.said = said
     FEED.clear()
@@ -1460,3 +1463,86 @@ def test_a_new_leaf_reads_the_critters_on_a_worker_once(cw, monkeypatch):
     cw.warm_critters()
     assert [kw["name"] for kw in started] == ["walker-warm"]
     assert cw.find("1") is cw.find("#1") is cw.find("moplet") is cw.find("Moplet")
+
+
+def test_a_strip_painted_while_the_films_arrive_is_not_kept(monkeypatch):
+    # (Alder, 24/7 stream build 13: Frostlet stayed the old flat drawing one way round after the download)
+    from sprigcast import critter_rig
+
+    paint = critter_rig._painted
+
+    def slow(*args):
+        made = paint(*args)
+        critter_rig._here("critters")  # the download ends while it's painting
+        return made
+
+    monkeypatch.setattr(critter_rig, "_painted", slow)
+    monkeypatch.setattr(critter_rig, "_modelled", lambda *a: None)
+    key = ("frostlet", False, 71, True, "sleep")  # (a size nothing else asks for: no other thread paints it)
+    critter_rig._STRIPS.pop(key, None)
+    turn = critter_rig._ART_TURN[0]
+    made = critter_rig.strip(*key)
+    assert made is not None and critter_rig._ART_TURN[0] > turn  # drawn this once
+    assert critter_rig._STRIPS.get(key) is not made  # not kept: painted again next time (another thread may have)
+
+
+def test_house_walkers_walk_on_before_resting_on_top_of_another(cw):
+    # (Alder, 24/7 stream: the tomato was hidden behind the seal, six house walkers in three piles)
+    rnd = random.Random(4)
+    a = cw.Walker(f"{cw.HOUSE}0", "Puddle (house)", 1, False, x=500.0, heading=1.0, seen=0.0, state="walk", until=1.0)
+    b = cw.Walker(f"{cw.HOUSE}1", "Pebble (house)", 2, False, x=520.0, heading=-1.0, seen=0.0, state="sleep", until=99.0)
+    cw.step(a, 2.0, 0.0, cw.W, rnd, others=[a, b])
+    assert a.state == "walk" and a.until > 2.0  # a few more steps first
+    a.x = 900.0
+    cw.step(a, a.until + 0.01, 0.0, cw.W, rnd, others=[a, b])
+    assert a.state in ("idle", "sleep")  # room here: it rests
+    full = [cw.Walker(f"{cw.HOUSE}{i}", "x", 1, False, x=60.0 * i, heading=1.0, seen=0.0, half=40.0) for i in range(20)]
+    assert not cw.crowded(full[3], full)  # a hill with no gap left: they rest where they are
+
+
+def test_a_wide_critter_turns_and_rests_wholly_on_the_canvas(cw):
+    # (Alder: a lying seal's face went off the edge; walkers turned at SPRITE / 2 whatever their width)
+    w = cw.Walker("twitch:1", "Fern", 1, False, x=cw.W - 50.0, heading=1.0, seen=0.0, state="walk", until=99.0,
+                  half=90.0)
+    cw.step(w, 1.0, 0.1, cw.W)
+    assert w.x == cw.W - 90.0 and w.heading == -1.0
+    from sprigcast import critter_rig
+
+    made = critter_rig.strip("frostlet", False, 72, True, "sleep")
+    assert cw._reach(made) >= made.half
+    w.x, w.state, w.drawn_half = 10.0, "sleep", 0.0
+    d = cw.draw_walkers([w], settings(cw), 1.0, cw.W, cw.H)
+    assert w.drawn_half > 0 and w.half > 0
+    d = cw.draw_walkers([w], settings(cw), 1.0, cw.W, cw.H)
+    xs = [x for key, _image, x, *_ in d.items() if key.startswith("critter")]
+    assert xs and min(xs) >= -0.5  # the whole critter on the picture
+
+
+def test_chat_lines_go_out_off_the_canvas_thread_in_order(monkeypatch):
+    # (Maple, 24/7 Mac build 14: community.say read the password store on the canvas's thread, 40-120 ms a line)
+    import threading
+    import time
+
+    from sprigcast import walker_chat
+
+    monkeypatch.setattr(walker_chat, "INLINE", [False])
+    got, here = [], threading.get_ident()
+    for i in range(5):
+        walker_chat.send(lambda n: got.append((n, threading.get_ident())), i)
+    for _ in range(200):
+        if len(got) == 5:
+            break
+        time.sleep(0.01)
+    assert [n for n, _ in got] == [0, 1, 2, 3, 4] and all(t != here for _, t in got)
+
+
+def test_a_chat_bubble_is_as_dark_as_its_card_color(caplog):
+    """(Petal 12-31) Qt reads "#151c19e0" see-through first, so bubbles came out about 8% blue."""
+    from sprigcast.store import chat_walkers
+
+    with caplog.at_level("INFO", logger=chat_walkers.__name__):
+        image = chat_walkers._Pictures().label("Hello there", 20, True, ("#f2f7f3", "#151c19e0"))
+    at = image.pixelColor(image.width() // 2, 2)
+    assert at.alpha() == pytest.approx(0xE0, abs=2)
+    assert (at.red(), at.green(), at.blue()) == pytest.approx((0x15, 0x1C, 0x19), abs=2)
+    assert "bubbles in #151c19, 88% solid" in caplog.text
