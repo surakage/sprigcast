@@ -50,20 +50,20 @@ import numpy as np
 from sprigcast import meme_moods, plugin_store
 from sprigcast.chat.feed import FEED
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import drawn, painted
+from sprigcast.core import drawn, painted, previews
 from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_memes", "name": "Critter Memes", "version": 82, "adds": "Source",
+PLUGIN = {"id": "critter_memes", "name": "Critter Memes", "version": 83, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "The SprigCast Twitch extension, and !meme in Twitch, YouTube and Kick chat",
           "needs": ("The SprigCast Twitch extension, for viewers to make memes with pictures (optional)",
                     "The Chat Bot with Points on, for !meme in chat (optional)",
                     "A camera on stream, for Snap the Streamer (optional)",),
           "about": "Viewers caption our critters, your own pictures or your webcam; you say yes, it pops up on stream.",
-          "new": "Added twice? One that's muted or off air no longer keeps the other one silent. "
-                 "Before: Its settings are three short steps now, and what viewers caption is a row of cards."}
+          "new": "A Preview no longer says its sample meme in your chat, or keeps it on the Meme Wall. "
+                 "Before: Added twice? One that's muted or off air no longer keeps the other one silent."}
 
 KIND = "critter_memes"
 W, H = 1920, 1080
@@ -532,6 +532,7 @@ def show(meme: dict) -> bool:
         return False  # Blocked Words changed since it was sent
     row = {k: str(meme.get(k) or "") for k in ("id", "top", "bottom", "name", "mood", "look", "snap")}
     row["seed"] = int(meme.get("seed") or 0)
+    row["made_up"] = previews.on()
     if meme.get("anon"):
         row["name"] = ""  # (the Yes card's row still names the viewer for you; the meme doesn't)
     if row["snap"]:
@@ -994,7 +995,8 @@ class CritterMemesSource(Source):
         if simulation != "twitch:meme":
             return False
         look = self.settings.get("look") if self.settings.get("look") in LOOK_IDS else "classic"
-        return show({**SAMPLE, "look": look, "seed": random.randrange(1 << 30), "mood": "random"})
+        with previews.quiet():
+            return show({**SAMPLE, "look": look, "seed": random.randrange(1 << 30), "mood": "random"})
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
@@ -1078,6 +1080,8 @@ class CritterMemesSource(Source):
 
     def _started(self, meme: dict) -> None:
         """A meme's first moment on screen: said in chat, kept on the Meme Wall (both off this thread)."""
+        if meme.get("made_up"):
+            return  # a Preview's: never in the real chat, nor on the wall
         settings = dict(self.settings)
         if settings.get("say_chat", True):
             from sprigcast import community

@@ -1293,10 +1293,11 @@ def _bot_say(platform: str, channel: str, part: str, as_bot: bool) -> bool:
 def say(text: str, places=("twitch",), as_bot: bool = True, what: str = "") -> None:
     """The one path every bot line takes, on a helper thread: on each place the bot account when one is signed in
     there, else your own account."""
+    from sprigcast.core import previews, workers
+
     text = str(text or "").strip()[:REPLY_MAX]
-    if not text:
+    if not text or previews.on():  # (a Preview's line is made up: never in the real chat)
         return
-    from sprigcast.core import workers
 
     workers.run(_send_now, text, tuple(p for p in places if p.partition("@")[0] in SAY_PLACES), as_bot, what,
                 what or sender_name(), name="chat-bot")

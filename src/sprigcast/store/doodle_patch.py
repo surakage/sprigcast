@@ -41,20 +41,20 @@ from typing import Any
 import numpy as np
 
 from sprigcast.control.native import register_action
-from sprigcast.core import drawn, painted
+from sprigcast.core import drawn, painted, previews
 from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "doodle_patch", "name": "Doodle Patch", "version": 3, "adds": "Source",
+PLUGIN = {"id": "doodle_patch", "name": "Doodle Patch", "version": 4, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension (Play › Draw)",
           "needs": ("The SprigCast Twitch extension, for viewers to draw",
                     "The Chat Bot with Points on, for Small Corner (optional)",
                     "Bits turned on for your channel, for Big Card and Spotlight (optional)"),
           "about": "Viewers draw a picture in the Twitch extension; you say yes, it shows on stream with their name.",
-          "new": "Added twice? One that's muted or off air no longer keeps the other one silent. "
-                 "Before: Its settings fit the new plugin pop-up: Quick Start turns each way to show on or off with its price (points typed in, Bits picked from 25 to 5,000), then On Stream with its Sounds."}
+          "new": "A Preview no longer says its sample drawing in your chat. "
+                 "Before: Added twice? One that's muted or off air no longer keeps the other one silent."}
 
 KIND = "doodle_patch"
 W, H = 1920, 1080
@@ -267,7 +267,7 @@ def show(row: dict) -> bool:
     style = str(row.get("style") or "corner")
     style = style if style in STYLES else "corner"
     shown = {"style": style, "name": str(row.get("name") or "")[:40], "bits": int(row.get("bits") or 0),
-             "image": image, "card": None}
+             "image": image, "card": None, "made_up": previews.on()}
     with _LOCK:
         QUEUE.append(shown)
     from sprigcast.core import workers
@@ -552,8 +552,9 @@ class DoodlePatchSource(Source):
             pic = f"d{_NEXT[0]}"
             _NEXT[0] += 1
             _PICS[pic] = sample_drawing()
-        return show({"pic": pic, "style": style, "name": SAMPLE_NAME,
-                     "bits": price(self.settings, style) if style in BITS_STYLES else 0})
+        with previews.quiet():
+            return show({"pic": pic, "style": style, "name": SAMPLE_NAME,
+                         "bits": price(self.settings, style) if style in BITS_STYLES else 0})
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
@@ -637,7 +638,7 @@ class DoodlePatchSource(Source):
         return d if drawn.wanted() else d.picture()
 
     def _started(self, row: dict) -> None:
-        if self.settings.get("say_chat", True):
+        if self.settings.get("say_chat", True) and not row.get("made_up"):  # a Preview's never reaches the real chat
             from sprigcast import community
 
             community.say(f"{row['name']}'s drawing is on screen!" if row.get("name") else "A viewer's drawing is on screen!")
