@@ -287,3 +287,31 @@ def test_a_camera_opening_soon_after_a_map_takes_no_new_pair(monkeypatch):
     assert asked == []
     mm.around_encoder("stream")  # going live still gets its pair
     assert len(asked) == 2
+
+
+def test_no_encoder_map_just_after_a_switch_and_clips_wait_their_gap(monkeypatch, caplog):
+    """Dew, build 16: Clips restarting on a switch to Main walked the address space (840 ms on the window); the
+    clips' encoder's map came three times in 2.5 min."""
+    from sprigcast.core import memory_map
+    from sprigcast.output import recorder
+
+    asked = []
+    monkeypatch.setattr(memory_map, "log_memory_map", lambda *a, **k: asked.append(a))
+    monkeypatch.setattr(memory_map, "_encoder_logged", 0.0)
+    monkeypatch.setattr(memory_map, "_weak_pc", lambda: False)
+    monkeypatch.setattr(memory_map.opening, "too_soon_for_a_map", lambda: False)
+    monkeypatch.setattr(memory_map, "_switched_at", [-1e9])
+    memory_map.switched()
+    import logging
+
+    with caplog.at_level(logging.INFO, logger=memory_map.log.name):
+        memory_map.around_encoder("replay-horizontal")
+    assert asked == []
+    assert "memory map: replay-horizontal starts 0.0 s after a garden or path switch; no map now" in caplog.text
+    monkeypatch.setattr(memory_map, "_switched_at", [-1e9])
+    given = []
+    monkeypatch.setattr(memory_map, "around_encoder", lambda name, gap_s=0.0: given.append((name, gap_s)))
+    for stem in ("replay-horizontal", "horizontal"):
+        fake = types.SimpleNamespace(_thread=types.SimpleNamespace(name=f"sprigcast-{stem}", start=lambda: None))
+        recorder.Recorder.start(fake)
+    assert given == [("replay-horizontal", memory_map.MAP_GAP_S), ("horizontal", 0.0)]
