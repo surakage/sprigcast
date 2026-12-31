@@ -539,9 +539,15 @@ class Film:
         d = place(self.card, "film", self.settings, self.style, max(0.0, t),
                   self.seconds - POP_S, self.bits)
         from PySide6.QtCore import Qt
+        from PySide6.QtGui import QColor, QPainter, QPen
 
-        return d.paint().scaled(round(W * detail), round(H * detail), Qt.AspectRatioMode.IgnoreAspectRatio,
-                                Qt.TransformationMode.SmoothTransformation)
+        image = d.paint().scaled(round(W * detail), round(H * detail), Qt.AspectRatioMode.IgnoreAspectRatio,
+                                 Qt.TransformationMode.SmoothTransformation)
+        p = QPainter(image)  # (Petal) a thin line round the canvas: the Preview's box isn't its shape
+        p.setPen(QPen(QColor(EDGE), 2))
+        p.drawRect(1, 1, image.width() - 2, image.height() - 2)
+        p.end()
+        return image
 
     def sound(self) -> np.ndarray | None:
         if not STYLES[self.style][3] or not self.settings.get("sound", True):

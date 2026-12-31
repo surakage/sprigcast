@@ -192,8 +192,9 @@ def test_the_settings_test_plays_the_card_picked(doodles):
         assert film.steady and film.seconds == d.FILM_S
         picture = film.picture(2.0)
         assert (picture.width(), picture.height()) == (480, 270)
-        drawn_at = [x for x in range(picture.width()) if picture.pixelColor(x, 135 if style == "spotlight" else 40).alpha()]
+        drawn_at = [x for x in range(3, picture.width() - 3) if picture.pixelColor(x, 135 if style == "spotlight" else 40).alpha()]
         widths.append(len(drawn_at))
+        assert picture.pixelColor(1, 200).alpha()  # the canvas's edge
         assert (drawn_at[0] < 15) == (style != "spotlight")
         assert film.picture(1.0) != film.picture(3.0)  # the time bar
         assert (film.sound() is None) == (style == "corner")
