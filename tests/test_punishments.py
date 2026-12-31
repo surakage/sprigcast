@@ -209,11 +209,10 @@ def qapp_lists():
 
 
 def _cards(pu, qapp_lists, monkeypatch, effects, filters=None):
-    from sprigcast.app import plugin_steps, punishment_cards
+    from sprigcast.app import punishment_cards
     from sprigcast.app.settings_dialog import SettingsDialog
     from sprigcast.core.scene import Canvas, Filter, SceneCollection, SourceConfig
 
-    monkeypatch.setattr(plugin_steps, "_needs_sign_in", lambda *a, **k: None)
     cls = pu.PunishmentsSource
     garden = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)])
     garden.sources = [

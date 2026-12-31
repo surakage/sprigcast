@@ -2590,6 +2590,11 @@ class SettingsDialog(CardDialog):
             from sprigcast.app import step_cards
 
             step_cards.sync(self)
+            if getattr(self, "step_page", None) is not None:
+                from sprigcast.app import plugin_steps
+
+                plugin_steps.fit_units(self.step_page, tuple(
+                    row for key, row in dict.items(self.rows) if row is not None and not shown.get(key, True)))
         self._sync_tabs()
         if getattr(self, "_listed_sync", None) is not None:
             self._listed_sync()
@@ -2809,6 +2814,9 @@ class SettingsDialog(CardDialog):
                                  tr("Make rewards in Tools › Chat › Rewards, then pick one here."))
                 box.currentIndexChanged.connect(tip)
                 tip()
+                from sprigcast.app import shown_places
+
+                shown_places.lock(box, self.reward_picks[key][0])
             self.fields[key] = box
             return box
         if isinstance(default, bool):

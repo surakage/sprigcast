@@ -2,7 +2,8 @@
 them all, if twitch only show twitch, if kick only that, tiktok if signed in and connected to tikfinity").
 
 Signed in nowhere yet, they all show, so a plugin can be set up first (user 2026-12-06). A hidden one's settings stay
-saved as they are and come back with its sign-in. A plugin for one platform alone keeps its page: it says Sign In.
+saved as they are and come back with its sign-in. A plugin for one platform alone keeps its page. Either way it says
+Sign In once, at the top (sign_in_for), and only its reward lists are locked (lock).
 
 The setting's own name says whose it is ("play_kick", "kick_reward_id", "extension_bits"); a plugin names the others in
 `place_keys` {key: place}, or {key: ""} for one that only sounds like it.
@@ -76,19 +77,37 @@ def away(cls: type | None, keys) -> set[str]:
     out = {k for k in keys if k not in joined and place_of(cls, k) in gone} if made_for(cls) else set()
     mine = set(PLACES) - gone
     steps = dict(getattr(cls, "steps", None) or ())
-    for title, places in (getattr(cls, "step_platforms", None) or {}).items():  # a whole step for a platform
-        if not mine & ({places} if isinstance(places, str) else set(places)):
+    for title, place in step_of(cls).items():  # a whole step for a platform
+        if place not in mine:
             out |= {k for k in steps.get(title) or () if k in keys}
     return out
 
 
-def unsigned(cls: type) -> bool:
-    """A plugin for several platforms, with settings of theirs, while nothing is signed in (a step that greys with its
-    own Sign In says so itself)."""
-    if len(made_for(cls)) < 2 or getattr(cls, "step_platforms", None):
-        return False
-    keys = {*(getattr(cls, "defaults", None) or {}), *(getattr(cls, "reward_picks", None) or {})}
-    return any(place_of(cls, k) for k in keys) and not signed_in()
+def step_of(cls: type) -> dict[str, str]:
+    """{step: its platform} of a plugin that works without one but for that step (Break & End Guard's Raid)."""
+    return {} if made_for(cls) else {t: p for t, p in (getattr(cls, "step_platforms", None) or {}).items() if p in PLACES}
+
+
+def sign_in_for(cls: type) -> tuple[str, ...]:
+    """The platforms a plugin's one Sign In line names: its own, or (it works without any) its rewards'. () once one of
+    them is signed in. (Petal 12-31, one rule for every plugin) only what needs the sign-in is locked, its reward lists
+    (lock); the rest stays open, so a plugin can be set up first (user 2026-12-06)."""
+    picks = dict(getattr(cls, "reward_picks", None) or {}).values()
+    places = made_for(cls) or tuple(dict.fromkeys([*(place for place, _held in picks), *step_of(cls).values()]))
+    if not places or signed_in() & set(places):
+        return ()
+    return tuple(p for p in places if p != "tiktok")
+
+
+def lock(box, place: str) -> None:
+    """A list of a platform's rewards while it isn't signed in: greyed, what's picked stays picked and saved. (One box
+    for several platforms, as Alerts', is asked again for each.)"""
+    from sprigcast.core.lang import tr
+
+    mine = place in signed_in()
+    box.setEnabled(mine)
+    if not mine:
+        box.setToolTip(tr("Sign in to {} to pick a reward").format(NAMES[place]))
 
 
 def leads(marks: dict[str, Any], order: list[str], shown) -> dict[str, Any]:

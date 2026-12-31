@@ -1082,6 +1082,9 @@ class Step:
                 self.reward.addItem(name, key)
             put(self.reward, str(value or ""))
             _fit(self.reward)
+            from sprigcast.app import shown_places
+
+            shown_places.lock(self.reward, self.place)
 
     def _rule_changed(self) -> None:
         if self._filling or self.row is None:

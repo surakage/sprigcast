@@ -67,7 +67,9 @@ def test_a_plugin_without_steps_keeps_its_tabs():
     d.close()
 
 
-def test_a_platform_step_is_greyed_with_sign_in_until_signed_in(monkeypatch):
+def test_a_platform_step_says_sign_in_and_stays_open(monkeypatch):
+    """Petal 12-31, one rule for every plugin: only what needs the sign-in is locked (reward lists). Break & End Guard
+    works without Twitch, so its line sits on the step that's about it."""
     from PySide6.QtWidgets import QApplication
 
     QApplication.instance() or QApplication([])
@@ -77,8 +79,8 @@ def test_a_platform_step_is_greyed_with_sign_in_until_signed_in(monkeypatch):
     cls = _plugin("break_guard").BreakGuardSource
     monkeypatch.setattr(accounts_page, "signed_in_as", lambda service: "")
     d = SettingsDialog("Break & End Guard", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
-    assert len(d.sign_in_buttons) == 1
-    assert not d.rows["raid_to"].isEnabled() and d.rows["every"].isEnabled()
+    assert len(d.sign_in_buttons) == 1 and d.step_cards["Raid"].isAncestorOf(d.sign_in_buttons[0])
+    assert d.rows["raid_to"].isEnabled() and d.rows["every"].isEnabled()
     assert d.values()["raid_message"] == cls.defaults["raid_message"]  # the whole message, in its long box
     monkeypatch.setattr(accounts_page, "signed_in_as", lambda service: "someone")
     d2 = SettingsDialog("Break & End Guard", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
@@ -382,6 +384,27 @@ def test_a_grid_makes_a_things_rows_when_it_is_picked():
     assert d.values()["cost_sp_peck"] == 40
     d.close()
 
+
+def test_a_hidden_rows_unit_takes_no_room(monkeypatch):
+    """Petal 12-31: Break & End Guard's "s" after No-Ad Wait stopped 20 px short of the edge, as wide as the "points"
+    of a row that's hidden until viewers pick raids."""
+    from PySide6.QtWidgets import QApplication, QLabel
+
+    QApplication.instance() or QApplication([])
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    cls = _plugin("break_guard").BreakGuardSource
+    d = SettingsDialog("Break & End Guard", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
+    units = {key: next(u for u in d.rows[key].findChildren(QLabel) if u.text() == words)
+             for key, words in (("no_ad_wait", "s"), ("raid_pick_cost", "points"))}
+    own = {key: u.fontMetrics().horizontalAdvance(u.text()) + 4 for key, u in units.items()}
+    assert own["no_ad_wait"] < own["raid_pick_cost"]
+    for on, wide in ((False, own["no_ad_wait"]), (True, own["raid_pick_cost"]), (False, own["no_ad_wait"])):
+        d.fields["viewer_raid_picks"].setChecked(on)
+        assert units["no_ad_wait"].width() == wide
+    d.fields["viewer_raid_picks"].setChecked(True)
+    assert units["raid_pick_cost"].width() == units["no_ad_wait"].width()  # both boxes in one line
+    d.close()
 
 def test_a_pop_up_with_nothing_to_set_is_named_in_the_log_once(caplog):
     """(Lichen and Dew, builds 15 and 16) Random Clip Player's frame opened as "Steps" over nothing, and the log was
