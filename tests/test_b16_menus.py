@@ -159,10 +159,20 @@ def test_style_rules_and_font_file_fold_under_advanced():
     cls = next(c for c in vars(mod).values() if isinstance(c, type) and issubclass(c, Source)
                and c.__module__ == mod.__name__ and getattr(c, "steps", None))
     d = SettingsDialog("x", dict(cls.defaults), dict(cls.defaults), None, cls=cls)
-    fold = d.advanced_fold
-    assert fold.property("open") is False and not d.fields["custom_look"].isVisibleTo(d)
+    d.show()
+    QApplication.processEvents()
+    fold, holder = d.advanced_fold, d.advanced_rows
+    edit = d.fields["custom_look"]
+    # (Petal) the step isn't open, so ask the holder: hidden after opening, and after a change runs _show_rows
+    assert fold.property("open") is False and holder.isHidden() and holder.isAncestorOf(edit)
+    d._follow()
+    QApplication.processEvents()
+    assert holder.isHidden() and not edit.isVisibleTo(holder.parentWidget())
     fold.click()
-    assert fold.property("open") is True
+    assert fold.property("open") is True and not holder.isHidden() and edit.isVisibleTo(holder.parentWidget())
+    fold.click()
+    d._follow()
+    assert holder.isHidden()
     d.close()
 
 

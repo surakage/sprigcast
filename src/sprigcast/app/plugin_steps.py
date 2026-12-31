@@ -70,15 +70,23 @@ def _advanced_fold(dialog, inner, rows: list) -> None:
     fold.setStyleSheet("QPushButton { background: transparent; border: none; min-height: 0; padding: 0; }")
     line.addWidget(fold)
     inner.addWidget(head)
+    # (Petal) the folded rows sit in one holder, and the holder is what's hidden: SettingsDialog._show_rows sets
+    # every row's own visibility as the pop-up is built and on each change, which showed Style Rules again
+    holder = QWidget()
+    holder.setObjectName("advancedRows")
+    holder.setStyleSheet("#advancedRows { background: transparent; }")
+    box = QVBoxLayout(holder)
+    box.setContentsMargins(0, 0, 0, 0)
+    box.setSpacing(inner.spacing() if inner.spacing() >= 0 else 0)
     for row in rows:
-        inner.addWidget(row)
+        box.addWidget(row)
+    inner.addWidget(holder)
     edit = dialog.fields.get("custom_look") if hasattr(dialog, "fields") else None
     font = getattr(getattr(getattr(dialog, "extras", None), "font_file", None), "path", "")
     in_use = bool((edit.toPlainText().strip() if edit is not None and hasattr(edit, "toPlainText") else "") or font)
 
     def show(on: bool) -> None:
-        for row in rows:
-            row.setVisible(on)
+        holder.setVisible(on)
         fold.setIcon(icons.icon("chevron-up" if on else "chevron-down", theme.TEXT_BRIGHT, 16))
         fold.setToolTip(tt("Hide") if on else tt("Show"))
         fold.setProperty("open", on)
@@ -87,7 +95,9 @@ def _advanced_fold(dialog, inner, rows: list) -> None:
     head.mousePressEvent = lambda _e: show(not fold.property("open"))
     show(in_use)
     dialog.advanced_fold = fold
-    log.debug("plugin steps: Advanced folded %s (%d rows)", "open" if in_use else "shut", len(rows))
+    dialog.advanced_rows = holder
+    log.debug("plugin steps: Advanced %s, %d rows in its holder (%s)", "open" if not holder.isHidden() else "shut",
+              len(rows), ", ".join(r.objectName() or type(r).__name__ for r in rows))
 LOOK_TITLE = "Pick a Look"
 MORE_TITLE = "More"
 NARROW_LEFT = 270  # the Preview's column on a screen under 1600 wide (TAB_LEFT, 340, on bigger ones)
@@ -1554,6 +1564,7 @@ class _MidScroll(QScrollArea):
         self.cap = cap
         self.stack = stack
         self.steady = 0
+        self._over: int | None = None
         self.keeps_room = False  # the scroll bar's room is always kept (a page that grows and shrinks as it's used)
         self.setWidgetResizable(True)
         self.setFrameShape(QScrollArea.Shape.NoFrame)
@@ -1600,7 +1611,12 @@ class _MidScroll(QScrollArea):
         tall = page.sizeHint().height() if page is not None else 0
         if self.stack is not None and self.stack.count():
             heights = [self.stack.widget(i).sizeHint().height() for i in range(self.stack.count())]
-            tall = self.steady = max(self.steady, min(self.cap, tall + max(heights) - self.stack.sizeHint().height()))
+            # what the page holds besides its steps: the least seen, since the page's own hint can be a turn behind
+            # the stack's as a step opens (Petal row 35: Pick a Look shrank 63 px as it opened, and the pop-up grew
+            # by that much, its old height counted as room round the steps)
+            over = tall - self.stack.sizeHint().height()
+            self._over = over if self._over is None else min(self._over, over)
+            tall = self.steady = max(self.steady, min(self.cap, self._over + max(heights)))
         took = 1000 * (time.perf_counter() - began)
         if took >= 50:  # (Dew, build 16: Alerts' pop-up held 292 ms coming up; every step measured once is part of it)
             import logging
