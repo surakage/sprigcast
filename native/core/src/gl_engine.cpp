@@ -480,6 +480,8 @@ struct sc_engine {
     uint64_t budget_late = 0;  // stats.late when the budget was last fed
     sc::LateSteps late_steps;  // the frame thread's (late_steps.h): where late frames' time went, once a minute
     int64_t frame_due_at = 0, frame_began = 0;  // this frame's time on the grid and when its drawing began
+    int64_t frame_every = 0;                    // and the time from one to the next
+    sc::SlideClock slide;                       // what marquees slide by (frame thread only)
     std::unordered_map<uint64_t, HoldWant> holds;  // still copies asked for (sc_engine_source_hold), by their id
     uint64_t hold_serial = 0;
     int read_asks[SC_ENGINE_CANVASES] = {};  // frames each canvas is still drawn for a sc_engine_canvas_read
@@ -1533,6 +1535,7 @@ void frame_main(sc_engine *engine) {
             const int64_t due = frame_due(start, n, num, den);
             if (due > qpc() && nap(e, due)) continue;  // stop, or a change: look again
             e.frame_due_at = due;
+            e.frame_every = frame_due(start, n + 1, num, den) - due;
             tick(e);
             const int64_t now = qpc();
             const int64_t at_frame = frame_at(start, now, num, den);

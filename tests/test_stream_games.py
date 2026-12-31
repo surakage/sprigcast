@@ -3335,3 +3335,57 @@ def test_pond_casts_hours_read_as_the_computers_clock(monkeypatch):
         assert dict(pc.hours())[19] == "19:00"
     finally:
         QLocale.setDefault(was)
+
+
+def test_letter_race_reads_its_answers_on_a_worker_before_the_first_game(monkeypatch):
+    """Maple 2026-12-31: the first game cleaned all 48,000 answers on the window's thread and held it for 329 ms.
+    Now a worker reads them ahead, a game waits for the next look, and no answer is cleaned again."""
+    import threading
+
+    from sprigcast import letter_words as lw
+    from sprigcast.store import letter_race as lr
+
+    settings = dict(lr.LetterRaceSource.defaults)
+    api = SimpleNamespace(col=SimpleNamespace(sources=[SimpleNamespace(kind=lr.KIND, settings=settings)]))
+    go, read_on, ticks, load = threading.Event(), [], [], lw.load
+
+    def slow():
+        read_on.append(threading.current_thread())
+        assert go.wait(10)
+        return load()
+
+    monkeypatch.setattr(lw, "_LISTS", None)
+    monkeypatch.setattr(lw, "load", slow)
+    monkeypatch.setattr(lr, "_READING", [])
+    monkeypatch.setattr(lr, "tick", lambda *_a: ticks.append(lw.ready()))
+    lr.look_now(api)
+    lr.look_now(api)
+    assert not ticks  # still being read: the window goes on, and no game starts
+    go.set()
+    lr._READING[0].result(10)
+    lr.look_now(api)
+    assert ticks == [True] and len(read_on) == 1 and read_on[0] is not threading.main_thread()
+
+    cleaned, plain = [], sg.plain
+    monkeypatch.setattr(sg, "plain", lambda text: cleaned.append(text) or plain(text))
+    assert "bear" in lw.answers("An animal")
+    assert cleaned == ["", "An animal"]  # the streamer's own answers and the category's name, not the 7,600 packed ones
+
+
+def test_letter_race_answers_are_packed_as_they_are_compared():
+    """The game reads the packed words as they are, so each must already be in the form an answer is compared in."""
+    from sprigcast import letter_words as lw
+
+    lists = lw.load()
+    assert len(lists) == 30
+    assert not [w for words in lists.values() for w in words.split("|") if not w or lw.key(w) != w]
+
+
+@pytest.mark.parametrize("broken", [b"not packed", b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x02\xff"])
+def test_letter_race_plays_on_when_its_answers_cannot_be_read(monkeypatch, tmp_path, broken):
+    from sprigcast import letter_words as lw
+
+    (tmp_path / "answers.txt.gz").write_bytes(broken)
+    monkeypatch.setattr(lw, "FILE", tmp_path / "answers.txt.gz")
+    monkeypatch.setattr(lw, "_LISTS", None)
+    assert lw.load() == {} and lw.ready() and lw.answers("An animal") is None  # any answer with the letter counts
