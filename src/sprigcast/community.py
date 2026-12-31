@@ -369,8 +369,14 @@ def _given_back(redemption_id: str) -> None:
 
 
 def given_back(event) -> bool:
-    """Did this redemption's plugin turn it down (a second Roll Call today, a First Five place that's taken)?"""
-    return str(getattr(event, "ref", "") or "") in _GIVEN_BACK
+    """Did this redemption's plugin turn it down (a second Roll Call today, a First Five place that's taken)? Alerts
+    asks once for each redeem at the head of its queue and drops it when so, which the log says (Dew, build 15)."""
+    ref = str(getattr(event, "ref", "") or "")
+    if ref not in _GIVEN_BACK:
+        return False
+    log.info("rewards: a redeem of %s was given back by its plugin; Alerts leaves out its card",
+             getattr(event, "reward_id", "") or "a reward")
+    return True
 
 
 def of_a_plugin(event) -> bool:

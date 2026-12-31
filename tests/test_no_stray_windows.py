@@ -185,6 +185,34 @@ def test_brand_kit_and_its_lights_show_no_stray_window(monkeypatch):
             w.deleteLater()
 
 
+def test_garden_check_redraws_its_checks_with_no_stray_window(monkeypatch):
+    """(Dew, build 16) "a stray window shows: QLabel checkChip": the old chips were taken out of the page while
+    showing (setParent(None)), a window each for a moment."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.garden_check import GardenCheckPage, GardenSnapshot
+
+    app = QApplication.instance() or QApplication([])
+    snaps = [GardenSnapshot(checks=[("Mic heard", True, ""), ("Disk has room", True, "")],
+                            rows=[("Twitch", "Main", "good", "Good")])]
+    page = GardenCheckPage(lambda: snaps[-1], [])
+    page.resize(900, 700)
+    page.show()
+    _pump(app, 0.2)
+
+    def redraw():
+        snaps.append(GardenSnapshot(checks=[("Mic heard", True, ""), ("Disk has room", False, "low")],
+                                    rows=[("Twitch", "Main", "warning", "Slow"), ("Kick", "Main", "good", "Good")]))
+        page.refresh()
+        _pump(app, 0.3)
+
+    try:
+        strays = _strays(app, monkeypatch, redraw)
+        assert not strays, strays
+    finally:
+        page.close()
+        page.deleteLater()
+
 
 def test_a_picture_sprigs_settings_open():
     """(Petal, build 16) opening a Picture sprig's settings failed: "CardDialog" wasn't imported in by_bloom.py."""

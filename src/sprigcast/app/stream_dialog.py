@@ -1198,7 +1198,7 @@ class StreamPage(QWidget):
             self.twitch_label.setStyleSheet(EXPIRED_CHIP if expired else CONNECTED_CHIP if account else "")
             self.twitch_label.setVisible(expired or bool(account) and not self.chip_in_head)
             # (Dew, build 12) green, a thing to do: in red it read as Remove
-            self.twitch_button.setText(tt("Connect Account"))
+            self.twitch_button.setText(tt("Sign In"))  # (Petal, build 16: one word for it everywhere)
             self.twitch_button.setToolTip(tr("Not connected"))
             self.twitch_button.setStyleSheet(theme.SMALL_PILL_STYLE + theme.SAVE_COLORS)
             self.twitch_button.setVisible(not account)

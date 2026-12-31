@@ -472,3 +472,56 @@ def test_one_column_scrolls_every_cell_in_its_box(app):
     assert card.tiles.across() == 1 and len(card.tiles.shown) == 10 and card.tiles.more.isHidden()
     assert card.tiles.height() > card.tiles_box.viewport().height()
     card.close()
+
+
+def test_a_click_just_beside_a_sounds_gear_opens_settings_not_mute(app):
+    """(Petal, build 16) Live's gear looks 20 px: a click that just missed it landed on the cell and muted the sound
+    while live. Just right of it and just above it open its settings now."""
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+
+    from sprigcast.app.sound_card import Sound
+    from sprigcast.app.sound_tiles import SoundTiles
+
+    muted, opened = [], []
+    tiles = SoundTiles(lambda sid, on: muted.append(sid), lambda *_: None, lambda: None, on_open=opened.append)
+    tiles.resize(554, 212)
+    tiles.show_sounds([Sound("mic", "Mic", group="Voice")], frozenset(), lambda _g: "#50c878")
+    tiles.show()
+    app.processEvents()
+    tile = tiles.tiles["mic"]
+    gear = tile.gear.geometry()
+    for spot in (QPoint(min(tile.width() - 1, gear.right() + 4), gear.center().y()),
+                 QPoint(gear.center().x(), max(0, gear.top() - 2))):
+        assert not gear.contains(spot)
+        QTest.mouseClick(tile, Qt.MouseButton.LeftButton, pos=spot)
+    assert opened == ["mic", "mic"] and muted == []
+    QTest.mouseClick(tile, Qt.MouseButton.LeftButton, pos=QPoint(30, tile.height() // 2))  # the cell: mutes
+    assert muted == ["mic"]
+
+
+def test_lives_sound_card_scrolls_only_when_its_tiles_cant_fit(app):
+    """(Petal, build 16) six sounds at 1920 x 1080: a scroll bar with empty room under the tiles, beside the title."""
+    from PySide6.QtCore import QSize
+    from PySide6.QtWidgets import QWidget
+
+    from sprigcast.app.live_stage import FitScroll
+
+    class Tiles(QWidget):
+        def sizeHint(self):  # noqa: N802 (a big wish)
+            return QSize(400, 600)
+
+        def minimumSizeHint(self):  # noqa: N802 (what it can make do with)
+            return QSize(200, 120)
+
+    scroll = FitScroll(Tiles())
+    scroll.fills = True
+    scroll._fit()
+    scroll.resize(400, 300)
+    scroll.show()
+    scroll._bar()
+    assert scroll.verticalScrollBarPolicy() == scroll.verticalScrollBarPolicy().ScrollBarAlwaysOff
+    scroll.resize(400, 100)
+    scroll._bar()
+    assert scroll.verticalScrollBarPolicy() != scroll.verticalScrollBarPolicy().ScrollBarAlwaysOff
+    scroll.close()

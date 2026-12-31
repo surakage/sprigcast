@@ -566,14 +566,17 @@ class PluginsWindow(RailWindow):
         return " · ".join(parts)
 
     def _place(self, plugin) -> None:
-        """Its settings pop-up, then its own sprig in the bloom you're on (Cancel there: nothing is added)."""
+        """Its settings pop-up over this window, as Settings opens, then its own sprig in the bloom you're on. Cancel
+        there: nothing is added and this window stays (Dew, build 16: it closed with the pop-up)."""
         add = getattr(self.window_, "_add_plugin_to_bloom", None)
         bloom = current_bloom(getattr(self.window_, "collection", None))
         if add is None or bloom is None:
             return
-        self.changed_any = True
-        self._after.append(lambda: add(plugin_kind(plugin.id), tt(plugin.name), bloom))
-        self.accept()
+        before = len(self.leaves_of(plugin.id))
+        add(plugin_kind(plugin.id), tt(plugin.name), bloom)
+        if len(self.leaves_of(plugin.id)) != before:  # added: its card says where now, and offers Settings
+            self.changed_any = True
+            self._refresh(read=False)
 
     def _run_after(self, fn) -> None:
         """A plugin's own window: opened once this one has closed (never a second window from a first)."""
@@ -664,7 +667,7 @@ class PluginsWindow(RailWindow):
 
             from sprigcast.app import message
 
-            if message.question(self, tr("Remove Plugin"), tr("Remove {name}?", name=tt(plugin.name))) \
+            if message.question(self, tr("Remove Plugin"), tr("Remove {name}?", name=tt(plugin.name)), go=tt("Remove")) \
                     != QMessageBox.StandardButton.Yes:
                 return
         store.remove(plugin)

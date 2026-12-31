@@ -1658,11 +1658,15 @@ class SceneCollection(BaseModel):
         # A key on the sprig itself ("plugin:freeze:sprig:<id>", Flip's "...:sprig:<id>:sideways") works on `to` while
         # linked, which shows in its place; `to`'s own key wins. Its own stays as it was, for unlinking (Dew, build
         # 15: the vertical sprig's Freeze and Flip keys went from Hotkeys while linked).
+        lent_keys = 0
         for action, combo in list(keys.items()):
             lent = self._sprig_key(action, part.id, to.id)
             if lent is not None and lent not in keys:
                 keys[lent] = combo
+                lent_keys += 1
         self.hotkeys = keys
+        if lent_keys:
+            log.info("link: %s lends %d key(s) on itself to %s while linked", part.id, lent_keys, to.id)
 
     def live_hotkeys(self) -> dict[str, str]:
         """The keys to listen for: all but those on a linked vertical sprig itself, which rest while it's linked (its
@@ -1739,10 +1743,14 @@ class SceneCollection(BaseModel):
         main = self.linked_sprig(part)
         if main is None:
             return part
+        taken_back = 0
         for action, combo in list(self.hotkeys.items()):  # its own sprig keys are its again: the copies lent go
             lent = self._sprig_key(action, part.id, main.id)
             if lent is not None and self.hotkeys.get(lent) == combo:
                 del self.hotkeys[lent]
+                taken_back += 1
+        if taken_back:
+            log.info("unlink: %s takes back %d key(s) it lent to %s", part.id, taken_back, main.id)
         by_id = self._by_id()[0]
         made: dict[str, str] = {}  # a thing placed twice in a group gets one copy
         for item in part.items:
@@ -3706,7 +3714,26 @@ class SceneCollection(BaseModel):
         if not ids or not self.hotkeys:
             return
         aimed = re.compile(r":(?:sprig|item):(" + "|".join(map(re.escape, ids)) + r")(?=$|[:/])")
-        self.hotkeys = {action: combo for action, combo in self.hotkeys.items() if not aimed.search(action)}
+        kept = {action: combo for action, combo in self.hotkeys.items() if not aimed.search(action)}
+        if len(kept) != len(self.hotkeys):
+            log.info("remove: %d hotkey(s) on %s went with it", len(self.hotkeys) - len(kept), ", ".join(sorted(ids)))
+        self.hotkeys = kept
+
+    def keys_aimed_at_nothing(self) -> list[str]:
+        """Saved hotkeys on a sprig or a thing in it that the garden no longer has. They still take their combo, so
+        another key can't use it, and do nothing when pressed (Dew, build 15: part-43's two keys stayed after it was
+        removed). Read when the keys are applied, so the log says if such keys come back by another way."""
+        blooms = {s.id for s in self.scenes}
+        things = {c.id for c in self.sources}
+        out = []
+        for action in self.hotkeys:
+            found = re.search(r":(sprig|item):([^:/]+)(?:/([^:/]+))?", action)
+            if found is None:
+                continue
+            kind, where, thing = found.groups()
+            if where not in blooms or (kind == "item" and thing is not None and thing not in things):
+                out.append(action)
+        return out
 
     def _drop_unplaced_leaders(self, before: list[SourceConfig]) -> None:
         """A tall twin removed takes its leader (the source it follows) with it when nothing places the leader: a

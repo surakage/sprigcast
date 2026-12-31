@@ -416,3 +416,24 @@ def test_added_from_sprigs_it_is_its_own_sprig_not_one_inside_another(cp):
     placed = SourceConfig(id="p", kind=PART_KIND, name="x", settings={"scene": sprig.id})
     col.sources.append(placed)
     assert MainWindow._sprig_settings_leaf(window, placed, "horizontal") is config  # its gear opens its settings
+
+
+def test_a_double_click_on_the_canvas_opens_its_settings_not_the_group(cp):
+    """(Dew, build 16) a double-click on Random Clip Player in Build opened its sprig as a group ("Esc to finish")."""
+    from types import SimpleNamespace
+
+    from sprigcast.app.main_window import MainWindow
+    from sprigcast.core.scene import Canvas, Scene, SceneCollection, SourceConfig
+
+    col = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)],
+                          scenes=[Scene(id="b", name="Break", canvas="horizontal")])
+    config = SourceConfig(id="clips-1", kind="clip_player", name="Random Clip Player", settings={})
+    col.sources.append(config)
+    type(create_source("clip_player", "x", {})).place_new(col, col.scenes[0], config)
+    did = []
+    window = SimpleNamespace(collection=col, in_place=None, _shown_scene=lambda _c: col.scenes[0],
+                             _edit_source_settings=lambda leaf: did.append(("settings", leaf.id)),
+                             _enter_in_place=lambda *a: did.append(("group",)))
+    window._sprig_settings_leaf = lambda c, canvas: MainWindow._sprig_settings_leaf(window, c, canvas)
+    MainWindow._on_preview_opened(window, "horizontal", len(col.scenes[0].items) - 1)
+    assert did == [("settings", "clips-1")]

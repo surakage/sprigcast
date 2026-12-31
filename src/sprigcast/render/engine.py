@@ -1003,6 +1003,7 @@ class Engine:
         if sprigcore.engine_choice() != "native":  # SPRIGCAST_ENGINE=python (tests): nothing draws
             return
         if not sprigcore.available():
+            sprigcore.note_engine_failed(sprigcore.MISSING)  # the window's lasting line says how to fix it
             self.events.put(EngineError(sprigcore.missing_message(), graphics=True))
             return
         from sprigcast.render.native_bridge import NativeCanvases

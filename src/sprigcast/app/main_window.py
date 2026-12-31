@@ -822,6 +822,17 @@ def _page_sound_listed(settings: dict) -> bool:
     return sound_to_mixer(settings)
 
 
+def _from_plugin(config) -> bool:
+    """A leaf a plugin made (its kind registered by a store plugin or your own), not one of SprigCast's own kinds."""
+    from sprigcast.core.source import source_class
+
+    cls = source_class(getattr(config, "kind", ""))
+    if cls is None:
+        return False
+    module = getattr(cls, "__module__", "") or ""
+    return module.startswith("sprigcast.store") or not module.startswith("sprigcast.")
+
+
 def _settings_elsewhere(config) -> bool:
     """A leaf with no settings of its own, added by its plugin beside another leaf (menu_hidden, no defaults): the
     clip player's frame. Its settings are that other leaf's."""
@@ -6501,8 +6512,14 @@ class MainWindow(QMainWindow):
         """The listener takes the garden's keys whenever they changed: linking lends a sprig's keys, removing a
         sprig drops them, Undo brings them back, an app's edit... (Dew, build 16: a lent Freeze key said "That
         hotkey's plugin isn't added any more" until Settings was applied, as the listener still had the old one)."""
-        if getattr(self, "hotkeys", None) is not None and self.collection.live_hotkeys() != getattr(
-                self, "_keys_applied", None):
+        if getattr(self, "hotkeys", None) is None:
+            return
+        live, had = self.collection.live_hotkeys(), getattr(self, "_keys_applied", None)
+        if live != had:
+            if had is not None:  # (not before the first keys are applied at start)
+                log.info("hotkeys: the listener follows the garden's keys (%d new, %d gone, %d changed)",
+                         len(live.keys() - had.keys()), len(had.keys() - live.keys()),
+                         sum(1 for a in live.keys() & had.keys() if live[a] != had[a]))
             self._apply_hotkeys()
 
     def _settings_changed(self, sources) -> None:
@@ -10161,7 +10178,7 @@ class MainWindow(QMainWindow):
         main = self.collection.main_part(scene)
         question = (f"Remove the {scene.canvas} layout of {main.name!r}?\n\n"
                     f"{scene.canvas.capitalize()} {SHOWS} will use its {main.canvas} layout, scaled to fit.")
-        if msgbox.question(self, tr("Remove layout"), tr(question)) != QMessageBox.StandardButton.Yes:
+        if msgbox.question(self, tr("Remove layout"), tr(question), go=tt("Remove")) != QMessageBox.StandardButton.Yes:
             return
         self.collection.remove_shape(scene)
         self.selected_scene_id = main.id
@@ -10201,6 +10218,14 @@ class MainWindow(QMainWindow):
             return
         show = self._shown_scene(canvas_id)
         if show is None or not 0 <= index < len(show.items):
+            return
+        placed = self.collection.source(show.items[index].source)
+        inner = self._sprig_settings_leaf(placed, canvas_id) if placed is not None and placed.kind == PART_KIND else None
+        if inner is not None and not _from_plugin(inner):
+            inner = None  # a sprig of your own with one thing in it still opens in place, to move that thing
+        if inner is not None:  # a plugin's own sprig (Random Clip Player and its frame): its settings, as its gear
+            log.info("double-click on %s's sprig: its settings open", inner.kind)
+            self._edit_source_settings(inner)  # (Dew, build 16: it opened as a group, "Esc to finish")
             return
         self._enter_in_place(canvas_id, show, show.items[index])
 
@@ -10428,7 +10453,7 @@ class MainWindow(QMainWindow):
         going = self.collection.would_remove(blooms + [sh for p in sprigs for sh in self.collection.shapes(p)])
         if going:
             question += "\n\n" + tr("These go with them (nothing else uses them): {names}.", names=", ".join(going))
-        if msgbox.question(self, tr("Remove {count} {kind}", count=count, kind=kind), question) \
+        if msgbox.question(self, tr("Remove {count} {kind}", count=count, kind=kind), question, go=tt("Remove")) \
                 != QMessageBox.StandardButton.Yes:
             return
         for part in sprigs:
@@ -10480,7 +10505,7 @@ class MainWindow(QMainWindow):
         if going:
             question += f"\n\nThese go with it (nothing else uses them): {', '.join(going)}."
         # (Maple, build 19 Mac: the title said "Remove Scene"; the app says bloom)
-        if twin is None and msgbox.question(self, tr("Remove Bloom"), tr(question)) != QMessageBox.StandardButton.Yes:
+        if twin is None and msgbox.question(self, tr("Remove Bloom"), tr(question), go=tt("Remove")) != QMessageBox.StandardButton.Yes:
             return
         for one in gone:
             self._drop_bloom(one)
@@ -10518,7 +10543,7 @@ class MainWindow(QMainWindow):
             going = self.collection.would_remove(self.collection.shapes(part))
             if going:
                 question += "\n\n" + tr("These go with it (nothing else uses them): {names}.", names=", ".join(going))
-            if msgbox.question(parent, tr("Delete {PART}", PART=PART), question) != QMessageBox.StandardButton.Yes:
+            if msgbox.question(parent, tr("Delete {PART}", PART=PART), question, go=tt("Delete")) != QMessageBox.StandardButton.Yes:
                 return False
             self.collection.remove_sprig(part)
             self._changed()
@@ -10535,7 +10560,7 @@ class MainWindow(QMainWindow):
         going = self.collection.would_remove(self.collection.shapes(part))
         if going:
             question += f"\n\nThese go with it (nothing else uses them): {', '.join(going)}."
-        if msgbox.question(self, tr("Remove {PART}", PART=PART), tr(question)) != QMessageBox.StandardButton.Yes:
+        if msgbox.question(self, tr("Remove {PART}", PART=PART), tr(question), go=tt("Remove")) != QMessageBox.StandardButton.Yes:
             return
         back = self._back_bloom()  # (Dew, build 16) the open sprig removed: back to the bloom you came from, so
         self.collection.remove_sprig(part)  # Leaves and Sound's "Plays in" name the same bloom
@@ -12442,7 +12467,7 @@ class MainWindow(QMainWindow):
                     return
                 there = there if where == "both" else []
             elif msgbox.question(self, tr("Remove {count} Sprigs", count=len(names)),
-                                 tr("Remove these {count} sprigs?", count=len(names)) + "\n\n" + listed) \
+                                 tr("Remove these {count} sprigs?", count=len(names)) + "\n\n" + listed, go=tt("Remove")) \
                     != QMessageBox.StandardButton.Yes:
                 return
             had = self._capture_sounds()
@@ -12476,7 +12501,7 @@ class MainWindow(QMainWindow):
                 if where is None:
                     return
                 also = (twin, there) if where == "both" else None
-            elif msgbox.question(self, tt("Remove Sprig"), question) != QMessageBox.StandardButton.Yes:
+            elif msgbox.question(self, tt("Remove Sprig"), question, go=tt("Remove")) != QMessageBox.StandardButton.Yes:
                 return
         had = self._capture_sounds()
         removed = scene.items.pop(index)
@@ -14254,8 +14279,14 @@ class MainWindow(QMainWindow):
             self.account_button.set_size(size)
         # The canvas's own round buttons (Screenshot, Pop out) beside them keep the same size, so the row reads as
         # one set at every width (they stayed 38 while the header's went to 32: a mixed row).
+        from sprigcast.app.live_stage import SHOT_HUE
+
+        # (Petal, build 16) Screenshot keeps its brown disc at every size: the plain style left a white icon on white
+        self.screenshot_button.setStyleSheet(theme.color_disc(size, SHOT_HUE, "QToolButton"))
+        if SHOT_HUE.lower() not in self.screenshot_button.styleSheet().lower():  # (log rule, user 12-31)
+            log.warning("header: Screenshot lost its brown at %d px", size)
+        self.pop_canvas_button.setStyleSheet(theme.pearl_mute_disc(size, "QToolButton"))  # (and Pop Out its pearl)
         for button in (self.screenshot_button, self.pop_canvas_button):
-            button.setStyleSheet(theme.button_style(size // 2, "0", "QToolButton"))
             button.setFixedSize(size, size)
 
     def _header_key(self) -> tuple:
@@ -14542,6 +14573,7 @@ class MainWindow(QMainWindow):
                 self._say(tr("Could not go live: {exc}", exc=exc))
             return {"problem": f"Could not go live: {exc}"}
         self.live_side.set_live(True)
+        self._blooms_live(True)
         self._note_viewers()
         plugin_hooks.output_changed("stream", getattr(self.streaming, "started_at", time.monotonic()))
         if getattr(self, "updater", None) is not None:  # an update pop-up that opened by itself doesn't stay up on air
@@ -14875,10 +14907,21 @@ class MainWindow(QMainWindow):
                 log.warning("could not save the fetched YouTube key: %s", exc)
         return fetched.key
 
+    def _blooms_live(self, on: bool) -> None:
+        """(Petal, build 16) the Blooms list's LIVE tag goes pink only while live."""
+        from sprigcast.app import library
+
+        library.set_live_now(on)
+        log.info("blooms: the shown bloom's tag says %s", "LIVE" if on else "ON")
+        tree = getattr(self, "scene_tree", None)
+        if tree is not None:
+            tree.viewport().update()
+
     def _stop_streaming(self) -> None:
         session, self.streaming = self.streaming, None
         if session is None:
             return
+        self._blooms_live(False)
         self._drop_end_card()
         plugin_hooks.output_changed("stream", None)
         self._say(tr("Ending stream…"))
@@ -15061,6 +15104,12 @@ class MainWindow(QMainWindow):
     def _apply_hotkeys(self) -> None:
         self._keys_applied = live = self.collection.live_hotkeys()
         self.hotkeys.apply(live)
+        stale = self.collection.keys_aimed_at_nothing()
+        if stale != getattr(self, "_keys_stale", []):  # said once, when they change (Dew, build 15)
+            self._keys_stale = stale
+            if stale:
+                log.warning("hotkeys: %d saved key(s) name a sprig or thing the garden no longer has: %s",
+                            len(stale), ", ".join(stale[:8]) + (" ..." if len(stale) > 8 else ""))
         if self.collection.hotkeys and self.hotkeys.mode == "window":
             self.statusBar().showMessage(tr("Global hotkeys aren't available here; they work while SprigCast is focused."), 10000)
 
@@ -16494,8 +16543,14 @@ class MainWindow(QMainWindow):
             output = next((o for o in self.collection.outputs if o.id == target.output_id), None)
             st = sending.get(target.output_id)
             if st is None:
+                issue = ""
+                if output is not None and output.enabled:
+                    from sprigcast.app.destinations import problem
+                    from sprigcast.output.keys import probably_has_key
+
+                    issue = problem(output, self.collection, probably_has_key) or ""
                 places.append(status_drop.place_line(target.name, getattr(output, "service", None), None,
-                                                      output_id=target.output_id))
+                                                      output_id=target.output_id, issue=issue))
                 continue
             try:
                 stats = st.stats()

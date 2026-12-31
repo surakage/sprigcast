@@ -1,0 +1,56 @@
+# What the log says for each fix
+
+The day log (`Documents\SprigCast\Logs\sprigcast YYYY-MM-DD.log`) should show every fault we have fixed, so that if it
+comes back, or something like it shows up, the log already says so. This page lists the faults from the 0.7 test
+builds, the line that shows each one, and what was added where the log said nothing.
+
+## The rule for every fix
+
+The user asked for this on 2026-12-31: "for every fix we done make sure the log is updated to track it and similar
+issues in the future so that it can be as accurate as possible".
+
+1. Before you fix a fault, find the line that showed it. If nothing in the log showed it, the fix adds one.
+2. The line should catch the kind of fault, not only this one case. For example, a key that names a sprig the garden
+   no longer has is logged whatever removed the sprig.
+3. Say what is so, in plain words, with numbers where they help: what happened, how many, how long. A warning means
+   something is wrong. A normal event is `info`. Nothing guesses.
+4. Keep it light. Log a line once, or when what it says changes, never every frame or every tick. Don't put a check
+   in a hot path just to log it.
+5. Nothing personal goes in: ids such as `part-43` are fine, but no sprig or bloom names, chat, channel names or
+   keys. `core/privacy.py` scrubs the rest, but don't lean on it.
+6. Add a test that reads the line (`caplog`), and add the fault to the list below.
+
+## Faults from builds 15 and 16
+
+| PR | The fault | The line that shows it |
+|---|---|---|
+| 3091 | Alerts showed a Points card for a redeem its plugin refunded (a second Roll Call in one day) | **New:** `rewards: a redeem of <reward id> was given back by its plugin; Alerts leaves out its card` |
+| 3092 | A first Control API request held the window 354 ms | `the window didn't answer for N ms; it was at ...` (stall watch) |
+| 3093 | Account links said nothing when they worked | `account: linked <service>`, `account: <place>'s picture didn't come (...)` |
+| 3094 | Settings froze 2.4 s; stray windows while it opened | stall watch; `blink: a stray window shows: ...` |
+| 3095 | A linked vertical sprig's own keys went from Hotkeys | **New:** `link: <id> lends N key(s) on itself to <id> while linked`, `unlink: <id> takes back N key(s) it lent to <id>` |
+| 3096 | Tier Vote handed a late painting to the wrong side | the `TypeError` / `AttributeError` traceback and `native engine: <why>; starting it again` |
+| 3097 | Critter Bingo's Test went blank | `pop-up preview: <kind>'s <event> could not be played` with its traceback |
+| 3099 | Settings search and Hotkeys held the window | `settings: laying out N cards took X ms (slow K times on this page)` |
+| 3101 | Clips leaving a stream started a third set of encoders (1,909 frames lost) | `clips of <canvas> moving to ...` / `now from ...`; the count of encodes counts every one now |
+| 3102 | A removed sprig's keys stayed saved and kept their combos | **New:** `remove: N hotkey(s) on <id> went with it`; **new**, for keys left behind by any other way: `hotkeys: N saved key(s) name a sprig or thing the garden no longer has: ...` (once, when that list changes) |
+| 3103 | A stuck Sapwood was never freed | `engine: the frame thread didn't stop in 5 s; ...`, `engine: the one left behind ended its frame; ...`, `native engine: N stuck ones are left behind; ...` |
+| 3104 | A recording's first 3 s said Struggling | `status word: ...` |
+| 3107, 3108 | Random Clip Player's pop-up opened as "Steps" over nothing | **New:** `settings: <kind>'s pop-up has no step to show (nothing in it can be set)` (once per kind, for any plugin) |
+| 3111 | A recording's first second said the PC is behind | `<file>: written by the engine (..., opened in N ms ...)` |
+| 3112 | Picture sprig settings didn't open (`NameError`) | the traceback (`sys.excepthook` writes it to the log) |
+| 3114 | A lent key fired the old action ("That hotkey's plugin isn't added any more") until Settings was applied | **New:** `hotkeys: the listener follows the garden's keys (N new, N gone, N changed)`; **new:** `plugin hotkey <id>: no added plugin has it (...)`; **new**, for one combo on two keys: `hotkeys: <combo> is set for N keys; only <key> fires, not <keys>` (once, when that changes) |
+| 3115 | Going live lost a recording's first frames | `NVENC: a graphics device of their own for the stream's encoders, ...` (or the warning when there is none) |
+| 3116 | Ending a stream with Clips on slowed drawing | `clips of <canvas>: the stream's encoder rests, ...` |
+| 3125 | The News ticker stood still, then jumped, at each late frame (63 in half an hour on the 24/7 Mac, too few a minute for the late-frames line) | **New:** `engine: words that slide (such as the News ticker's) stood still for each late frame: N of M frames ran late in the last 1800 s (...); most of it <step> X ms` (at most once every half hour while words slide) |
+| 3131 | A captured screen that stood still was drawn again and again on Linux (60% of a core in the Ubuntu VM) | `capture: <id>: the last N min, X new pictures a second (...), read from X11 (or how else); ...` now for screens Python reads too; **new** at its end: `M more were the same as the one before and weren't drawn again` |
+
+Looks only, nothing for the log to say: 3098 and 3113 (Tier Board), 3105 (status pill), 3106 (Garden Check
+words), 3120 and 3121 (plugin settings, open).
+
+From the build 14 logs, already logged: 3076 (`writer: N% of its sound ... was encoded once ...`), 3086 (`... was
+dark for a moment as it started; it stays open`), 3088 (`blink: a stray window shows: ...`), 3089 (`start: the window
+was made in N ms (...)`).
+
+Still open when this was written: 3117 adds a pop-up's title to `pop-up <name> took N ms to come up` and timing lines
+for Sound strips. 3119's hold showed in the stall watch.

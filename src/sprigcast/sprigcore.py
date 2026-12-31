@@ -610,8 +610,13 @@ def engine_warning() -> str:
     """What the window says while the engine isn't drawing after it stopped (app/engine_warning.py), or ""."""
     if not _engine_failed:
         return ""
+    if _engine_failed == MISSING:  # (Petal, build 16) a restart can't bring a missing file back
+        return "The picture stopped: a file is missing. Install SprigCast again"
     return "The picture stopped. SprigCast is starting it again" if _engine_trying else \
         "The picture stopped. Restart SprigCast to bring it back"
+
+
+MISSING = "the engine's file is missing or damaged"  # note_engine_failed's why when it can't load at all
 
 
 _software: list[bool] = []  # worked out once: whether Windows has only a software renderer

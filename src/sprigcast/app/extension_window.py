@@ -618,7 +618,7 @@ class ExtensionWindow(RailWindow):
         if not paired and self.current_page() in self.extras:
             self.open_page("link")
         self._side.setVisible(paired and bool(self.extras))  # one page alone needs no rail
-        self.foot_note.setVisible(not paired)
+        self.foot_note.setVisible(not paired and self.current_page() == "link")  # (Petal, build 16) its page only
         self.card.refresh()
         self._shown()
 
@@ -643,6 +643,8 @@ class ExtensionWindow(RailWindow):
     def page_shown(self, key: str) -> None:
         if hasattr(self, "_saves"):
             self._show_save(key)
+        if hasattr(self, "foot_note"):  # (Petal, build 16) "read the code on Twitch" only on the Connect page
+            self.foot_note.setVisible(not self._paired and key == "link")
         if key == "link":
             self.card.refresh()
             self._shown()
