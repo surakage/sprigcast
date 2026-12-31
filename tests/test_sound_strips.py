@@ -241,8 +241,12 @@ def test_a_garden_switch_makes_new_strips_a_few_at_a_time(monkeypatch):
     sounds = [Sound(id=f"s{i}", name=f"Sound {i}") for i in range(sound_strips.STRIPS_AT_ONCE * 2 + 1)]
     strips.show_sound(sounds, {})
     assert list(strips.strips) == [s.id for s in sounds[:sound_strips.STRIPS_AT_ONCE]]
-    for _ in range(5):
+    import time
+
+    end = time.time() + 5  # (not on screen: its turns come HIDDEN_TURN_MS apart)
+    while time.time() < end and len(strips.strips) < len(sounds):
         app.processEvents()
+        time.sleep(0.01)
     assert list(strips.strips) == [s.id for s in sounds]
     order = [strips.row.itemAt(i).widget() for i in range(strips.row.count() - 1)]
     assert order == [strips.strips[s.id] for s in sounds]

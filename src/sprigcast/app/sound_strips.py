@@ -86,6 +86,7 @@ SHORT_STRIP_H = 150
 SNUG_SEARCH = 124  # Sound's search in a short window's one-line title row: "Find a sound" still whole
 OPENING_LOOK_MS = 500  # while SprigCast opens and Build is hidden: how often its waiting strips look again
 STRIPS_AT_ONCE = 4  # new strips made there and then when sounds are added; the rest wait for the next turns
+HIDDEN_TURN_MS = 120  # between two turns of strips made while the Sound card isn't on screen
 STRIPS_A_TURN = 1  # and this many on each of those (a garden switch makes them all): each new strip going into the
 # row held the window 180-230 ms on the PC (Dew, build 14), so one a turn
 PAUSE_INK = "#e0901c"  # Live's paused amber (live_stage.PAUSED_INK): a sound file's Pause
@@ -2241,8 +2242,10 @@ class SoundStrips(QFrame):
                 log.info("sound: %.0f ms between two strips' turns (the window laid out and drew meanwhile)", gap)
         self._turn_asked = None
         if self._make_some(sounds, kinds, tags, STRIPS_A_TURN, hold=True):
-            self._turn_asked = time.perf_counter()
-            self._batch_timer.start(0)
+            # (Dew, build 17 trial: a switch to Main made Build's hidden strips on back-to-back turns, 30-53 ms each,
+            # on top of the switch's own drawing) strips nobody sees yet are made a little apart
+            self._turn_asked = None if not self.isVisible() else time.perf_counter()
+            self._batch_timer.start(0 if self.isVisible() else HIDDEN_TURN_MS)
             return
         self._show_held()
         self._later = None
