@@ -671,7 +671,7 @@ class GardenControl:
         if at is None or at < 0:
             return
         entry = others[at]
-        answer = msgbox.question(self.w, tr("SprigCast"), tr("Remove {name}?", name=entry.name))
+        answer = msgbox.question(self.w, tr("SprigCast"), tr("Remove {name}?", name=entry.name), go=tt("Remove"))
         if answer == QMessageBox.StandardButton.Yes:
             self._report(self.do(kind, "remove", entry.id))
 

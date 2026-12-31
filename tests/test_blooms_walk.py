@@ -72,7 +72,7 @@ def test_delete_takes_every_picked_sprig(shown, monkeypatch):  # noqa: F811
 
     col, w, app, message = shown
     asked = []
-    monkeypatch.setattr(message, "question", lambda _p, _t, words, *a: asked.append(words) or QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(message, "question", lambda _p, _t, words, *a, **k: asked.append(words) or QMessageBox.StandardButton.Yes)
     _press(w, app, lambda: _sprig(w, "s_cam"), "name")
     at = w.scene_tree.visualItemRect(_sprig(w, "bd")).center()
     QTest.mouseClick(w.scene_tree.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ControlModifier, at)

@@ -10161,7 +10161,7 @@ class MainWindow(QMainWindow):
         main = self.collection.main_part(scene)
         question = (f"Remove the {scene.canvas} layout of {main.name!r}?\n\n"
                     f"{scene.canvas.capitalize()} {SHOWS} will use its {main.canvas} layout, scaled to fit.")
-        if msgbox.question(self, tr("Remove layout"), tr(question)) != QMessageBox.StandardButton.Yes:
+        if msgbox.question(self, tr("Remove layout"), tr(question), go=tt("Remove")) != QMessageBox.StandardButton.Yes:
             return
         self.collection.remove_shape(scene)
         self.selected_scene_id = main.id
@@ -10428,7 +10428,7 @@ class MainWindow(QMainWindow):
         going = self.collection.would_remove(blooms + [sh for p in sprigs for sh in self.collection.shapes(p)])
         if going:
             question += "\n\n" + tr("These go with them (nothing else uses them): {names}.", names=", ".join(going))
-        if msgbox.question(self, tr("Remove {count} {kind}", count=count, kind=kind), question) \
+        if msgbox.question(self, tr("Remove {count} {kind}", count=count, kind=kind), question, go=tt("Remove")) \
                 != QMessageBox.StandardButton.Yes:
             return
         for part in sprigs:
@@ -10480,7 +10480,7 @@ class MainWindow(QMainWindow):
         if going:
             question += f"\n\nThese go with it (nothing else uses them): {', '.join(going)}."
         # (Maple, build 19 Mac: the title said "Remove Scene"; the app says bloom)
-        if twin is None and msgbox.question(self, tr("Remove Bloom"), tr(question)) != QMessageBox.StandardButton.Yes:
+        if twin is None and msgbox.question(self, tr("Remove Bloom"), tr(question), go=tt("Remove")) != QMessageBox.StandardButton.Yes:
             return
         for one in gone:
             self._drop_bloom(one)
@@ -10518,7 +10518,7 @@ class MainWindow(QMainWindow):
             going = self.collection.would_remove(self.collection.shapes(part))
             if going:
                 question += "\n\n" + tr("These go with it (nothing else uses them): {names}.", names=", ".join(going))
-            if msgbox.question(parent, tr("Delete {PART}", PART=PART), question) != QMessageBox.StandardButton.Yes:
+            if msgbox.question(parent, tr("Delete {PART}", PART=PART), question, go=tt("Delete")) != QMessageBox.StandardButton.Yes:
                 return False
             self.collection.remove_sprig(part)
             self._changed()
@@ -10535,7 +10535,7 @@ class MainWindow(QMainWindow):
         going = self.collection.would_remove(self.collection.shapes(part))
         if going:
             question += f"\n\nThese go with it (nothing else uses them): {', '.join(going)}."
-        if msgbox.question(self, tr("Remove {PART}", PART=PART), tr(question)) != QMessageBox.StandardButton.Yes:
+        if msgbox.question(self, tr("Remove {PART}", PART=PART), tr(question), go=tt("Remove")) != QMessageBox.StandardButton.Yes:
             return
         back = self._back_bloom()  # (Dew, build 16) the open sprig removed: back to the bloom you came from, so
         self.collection.remove_sprig(part)  # Leaves and Sound's "Plays in" name the same bloom
@@ -12419,7 +12419,7 @@ class MainWindow(QMainWindow):
                     return
                 there = there if where == "both" else []
             elif msgbox.question(self, tr("Remove {count} Sprigs", count=len(names)),
-                                 tr("Remove these {count} sprigs?", count=len(names)) + "\n\n" + listed) \
+                                 tr("Remove these {count} sprigs?", count=len(names)) + "\n\n" + listed, go=tt("Remove")) \
                     != QMessageBox.StandardButton.Yes:
                 return
             had = self._capture_sounds()
@@ -12453,7 +12453,7 @@ class MainWindow(QMainWindow):
                 if where is None:
                     return
                 also = (twin, there) if where == "both" else None
-            elif msgbox.question(self, tt("Remove Sprig"), question) != QMessageBox.StandardButton.Yes:
+            elif msgbox.question(self, tt("Remove Sprig"), question, go=tt("Remove")) != QMessageBox.StandardButton.Yes:
                 return
         had = self._capture_sounds()
         removed = scene.items.pop(index)

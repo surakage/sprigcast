@@ -120,3 +120,37 @@ def test_an_empty_windows_green_button_is_saves_light_green():
     QApplication.instance() or QApplication([])
     state = EmptyState("Start with one of your own.", "+ New Sprout", lambda: None, green=True)
     assert state.button.styleSheet() == SAVE_PILL
+
+
+def test_a_remove_question_is_red_with_keep_and_enter_keeps(monkeypatch):
+    """(Petal, build 16) msgbox.question() made Yes green and Enter's, so Enter removed: go= asks with a red
+    Remove beside Keep, and Enter presses Keep."""
+    from PySide6.QtCore import QTimer, Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication, QPushButton
+
+    from sprigcast.app import message
+
+    app = QApplication.instance() or QApplication([])
+    seen = {}
+
+    def press_enter(tries=[0]):
+        card = app.activeModalWidget() or next((w for w in app.topLevelWidgets()
+                                                if isinstance(w, message.MessageCard) and w.isVisible()), None)
+        tries[0] += 1
+        if not isinstance(card, message.MessageCard) or not card.armed():  # (it ignores presses as it shows)
+            if tries[0] < 20:
+                QTimer.singleShot(100, press_enter)
+            else:
+                for w in app.topLevelWidgets():
+                    w.close()
+            return
+        seen["words"] = [b.text() for b in card.findChildren(QPushButton)]
+        seen["red"] = next(b for b in card.findChildren(QPushButton) if b.text() == "Remove").styleSheet()
+        QTest.keyClick(card.focusWidget() or card, Qt.Key.Key_Return)
+
+    QTimer.singleShot(200, press_enter)
+    answer = message.question(None, "Remove Bloom", "Remove 'Gameplay'?", go="Remove")
+    assert answer == message.Button.No
+    assert seen["words"] == ["Keep", "Remove"]
+    assert seen["red"] == message.DANGER_PILL

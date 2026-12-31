@@ -116,6 +116,6 @@ def clear_now(parent, board, ask: bool = True) -> bool:
 
     if ask and message.question(parent, tr("Clear Data"),
                                 tr("Clear everything this plugin keeps? It's backed up first, so Restore can undo it."),
-                                ) != QMessageBox.StandardButton.Yes:
+                                go=tt("Clear Data")) != QMessageBox.StandardButton.Yes:
         return False
     return bool(community.clear_data(board))
