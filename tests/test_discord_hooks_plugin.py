@@ -287,3 +287,70 @@ def test_twitch_clips_are_only_looked_for_while_live_and_with_twitch_linked(plug
     clips.asking = False
     clips.look(dh.settings(), now=200.0)
     assert len(started) == 1
+
+
+def _event(kind, user="LeafFan", **more):
+    return ChatMessage(platform="twitch", user=user, text="", notice=True, kind=kind, **more)
+
+
+def test_alerts_go_a_few_at_a_time_and_five_gift_subs_are_one_line(plugin):
+    dh.ALERTS.__init__()
+    dh.RECAP.__init__()
+    dh.save({"alerts_on": True})
+    plugin.live["since"] = 1.0
+    for _ in range(5):
+        dh.on_event(None, _event("Gift Subs", count=1))
+    dh.on_event(None, _event("Raid", user="OtterPal"))
+    dh.on_event(None, _event("Follow"))  # Follows are off at first
+    dh.ALERTS.flush(HOOK, "alerts", now=10.0)
+    assert [p.text for p in plugin.sent] == ["⭐ Twitch · **LeafFan** · Gift Subs · 5\n🚀 Twitch · **OtterPal** · Raid"]
+    assert plugin.sent[0].mentions == {"parse": []}
+    assert dh.RECAP.counts == {"subs": 5, "raids": 1, "follows": 1}
+
+
+def test_no_alerts_off_air_or_switched_off(plugin):
+    dh.ALERTS.__init__()
+    dh.on_event(None, _event("Raid"))
+    plugin.live["since"] = 1.0
+    dh.on_event(None, _event("Raid"))  # Alerts off at first
+    dh.ALERTS.flush(HOOK, "alerts", now=10.0)
+    assert plugin.sent == []
+
+
+def test_the_recap_is_posted_once_when_the_stream_ends(plugin):
+    dh.RECAP.__init__()
+    dh.save({"recap_on": True, "live_on": False})
+    plugin.live["since"] = 100.0
+    dh.LIVE.look(dh.settings(), now=100.0)
+    dh.RECAP.add("chat", 532)
+    dh.RECAP.add("follows", 14)
+    dh.RECAP.add("clips")
+    plugin.live["since"] = None
+    dh.LIVE.look(dh.settings(), now=100.0 + 2 * 3600 + 14 * 60)
+    dh.LIVE.look(dh.settings(), now=100.0 + 3 * 3600)
+    assert [p.what for p in plugin.sent] == ["the stream recap"]
+    assert plugin.sent[0].text == "📋 **Stream recap** · 2h 14m\n532 chat messages · 14 new followers · 1 clip"
+
+
+def test_mod_actions_reach_the_mod_log_channel(plugin):
+    from sprigcast.chat import mod_log
+
+    dh.MODS.__init__()
+    dh.save({"mod_on": True})
+    monkey_log = mod_log.ModLog(path=None)
+    mod_log._ONE["it"] = monkey_log
+    try:
+        mod_log.note("timeout", "twitch", user="spam_bot", why="Scam Links", seconds=600)
+    finally:
+        mod_log._ONE.pop("it", None)
+    dh.MODS.flush(HOOK, "mod actions", now=10.0)
+    assert [p.text for p in plugin.sent] == [r"🛡️ Twitch · **spam\_bot** · timeout 600s · Scam Links · by Auto Mod"]
+
+
+def test_each_step_opens_on_one_switch_and_the_rest_waits_until_it_is_on():
+    rules = dh.DiscordHooks.shows_when
+    for title, keys in dh.DiscordHooks.steps:
+        hidden = [k for k in keys if k in rules]
+        assert hidden, title
+        assert all(k in rules or k.endswith("_on") or k in ("twitch_clips", "shots_on") for k in keys), title
+    assert {k for k in dh.HOOKS} <= set(rules)

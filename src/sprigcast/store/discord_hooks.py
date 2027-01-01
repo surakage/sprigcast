@@ -57,7 +57,7 @@ PLUGIN = {"id": "discord_hooks", "name": "Discord", "version": 1, "adds": "Tool"
           "about": "Your chat, clips, screenshots and a going-live post with your channel links, in your Discord."}
 
 FILE = "discord.json"
-HOOKS = ("live_hook", "chat_hook", "media_hook")
+HOOKS = ("live_hook", "chat_hook", "media_hook", "alerts_hook", "recap_hook", "mod_hook")
 SECRETS = {key: f"discord/{key.replace('_hook', '')}_webhook" for key in HOOKS}  # QSettings, encrypted
 WEBHOOK = re.compile(r"^https://(?:(?:ptb|canary)\.)?discord(?:app)?\.com/api/(?:v\d+/)?webhooks/(\d{5,25})/([\w-]{20,200})/?$")
 PLACES = ("twitch", "youtube", "kick", "tiktok")
@@ -101,6 +101,8 @@ class DiscordHooks:
         "chat_on": False, "chat_live_only": True, "chat_skip_commands": True, "chat_skip_bots": True,
         "clips_on": True, "shots_on": True, "twitch_clips": True, "clip_words": "🎬 {clipper} clipped {title}",
         "clips_skip_bots": True,
+        "alerts_on": False, "alerts_follows": False, "alerts_subs": True, "alerts_raids": True, "alerts_cheers": True,
+        "recap_on": False, "mod_on": False,
     }
     secrets = dict(SECRETS)
     labels = {"live_on": "Post When I Go Live", "live_hook": "Webhook", "live_words": "Message",
@@ -110,23 +112,46 @@ class DiscordHooks:
               "chat_on": "Send Chat", "chat_hook": "Webhook", "chat_live_only": "Only While Live",
               "chat_skip_commands": "Skip Commands", "chat_skip_bots": "Skip Bots", "clips_skip_bots": "Skip Bots",
               "twitch_clips": "Send Viewers' Twitch Clips", "clip_words": "Clip Message",
-              "clips_on": "Send Clips", "shots_on": "Send Screenshots", "media_hook": "Webhook"}
+              "clips_on": "Send Clips", "shots_on": "Send Screenshots", "media_hook": "Webhook",
+              "alerts_on": "Post Alerts", "alerts_hook": "Webhook", "alerts_follows": "Follows",
+              "alerts_subs": "Subs and Gifts", "alerts_raids": "Raids", "alerts_cheers": "Cheers and Tips",
+              "recap_on": "Post a Recap When I End", "recap_hook": "Webhook",
+              "mod_on": "Post Mod Actions", "mod_hook": "Webhook"}
     choices = {"live_ping": (("", "No One"), ("here", "@here"), ("everyone", "@everyone"), ("role", "A Role"))}
-    placeholders = {"live_hook": "https://discord.com/api/webhooks/…", "chat_hook": "https://discord.com/api/webhooks/…",
-                    "media_hook": "https://discord.com/api/webhooks/…", "live_role": "123456789012345678"}
+    placeholders = {**{key: "https://discord.com/api/webhooks/…" for key in HOOKS}, "live_role": "123456789012345678"}
     hints = {"live_role": "Server Settings › Roles › right-click the role › Copy Role ID",
              "chat_skip_commands": "Lines Starting With !",
              "live_words": "{name} {title} {game} {link} {twitch} {youtube} {kick} {tiktok}",
              "live_update": "When the Title or Game Changes",
              "chat_skip_bots": "Nightbot, StreamElements, Your Chat Bot…", "clips_skip_bots": "Clips Made by Bots",
-             "twitch_clips": "Clips Made While You're Live", "clip_words": "{clipper} {title} {name} {game}"}
+             "twitch_clips": "Clips Made While You're Live", "clip_words": "{clipper} {title} {name} {game}",
+             "recap_on": "Length, Chat, Follows, Subs, Raids, Cheers and Clips",
+             "mod_on": "Use a Channel Only Your Mods See"}
     short_text = ("live_role",)
-    shows_when = {"live_role": ("live_ping", ("role",))}
+    # (user 2027-01-01 "so it does not become overwhelming", the UI review) each step opens on its one switch; its
+    # channel and choices show once it's on, so a step you don't use is one line
     steps = (("Going Live", ("live_on", "live_pick", "live_hook", "live_words", "live_ping", "live_role",
                              "twitch_link", "youtube_link", "kick_link", "tiktok_link", "live_update", "live_ended")),
-             ("Chat", ("chat_on", "chat_pick", "chat_hook", "chat_live_only", "chat_skip_commands", "chat_skip_bots")),
              ("Clips", ("clips_on", "twitch_clips", "shots_on", "media_pick", "media_hook", "clip_words",
-                        "clips_skip_bots")))
+                        "clips_skip_bots")),
+             ("Chat", ("chat_on", "chat_pick", "chat_hook", "chat_live_only", "chat_skip_commands", "chat_skip_bots")),
+             ("Alerts", ("alerts_on", "alerts_pick", "alerts_hook", "alerts_follows", "alerts_subs", "alerts_raids",
+                         "alerts_cheers")),
+             ("Recap", ("recap_on", "recap_pick", "recap_hook")),
+             ("Mod Log", ("mod_on", "mod_pick", "mod_hook")))
+    shows_when = {
+        **{k: ("live_on", (True,)) for k in ("live_pick", "live_hook", "live_words", "live_ping", "twitch_link",
+                                             "youtube_link", "kick_link", "tiktok_link", "live_update", "live_ended")},
+        "live_role": ("live_ping", ("role",)),
+        **{k: (("clips_on", "twitch_clips", "shots_on"), (True,)) for k in ("media_pick", "media_hook")},
+        **{k: (("clips_on", "twitch_clips"), (True,)) for k in ("clip_words", "clips_skip_bots")},
+        **{k: ("chat_on", (True,)) for k in ("chat_pick", "chat_hook", "chat_live_only", "chat_skip_commands",
+                                             "chat_skip_bots")},
+        **{k: ("alerts_on", (True,)) for k in ("alerts_pick", "alerts_hook", "alerts_follows", "alerts_subs",
+                                               "alerts_raids", "alerts_cheers")},
+        **{k: ("recap_on", (True,)) for k in ("recap_pick", "recap_hook")},
+        **{k: ("mod_on", (True,)) for k in ("mod_pick", "mod_hook")},
+    }
 
     @staticmethod
     def linked_places() -> set[str]:
@@ -511,6 +536,7 @@ class Live:
                     log.info("discord: live for %d min already: no going-live post", (now - since) // 60)
         elif since is None and self.seen is not None:
             began, self.seen = self.seen, None
+            RECAP.finish(values, now - began)
             if self.since is not None and self.post_id and values.get("live_ended"):
                 SENDER.send(Post("the stream's end", self.hook, _joined(self.text, "", ended_words(now - began)),
                                  mentions={"parse": []}, edit=self.post_id))
@@ -592,6 +618,8 @@ class Chat:
             first = self.last_at is None  # what chat already held when SprigCast or this plugin started: not sent
             fresh = [line for line in lines if first or line.at > self.last_at]
             self.last_at = max([self.last_at or 0.0, *(line.at for line in lines[-1:])])
+            if not first and live_for_viewers() is not None:
+                RECAP.add("chat", sum(1 for line in fresh if not line.message.notice and not line.message.kind))
             if on and not first:
                 self.waiting += [chat_line(line.message) for line in fresh if self.wanted(line.message, values)]
         if not on:
@@ -639,17 +667,164 @@ def look_now() -> None:
     except Exception:  # noqa: BLE001
         log.warning("discord: the chat check failed", exc_info=True)
     try:
+        now = time.monotonic()
+        ALERTS.flush(values.get("on") and values.get("alerts_on") and webhook("alerts_hook"), "alerts", now)
+        MODS.flush(values.get("on") and values.get("mod_on") and webhook("mod_hook"), "mod actions", now)
+    except Exception:  # noqa: BLE001
+        log.warning("discord: the alerts or mod log check failed", exc_info=True)
+    try:
         TWITCH_CLIPS.look(values)
     except Exception:  # noqa: BLE001
         log.warning("discord: the Twitch clips check failed", exc_info=True)
 
 
+class Batch:
+    """Lines waiting for one post, sent at most every CHAT_EVERY_S. add() is safe from any thread."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self.waiting: list[dict] = []
+        self.sent_at = 0.0
+
+    def add(self, item: dict, same: tuple = ()) -> None:
+        """same: the fields that make it one with the last one waiting (five gift subs from one viewer)."""
+        with self._lock:
+            last = self.waiting[-1] if self.waiting else None
+            if same and last is not None and all(last.get(k) == item.get(k) for k in same):
+                last["count"] = int(last.get("count") or 1) + int(item.get("count") or 1)
+                return
+            self.waiting.append(item)
+            del self.waiting[:-200]
+
+    def flush(self, hook: str, what: str, now: float) -> None:
+        with self._lock:
+            if not hook:
+                self.waiting.clear()
+                return
+            if not self.waiting or now - self.sent_at < CHAT_EVERY_S:
+                return
+            lines, self.waiting = [item["line"](item) for item in self.waiting], []
+            self.sent_at = now
+        text, rest = Chat.take(lines)
+        SENDER.send(Post(what, hook, text))
+        if rest:
+            with self._lock:
+                self.waiting[:0] = [{"line": lambda item: item["text"], "text": t} for t in rest]
+
+
+# Alerts --------------------------------------------------------------------------------------------------------
+
+GROUPS = {"Follow": "follows", "Sub": "subs", "Gift Subs": "subs", "Member": "subs", "Gifted Members": "subs",
+          "Raid": "raids", "Cheer": "cheers", "Super Chat": "cheers", "Kicks": "cheers", "Gift": "cheers"}
+MARKS = {"follows": "💚", "subs": "⭐", "raids": "🚀", "cheers": "💎"}
+
+
+def alert_line(item: dict) -> str:
+    count = int(item.get("count") or 1)
+    more = item["amount"] or (f"{count}" if count > 1 else "")
+    return (f"{MARKS[item['group']]} {item['place'] + ' · ' if item['place'] else ''}**{item['user']}** · "
+            f"{item['kind']}{' · ' + more if more else ''}")
+
+
+def on_event(_api, message) -> None:
+    """(user 2027-01-01 "All three") an event while live: into the recap's counts and the Alerts channel."""
+    if live_for_viewers() is None:
+        return
+    group = GROUPS.get(str(getattr(message, "kind", "") or ""))
+    if group is None:
+        return
+    count = max(1, int(getattr(message, "count", 0) or 0))
+    RECAP.add(group, count if group in ("subs",) else 1)
+    values = settings()
+    if not (values.get("on") and values.get("alerts_on") and values.get(f"alerts_{group}")):
+        return
+    ALERTS.add({"line": alert_line, "group": group, "kind": str(message.kind),
+                "place": PLACE_NAMES.get(getattr(message, "platform", ""), ""),
+                "user": _MARKS.sub(r"\\\1", str(getattr(message, "user", "") or "Someone")),
+                "amount": _MARKS.sub(r"\\\1", str(getattr(message, "amount", "") or "")),
+                "count": count if message.kind == "Gift Subs" else 1},
+               same=("kind", "user", "place") if message.kind == "Gift Subs" else ())
+
+
+ALERTS = Batch()
+
+
 def _chat_wanted(_collection) -> bool:
     values = settings()
-    return bool(values.get("on") and values.get("chat_on") and webhook("chat_hook"))
+    return bool(values.get("on") and (
+        (values.get("chat_on") and webhook("chat_hook")) or (values.get("alerts_on") and webhook("alerts_hook"))
+        or (values.get("recap_on") and webhook("recap_hook"))))
 
 
-register_event_watcher(lambda api, message: None, wants=_chat_wanted)  # keeps your chats read while chat is sent
+register_event_watcher(on_event, wants=_chat_wanted)  # keeps your chats read while they're sent or counted
+
+
+# Recap ---------------------------------------------------------------------------------------------------------
+
+class Recap:
+    """What happened this stream, counted while live and posted once when it ends."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self.stream: float | None = None
+        self.counts: dict[str, int] = {}
+
+    def add(self, what: str, n: int = 1) -> None:
+        since = live_for_viewers()
+        with self._lock:
+            if since != self.stream:
+                self.stream, self.counts = since, {}
+            self.counts[what] = self.counts.get(what, 0) + n
+
+    def finish(self, values: dict[str, Any], seconds: float) -> None:
+        with self._lock:
+            counts, self.counts, self.stream = self.counts, {}, None
+        hook = webhook("recap_hook")
+        if values.get("on") and values.get("recap_on") and hook:
+            SENDER.send(Post("the stream recap", hook, recap_text(counts, seconds, LAST_ABOUT.get("title", ""))))
+
+
+def recap_text(counts: dict[str, int], seconds: float, title: str = "") -> str:
+    def said(n: int, one: str, many: str) -> str:
+        return f"{n:,} {one if n == 1 else many}"
+
+    ran = ended_words(seconds).removeprefix("Stream ended · ")
+    parts = [said(counts[k], one, many) for k, one, many in (
+        ("chat", "chat message", "chat messages"), ("follows", "new follower", "new followers"),
+        ("subs", "sub", "subs"), ("raids", "raid", "raids"), ("cheers", "cheer", "cheers"),
+        ("clips", "clip", "clips")) if counts.get(k)]
+    return _joined(f"📋 **Stream recap** · {ran}", _MARKS.sub(r"\\\1", title), " · ".join(parts))
+
+
+RECAP = Recap()
+
+
+# Mod Log -------------------------------------------------------------------------------------------------------
+
+def mod_line(item: dict) -> str:
+    row = item["row"]
+    who = {"sprigcast": "Auto Mod", "you": "You"}.get(row.get("by"), row.get("mod") or "A mod")
+    length = f" {row['seconds']}s" if row.get("seconds") else ""
+    place = PLACE_NAMES.get(row.get("place", ""), "")
+    parts = [f"🛡️ {place + ' · ' if place else ''}**{_MARKS.sub(r'\\\1', row.get('user') or '-')}**",
+             f"{row.get('action', '?')}{length}", _MARKS.sub(r"\\\1", row.get("why") or ""), f"by {who}"]
+    return " · ".join(p for p in parts if p)
+
+
+def on_mod(row: dict) -> None:
+    values = settings()
+    if values.get("on") and values.get("mod_on"):
+        MODS.add({"line": mod_line, "row": row})
+
+
+MODS = Batch()
+try:
+    from sprigcast.chat import mod_log as _mod_log
+
+    _mod_log.listen(on_mod)
+except Exception:  # noqa: BLE001 (an older SprigCast without it)
+    log.debug("discord: no moderation log to follow", exc_info=True)
+
 
 
 # Clips and screenshots --------------------------------------------------------------------------------------------
@@ -666,6 +841,8 @@ def _files_fit(paths: list[Path]) -> tuple[list[Path], list[Path]]:
 
 def on_clip(_api, paths: list) -> None:
     values = settings()
+    if paths and live_for_viewers() is not None:
+        RECAP.add("clips")
     hook = webhook("media_hook")
     if not (values.get("on") and values.get("clips_on") and hook and paths):
         return
@@ -752,6 +929,7 @@ class TwitchClips:
                          "url": str(clip.get("url") or "")}
                 words = fill(str(values.get("clip_words") or ""), about)
                 SENDER.send(Post("a Twitch clip", hook, _joined(words, about["url"])))
+                RECAP.add("clips")
         except Exception as exc:  # noqa: BLE001
             log.info("discord: Twitch's clips couldn't be read (%s)", type(exc).__name__)
         finally:
@@ -864,7 +1042,7 @@ def _tell(dialog, words: str) -> None:
 
 
 DiscordHooks.row_buttons = {f"{step}_pick": ("Channel||discord", "Connect", lambda _values, dialog, k=f"{step}_hook": connect(k, dialog))
-                            for step in ("live", "chat", "media")}
+                            for step in ("live", "chat", "media", "alerts", "recap", "mod")}
 
 
 # Timer and actions ------------------------------------------------------------------------------------------------
@@ -895,7 +1073,10 @@ def _get(_api, _args: dict) -> dict:
             "live": bool(values.get("live_on") and webhook("live_hook")),
             "chat": bool(values.get("chat_on") and webhook("chat_hook")),
             "clips": bool(values.get("clips_on") and webhook("media_hook")),
-            "screenshots": bool(values.get("shots_on") and webhook("media_hook"))}
+            "screenshots": bool(values.get("shots_on") and webhook("media_hook")),
+            "alerts": bool(values.get("alerts_on") and webhook("alerts_hook")),
+            "recap": bool(values.get("recap_on") and webhook("recap_hook")),
+            "mod_log": bool(values.get("mod_on") and webhook("mod_hook"))}
 
 
 def _post(_api, args: dict) -> dict:

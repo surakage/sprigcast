@@ -128,3 +128,6 @@ Discord plugin, round 2 (2027-01-01): `discord: the going-live post's new title 
 edits it; `discord: the stream's title couldn't be read (<error kind>)` (info, the post goes without it);
 `discord: a Twitch clip sent` / `discord: a Twitch clip by a bot left out` (info); `discord: Twitch's clips couldn't
 be read (<error kind>)` (info, tried again a minute later).
+- `discord: the alerts or mod log check failed` (warning, with the error): the Discord plugin's Alerts or Mod Log batch broke; its posts stop until the next check.
+- `discord: no moderation log to follow` (debug): an older SprigCast without `mod_log.listen`; the Discord Mod Log step posts nothing.
+- `moderation log: a listener failed` (warning, with the error): a plugin that follows the moderation log (the Discord Mod Log) broke on one row; the row is still kept in the app's own log.
