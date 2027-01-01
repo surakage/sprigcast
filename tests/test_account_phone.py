@@ -266,3 +266,11 @@ def test_delete_forms_by_sign_in_age_and_two_step(app, faked, monkeypatch):
     monkeypatch.setattr(account_ui, "ask_code", lambda *a, **k: asked.append(a[1]) or True)
     faked({**SIGNED_IN, "two_step": True})
     assert account_ui.DeleteAccount.ask(None) and asked == ["Delete Your Account?"]
+
+
+def test_delete_goes_by_the_services_sign_in_time(faked, monkeypatch):
+    monkeypatch.setattr(account, "_signed_in_at", {"at": 0.0})
+    faked({**SIGNED_IN, "signed_in_at": time.time() - 120})
+    assert account.fresh_sign_in()
+    faked({**SIGNED_IN, "signed_in_at": time.time() - 20 * 60})
+    assert not account.fresh_sign_in()

@@ -163,7 +163,8 @@ def state() -> dict[str, Any] | None:
             "trouble": "backup_failed" if real.get("problem") else None, "two_step": bool(seen.get("two_step")),
             "recovery_codes_left": seen.get("recovery_codes_left") if seen.get("two_step") else None,
             "devices": _devices(seen.get("devices")) if phones_offered() else None,
-            "deleting_at": _deleting(seen.get("deleting_at"))}
+            "deleting_at": _deleting(seen.get("deleting_at")),
+            "signed_in_at": float(seen.get("signed_in_at") or 0)}
 
 
 _deleting_seen: dict[str, float] = {"at": 0.0}
@@ -573,8 +574,10 @@ def download_my_data(path: str) -> None:
 
 
 def fresh_sign_in() -> bool:
-    """Whether this PC signed in under 15 minutes ago (so Delete goes at once). Unknown after a restart: False."""
-    return time.time() - _signed_in_at["at"] < FRESH_SIGN_IN_S
+    """Whether this PC signed in under 15 minutes ago (so Delete goes at once). The service's signed_in_at (Myrtle,
+    PR 3171: when this session really signed in, kept through renewals); without it, this run's own sign-in."""
+    at = float((state() or {}).get("signed_in_at") or 0) or _signed_in_at["at"]
+    return time.time() - at < FRESH_SIGN_IN_S
 
 
 def delete_account(code: str | None = None, wait: bool = False) -> float:
