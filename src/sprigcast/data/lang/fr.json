@@ -2403,7 +2403,6 @@
  "Thu": "jeu.",
  "Thumbnail": "Miniature",
  "Tick at least one canvas to record.": "Cochez au moins un canevas à enregistrer.",
- "Tick at least one place to stream to, or add one with Stream….": "Cochez au moins une plateforme, ou ajoutez-en une avec Stream….",
  "Tilt": "Inclinaison",
  "Tilt to": "Incliner vers",
  "Time": "Heure",
@@ -11687,5 +11686,6 @@
  "{month} {day}||date": "{day} {month}",
  "{n} more||devices": "{n} de plus",
  "Keep My Account didn't work. Try again.": "Impossible de garder votre compte. Réessayez.",
- "Garden Backups": "Sauvegardes du garden"
+ "Garden Backups": "Sauvegardes du garden",
+ "Tick at least one place to stream to, or add one in Settings › Going Live › Destinations.": "Cochez au moins une plateforme, ou ajoutez-en une dans Réglages › Passer en direct › Destinations."
 }

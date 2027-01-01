@@ -2418,7 +2418,6 @@
  "Thu": "jue",
  "Thumbnail": "Miniatura",
  "Tick at least one canvas to record.": "Marca al menos un lienzo para grabar.",
- "Tick at least one place to stream to, or add one with Stream….": "Marca al menos un sitio donde emitir, o añade uno con Directo….",
  "Tilt": "Inclinar",
  "Tilt to": "Inclinar a",
  "Time": "Hora",
@@ -11703,5 +11702,6 @@
  "{month} {day}||date": "{day} {month}",
  "{n} more||devices": "{n} más",
  "Keep My Account didn't work. Try again.": "No se pudo conservar tu cuenta. Inténtalo de nuevo.",
- "Garden Backups": "Copias del garden"
+ "Garden Backups": "Copias del garden",
+ "Tick at least one place to stream to, or add one in Settings › Going Live › Destinations.": "Marca al menos un sitio donde emitir, o añade uno en Ajustes › Salir en directo › Destinos."
 }

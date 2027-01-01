@@ -110,3 +110,10 @@ def test_going_live_on_tiktok_with_tikfinity_closed_is_said_before_any_line(clos
     assert closed == []  # looked at every LOOK_S
     sender.drain(now=100.0 + tikfinity_send.LOOK_S)
     assert closed == [tikfinity_send.CLOSED] and tries == [1]
+
+
+def test_an_app_isnt_told_a_tiktok_line_went_while_tikfinity_is_closed(closed, monkeypatch):
+    monkeypatch.setattr(chat_bot, "_targets", lambda place: [(place, "TikFinity")])
+    assert not chat_bot.can_say("tiktok") and chat_bot.can_say("twitch")
+    monkeypatch.setattr(tikfinity, "STATUS", ["live"])
+    assert chat_bot.can_say("tiktok")

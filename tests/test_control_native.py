@@ -1,6 +1,7 @@
 """The SprigCast API: our own control language on ws://…/sprigcast."""
 
 import json
+import logging
 from datetime import datetime
 from pathlib import Path
 
@@ -695,10 +696,29 @@ def test_chat_send_can_answer_in_one_youtube_streams_chat(monkeypatch):
     api, _host = _api()
     said = []
     monkeypatch.setattr(chat_bot, "say", lambda text, places, as_bot=True, what="": said.append(places))
+    monkeypatch.setattr(chat_bot, "can_say", lambda place: True)
     assert _ok(api, "chat.send", text="hi", platform="youtube", room="BBBBBBBBBBB")["sent"] == ["youtube@BBBBBBBBBBB"]
     assert _ok(api, "chat.send", text="hi", platform="youtube")["sent"] == ["youtube"]
     assert _fails(api, "chat.send", text="hi", platform="twitch", room="BBBBBBBBBBB") == "bad_request"
     assert said == [("youtube@BBBBBBBBBBB",), ("youtube",)]
+
+
+def test_chat_send_says_only_where_the_line_can_go(monkeypatch, caplog):
+    """Phone live try 2027-01-01: with no chat connected chat.send said sent on all three, the phone cleared its box and
+    nothing went out. Now only the places with a chat get it, and none is an error the phone shows."""
+    from sprigcast import chat_bot
+
+    api, _host = _api()
+    said = []
+    monkeypatch.setattr(chat_bot, "say", lambda text, places, as_bot=True, what="": said.append(places))
+    monkeypatch.setattr(chat_bot, "_channel", lambda platform: "sloth" if platform == "twitch" else "")
+    monkeypatch.setattr(chat_bot, "youtube_rooms", lambda: [])
+    assert _ok(api, "chat.send", text="hi")["sent"] == ["twitch"]
+    assert said == [("twitch",)]
+    with caplog.at_level(logging.INFO, logger="sprigcast.control.native"):
+        assert _fails(api, "chat.send", text="hi", platform="kick") == "not_allowed"
+    assert "a chat line wasn't sent: no chat connected for kick" in caplog.text and "hi" not in caplog.text.split("for kick")[1]
+    assert said == [("twitch",)]
 
 
 def test_record_saved_names_the_files_left_on_disk(tmp_path):
