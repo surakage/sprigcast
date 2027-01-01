@@ -88,7 +88,8 @@ class _Head extends StatelessWidget {
                   least: 0.75,
                   style: TextStyle(fontWeight: FontWeight.w800, fontSize: tight ? 12.5 : 14, color: Canopy.muted),
                 ),
-              OneLine(
+              // a long bloom name takes two lines, a little smaller, and is never cut (Petal)
+              FitName(
                 big,
                 least: 0.7,
                 style: TextStyle(
@@ -260,7 +261,7 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
           final bleeds = !widget.tablet;
           // Away's bar takes room under the head: on a small phone the picture gives it back, so the mics and
           // buttons keep their gaps (Petal)
-          final barRoom = tight && m.awayMode && connected && widget.awayBar ? 56.0 : 0.0;
+          final barRoom = tight && m.awayMode && connected && widget.awayBar ? 68.0 : 0.0;
           final most = (bleeds ? box.maxWidth : wide) * 9 / 16 - barRoom;
           final preview = _Preview(
             flat: bleeds,
@@ -1117,10 +1118,10 @@ class BloomTile extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 5),
-            Text(
+            FitName(
               bloom.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              least: 1,
+              align: TextAlign.center,
               style: TextStyle(
                 fontWeight: FontWeight.w800,
                 fontSize: 13,
