@@ -6677,6 +6677,9 @@ class MainWindow(QMainWindow):
         if frame is None:
             return
         who = f"{Path(frame.f_code.co_filename).name} {frame.f_code.co_name}"
+        waited = self.__dict__.pop("_undo_for", None)
+        if waited and frame.f_code.co_name in ("_undo_when_settled", "_undo_now"):
+            who = waited  # a change that waited for its step: the one who made it
         said = self.__dict__.setdefault("_undo_from", set())
         if who not in said:
             said.add(who)
@@ -6716,6 +6719,9 @@ class MainWindow(QMainWindow):
         """An app's change gets its Undo step a moment later, once a bloom switch has settled: packing the whole
         garden for it at once held the window 396 ms in a switch to Main (Dew, build 17: a source.set over the
         Control API). Your own edit, Undo or Redo takes it first (_undo_now), so no change is left out of a step."""
+        from sprigcast.app.control_server import caller_outside_api
+
+        self._undo_for = caller_outside_api()  # named when its step is taken (_say_who_changed), not the timer
         timer = getattr(self, "_undo_timer", None)
         if timer is None:
             timer = self._undo_timer = QTimer(self)

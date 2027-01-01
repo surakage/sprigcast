@@ -174,6 +174,35 @@ def _outcome(out: dict | None) -> str | dict | None:
     return None
 
 
+_SLOW_INSIDE_SAID: dict[str, float] = {}
+
+
+def caller_outside_api() -> str:
+    """Who in SprigCast called the API (a plugin's api.source_set): "plugin video_requests (_keep_player)", or the
+    file and function for the rest of SprigCast. Never an app: those come over the socket."""
+    frame = sys._getframe(1)
+    skip = (f"{os.sep}control{os.sep}", "control_server.py", "main_window.py", "contextlib.py")
+    while frame is not None and any(part in frame.f_code.co_filename for part in skip):
+        frame = frame.f_back
+    if frame is None:
+        return "SprigCast"
+    path = Path(frame.f_code.co_filename)
+    if path.parent.name == "store" or "plugins" in path.parts:
+        return f"plugin {path.stem} ({frame.f_code.co_name})"
+    return f"{path.name} {frame.f_code.co_name}"
+
+
+def _say_slow_inside(what: str, ms: float) -> None:
+    """A change made inside SprigCast through the API (a plugin) that held the window (Dew, build 17: Video
+    Requests' player address after a switch to Main, 396 ms). Once a minute per caller."""
+    who = caller_outside_api()
+    now = time.monotonic()
+    if now - _SLOW_INSIDE_SAID.get(who, -1e9) < 60.0:
+        return
+    _SLOW_INSIDE_SAID[who] = now
+    log.info("control: %s changed %s through the API and held the window %.0f ms", who, what, ms)
+
+
 class WindowHost:
     """ControlApi's view of the main window (see control/api.py Host)."""
 
@@ -194,6 +223,18 @@ class WindowHost:
         self.w._settings_changed(sources)
 
     def commit(self, what: str) -> None:
+        began = time.perf_counter()
+        try:
+            self._commit(what)
+        finally:
+            ms = 1000 * (time.perf_counter() - began)
+            if ms >= SLOW_ANSWER_MS:
+                from sprigcast.control import who
+
+                if not who._asking:  # an app over the socket is said by _say_slow, with its name
+                    _say_slow_inside(what, ms)
+
+    def _commit(self, what: str) -> None:
         w = self.w
         before = dict(getattr(w, "_audio_on_air", None) or {})  # on air before this change (the last Sound refresh)
         w._changed(undo_later=True)
