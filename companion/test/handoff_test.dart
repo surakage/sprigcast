@@ -286,6 +286,8 @@ void main() {
       expect(find.byKey(const Key('handoffPlace-kick')), findsOneWidget);
       expect(find.text(t('No stream key on this phone')), findsOneWidget);
       expect(find.text(t('Can\'t move to a phone yet')), findsOneWidget);
+      expect(find.byKey(const Key('handoffPlace-youtube')), findsNothing, reason: 'not live on the PC: no new stream');
+      expect(find.byKey(const Key('handoffEnding')), findsOneWidget);
       expect(tester.takeException(), isNull);
       await shot(tester, 'ready-$name');
       nav.pop();
@@ -296,6 +298,7 @@ void main() {
       await settle(tester);
       expect(find.byKey(const Key('handoffHold')), findsNothing);
       expect(find.text(t('Send Your Keys First')), findsOneWidget);
+      expect(find.byKey(const Key('handoffPlace-twitch')), findsNothing);
       await shot(tester, 'no-keys-$name');
       nav.pop();
       await settle(tester);

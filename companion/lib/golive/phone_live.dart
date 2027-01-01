@@ -431,8 +431,12 @@ class GoSetup extends ChangeNotifier {
 
   List<GoPlace> get picked => [
     for (final p in [...goPlaces, ownPlace])
-      if (on.contains(p.id) && keys.containsKey(p.id)) p,
+      if (on.contains(p.id) && keys.containsKey(p.id) && (only?.contains(p.id) ?? true)) p,
   ];
+
+  /// A hand-off's stream goes only where the PC was live (handoff.dart): never a new stream somewhere else. Not
+  /// kept; the next Go Live from the phone's own sheet clears it.
+  Set<String>? only;
 
   /// One title and category for every place, or each place its own (Places > Same On Every Place).
   bool sameTitle = true;

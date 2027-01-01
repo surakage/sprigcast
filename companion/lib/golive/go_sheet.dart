@@ -84,6 +84,7 @@ Future<String?> goLiveOnPhone(BuildContext context, {GoSetup? setup, PhoneLive? 
 }
 
 Future<void> showGoLive(BuildContext context, CompanionModel? model, {String? problem}) {
+  goSetup.only = null; // a hand-off's places only
   if (pcRuns(model)) {
     pcPlaces.load(model!);
   } else {

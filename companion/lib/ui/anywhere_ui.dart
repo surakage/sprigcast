@@ -14,8 +14,19 @@ Color get anywhereBlue => Canopy.dark ? const Color(0xFF8FC2FF) : const Color(0x
 
 /// [text] wrapped into lines of even length, so no word is left alone on the last line.
 class EvenText extends StatelessWidget {
-  const EvenText(this.text, {super.key, required this.style, this.textAlign = TextAlign.center});
+  const EvenText(
+    this.text, {
+    super.key,
+    required this.style,
+    this.textAlign = TextAlign.center,
+    this.alignment = Alignment.center,
+    this.shrink = false,
+  });
+
+  /// As wide as its lines (in a pill), instead of its whole room.
+  final bool shrink;
   final String text;
+  final AlignmentGeometry alignment;
   final TextStyle style;
   final TextAlign textAlign;
 
@@ -35,7 +46,12 @@ class EvenText extends StatelessWidget {
       var width = box.maxWidth;
       if (width.isFinite) {
         final n = lines(width);
-        if (n > 1) {
+        if (n == 1) {
+          // one line: as wide as its words (a pill around it fits them)
+          final p = TextPainter(text: span, textDirection: dir, textScaler: scaler, maxLines: 1)..layout();
+          width = p.width.ceilToDouble() + 1;
+          p.dispose();
+        } else if (n > 1) {
           // the narrowest width that still takes the same number of lines
           var lo = width / 2, hi = width;
           for (var i = 0; i < 12; i++) {
@@ -49,7 +65,10 @@ class EvenText extends StatelessWidget {
           width = hi + 1;
         }
       }
-      return Center(
+      return Align(
+        alignment: alignment,
+        widthFactor: shrink ? 1 : null,
+        heightFactor: shrink ? 1 : null,
         child: SizedBox(
           width: width.isFinite ? width : null,
           child: Text(text, textAlign: textAlign, style: style),

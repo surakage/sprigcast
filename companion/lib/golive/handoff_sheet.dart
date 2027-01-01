@@ -28,31 +28,43 @@ Future<void> showHandoff(BuildContext context, CompanionModel m, {GoSetup? setup
     showKitSheet<void>(context, (_) => HandoffSheet(model: m, setup: setup, live: live, titles: titles));
 
 /// One place that is live on the PC now, or goes live from the phone: whether it moves, and why not.
-typedef MovingPlace = ({String id, String name, String? why, bool phoneOnly});
+typedef MovingPlace = ({String id, String name, String? why, String? via});
 
 List<MovingPlace> movingPlaces(CompanionModel m, GoSetup setup) {
+  final was = setup.only;
+  setup.only = null; // every place with a key here, whatever the last hand-off moved
   final picked = {for (final p in setup.picked) p.id: p};
+  setup.only = was;
   final out = <MovingPlace>[];
   final seen = <String>{};
+  var own = picked.containsKey(ownPlace.id);
   for (final p in m.health.places) {
     final id = '${p['service'] ?? p['name'] ?? ''}'.toLowerCase();
     if (!seen.add(id)) continue;
-    out.add((
-      id: id,
-      name: '${p['name'] ?? p['service'] ?? ''}',
-      why: picked.containsKey(id)
-          ? null
-          : id == 'tiktok'
-          ? t('Can\'t move to a phone yet')
-          : t('No stream key on this phone'),
-      phoneOnly: false,
-    ));
-  }
-  for (final p in setup.picked) {
-    if (seen.add(p.id)) out.add((id: p.id, name: p.name, why: null, phoneOnly: true));
+    final name = '${p['name'] ?? p['service'] ?? ''}';
+    if (picked.containsKey(id)) {
+      out.add((id: id, name: name, why: null, via: null));
+    } else if (own && !goPlaces.any((g) => g.id == id)) {
+      // TikTok or a server of the streamer's own: My Own Place carries it, with the key typed there
+      own = false;
+      out.add((id: id, name: name, why: null, via: ownPlace.id));
+    } else {
+      out.add((
+        id: id,
+        name: name,
+        why: id == 'tiktok' ? t('Can\'t move to a phone yet') : t('No stream key on this phone'),
+        via: null,
+      ));
+    }
   }
   return out;
 }
+
+/// The phone's places a hand-off goes live on: only where the PC is live now (never a new stream elsewhere).
+Set<String> movingIds(List<MovingPlace> places) => {
+  for (final p in places)
+    if (p.why == null) p.via ?? p.id,
+};
 
 class HandoffSheet extends StatefulWidget {
   const HandoffSheet({super.key, required this.model, this.setup, this.live, this.titles});
@@ -107,6 +119,7 @@ class _HandoffSheetState extends State<HandoffSheet> {
     if (!mounted) return;
     if (missing != null) return setState(() => problem = missing);
     final nav = Navigator.of(context);
+    setup.only = movingIds(movingPlaces(m, setup));
     final h = Handoff(ask: m.client.ask, pcLive: () => m.live, pc: m, setup: setup);
     nav.pop();
     nav.push(
@@ -119,14 +132,14 @@ class _HandoffSheetState extends State<HandoffSheet> {
   @override
   Widget build(BuildContext context) {
     final places = movingPlaces(m, setup);
-    final moves = setup.picked.isNotEmpty;
-    final where = {
-      ...titlePlaces(m),
+    final moves = movingIds(places).isNotEmpty;
+    final ending = [
       for (final p in places)
-        if (!p.phoneOnly) p.id,
-    };
+        if (p.why != null) p.name,
+    ];
+    final where = {...titlePlaces(m), for (final p in places) p.id};
     final title = titles.anyTitle(where), category = titles.anyCategory(where);
-    final twitch = setup.picked.any((p) => p.id == 'twitch');
+    final twitch = movingIds(places).contains('twitch');
     return KitSheet(
       key: const Key('handoffReady'),
       title: moves ? t('Move to This Phone?') : t('Send Your Keys First'),
@@ -136,6 +149,15 @@ class _HandoffSheetState extends State<HandoffSheet> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (ending.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text(
+                      t('{0} will end.', [ending.join(', ')]),
+                      key: const Key('handoffEnding'),
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Canopy.warn),
+                    ),
+                  ),
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: Text(
@@ -166,10 +188,11 @@ class _HandoffSheetState extends State<HandoffSheet> {
                 leading: Icon(Icons.podcasts_rounded, color: Canopy.bright),
                 title: title,
                 sub: category.isEmpty ? null : category,
+                keepSub: true,
               ),
             ],
           ),
-        if (places.isNotEmpty)
+        if (moves)
           ListCard(
             children: [
               for (final p in places)
@@ -177,7 +200,7 @@ class _HandoffSheetState extends State<HandoffSheet> {
                   key: Key('handoffPlace-${p.id}'),
                   leading: PlaceLogo(p.id, size: 32),
                   title: p.name,
-                  sub: p.why ?? (p.phoneOnly ? t('Also goes live from this phone') : null),
+                  sub: p.why ?? (p.via != null ? t('Through My Own Place') : null),
                   keepSub: true,
                   subColor: p.why != null ? Canopy.warn : null,
                   trailing: p.why == null ? Icon(Icons.check_rounded, color: Canopy.accent) : null,
@@ -398,10 +421,11 @@ class _HandoffPageState extends State<HandoffPage> {
                         Center(child: _Pill(title)),
                         if (words != null && words.isNotEmpty) ...[
                           const SizedBox(height: 12),
-                          Words(words, color: Colors.white, center: true),
+                          Center(child: _Pill(words, small: true)),
                         ],
                         const Spacer(),
-                        if (moving)
+                        // once the countdown ran out the PC is ending its stream: nothing to take back
+                        if (moving && step != HandoffStep.waiting)
                           BigButton(
                             key: const Key('handoffCancel'),
                             label: t('Stay Live On My PC'),
@@ -440,6 +464,9 @@ class _HandoffPageState extends State<HandoffPage> {
   }
 }
 
+/// The Dark look's green: camera pages are dark in both looks (Petal).
+const _green = Color(0xFF5FDD97);
+
 class _Ring extends StatelessWidget {
   const _Ring({super.key, required this.text, required this.size});
   final String text;
@@ -453,13 +480,13 @@ class _Ring extends StatelessWidget {
     decoration: BoxDecoration(
       shape: BoxShape.circle,
       color: const Color(0xE61C2420),
-      border: Border.all(color: Canopy.accent, width: size * 0.05),
+      border: Border.all(color: _green, width: size * 0.05),
     ),
     child: text.isEmpty
         ? SizedBox(
             width: size * 0.36,
             height: size * 0.36,
-            child: CircularProgressIndicator(strokeWidth: 4, color: Canopy.accent),
+            child: const CircularProgressIndicator(strokeWidth: 4, color: _green),
           )
         : Text(
             text,
@@ -469,17 +496,24 @@ class _Ring extends StatelessWidget {
 }
 
 class _Pill extends StatelessWidget {
-  const _Pill(this.text);
+  const _Pill(this.text, {this.small = false});
   final String text;
+  final bool small;
 
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
     decoration: BoxDecoration(color: const Color(0xE61C2420), borderRadius: BorderRadius.circular(12)),
-    child: Text(
+    child: EvenText(
       text,
+      shrink: true,
       textAlign: TextAlign.center,
-      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Colors.white),
+      style: TextStyle(
+        fontSize: small ? 15 : 18,
+        fontWeight: small ? FontWeight.w600 : FontWeight.w800,
+        color: Colors.white,
+        height: small ? 1.35 : null,
+      ),
     ),
   );
 }
@@ -492,12 +526,10 @@ class Words extends StatelessWidget {
   final bool center;
 
   @override
-  Widget build(BuildContext context) => Align(
+  Widget build(BuildContext context) => EvenText(
+    text,
+    textAlign: center ? TextAlign.center : TextAlign.start,
     alignment: center ? Alignment.center : AlignmentDirectional.centerStart,
-    child: EvenText(
-      text,
-      textAlign: center ? TextAlign.center : TextAlign.start,
-      style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: color ?? Canopy.bright, height: 1.35),
-    ),
+    style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: color ?? Canopy.bright, height: 1.35),
   );
 }

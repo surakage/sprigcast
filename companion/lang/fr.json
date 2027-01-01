@@ -2175,5 +2175,7 @@
  "Can't move to a phone yet": "Pas encore possible sur téléphone",
  "No stream key on this phone": "Pas de clé de stream sur ce téléphone",
  "Also goes live from this phone": "Aussi en direct depuis ce téléphone",
- "Your Stream Is Off": "Votre direct est arrêté"
+ "Your Stream Is Off": "Votre direct est arrêté",
+ "{0} will end.": "Fin du direct sur {0}.",
+ "Through My Own Place": "Via Ma plateforme"
 }
