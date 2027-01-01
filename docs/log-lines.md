@@ -391,3 +391,6 @@ was at 90 to 100% CPU). While live the render thread asked every sound and every
 same lookups ran thousands of times a minute. What shows it again: `CPU by thread: ...` (every 6 minutes live;
 `sprigcast-render` was 25% of a core there, 17% a day earlier) next to `the window didn't answer for ...`. The busy PC's
 line read as if SprigCast weren't in its number; it is: `PC CPU N% for 5 s or more; heaviest beside SprigCast: ...`.
+Its own checks were in some of those pauses too: each asked Windows once for every thread on the PC (`_windows_thread_count`,
+`_windows_thread_times` in the "meanwhile" and "busy then" parts). They ask once now, so those names should be gone from
+them. `critter-strips at critter_models.py ... _read` there = a critter's film being read.

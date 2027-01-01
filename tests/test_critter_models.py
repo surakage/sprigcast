@@ -162,3 +162,17 @@ def test_an_alerts_cheer_never_pushes_walkers_moves_out():
     kept = critter_rig._BRIEF[(names[-1], False, 120, True, "cheer")]
     assert critter_rig.strip(names[-1], False, 120, True, "cheer", brief=True) is kept  # kept while its alert shows
     critter_rig._BRIEF.clear()
+
+
+def test_a_move_the_other_way_is_the_kept_one_turned_round(monkeypatch):
+    """Mike, build 17: each walker that turned round had its film read again, on a PC with its CPU full."""
+    critter_rig._STRIPS.clear()
+    critter_rig._ZIPPED.clear()
+    read = critter_rig.strip("burrbit", False, 60, False, "walk")
+    critter_rig._STRIPS.clear()
+    critter_rig.strip("burrbit", False, 60, True, "walk")
+    monkeypatch.setattr(critter_rig, "_modelled", lambda *a: pytest.fail("the film was read again"))
+    turned = critter_rig.strip("burrbit", False, 60, False, "walk")
+    assert turned.image == read.image and turned.key == read.key
+    assert (turned.w, turned.h, turned.frames, turned.ay) == (read.w, read.h, read.frames, read.ay)
+    assert turned.ax == pytest.approx(read.ax) and np.allclose(turned.heads, read.heads)

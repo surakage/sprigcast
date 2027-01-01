@@ -505,40 +505,13 @@ def thread_census() -> tuple[int, dict[str, int]]:
 
 
 def _windows_thread_count() -> int | None:
-    """This process's threads, counted from a snapshot of the PC's threads, or None when Windows won't say.
-
-    psutil's count asks Windows for every process and thread on the PC in one call and keeps Python's lock while
-    it waits. On a worker that still stopped every Python thread: a hitch on the same second of each minute, 0.15
-    to 1.6 s on the user's PC at 91-98% CPU, before any camera was open (build 34 log, 2026-12-02). Each call here
-    lets go of Python's lock while Windows works, so the window, the render pacing and the sound carry on."""
-    import ctypes
-    from ctypes import wintypes
-
-    class Entry(ctypes.Structure):
-        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ThreadID", wintypes.DWORD),
-                    ("th32OwnerProcessID", wintypes.DWORD), ("tpBasePri", wintypes.LONG),
-                    ("tpDeltaPri", wintypes.LONG), ("dwFlags", wintypes.DWORD)]
+    """This process's threads from one call to Windows, or None when it won't say. psutil's count keeps Python's lock
+    while it waits for Windows: a hitch on the same second of each minute, 0.15 to 1.6 s on the user's PC at 91-98%
+    CPU (build 34 log, 2026-12-02)."""
+    from sprigcast.core import processes
 
     try:
-        k32 = ctypes.WinDLL("kernel32")
-        k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
-        k32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
-        k32.Thread32First.argtypes = k32.Thread32Next.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
-        k32.CloseHandle.argtypes = [wintypes.HANDLE]
-        snapshot = k32.CreateToolhelp32Snapshot(0x00000004, 0)  # TH32CS_SNAPTHREAD
-        if not snapshot or snapshot == wintypes.HANDLE(-1).value:
-            return None
-        try:
-            me, count = os.getpid(), 0
-            entry = Entry(dwSize=ctypes.sizeof(Entry))
-            more = k32.Thread32First(snapshot, ctypes.byref(entry))
-            while more:
-                if entry.th32OwnerProcessID == me:
-                    count += 1
-                more = k32.Thread32Next(snapshot, ctypes.byref(entry))
-            return count or None
-        finally:
-            k32.CloseHandle(snapshot)
+        return len(processes.own_threads())
     except (OSError, AttributeError):
         return None
 
@@ -893,36 +866,15 @@ def process_kind(proc, top: bool = False) -> str:
 
 
 def windows_descendants(pid: int) -> list[int]:
-    """Every process started by `pid`, and by those, from one Toolhelp snapshot (ctypes lets go of Python's lock
-    for each call; psutil's own walk holds it the whole time)."""
-    import ctypes
-    from ctypes import wintypes
+    """Every process started by `pid`, and by those, from one call to Windows."""
+    from sprigcast.core import processes
 
-    class Entry(ctypes.Structure):  # PROCESSENTRY32W
-        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
-                    ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
-                    ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
-                    ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
-                    ("szExeFile", ctypes.c_wchar * 260)]
-
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
-    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
-    kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
-    kernel32.Process32FirstW.argtypes = kernel32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
-    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-    snap = kernel32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
-    if not snap or snap == wintypes.HANDLE(-1).value:
-        return []
     parents: dict[int, list[int]] = {}
     try:
-        entry = Entry()
-        entry.dwSize = ctypes.sizeof(Entry)
-        more = kernel32.Process32FirstW(snap, ctypes.byref(entry))
-        while more:
-            parents.setdefault(int(entry.th32ParentProcessID), []).append(int(entry.th32ProcessID))
-            more = kernel32.Process32NextW(snap, ctypes.byref(entry))
-    finally:
-        kernel32.CloseHandle(snap)
+        for one in processes.snapshot():
+            parents.setdefault(one.parent, []).append(one.pid)
+    except OSError:
+        return []
     return descendants(pid, parents)
 
 
