@@ -302,7 +302,7 @@ class _PairScreenState extends State<PairScreen> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Text(
-                        t('On your PC, open Tools > Phone Companion. It shows a code.'),
+                        t('On your PC, open Tools > Phone & Guests. It shows a code.'),
                         style: TextStyle(color: Canopy.muted, fontSize: 14.5, fontWeight: FontWeight.w700, height: 1.3),
                       ),
                       SizedBox(height: close ? 8 : 12),
@@ -366,7 +366,7 @@ class _PairScreenState extends State<PairScreen> {
             )
           : null,
       children: [
-        _title(context, t('Connect To SprigCast'), t('On your PC, open Tools > Phone Companion. It shows a code.')),
+        _title(context, t('Connect To SprigCast'), t('On your PC, open Tools > Phone & Guests. It shows a code.')),
         if (showCamera)
           ScanFrame(onDetect: _scanned)
         else
@@ -391,7 +391,6 @@ class _PairScreenState extends State<PairScreen> {
             KitRow(
               leading: KitTile(Icons.wifi_rounded, Canopy.apply.edge, size: small(context) ? 30 : 38),
               title: t('Same Wi-Fi As Your PC'),
-              sub: t('Nothing leaves your network'),
             ),
           ],
         ),
@@ -415,7 +414,7 @@ class _PairScreenState extends State<PairScreen> {
           context,
           top: KitTile(Icons.sensors_rounded, Canopy.save.edge, size: tight ? 52 : 84),
           t('Where Do You Stream?'),
-          t('Pick up to three, plus one place of your own.'),
+          null,
         ),
         _Together([
           for (final p in [...goPlaces, ownPlace])
@@ -433,6 +432,7 @@ class _PairScreenState extends State<PairScreen> {
                       ? t('Server link and stream key')
                       : t('Tap to add it'),
                   picked: has && goSetup.on.contains(p.id),
+                  many: true,
                   onTap: () => has
                       ? goSetup.setOn(p.id, !goSetup.on.contains(p.id))
                       : own

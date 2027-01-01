@@ -533,7 +533,6 @@ const fr = <String, String>{
   'Go Live On': 'Diffuser sur',
   'Go Live On Phone': 'Direct depuis le téléphone',
   'Go Live On {0}?': 'Diffuser sur {0} ?',
-  'Go Live On · Up To 3 Plus 1': 'Diffuser sur · Jusqu\'à 3 plus 1',
   'Go Live?': 'Passer en direct ?',
   'Go live first. Then this starts or stops {0} on its own.':
       'Passez d\'abord en direct. Ensuite, ceci démarre ou arrête {0} à part.',
@@ -610,7 +609,6 @@ const fr = <String, String>{
   'Hold one to show it on one shape only': 'Maintenez-en un pour l\'afficher sur un seul format',
   'Hold the Button for 1 s': 'Maintenez le bouton 1 s',
   'Hold to Confirm': 'Maintenez pour confirmer',
-  'Hold to End': 'Maintenez pour arrêter',
   'Hold to change its volume': 'Maintenez pour régler son volume',
   'Holiday Elf': 'Lutin de Noël',
   'Hologram': 'Hologramme',
@@ -871,7 +869,7 @@ const fr = <String, String>{
   'My Critters': 'Mes critters',
   'My Critters As A Viewer': 'Mes critters de spectateur',
   'My Data': 'Mes données',
-  'My Own': 'Le mien',
+  'My Own': 'Perso',
   'My Own Place': 'Ma plateforme',
   'My Own Place: stream to one server of your own next to Twitch, YouTube and Kick.':
       'Ma plateforme : streamez vers votre serveur en plus de Twitch, YouTube et Kick.',
@@ -1004,7 +1002,6 @@ const fr = <String, String>{
   'Nothing called that.': 'Rien ne s\'appelle ainsi.',
   'Nothing in that bloom.': 'Rien dans ce bloom.',
   'Nothing is deleted before then.': 'Rien n\'est supprimé avant.',
-  'Nothing leaves your network': 'Rien ne quitte votre réseau',
   'Nothing moved. Try again.': 'Rien n’a été déplacé. Réessayez.',
   'Nothing to bring back yet': 'Rien à récupérer pour l\'instant',
   'Nothing to see here, and we worked hard on that.': 'Rien à voir ici, et on y a mis du cœur.',
@@ -1036,8 +1033,8 @@ const fr = <String, String>{
   'On Vertical': 'En vertical',
   'On your PC, open Build in SprigCast and click a sprig.':
       'Sur votre PC, ouvrez Build dans SprigCast et cliquez sur un sprig.',
-  'On your PC, open Tools > Phone Companion. It shows a code.':
-      'Sur votre PC, ouvrez Outils > Companion mobile. Un code s\'affiche.',
+  'On your PC, open Tools > Phone & Guests. It shows a code.':
+      'Sur votre PC, ouvrez Outils > Téléphone et invités. Un code s\'affiche.',
   'On your PC: Settings > Account > Sign In a Phone': 'Sur le PC : Réglages > Compte > Connecter un téléphone',
   'On {0}. They can\'t chat there until you unban them.':
       'Sur {0}. Cette personne ne peut plus écrire là-bas tant que vous ne la débannissez pas.',
@@ -1152,7 +1149,6 @@ const fr = <String, String>{
   'Pick a streamer first.': 'Choisissez d\'abord un streamer.',
   'Pick one. You can change it any time.': 'Choisissez une option. Vous pourrez en changer à tout moment.',
   'Pick one. You can switch any time.': 'Choisissez. Vous pourrez changer à tout moment.',
-  'Pick up to three, plus one place of your own.': 'Choisissez-en jusqu\'à trois, plus votre propre plateforme.',
   'Pick your places first. Mute and Clip also wait on your lock screen.':
       'Choisissez d\'abord vos plateformes. Couper et Clip sont aussi sur l\'écran verrouillé.',
   'Picked': 'Choisie',
@@ -1168,11 +1164,11 @@ const fr = <String, String>{
       'Pip vous fait visiter. À revoir quand vous voulez dans Aide et journaux.',
   'Pipe Clang': 'Tuyau',
   'Pixie': 'Lutin',
+  'Place Disconnected': 'Destination déconnectée',
   'Place Names': 'Noms de plateformes',
   'Places': 'Plateformes',
   'Places And Title': 'Plateformes et titre',
   'Places, cards, titles and effects come back': 'Plateformes, cartes, titres et effets reviennent',
-  'Platform Disconnected': 'Plateforme déconnectée',
   'Play / Pause': 'Lecture / Pause',
   'Play Videos': 'Reprendre les vidéos',
   'Play a File': 'Lire un fichier',
@@ -1414,8 +1410,8 @@ const fr = <String, String>{
   'Sign In To See Your Critters': 'Connectez-vous pour voir vos critters',
   'Sign In With': 'Se connecter avec',
   'Sign In and Get My Key': 'Se connecter et obtenir ma clé',
-  'Sign In to {0} on Your PC First: SprigCast > Settings > Accounts.':
-      'Connectez-vous d\'abord à {0} sur votre PC : SprigCast > Réglages > Comptes.',
+  'Sign In to {0} on Your PC First: SprigCast > Settings > Going Live > Destinations.':
+      'Connectez-vous d\'abord à {0} sur votre PC : SprigCast > Réglages > Passer en direct > Destinations.',
   'Sign It Out': 'Le déconnecter',
   'Sign It Out?': 'Le déconnecter ?',
   'Sign Out': 'Se déconnecter',
@@ -1862,7 +1858,7 @@ const fr = <String, String>{
   'Turn it on for this iPad in SprigCast on your PC.': 'Activez-le pour cet iPad dans SprigCast, sur le PC.',
   'Turn it on for this phone in SprigCast on your PC.': 'Activez-le pour ce téléphone dans SprigCast, sur le PC.',
   'Turn it on for this tablet in SprigCast on your PC.': 'Activez-le pour cette tablette dans SprigCast, sur le PC.',
-  'Turn it on in SprigCast: Tools › Phone & Guests': 'Activez-le dans SprigCast : Outils › Téléphone et invités',
+  'Turn it on in SprigCast: Tools > Phone & Guests': 'Activez-le dans SprigCast : Outils > Téléphone et invités',
   'Turn it on in the next pop-up': 'Activez-le dans la fenêtre suivante',
   'Turn it on to see who stops following.': 'Activez-le pour voir qui arrête de vous suivre.',
   'Turn off any VPN.': 'Désactivez tout VPN.',
@@ -2145,8 +2141,8 @@ const fr = <String, String>{
   'Your critters are open on another phone.': 'Vos critters sont ouverts sur un autre téléphone.',
   'Your face bubble. Drag to move.': 'La bulle de votre visage. Faites glisser pour déplacer.',
   'Your first critter is free': 'Votre premier critter est gratuit',
-  'Your friend opens Tools > Guest Link in SprigCast and shows you its code.':
-      'Votre ami ouvre Outils > Lien invité dans SprigCast et vous montre son code.',
+  'Your friend opens Tools > Phone & Guests > Guest Link in SprigCast and shows you its code.':
+      'Votre ami ouvre Outils > Téléphone et invités > Lien invité dans SprigCast et vous montre son code.',
   'Your game or any app': 'Votre jeu ou n\'importe quelle appli',
   'Your iPhone keeps this app off your home network. In Settings, open this app and turn on Local Network, then scan the code again.':
       'Votre iPhone empêche cette app d\'accéder à votre réseau domestique. Dans Réglages, ouvrez cette app et activez Réseau local, puis scannez à nouveau le code.',

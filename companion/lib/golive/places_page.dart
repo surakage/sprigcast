@@ -321,7 +321,7 @@ class _PlacesPageState extends State<PlacesPage> {
           rows: roomyRows(context),
           children: [
             Group(
-              label: pc ? t('Go Live On') : t('Go Live On · Up To 3 Plus 1'),
+              label: t('Go Live On'),
               child: ListCard(children: pc ? _pcRows(logo) : _phonePlaces(logo)),
             ),
             if (where.isNotEmpty)

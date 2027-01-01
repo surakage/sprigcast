@@ -1692,7 +1692,7 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
                   Icon(Icons.stop_outlined, color: Colors.white, size: 20),
                   SizedBox(width: 8),
                   Text(
-                    held ? t('Keep Holding… {0} s', [left]) : t('Hold to End'),
+                    held ? t('Keep Holding… {0} s', [left]) : t('Hold To End Stream'),
                     style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 17),
                   ),
                 ],

@@ -313,7 +313,7 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
             else
               SizedBox(height: most, child: view),
             gap,
-            _blooms(connected, tight, rows, across, add, grown),
+            _blooms(connected, tight, rows, across, add, grown, roomy: fits && !cover),
             if (air) ...[gap, _onAirCard(56 + min(spare * 0.35 / lines, 34))],
             if (peek) ...[gap, _peek(side)],
             gap,
@@ -386,13 +386,13 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
     );
   }
 
-  Widget _blooms(bool connected, bool tight, int rows, int across, bool add, double grown) {
+  Widget _blooms(bool connected, bool tight, int rows, int across, bool add, double grown, {bool roomy = false}) {
     final blooms = m.blooms;
     // every tile's name gets the lines the longest one needs: pictures level, names lined up at the top (Petal)
     return LayoutBuilder(
       builder: (context, box) {
         final lines = tileNameLines(context, blooms.map((b) => b.name), (box.maxWidth - 9 * (across - 1)) / across);
-        return _bloomPages(blooms, connected, tight, rows, across, add, grown, lines);
+        return _bloomPages(blooms, connected, tight, rows, across, add, grown, lines, roomy);
       },
     );
   }
@@ -406,12 +406,16 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
     bool add,
     double grown,
     int lines,
+    bool roomy,
   ) {
+    if (!roomy) lines = min(lines, 2); // no room to grow: the name takes it from the picture, as before
     final tiles = [for (final b in blooms) _tile(b, connected, lines), if (add) _NewBloomTile(onTap: _newBloom)];
     final each = across * rows;
     final count = (tiles.length / each).ceil();
     final words = MediaQuery.textScalerOf(context).scale(13) * 1.25;
-    final tall = (tight ? 50.0 : 66.0 + grown) + 5 + words;
+    // the picture keeps one height whatever the names' length, the row grows for a wrapped name (Petal's review 9),
+    // where the preview above can give the room; on a cover screen or a phone held sideways the picture gives it
+    final tall = (tight ? 50.0 : 66.0 + grown) + 5 + words * (roomy ? lines : 1);
     return Column(
       key: tourKeys['blooms'],
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -706,7 +710,9 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
               key: Key('mute-${s.id}'),
               sound: s,
               size: tight ? 50 : disc,
-              words: !tight || MediaQuery.sizeOf(context).height >= 600, // a 320 x 640 phone has room
+              // On and Muted on every upright phone, never colour alone (Petal's review 9); only a phone held sideways
+              // or a flip's cover screen has no height for them
+              words: !tight || MediaQuery.sizeOf(context).height >= 500,
               onTap: connected
                   ? () {
                       Buzz.lightImpact(); // a mute is felt, not just seen
@@ -1097,9 +1103,10 @@ class _NewBloomSheetState extends State<_NewBloomSheet> {
 
 const tileNameStyle = TextStyle(fontWeight: FontWeight.w800, fontSize: 13, height: 1.25);
 
-/// How many lines the longest bloom name takes in a tile [width] wide (1 or 2; FitName shrinks past that).
+/// How many lines the longest bloom name takes in a tile [width] wide: 1, 2, or 3 for one that shrinks to fit.
 int tileNameLines(BuildContext context, Iterable<String> names, double width) {
   final base = DefaultTextStyle.of(context).style.merge(tileNameStyle);
+  var lines = 1;
   for (final n in names) {
     final p = TextPainter(
       text: TextSpan(text: n, style: base),
@@ -1109,9 +1116,19 @@ int tileNameLines(BuildContext context, Iterable<String> names, double width) {
     )..layout(maxWidth: width);
     final over = p.didExceedMaxLines || p.width > width;
     p.dispose();
-    if (over) return 2;
+    if (!over) continue;
+    // two lines at full size, or three at the smallest (FitName's floor) for a very long one
+    final two = TextPainter(
+      text: TextSpan(text: n, style: base),
+      maxLines: 2,
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout(maxWidth: width);
+    final fits = !two.didExceedMaxLines;
+    two.dispose();
+    lines = max(lines, fits ? 2 : 3);
   }
-  return 1;
+  return lines;
 }
 
 class BloomTile extends StatelessWidget {
@@ -1867,7 +1884,7 @@ class _PhoneHomeState extends State<PhoneHome> with WidgetsBindingObserver {
                 child: SmallButton(
                   key: const Key('goFrom'),
                   flat: true,
-                  label: t('Change'),
+                  label: t('Stream From'),
                   icon: Icons.expand_more_rounded,
                   iconAfter: true,
                   onTap: () => showStreamFrom(context, widget.model),
@@ -2066,9 +2083,37 @@ class _PhoneHomeState extends State<PhoneHome> with WidgetsBindingObserver {
           child: Stack(
             alignment: Alignment.center,
             children: [
+              // the short name under each logo: My Own Place's link picture alone says nothing (Petal's review 12)
               Opacity(
                 opacity: on ? 1 : 0.55,
-                child: PlaceLogo(p.id, size: tight ? 28 : 34),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown, // large text on a short, sideways phone
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        PlaceLogo(p.id, size: tight ? 22 : 27),
+                        const SizedBox(height: 2),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: FitName(
+                            p.id == ownPlace.id ? t('My Own') : p.name,
+                            lines: 1,
+                            least: 0.75,
+                            align: TextAlign.center,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 11.5,
+                              height: 1.1,
+                              color: Canopy.text,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
               Positioned(
                 right: 4,

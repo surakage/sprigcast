@@ -1276,6 +1276,19 @@ class RadioDot extends StatelessWidget {
   );
 }
 
+/// A tick box for picks that aren't one-of.
+class TickBox extends StatelessWidget {
+  const TickBox({super.key, required this.on});
+  final bool on;
+
+  @override
+  Widget build(BuildContext context) => Icon(
+    on ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
+    size: 26,
+    color: on ? Canopy.accent : Canopy.muted,
+  );
+}
+
 /// A big choice: tile, title, what it does and how it is now. The picked one has the silver ring.
 class PickCard extends StatelessWidget {
   const PickCard({
@@ -1288,6 +1301,7 @@ class PickCard extends StatelessWidget {
     this.noteColor,
     required this.picked,
     required this.onTap,
+    this.many = false,
   });
   final Widget? leading;
   final String title, text;
@@ -1295,6 +1309,9 @@ class PickCard extends StatelessWidget {
   final Color? noteColor;
   final bool picked;
   final VoidCallback? onTap;
+
+  /// One of several that can all be picked: a tick box, not a round dot (Petal's review 14).
+  final bool many;
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -1360,7 +1377,7 @@ class PickCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 10),
-              RadioDot(on: picked),
+              many ? TickBox(on: picked) : RadioDot(on: picked),
             ],
           ),
         ),

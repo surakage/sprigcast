@@ -20,7 +20,7 @@ Map<String, List<String>> alertWords() => {
   'pc_offline': [t('Your PC Went Offline'), t('You were live.')],
   'frames': [t('Frames Dropping'), t('Viewers may see stutters.')],
   'frames.recording': [t('Frames Dropping'), t('Your recording is losing frames.')],
-  'platform': [t('Platform Disconnected')],
+  'platform': [t('Place Disconnected')],
   'platform.named': [t('{0} Disconnected'), t('Still live on {0}.')],
   'recording': [t('Recording Stopped'), t("You didn't stop it.")],
   'recording.disk': [t('Recording Stopped'), t('The drive is almost full.')],

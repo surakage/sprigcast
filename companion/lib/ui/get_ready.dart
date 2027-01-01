@@ -81,7 +81,7 @@ class _GetReadyPageState extends State<GetReadyPage> {
                   key: const Key('readyAnywhere'),
                   leading: Icon(Icons.public_rounded, color: anywhereBlue),
                   title: t('Control From Anywhere'),
-                  sub: model.anywhereOn || _canAsk ? null : t('Turn it on in SprigCast: Tools › Phone & Guests'),
+                  sub: model.anywhereOn || _canAsk ? null : t('Turn it on in SprigCast: Tools > Phone & Guests'),
                   keepSub: true,
                   trailing: _canAsk
                       ? SmallButton(
