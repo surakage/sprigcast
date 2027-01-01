@@ -204,7 +204,9 @@ class TagField(QFrame):
 TAG_RULES = {
     "twitch": "Add up to 10 tags. Each tag can be 25 characters long with no spaces or special characters.",
     "youtube": "Tags help people find your stream. Up to 500 characters in all; a comma between tags counts.",
+    "kick": "Add up to 10 tags.",  # (Root PR 3231: Kick's own stream settings take 10; a tag may have spaces)
 }
+COUNTED = ("twitch", "kick")  # a number of tags, not letters in all (YouTube)
 
 
 class TagBox(QWidget):
@@ -284,12 +286,13 @@ class TagBox(QWidget):
         return " ".join(tag.replace("#", " ").split())
 
     def _used(self, tags: list[str]) -> int:
-        if self.service == "twitch":
+        if self.service in COUNTED:
             return len(tags)
         return sum(len(t) + (2 if " " in t else 0) for t in tags) + max(0, len(tags) - 1)
 
     def _limit(self) -> int:
-        return self._sd.TWITCH_TAGS_MAX if self.service == "twitch" else self._sd.YOUTUBE_TAGS_MAX
+        return {"twitch": self._sd.TWITCH_TAGS_MAX, "kick": self._sd.KICK_TAGS_MAX}.get(self.service,
+                                                                                    self._sd.YOUTUBE_TAGS_MAX)
 
     def _add(self, tag: str, check: bool = True) -> bool:
         tag = self._clean(tag)
@@ -335,10 +338,10 @@ class TagBox(QWidget):
     def _show(self) -> None:
         used, limit = self._used(self.tags()), self._limit()
         self.count.setText(f"{used} / {limit}")
-        full = used >= limit if self.service == "twitch" else used > limit - 3
+        full = used >= limit if self.service in COUNTED else used > limit - 3
         self.count.setStyleSheet(f"color: {theme.BAD if full else theme.TEXT_BRIGHT}; font-weight: 700;"
                                  " background: transparent;")
-        self.box.setEnabled(not (self.service == "twitch" and used >= limit))
+        self.box.setEnabled(not (self.service in COUNTED and used >= limit))
         self.chip_area.setVisible(bool(self.chips))
         self.chip_area.setMinimumHeight(self.flow.heightForWidth(max(self.chip_area.width(), 240))
                                         if self.chips else 0)
