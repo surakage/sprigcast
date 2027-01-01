@@ -351,6 +351,7 @@ class CompanionModel extends ChangeNotifier {
     'crittercatch.changed',
     'plugins.changed',
     'garden.changed',
+    'away',
   ];
 
   Link link = Link.connecting;
@@ -431,6 +432,7 @@ class CompanionModel extends ChangeNotifier {
         loadLights(),
         info.then((_) => _refreshPins()),
         info.then((_) => loadChatBot()),
+        info.then((_) => loadAwayMode()),
         critters.look(),
       ].map((f) => f.catchError((_) {})),
     );
@@ -744,6 +746,37 @@ class CompanionModel extends ChangeNotifier {
     _healthTimer = Timer(Duration(seconds: PhoneLog.away.value ? 30 : 5), () => _loadStream().catchError((_) {}));
   }
 
+  // Away Mode (Honeysuckle's link board 2; PC away_mode.py): one tap steps away as set on the PC, Back puts it all
+  // back. Shown only on a PC that lists "away.mode".
+
+  /// Since when Away is on, or null.
+  DateTime? awaySince;
+  bool get awayMode => awaySince != null;
+
+  /// What Away changed on the PC: counts only ({hidden, muted, guard, bloom}).
+  Map<String, dynamic> awayDid = const {};
+  bool get canAwayMode => features.contains('away.mode');
+
+  Future<void> loadAwayMode() async {
+    if (!canAwayMode) return;
+    _awayFrom(await client.ask('away.status'));
+  }
+
+  Future<void> goAway() async => _awayFrom(await client.ask('away.start'));
+  Future<void> comeBack() async => _awayFrom(await client.ask('away.back'));
+
+  void _awayFrom(Map<String, dynamic> r) {
+    final was = awayMode;
+    awaySince = r['away'] == true
+        ? r['since'] is num
+              ? DateTime.fromMillisecondsSinceEpoch((r['since'] as num).toInt() * 1000)
+              : (awaySince ?? DateTime.now())
+        : null;
+    awayDid = r['did'] is Map ? Map<String, dynamic>.from(r['did'] as Map) : const {};
+    if (was != awayMode) PhoneLog.add(awayMode ? 'away: on (from the PC\'s answer)' : 'away: back');
+    if (!_gone) notifyListeners();
+  }
+
   Future<void> _loadRecord() async {
     final r = await client.ask('record.status');
     final on = r['on'] == true;
@@ -1054,6 +1087,9 @@ class CompanionModel extends ChangeNotifier {
         if (chat.length > keep) chat.removeRange(0, chat.length - keep);
       case 'stream.changed' || 'place.changed':
         _loadStream().catchError((_) {});
+        return;
+      case 'away.changed':
+        loadAwayMode().catchError((_) {});
         return;
       case 'record.changed' || 'record.paused':
         _loadRecord().catchError((_) {});

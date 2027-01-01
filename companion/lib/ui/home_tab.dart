@@ -31,6 +31,7 @@ import 'kit.dart';
 import 'me_tab.dart' show linkWords, showStreamFrom;
 import 'my_buttons.dart';
 import 'raised.dart';
+import 'away_ui.dart' show AwayBar;
 import 'anywhere_ui.dart';
 import 'theme.dart';
 import 'tour.dart';
@@ -327,6 +328,8 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 head,
+                // Away Mode's amber bar, under the head as on Petal's board 2
+                if (m.awayMode && connected) AwayBar(m),
                 Expanded(child: fits ? inside : SingleChildScrollView(child: inside)),
               ],
             ),
@@ -717,6 +720,18 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
             onTap: connected && (m.recording || m.features.contains('stream.marker')) ? () => markNow(m, _say) : null,
           ),
         ),
+        // Away Mode: one tap, as set on the PC; while away the amber bar has Back instead (Petal's board 2)
+        if (m.canAwayMode && !m.awayMode) ...[
+          const SizedBox(width: 10),
+          Expanded(
+            child: BigButton(
+              key: const Key('homeAway'),
+              icon: Icons.bedtime_outlined,
+              label: t('Away|mode'),
+              onTap: connected ? () => m.goAway().catchError((Object e) => _say('$e')) : null,
+            ),
+          ),
+        ],
       ] else ...[
         Expanded(
           flex: 2,

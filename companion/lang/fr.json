@@ -2201,5 +2201,16 @@
  "Also goes live from this phone": "Aussi en direct depuis ce téléphone",
  "Your Stream Is Off": "Votre direct est arrêté",
  "{0} will end.": "Fin du direct sur {0}.",
- "Through My Own Place": "Via Ma plateforme"
+ "Through My Own Place": "Via Ma plateforme",
+ "Away|mode": "Absence",
+ "Away Since {0}": "Absence depuis {0}",
+ "Since {0}": "Depuis {0}",
+ "Back|away": "De retour",
+ "Hide Webcam": "Masquer la caméra",
+ "Mute Mic": "Couper le micro",
+ "Pause End Timer": "Mettre la fin auto en pause",
+ "Show a Bloom": "Afficher un bloom",
+ "Keep Chat Plugins On": "Garder les plugins de chat",
+ "Change what Away does on your PC.": "Ce que fait Absence se règle sur votre PC.",
+ "Away {0}|mode": "Absence {0}"
 }

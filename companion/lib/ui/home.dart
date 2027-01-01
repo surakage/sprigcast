@@ -34,6 +34,7 @@ import '../whats_new.dart';
 import '../golive/phone_live.dart' show GoSetup, goSetup;
 import '../golive/places_page.dart' show PlacesPage, pcRuns;
 import 'form.dart';
+import 'away_ui.dart' show AwayBar;
 import 'anywhere_ui.dart';
 import 'theme.dart';
 import '../i18n.dart';
@@ -422,6 +423,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           children: [
             _head(context, m, at, pill: pill, beside: true),
             if (bar) _LinkBar(m),
+            if (_awayBar(m, at)) AwayBar(m),
             Expanded(child: _page(m, at, beside: true, tablet: tablet)),
           ],
         ),
@@ -503,6 +505,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                     children: [
                       _head(context, m, at, short: short),
                       if (bar) _LinkBar(m),
+                      if (_awayBar(m, at)) AwayBar(m),
                       Expanded(
                         child: rail
                             ? Row(
@@ -588,6 +591,17 @@ class Shape {
     );
   }
 }
+
+/// Away Mode's amber bar stays on Chat and the Deck while away (Home has it under its own head), never on Share
+/// or Me (Petal's board 2).
+bool _awayBar(CompanionModel m, int at) =>
+    m.awayMode &&
+    m.link == Link.connected &&
+    at != 0 &&
+    at != 2 &&
+    at != 3 &&
+    at != 6 &&
+    !AnywhereStatePage.showsFor(m);
 
 class _LinkBar extends StatelessWidget {
   const _LinkBar(this.model);
