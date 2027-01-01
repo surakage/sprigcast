@@ -40,6 +40,7 @@ const _allowed = {
   'chat.send',
   'chat.status',
   'chat.timeout',
+  'chat.unban',
   'chat.unpin',
   'details.categories',
   'details.get',
