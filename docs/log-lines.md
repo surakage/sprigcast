@@ -179,3 +179,9 @@ Build 18, Lichen's Linux build 17 notes on Random Clip Player: added from Tools 
 Sprig didn't list it and its search didn't find it; a loose one is filed at the next start). Its sprig (the player
 and its frame, which has no settings of its own) is one row with a gear and "Plugin Sprig" on its card, never
 "Group · 2 sprigs".
+Build 18, the New Year live (2026-12-31, build 17): TikFinity was closed for the whole TikTok LIVE, so 18 lines waited
+120 s each and were dropped, the log called them sent, and nobody was told. Now such a line is refused at once (`chat
+bot: a tiktok line didn't go out (TikFinity isn't open, ...)`), `tiktok send: the streamer is told lines aren't getting
+out (<why>)` shows when the window said so (once an hour at most while it lasts, also at going live on TikTok), and a
+line TikFinity still has to take is `chat bot: line queued for tiktok (<who>)`, never "line sent". The same night
+plugins wrote to Kick after Kick had ended: `chat: <what> not said on <place> (not live there)`.

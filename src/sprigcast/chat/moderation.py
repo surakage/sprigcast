@@ -330,6 +330,9 @@ def say(platform: str, channel: str, text: str, as_bot: bool = False) -> None:
     if platform == "tiktok":  # TikFinity's chatbot posts it, as your TikTok account (no bot account there)
         from sprigcast.chat import tikfinity_send
 
+        if tikfinity_send.ready() and (why := tikfinity_send.blocked()):
+            tikfinity_send.lost(why)
+            raise ModerationError(why)
         if not tikfinity_send.say(text):
             raise ModerationError("Turn on Send TikTok Chat in Tools › Chat › TikFinity to write in TikTok chat.")
         log.info("tiktok chat: message queued for TikFinity (%d characters)", len(text))  # no words

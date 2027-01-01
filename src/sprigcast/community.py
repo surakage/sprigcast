@@ -290,6 +290,14 @@ def say_on(platform: str, text: str) -> None:
         chat_bot.say(text, ("kick",), what="plugin")
 
 
+def tell(places, text: str, what: str = "a plugin's line") -> None:
+    """A line no viewer asked for, on these places (Twitch, Kick): only where you're still live."""
+    from sprigcast import chat_extras
+
+    for place in chat_extras.still_live(places, what) if text else ():
+        say_on(place, text)
+
+
 def viewer_key(event) -> str:
     """Who a board counts: a Twitch viewer's bare id, as boards always kept it; a Kick one's behind "kick:", since
     the two places hand out the same numbers to different people."""

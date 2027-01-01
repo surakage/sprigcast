@@ -11644,5 +11644,8 @@
  "{month} {day}||date": "{day} {month}",
  "{n} more||devices": "{n} de plus",
  "Keep My Account didn't work. Try again.": "Impossible de garder votre compte. Réessayez.",
- "Garden Backups": "Sauvegardes du garden"
+ "Garden Backups": "Sauvegardes du garden",
+ "TikFinity isn't open, so SprigCast can't read or answer TikTok chat. Open TikFinity on this PC.": "TikFinity n'est pas ouvert, donc SprigCast ne peut ni lire ni répondre au chat TikTok. Ouvrez TikFinity sur ce PC.",
+ "TikFinity isn't linked for sending. In its Setup, click Test Connection under Streamer.bot.": "TikFinity n'est pas lié pour l'envoi. Dans son Setup, cliquez sur Test Connection, sous Streamer.bot.",
+ "The Streamer.bot port is taken. Close Streamer.bot or pick another port in Tools › Chat › TikFinity.": "Le port de Streamer.bot est occupé. Fermez Streamer.bot ou choisissez un autre port dans Outils › Chat › TikFinity."
 }
