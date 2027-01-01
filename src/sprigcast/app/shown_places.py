@@ -70,7 +70,8 @@ def away(cls: type | None, keys) -> set[str]:
     """The settings among these that aren't shown now."""
     if cls is None or len(made_for(cls)) == 1 or getattr(cls, "place_tabs", False):  # (Alerts: a tab for each)
         return set()
-    gone = hidden()
+    own = getattr(cls, "linked_places", None)  # (Discord, user 2027-01-01 "only ... if they have them linked otherwise
+    gone = set(PLACES) - set(own()) if callable(own) else hidden()  # those options are hidden"): even none signed in
     if not gone:
         return set()
     joined = {k for lead, (_name, pairs) in dict(getattr(cls, "joined", None) or {}).items() for k, _w in pairs}
@@ -92,6 +93,8 @@ def sign_in_for(cls: type) -> tuple[str, ...]:
     """The platforms a plugin's one Sign In line names: its own, or (it works without any) its rewards'. () once one of
     them is signed in. (Petal 12-31, one rule for every plugin) only what needs the sign-in is locked, its reward lists
     (lock); the rest stays open, so a plugin can be set up first (user 2026-12-06)."""
+    if callable(getattr(cls, "linked_places", None)):  # its platform rows just hide: nothing to sign in for
+        return ()
     picks = dict(getattr(cls, "reward_picks", None) or {}).values()
     places = made_for(cls) or tuple(dict.fromkeys([*(place for place, _held in picks), *step_of(cls).values()]))
     if not places or signed_in() & set(places):

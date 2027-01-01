@@ -104,3 +104,17 @@ test("a pass that was changed, signed with another secret, run out or malformed 
   assert.equal(await readPass("s", `${p}.${forged}.${sig}`, now), null);
   for (const bad of ["", "x", "sbp1.a", "sbp1.!!.!!", null, "y".repeat(3000)]) assert.equal(await readPass("s", bad, now), null);
 });
+
+test("a Discord sign-in that made a webhook hands back only its address, name and channel", async () => {
+  globalThis.fetch = async () => new Response(JSON.stringify({ access_token: "dtok", expires_in: 604800,
+    webhook: { id: "11", token: "tok-en_1", url: "https://discord.com/api/webhooks/11/tok-en_1", name: "SprigCast",
+               channel_id: "22", guild_id: "33", application_id: "44" } }));
+  const fields = { service: "discord", code: "c", code_verifier: "v", redirect_uri: "http://127.0.0.1:51588/callback" };
+  const body = await (await worker.fetch(ask(fields, "/v1/token"), env())).json();
+  assert.deepEqual(body.webhook, { url: "https://discord.com/api/webhooks/11/tok-en_1", name: "SprigCast",
+                                   channel_id: "22", guild_id: "33" });
+  globalThis.fetch = async () => new Response(JSON.stringify({ access_token: "dtok",
+    webhook: { url: "https://evil.example/api/webhooks/11/x" } }));
+  const odd = await (await worker.fetch(ask(fields, "/v1/token"), env())).json();
+  assert.equal(odd.webhook, undefined);
+});

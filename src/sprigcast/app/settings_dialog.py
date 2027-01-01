@@ -2671,14 +2671,29 @@ class SettingsDialog(CardDialog):
         button that calls it, placed by its key in `steps` (Aster's Tier Board, "Open Board"). Nothing is saved."""
         rows = []
         for key, (name, words, fn) in dict(getattr(self._cls, "row_buttons", None) or {}).items():
-            button = QPushButton(tt(words))
-            button.setStyleSheet(theme.button_style(14, "6px 14px"))
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.setFixedHeight(30)  # (after the style: 30 tall, so the 14 px radius stays round)
-            button.setAutoDefault(False)  # Enter means Save
-            button.clicked.connect(lambda _=False, call=fn: call(self.values(), self))
+            # words and fn may be tuples: several buttons on the one row (Discord's Test and Connect)
+            pairs = list(zip(words, fn, strict=True)) if isinstance(words, tuple) else [(words, fn)]
+            buttons = []
+            for one, call in pairs:
+                button = QPushButton(tt(one))
+                # (user 2026-12-06 "connect should be green") a row's Connect too (Discord's channels)
+                button.setStyleSheet(theme.button_style(14, "6px 14px") + (theme.SAVE_COLORS if one in CONNECT_WORDS else ""))
+                button.setCursor(Qt.CursorShape.PointingHandCursor)
+                button.setFixedHeight(30)  # (after the style: 30 tall, so the 14 px radius stays round)
+                button.setAutoDefault(False)  # Enter means Save
+                button.clicked.connect(lambda _=False, c=call: c(self.values(), self))
+                buttons.append(button)
+            if len(buttons) == 1:
+                control = buttons[0]
+            else:
+                control = QWidget()
+                line = QHBoxLayout(control)
+                line.setContentsMargins(0, 0, 0, 0)
+                line.setSpacing(8)
+                for button in buttons:
+                    line.addWidget(button)
             self.labels.setdefault(key, name)
-            rows.append((key, button))
+            rows.append((key, control))
         return rows
 
     def _live_refill(self) -> None:

@@ -138,6 +138,22 @@ controls have no name for screen readers` no longer lists CountBox.
 Build 18 first openings (Dew, build 17 last trial): `settings: putting the <page> page in its place took N ms` (50 ms
 or more) shows a page moved into Settings slowly (its own page now, no holder: one move, not two); the Plugins
 window reads the store on a worker after a save (`background job plugin store failed` if that read fails).
+Discord plugin (Bluebell, 2027-01-01, new): `discord: settings saved (going live on|off|on, no channel, chat …, clips …,
+screenshots …)` (info, never the webhook); `discord: <what> sent` (info) per post; `discord: <what> refused (401|403|404):
+the webhook was deleted or its address is wrong` and `discord: <what> not sent (Discord answered N: …)` (warnings);
+`discord: <what> too big for the channel (name (N MB)); sending its name instead` (info); `discord: live for N min
+already: no going-live post` (info); `discord: the <step> webhook isn't a Discord webhook address` (warning);
+`discord: Connect came back without a webhook (the sign-in helper needs its update)` (warning).
+Discord plugin, round 2 (2027-01-01): `discord: the going-live post's new title sent` (info) when Update the Post
+edits it; `discord: the stream's title couldn't be read (<error kind>)` (info, the post goes without it);
+`discord: a Twitch clip sent` / `discord: a Twitch clip by a bot left out` (info); `discord: Twitch's clips couldn't
+be read (<error kind>)` (info, tried again a minute later).
+- `discord: the alerts or mod log check failed` (warning, with the error): the Discord plugin's Alerts or Mod Log batch broke; its posts stop until the next check.
+- `discord: no moderation log to follow` (debug): an older SprigCast without `mod_log.listen`; the Discord Mod Log step posts nothing.
+- `moderation log: a listener failed` (warning, with the error): a plugin that follows the moderation log (the Discord Mod Log) broke on one row; the row is still kept in the app's own log.
+- `discord: a test post sent` / `discord: a test post refused (404)…` (info / warning): a Discord step's Test button; a refusal means the webhook was deleted or mistyped.
+- `discord: the going-live post's picture sent` (info): Twitch's stream preview added to the going-live post five minutes in.
+- `discord: no VOD for the recap (…)` (info): the recap went without a VOD link (VODs off, or Twitch not signed in).
 Build 18, the third Main switch pause (Dew, build 17 PC, 340 ms with 156-299 ms between strips' turns): while strips
 are made a turn at a time the row's layout rests and is laid out once with the last; `sound: N strips shown together
 in N ms (the row rested N ms while they were made)` shows it, and `sound: N ms between two strips' turns` should
