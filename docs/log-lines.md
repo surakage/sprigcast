@@ -362,3 +362,11 @@ on small phones. The ban and undo keep their `chat: banned on …` / `chat: ban 
 iPhone's Local Network switch (Hawthorn, 2027-01-01): with it off, Home said "Open SprigCast On Your PC" and hid the line
 that opens Settings (now Home says Turn On Local Network, with Open Settings), and that line's words also changed back between checks. The phone log says it once each way:
 `link: Local Network is off for this app`, `link: Local Network is on again for this app`.
+YouTube moved into a NEW broadcast (Dew, trial 2679, private test: viewers stayed on the PC's one, on Be Right Back).
+The PC's broadcast has auto-stop on, so the PC's end closed it before the phone looked. Now, during the countdown
+(PC still live), the phone finds it and turns its auto-stop off: `hand-off: youtube broadcast found while the PC is live
+(live, private, auto-stop on)`, `hand-off: youtube auto-stop off for the move` (or `no live broadcast on the key…`).
+Going live, `go live: youtube carries on in the PC's broadcast (live, private)`, or `go live: youtube the PC's broadcast
+is complete, making a new one` then `go live: youtube made a new broadcast (private)`. 30 s later `go live: youtube
+auto-stop back on (200)`; a move that doesn't happen puts it back too. A `made a new broadcast` after a move is this
+fault again.

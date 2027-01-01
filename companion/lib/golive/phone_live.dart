@@ -116,6 +116,9 @@ class GoSetup extends ChangeNotifier {
 
   /// Null until picked in Stream Details: a new YouTube stream is Public, a waiting one keeps YouTube's own.
   String? ytPrivacy;
+
+  /// Move to This Phone: the PC's live YouTube broadcast, kept open for this phone to carry on in (not saved).
+  String? youtubeJoin;
   String ytCategory = '';
   List<String> ytTags = [];
 
@@ -901,9 +904,12 @@ class PhoneLive extends ChangeNotifier {
     final signIn = setup.youtubeSignIn;
     final key = setup.keys['youtube'];
     if (signIn == null || key == null || !setup.picked.any((p) => p.id == 'youtube')) return null;
+    final join = setup.youtubeJoin;
+    setup.youtubeJoin = null;
     try {
       final did = await _signIn()
           .youtubeReady(
+            join: join,
             refresh: signIn,
             key: key,
             title: setup.title,
@@ -917,6 +923,18 @@ class PhoneLive extends ChangeNotifier {
           )
           .timeout(const Duration(seconds: 20));
       PhoneLog.add('go live: youtube $did');
+      if (did == 'joined' && join != null) {
+        // once this phone's picture is arriving, the broadcast ends by itself again when this phone stops
+        unawaited(
+          Future<void>.delayed(const Duration(seconds: 30), () async {
+            try {
+              await _signIn().youtubeAutoStopOn(refresh: signIn, id: join);
+            } catch (e) {
+              PhoneLog.add('go live: youtube auto-stop not turned back on: $e');
+            }
+          }),
+        );
+      }
       return did == 'made' ? t('YouTube Stream Set Up') : null;
     } catch (e) {
       PhoneLog.add('go live: youtube not set up: $e');

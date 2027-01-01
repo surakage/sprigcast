@@ -101,6 +101,49 @@ void main() {
       return {};
     }
 
+    test('a move: the PC\'s live broadcast is kept open, then carried on in, auto-stop back after', () async {
+      Map<String, dynamic> live(String m, String u, Object? j, {bool auto = true, String state = 'live'}) {
+        if (u.contains('liveBroadcasts?') && m == 'GET') {
+          return {
+            'items': [
+              {
+                'id': 'pc1',
+                'status': {'privacyStatus': 'private', 'lifeCycleStatus': state},
+                'contentDetails': {
+                  'boundStreamId': 's1',
+                  'enableAutoStop': auto,
+                  'enableAutoStart': true,
+                  'monitorStream': {'enableMonitorStream': false},
+                },
+              },
+            ],
+          };
+        }
+        return channel(m, u, j);
+      }
+
+      final hold = FakeYoutube((m, u, j) => live(m, u, j));
+      expect(await hold.youtubeHoldOpen(refresh: 'r', key: 'aaaa-bbbb-cccc-dddd'), 'pc1');
+      final off = hold.sent[hold.asked.indexWhere((a) => a.startsWith('PUT liveBroadcasts'))] as Map;
+      expect((off['contentDetails'] as Map)['enableAutoStop'], false);
+
+      final join = FakeYoutube((m, u, j) => live(m, u, j, auto: false));
+      expect(await join.youtubeReady(refresh: 'r', key: 'aaaa-bbbb-cccc-dddd', join: 'pc1'), 'joined');
+      expect(join.asked.where((a) => a.startsWith('POST liveBroadcasts')), isEmpty, reason: 'no new broadcast');
+
+      final gone = FakeYoutube(
+        (m, u, j) => u.contains('liveBroadcasts?') && m == 'GET' && !u.contains('id=pc1')
+            ? {'items': []}
+            : live(m, u, j, state: 'complete'),
+      );
+      expect(await gone.youtubeReady(refresh: 'r', key: 'aaaa-bbbb-cccc-dddd', join: 'pc1'), 'made');
+
+      final back = FakeYoutube((m, u, j) => live(m, u, j, auto: false));
+      await back.youtubeAutoStopOn(refresh: 'r', id: 'pc1');
+      final on = back.sent[back.asked.indexWhere((a) => a.startsWith('PUT liveBroadcasts'))] as Map;
+      expect((on['contentDetails'] as Map)['enableAutoStop'], true);
+    });
+
     test('a stream already waiting on the key: nothing made', () async {
       final yt = FakeYoutube((m, u, j) => channel(m, u, j, bound: ['s1']));
       expect(await yt.youtubeReady(refresh: 'r', key: 'aaaa-bbbb-cccc-dddd'), 'waiting');

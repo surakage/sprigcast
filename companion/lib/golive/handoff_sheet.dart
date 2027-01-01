@@ -23,6 +23,7 @@ import 'live_screens.dart' show saverName;
 import 'phone_live.dart';
 import 'setup.dart' show KeysFromPc, offerKeysFromPc, showKeySheet;
 import 'places_page.dart' show pcPlaces, titlePlaces, titlesFor;
+import 'sign_in.dart' show KeySignIn;
 import 'titles.dart';
 
 /// Shown on a PC that can hand its stream over, while it's live, where the phone can go live itself.
@@ -172,6 +173,15 @@ class _HandoffSheetState extends State<HandoffSheet> {
           return null;
         }
       },
+      youtubeHold: () async {
+        final refresh = setup.youtubeSignIn, key = setup.keys['youtube'];
+        if (refresh == null || key == null) return null;
+        return KeySignIn().youtubeHoldOpen(refresh: refresh, key: key).timeout(const Duration(seconds: 8));
+      },
+      youtubeRelease: (id) async {
+        final refresh = setup.youtubeSignIn;
+        if (refresh != null) await KeySignIn().youtubeAutoStopOn(refresh: refresh, id: id);
+      },
     );
     nav.pop();
     nav.push(
@@ -192,6 +202,13 @@ class _HandoffSheetState extends State<HandoffSheet> {
     final where = {...titlePlaces(m), for (final p in places) p.id};
     final title = titles.anyTitle(where), category = titles.anyCategory(where);
     final twitch = movingIds(places).contains('twitch');
+    // the PC's YouTube is private or unlisted and this phone has only its key: asking the PC would only show viewers
+    // Be Right Back for a move that can't happen (Dew, trial 2679), so the sheet says so and offers the sign-in
+    final ytPrivacy = '${titles.read['youtube']?.raw['privacy'] ?? ''}';
+    final ytBlocked =
+        movingIds(places).contains('youtube') &&
+        (ytPrivacy == 'private' || ytPrivacy == 'unlisted') &&
+        setup.youtubeSignIn == null;
     return KitSheet(
       key: const Key('handoffReady'),
       title: moves
@@ -219,13 +236,31 @@ class _HandoffSheetState extends State<HandoffSheet> {
                     style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Canopy.muted),
                   ),
                 ),
-                HoldButton(
-                  key: const Key('handoffHold'),
-                  label: t('Hold To Move'),
-                  icon: Icons.swap_horiz_rounded,
-                  job: Canopy.save,
-                  onHeld: m.link == Link.connected && m.live ? _hold : null,
-                ),
+                if (ytBlocked) ...[
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Text(
+                      t('Your YouTube stream is {0}. Sign in to YouTube on this phone to move it.', [
+                        (ytPrivacy == 'private' ? t('Private') : t('Unlisted')).replaceAll(' ', '\u00a0'),
+                      ]),
+                      key: const Key('handoffYoutubeNeeds'),
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Canopy.warn),
+                    ),
+                  ),
+                  BigButton(
+                    key: const Key('handoffYoutubeSignInFirst'),
+                    label: t('Sign In'),
+                    job: Canopy.save,
+                    onTap: () => showKeySheet(context, setup, 'youtube'),
+                  ),
+                ] else
+                  HoldButton(
+                    key: const Key('handoffHold'),
+                    label: t('Hold To Move'),
+                    icon: Icons.swap_horiz_rounded,
+                    job: Canopy.save,
+                    onHeld: m.link == Link.connected && m.live ? _hold : null,
+                  ),
               ],
             ),
       children: [
