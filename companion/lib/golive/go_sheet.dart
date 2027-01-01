@@ -64,7 +64,7 @@ Future<String?> goLiveOnPhone(BuildContext context, {GoSetup? setup, PhoneLive? 
   ownChat
     ..clear()
     ..twitchCount = details.twitchViewers
-    ..start(s.chatToRead);
+    ..start(s.chatToRead, youtube: details.youtubeChatToken);
   model?.checkChatNow(); // the PC's chat finds the phone's stream now, not in a minute or three
   // iPhone Screen turns freely: iOS's own Start Broadcast sheet is still up and a landscape lock squeezed it into a
   // thin strip (Hawthorn 2026-12-11); the stream is one landscape box either way
