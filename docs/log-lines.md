@@ -120,3 +120,6 @@ used to press Save and close Settings; Hotkeys' search runs at once on Enter); `
 after it was added (N ms)` (only that card, not all of them); `undo: a step of N KB took N ms to pack (on a worker)`
 (an Undo step is packed off the window's thread); plugin number boxes take their setting's name, so `pop-up …: N
 controls have no name for screen readers` no longer lists CountBox.
+Build 18 first openings (Dew, build 17 last trial): `settings: putting the <page> page in its place took N ms` (50 ms
+or more) shows a page moved into Settings slowly (its own page now, no holder: one move, not two); the Plugins
+window reads the store on a worker after a save (`background job plugin store failed` if that read fails).

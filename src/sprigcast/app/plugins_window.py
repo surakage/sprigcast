@@ -174,7 +174,15 @@ class PluginsWindow(RailWindow):
     def _refresh(self, read: bool = True) -> None:
         """A plugin added or removed in the Store: Your Plugins follows at once."""
         if read:
-            self._known = self._psp.read_store(getattr(self.window_, "plugins_dir", None))
+            # (Dew, build 17 last trial: 311 ms after a save) the store is read again on a worker, as on the way in:
+            # a file read per plugin on the window's thread; the cards follow once it's back
+            from sprigcast.core import workers
+
+            read_back = self._psp._StoreRead()  # no parent: the worker may finish after this window closed
+            read_back.done.connect(self._read_back, Qt.ConnectionType.QueuedConnection)
+            plugins_dir = getattr(self.window_, "plugins_dir", None)
+            workers.run(lambda: read_back.done.emit(self._psp.read_store(plugins_dir)), name="plugin store")
+            return
         if "yours" in self._built:
             self._fill_yours()
 
