@@ -53,6 +53,7 @@ FEATURES = (
     "youtube.viewers",     # youtube.viewers: how many watch on YouTube while live there
     "viewers.counts",      # viewers.counts: how many watch on YouTube, Twitch and Kick while live there
     "screenshot.source",   # screenshot.take with source or bloom
+    "phone.anywhere",      # Control From Anywhere: phone.anywhere gives a paired phone its secret (home network only)
     "plugins.enabled",     # plugins.list: id, enabled, store plugins not added
     "plugin.missing",      # plugin_missing error
     "effects.autoend",     # hide.*, roll.spin, freeze.* end by themselves after seconds (1-600); a new call restarts the time
