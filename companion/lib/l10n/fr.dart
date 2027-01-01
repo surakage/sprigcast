@@ -104,6 +104,7 @@ const fr = <String, String>{
   'Apple': 'Pomme',
   'Arcade 8-Bit': 'Arcade 8 bits',
   'Asking the streamer to let you in…': 'Demande au streamer de vous laisser entrer…',
+  'Asking your PC…': 'Demande à ton PC…',
   'Authorized plants only beyond this point.': 'Plantes autorisées uniquement au-delà de ce point.',
   'Auto Mod': 'Auto Mod',
   'Autos & Vehicles': 'Auto/Moto',
@@ -147,6 +148,10 @@ const fr = <String, String>{
   'Battery Saver': 'Économiseur de batterie',
   'Battery Saver is on, so sharing is lighter.': 'L\'économiseur de batterie est activé, le partage est donc allégé.',
   'Battle Royale': 'Battle Royale',
+  'Be Right Back is on. Test run: your PC stays live.':
+      'Je reviens vite est à l\'écran. Essai : ton PC reste en direct.',
+  'Be Right Back is on. Your PC ends its stream in {0} s.':
+      'Je reviens vite est à l\'écran. Ton PC arrête son direct dans {0} s.',
   'Bear Cub': 'Ourson',
   'Bear Rumble': 'Bagarre d\'ours',
   'Beauty': 'Beauté',
@@ -574,6 +579,7 @@ const fr = <String, String>{
   'Hold To Go Live On {0}': 'Maintenez pour le direct sur {0}',
   'Hold To Go Live: no more going live by accident, and Slow Upload offers a fix first.':
       'Maintenez pour le direct : fini les directs par accident, et Envoi lent propose d\'abord une solution.',
+  'Hold To Move': 'Maintenir pour passer',
   'Hold To Stop Recording': 'Maintenez pour arrêter',
   'Hold To Unlock': 'Maintenez pour déverrouiller',
   'Hold a button to change its volume.': 'Maintenez un bouton pour régler son volume.',
@@ -659,6 +665,7 @@ const fr = <String, String>{
   'Keep It Steady': 'Garder l\'image stable',
   'Keep My Account': 'Garder mon compte',
   'Keep Screen On': 'Garder l\'écran allumé',
+  'Keep streaming from here': 'Continue le direct d\'ici',
   'Keep {0}': 'Garder {0}',
   'Keeping…': 'Conservation…',
   'Keeps SprigCast free': 'Garde SprigCast gratuit',
@@ -813,9 +820,12 @@ const fr = <String, String>{
   'Move Right': 'Déplacer à droite',
   'Move To The Left': 'Déplacer à gauche',
   'Move To The Right': 'Déplacer à droite',
+  'Move To This Phone': 'Passer sur ce téléphone',
+  'Move To This Phone?': 'Passer sur ce téléphone ?',
   'Move anything private out of view': 'Mettez hors de vue tout ce qui est privé',
   'Moves': 'Attaques',
   'Movie Trailer': 'Bande-annonce',
+  'Moving To This Phone': 'Passage sur ce téléphone',
   'Music': 'Musique',
   'Mute': 'Couper',
   'Mute / Unmute': 'Couper / réactiver le son',
@@ -904,6 +914,8 @@ const fr = <String, String>{
   'No signal. Back on as soon as it returns': 'Pas de signal. Reprise dès son retour',
   'No stream controls here, and no list of other viewers.':
       'Ici, pas de commandes du stream ni de liste de spectateurs.',
+  'No stream keys on this phone yet. Send them from your PC while you are home.':
+      'Pas encore de clés de stream sur ce téléphone. Envoie-les depuis ton PC quand tu es à la maison.',
   'No title yet': 'Pas encore de titre',
   'No viewer by that name.': 'Personne à ce nom.',
   'No {0} key was copied. Tap Get My Key and copy the key there.':
@@ -947,6 +959,7 @@ const fr = <String, String>{
   'Not signed in': 'Non connecté',
   'Not tracking yet.': 'Pas encore suivi.',
   'Nothing Changed': 'Rien n\'a changé',
+  'Nothing Moved': 'Rien n\'a changé',
   'Nothing Sent Yet': 'Rien d\'envoyé pour l\'instant',
   'Nothing called that.': 'Rien ne s\'appelle ainsi.',
   'Nothing in that bloom.': 'Rien dans ce bloom.',
@@ -1494,11 +1507,13 @@ const fr = <String, String>{
   'Start Picture Peek': 'Lancer Picture Peek',
   'Start Quiz': 'Lancer le quiz',
   'Start Word Bloom': 'Lancer Word Bloom',
+  'Starting on this phone…': 'Démarrage sur ce téléphone…',
   'Starting the camera…': 'Démarrage de la caméra…',
   'Starting the screen share…': 'Démarrage du partage d\'écran…',
   'Starting…': 'Démarrage…',
   'Stats': 'Stats',
   'Stay Live': 'Rester en direct',
+  'Stay Live On My PC': 'Rester en direct sur mon PC',
   'Stay Paused': 'Rester en pause',
   'Stays on This Phone': 'Reste sur ce téléphone',
   'Stays on This Tablet': 'Reste sur cette tablette',
@@ -1605,6 +1620,8 @@ const fr = <String, String>{
   'Tell viewers about the stream': 'Présentez le stream aux spectateurs',
   'Test Again': 'Tester à nouveau',
   'Test Battle': 'Combat d\'essai',
+  'Test Run': 'Essai',
+  'Test Run Done': 'Essai terminé',
   'Test Voice': 'Tester la voix',
   'Testing your upload…': 'Test de votre envoi…',
   'Testing…': 'Test…',
@@ -1717,6 +1734,7 @@ const fr = <String, String>{
   'This needs a newer SprigCast.': 'Ceci demande un SprigCast plus récent.',
   'This part is above your clearance level.': 'Cette partie dépasse votre niveau d\'habilitation.',
   'This phone can\'t run two cameras at once.': 'Ce téléphone ne peut pas utiliser deux caméras à la fois.',
+  'This phone didn\'t start.': 'Ce téléphone n\'a pas démarré.',
   'This phone is on a different network than SprigCast. It reconnects when you\'re back.':
       'Ce téléphone est sur un autre réseau que SprigCast. Il se reconnecte à votre retour.',
   'This phone isn\'t on Wi-Fi. Join the same Wi-Fi as your PC, then scan the code again.':
@@ -1780,6 +1798,7 @@ const fr = <String, String>{
   'Turn on Wi-Fi or mobile data.': 'Activez le Wi-Fi ou les données mobiles.',
   'Turning your phone turns the picture smoothly in SprigCast.':
       'Tourner votre téléphone fait pivoter l\'image en douceur dans SprigCast.',
+  'Twitch Test Only': 'Test Twitch seulement',
   'Twitch didn\'t return a stream key.': 'Twitch n\'a pas renvoyé de clé de stream.',
   'Twitch didn\'t return your account.': 'Twitch n\'a pas renvoyé votre compte.',
   'Twitch only, kept private on your PC': 'Twitch uniquement, gardé en privé sur votre PC',
@@ -1787,6 +1806,7 @@ const fr = <String, String>{
   'Twitch shares its count once you sign in to Twitch under Places.':
       'Twitch partage son compte dès que vous vous connectez à Twitch dans Plateformes.',
   'Twitch sign-in failed: {0}.': 'La connexion Twitch a échoué : {0}.',
+  'Twitch takes the stream and shows it to nobody': 'Twitch reçoit le direct et ne le montre à personne',
   'Twitch, YouTube and Kick together. Tap All to pick where you reply, or Bot for your commands.':
       'Twitch, YouTube et Kick ensemble. Touchez Tous pour choisir où répondre, ou Bot pour vos commandes.',
   'Twitch, YouTube and Kick together. Tap All to pick where you reply.':
@@ -1861,6 +1881,7 @@ const fr = <String, String>{
   'Viewers hear this voice. You hear your own.': 'Les spectateurs entendent cette voix. Vous entendez la vôtre.',
   'Viewers may see stutters unless you pick a fix.': 'Les viewers risquent de voir des saccades sans solution.',
   'Viewers pay with Chat Bot Points': 'Les spectateurs paient avec des points du Bot de chat',
+  'Viewers see Be Right Back, then a short break.': 'Les spectateurs voient Je reviens vite, puis une courte pause.',
   'Viewers see everything on your screen.': 'Les viewers voient tout votre écran.',
   'Viewers see this during Privacy Lock and when you leave the app.':
       'Vos viewers voient ceci pendant le Verrou privé et quand vous quittez l\'app.',
@@ -1877,6 +1898,7 @@ const fr = <String, String>{
   'Waiting for SprigCast on your PC…': 'En attente de SprigCast sur votre PC…',
   'Waiting for SprigCast…': 'En attente de SprigCast…',
   'Waiting for the streamer…': 'En attente du streamer…',
+  'Waiting for your PC to end its stream…': 'En attente de la fin du direct sur ton PC…',
   'Waiting for {0}…': 'En attente de {0}…',
   'Wakepepper': 'Piment réveil',
   'Walkers Leave': 'Fin des promeneurs',
@@ -1998,10 +2020,14 @@ const fr = <String, String>{
   'Your PC Said No': 'Votre PC a refusé',
   'Your PC didn\'t answer. Pause any VPN on the phone and the PC, and look in Tools > Phone Companion: it says if Windows keeps phones out.':
       'Votre PC n\'a pas répondu. Mettez en pause tout VPN sur le téléphone et le PC, et regardez dans Outils > Companion mobile : on y voit si Windows bloque les téléphones.',
+  'Your PC is still live, so this phone didn\'t start.':
+      'Ton PC est toujours en direct, donc ce téléphone n\'a pas démarré.',
   'Your PC is there, but SprigCast isn\'t answering. Open Tools > Phone Companion again and scan the new code.':
       'Votre PC est là, mais SprigCast ne répond pas. Rouvrez Outils > Companion mobile et scannez le nouveau code.',
   'Your PC isn\'t connected. Tap My PC to stream from this phone instead.':
       'Votre PC n\'est pas connecté. Touchez Mon PC pour streamer depuis ce téléphone.',
+  'Your PC stayed live, and its bloom is back.': 'Ton PC est resté en direct et son bloom est revenu.',
+  'Your PC stays live and nothing starts here': 'Ton PC reste en direct et rien ne démarre ici',
   'Your Partner': 'Votre partenaire',
   'Your Phone Is Hot': 'Votre téléphone est très chaud',
   'Your Phone Is Warm': 'Votre téléphone chauffe',

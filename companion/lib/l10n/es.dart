@@ -102,6 +102,7 @@ const es = <String, String>{
   'Apple': 'Manzana',
   'Arcade 8-Bit': 'Arcade 8 bits',
   'Asking the streamer to let you in…': 'Pidiendo al streamer que te deje entrar…',
+  'Asking your PC…': 'Preguntando a tu PC…',
   'Authorized plants only beyond this point.': 'Solo plantas autorizadas a partir de aquí.',
   'Auto Mod': 'Auto Mod',
   'Autos & Vehicles': 'Motor',
@@ -145,6 +146,10 @@ const es = <String, String>{
   'Battery Saver': 'Ahorro de batería',
   'Battery Saver is on, so sharing is lighter.': 'El ahorro de batería está activado, así que compartir es más ligero.',
   'Battle Royale': 'Battle Royale',
+  'Be Right Back is on. Test run: your PC stays live.':
+      'Vuelvo Enseguida está en pantalla. Prueba: tu PC sigue en directo.',
+  'Be Right Back is on. Your PC ends its stream in {0} s.':
+      'Vuelvo Enseguida está en pantalla. Tu PC termina su directo en {0} s.',
   'Bear Cub': 'Osezno',
   'Bear Rumble': 'Pelea de osos',
   'Beauty': 'Belleza',
@@ -572,6 +577,7 @@ const es = <String, String>{
   'Hold To Go Live On {0}': 'Mantén para iniciar en {0}',
   'Hold To Go Live: no more going live by accident, and Slow Upload offers a fix first.':
       'Mantén para iniciar: se acabó iniciar por accidente, y Subida lenta te ofrece antes un arreglo.',
+  'Hold To Move': 'Mantén para pasar',
   'Hold To Stop Recording': 'Mantén para detener',
   'Hold To Unlock': 'Mantén para desbloquear',
   'Hold a button to change its volume.': 'Mantén un botón para cambiar su volumen.',
@@ -657,6 +663,7 @@ const es = <String, String>{
   'Keep It Steady': 'Mantenerla estable',
   'Keep My Account': 'Conservar mi cuenta',
   'Keep Screen On': 'Pantalla siempre encendida',
+  'Keep streaming from here': 'Sigue en directo desde aquí',
   'Keep {0}': 'Seguir con {0}',
   'Keeping…': 'Conservando…',
   'Keeps SprigCast free': 'Mantiene SprigCast gratis',
@@ -810,9 +817,12 @@ const es = <String, String>{
   'Move Right': 'Mover a la derecha',
   'Move To The Left': 'Mover a la izquierda',
   'Move To The Right': 'Mover a la derecha',
+  'Move To This Phone': 'Pasar a este teléfono',
+  'Move To This Phone?': '¿Pasar a este teléfono?',
   'Move anything private out of view': 'Aparta de la vista todo lo privado',
   'Moves': 'Movimientos',
   'Movie Trailer': 'Tráiler de película',
+  'Moving To This Phone': 'Pasando a este teléfono',
   'Music': 'Música',
   'Mute': 'Silenciar',
   'Mute / Unmute': 'Silenciar / activar sonido',
@@ -899,6 +909,8 @@ const es = <String, String>{
   'No signal. Back on as soon as it returns': 'Sin señal. Vuelve en cuanto regrese',
   'No stream controls here, and no list of other viewers.':
       'Aquí no hay controles del directo ni lista de espectadores.',
+  'No stream keys on this phone yet. Send them from your PC while you are home.':
+      'Aún no hay claves de transmisión en este teléfono. Envíalas desde tu PC cuando estés en casa.',
   'No title yet': 'Aún sin título',
   'No viewer by that name.': 'Nadie con ese nombre.',
   'No {0} key was copied. Tap Get My Key and copy the key there.':
@@ -942,6 +954,7 @@ const es = <String, String>{
   'Not signed in': 'Sin iniciar sesión',
   'Not tracking yet.': 'Aún sin seguimiento.',
   'Nothing Changed': 'Nada cambió',
+  'Nothing Moved': 'No se pasó nada',
   'Nothing Sent Yet': 'Aún no has enviado nada',
   'Nothing called that.': 'Nada se llama así.',
   'Nothing in that bloom.': 'No hay nada en ese bloom.',
@@ -1484,11 +1497,13 @@ const es = <String, String>{
   'Start Picture Peek': 'Empezar Picture Peek',
   'Start Quiz': 'Empezar quiz',
   'Start Word Bloom': 'Empezar Word Bloom',
+  'Starting on this phone…': 'Empezando en este teléfono…',
   'Starting the camera…': 'Iniciando la cámara…',
   'Starting the screen share…': 'Empezando a compartir la pantalla…',
   'Starting…': 'Iniciando…',
   'Stats': 'Atributos',
   'Stay Live': 'Seguir en directo',
+  'Stay Live On My PC': 'Seguir en directo en mi PC',
   'Stay Paused': 'Seguir en pausa',
   'Stays on This Phone': 'Se queda en el teléfono',
   'Stays on This Tablet': 'Se queda en esta tableta',
@@ -1594,6 +1609,8 @@ const es = <String, String>{
   'Tell viewers about the stream': 'Cuéntales a los espectadores de qué va el directo',
   'Test Again': 'Probar otra vez',
   'Test Battle': 'Batalla de prueba',
+  'Test Run': 'Prueba',
+  'Test Run Done': 'Prueba terminada',
   'Test Voice': 'Probar voz',
   'Testing your upload…': 'Probando tu subida…',
   'Testing…': 'Probando…',
@@ -1705,6 +1722,7 @@ const es = <String, String>{
   'This needs a newer SprigCast.': 'Esto necesita un SprigCast más nuevo.',
   'This part is above your clearance level.': 'Esta parte supera tu nivel de autorización.',
   'This phone can\'t run two cameras at once.': 'Este teléfono no puede usar dos cámaras a la vez.',
+  'This phone didn\'t start.': 'Este teléfono no empezó.',
   'This phone is on a different network than SprigCast. It reconnects when you\'re back.':
       'Este teléfono está en una red distinta a la de SprigCast. Se reconecta cuando vuelvas.',
   'This phone isn\'t on Wi-Fi. Join the same Wi-Fi as your PC, then scan the code again.':
@@ -1768,6 +1786,7 @@ const es = <String, String>{
   'Turn on Wi-Fi or mobile data.': 'Activa el Wi-Fi o los datos móviles.',
   'Turning your phone turns the picture smoothly in SprigCast.':
       'Al girar el teléfono, la imagen gira suavemente en SprigCast.',
+  'Twitch Test Only': 'Solo prueba de Twitch',
   'Twitch didn\'t return a stream key.': 'Twitch no devolvió una clave de directo.',
   'Twitch didn\'t return your account.': 'Twitch no devolvió tu cuenta.',
   'Twitch only, kept private on your PC': 'Solo Twitch, guardado en privado en tu PC',
@@ -1775,6 +1794,7 @@ const es = <String, String>{
   'Twitch shares its count once you sign in to Twitch under Places.':
       'Twitch comparte su número cuando inicias sesión en Twitch en Sitios.',
   'Twitch sign-in failed: {0}.': 'Falló el inicio de sesión de Twitch: {0}.',
+  'Twitch takes the stream and shows it to nobody': 'Twitch recibe el directo y no se lo muestra a nadie',
   'Twitch, YouTube and Kick together. Tap All to pick where you reply, or Bot for your commands.':
       'Twitch, YouTube y Kick juntos. Toca Todos para elegir dónde respondes, o Bot para tus comandos.',
   'Twitch, YouTube and Kick together. Tap All to pick where you reply.':
@@ -1849,6 +1869,7 @@ const es = <String, String>{
   'Viewers hear this voice. You hear your own.': 'El público oye esta voz. Tú oyes la tuya.',
   'Viewers may see stutters unless you pick a fix.': 'Tu público puede ver cortes si no eliges un arreglo.',
   'Viewers pay with Chat Bot Points': 'Los espectadores pagan con puntos del Bot de chat',
+  'Viewers see Be Right Back, then a short break.': 'Los espectadores ven Vuelvo Enseguida y luego una breve pausa.',
   'Viewers see everything on your screen.': 'Tu público ve todo lo que hay en tu pantalla.',
   'Viewers see this during Privacy Lock and when you leave the app.':
       'Tu público ve esto con el Bloqueo de privacidad y cuando sales de la app.',
@@ -1865,6 +1886,7 @@ const es = <String, String>{
   'Waiting for SprigCast on your PC…': 'Esperando a SprigCast en tu PC…',
   'Waiting for SprigCast…': 'Esperando a SprigCast…',
   'Waiting for the streamer…': 'Esperando al streamer…',
+  'Waiting for your PC to end its stream…': 'Esperando a que tu PC termine su directo…',
   'Waiting for {0}…': 'Esperando a {0}…',
   'Wakepepper': 'Pimienta despierta',
   'Walkers Leave': 'Fin de paseantes',
@@ -1985,10 +2007,13 @@ const es = <String, String>{
   'Your PC Said No': 'Tu PC dijo que no',
   'Your PC didn\'t answer. Pause any VPN on the phone and the PC, and look in Tools > Phone Companion: it says if Windows keeps phones out.':
       'Tu PC no respondió. Pausa cualquier VPN en el teléfono y en el PC, y mira en Herramientas > Phone Companion: dice si Windows no deja entrar a los teléfonos.',
+  'Your PC is still live, so this phone didn\'t start.': 'Tu PC sigue en directo, así que este teléfono no empezó.',
   'Your PC is there, but SprigCast isn\'t answering. Open Tools > Phone Companion again and scan the new code.':
       'Tu PC está ahí, pero SprigCast no responde. Vuelve a abrir Herramientas > Phone Companion y escanea el código nuevo.',
   'Your PC isn\'t connected. Tap My PC to stream from this phone instead.':
       'Tu PC no está conectado. Toca Mi PC para emitir desde este teléfono.',
+  'Your PC stayed live, and its bloom is back.': 'Tu PC siguió en directo y su bloom volvió.',
+  'Your PC stays live and nothing starts here': 'Tu PC sigue en directo y aquí no empieza nada',
   'Your Partner': 'Tu compañero',
   'Your Phone Is Hot': 'Tu teléfono está muy caliente',
   'Your Phone Is Warm': 'Tu teléfono está caliente',

@@ -11,6 +11,7 @@ import '../api/client.dart';
 import '../api/anywhere_rules.dart';
 import '../api/model.dart';
 import '../feel.dart';
+import '../golive/handoff_sheet.dart' show canHandOff, showHandoff;
 import '../golive/go_sheet.dart';
 import '../golive/live_screens.dart' show saverName;
 import '../golive/net_check.dart';
@@ -1522,6 +1523,7 @@ class _Steps extends CustomPainter {
 
 /// On Air (the timer, or the places while live): how each place is doing, the title, recording, and Hold To End.
 Future<void> showOnAir(BuildContext context, CompanionModel m) {
+  final outer = context;
   void say(String text) {
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
@@ -1558,6 +1560,18 @@ Future<void> showOnAir(BuildContext context, CompanionModel m) {
             if (m.live) ListCard(children: airRows(m)),
             ListCard(
               children: [
+                // the PC's stream moves to this phone: Be Right Back, the PC ends, the phone starts (handoff.dart)
+                if (canHandOff(m))
+                  KitRow(
+                    key: const Key('openHandoff'),
+                    leading: KitTile(Icons.phone_android_rounded, Canopy.apply.edge, size: 34),
+                    title: t('Move To This Phone'),
+                    sub: t('Keep streaming from here'),
+                    onTap: () {
+                      Navigator.pop(context);
+                      if (outer.mounted) showHandoff(outer, m);
+                    },
+                  ),
                 KitRow(
                   key: const Key('openDetails'),
                   leading: const KitTile(Icons.info_outline_rounded, Canopy.details, size: 34),

@@ -210,3 +210,11 @@ the PC is in the room | is not in the room` (PC Offline); `link: connected from 
 home again, leaving the room for the home link`; `link: Control From Anywhere is off on the PC` (the room is gone, or
 the home link said so: the secret is forgotten). A sealed frame that doesn't open is dropped without a line (a bad
 frame is someone else's, or an old one played again).
+
+Move To This Phone (Briar, 2027-01-01, the hand-off test before build 18; PC half = Root's phone_actions.py):
+`hand-off: asked the PC (test run), N places on this phone`, `hand-off: Be Right Back on air, N places' details, M
+kept for this phone, T ms`, `hand-off: the PC ended its stream T ms after the ask, starting here`, `hand-off: this
+phone's stream starting T ms after the ask` (the gap viewers see is the PC's "ended the stream on the PC" line to this
+one), `hand-off: test run done after T ms, the PC stays live`, `hand-off: the PC didn't end its stream in time,
+nothing started here`, `hand-off: cancelled on the phone, the stream stays on the PC`, `hand-off: the PC said no
+(why)`, `hand-off: this phone didn't start (why)`. Never a title, a key or a viewer's name.
