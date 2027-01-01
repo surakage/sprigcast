@@ -83,6 +83,7 @@ const es = <String, String>{
   'Allow "Display over other apps" for SprigCast Companion to show it.':
       'Permite "Mostrar sobre otras apps" para SprigCast Companion para verlo.',
   'Allow "Display over other apps" so your face bubble floats over your games, then tap Go Live again.': 'Permite "Mostrar sobre otras apps" para que la burbuja de tu cara flote sobre tus juegos y luego toca Iniciar directo otra vez.',
+  'Allowed.': 'Permitido.',
   'Already Added': 'Ya añadida',
   'Already Sent': 'Ya enviado',
   'An item is faster.': 'Con un objeto es más rápido.',
@@ -1042,6 +1043,7 @@ const es = <String, String>{
   'Own Title': 'Título propio',
   'PAUSED': 'EN PAUSA',
   'PC Address': 'Dirección del PC',
+  'PC Alerts': 'Alertas del PC',
   'PC Backups': 'Copias del PC',
   'PC Pairing': 'Emparejamiento del PC',
   'PC link needs Wi-Fi. It reconnects when this phone is back on the same Wi-Fi as SprigCast.':
@@ -1411,6 +1413,7 @@ const es = <String, String>{
   'Skip Speech': 'Saltar voz',
   'Skip Video': 'Saltar vídeo',
   'Skip {0} This Time': 'Omitir {0} esta vez',
+  'Skipped.': 'Omitido.',
   'Sleepy Sloth': 'Perezoso dormilón',
   'Slide Whistle': 'Silbato',
   'Sloth Face': 'Cara de perezoso',
@@ -1925,6 +1928,8 @@ const es = <String, String>{
   'What’s on this tablet and your PC is still here.': 'Lo que hay en la tableta y el PC sigue aquí.',
   'When a critter shows up on stream, send your partner in, then throw a Basket.':
       'Cuando aparezca un critter en el directo, envía a tu compañero y luego lanza una Cesta.',
+  'When something needs you while you\'re away from SprigCast.':
+      'Cuando algo te necesita mientras estás lejos de SprigCast.',
   'When your phone is warm or Battery Saver is on, sharing gets lighter by itself.':
       'Cuando el teléfono está caliente o el ahorro de batería está activado, compartir se aligera solo.',
   'Where Do You Stream?': '¿Dónde haces directos?',
@@ -2023,6 +2028,7 @@ const es = <String, String>{
   'Your PC Said No': 'Tu PC dijo que no',
   'Your PC Went Offline': 'Tu PC se desconectó',
   'Your PC didn\'t answer. Pause any VPN on the phone and the PC, and look in Tools > Phone Companion: it says if Windows keeps phones out.': 'Tu PC no respondió. Pausa cualquier VPN en el teléfono y en el PC, y mira en Herramientas > Phone Companion: dice si Windows no deja entrar a los teléfonos.',
+  'Your PC didn\'t get that. Answer it in SprigCast.': 'Tu PC no lo recibió. Respóndelo en SprigCast.',
   'Your PC is still live, so this phone didn\'t start.':
       'Tu PC sigue en directo, así que este teléfono no ha iniciado.',
   'Your PC is there, but SprigCast isn\'t answering. Open Tools > Phone Companion again and scan the new code.': 'Tu PC está ahí, pero SprigCast no responde. Vuelve a abrir Herramientas > Phone Companion y escanea el código nuevo.',

@@ -6,11 +6,15 @@
         <exclude domain="sharedpref" path="FlutterSecureKeyStorage.xml" />
         <exclude domain="sharedpref" path="FlutterSecureStorageConfiguration.xml" />
         <exclude domain="file" path="account.installed" />
+    <exclude domain="sharedpref" path="sprigcast_alerts.xml" />
+        <exclude domain="sharedpref" path="sprigcast_alerts.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="FlutterSecureStorage.xml" />
         <exclude domain="sharedpref" path="FlutterSecureKeyStorage.xml" />
         <exclude domain="sharedpref" path="FlutterSecureStorageConfiguration.xml" />
         <exclude domain="file" path="account.installed" />
+    <exclude domain="sharedpref" path="sprigcast_alerts.xml" />
+        <exclude domain="sharedpref" path="sprigcast_alerts.xml" />
     </device-transfer>
 </data-extraction-rules>

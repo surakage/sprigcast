@@ -2215,5 +2215,10 @@
  "Away {0}|mode": "Ausente {0}",
  "Away and Back": "Ausente y Ya volví",
  "Mic On While Away": "Micro activo en Ausente",
- "Bot, commands and games": "Bot, comandos y juegos"
+ "Bot, commands and games": "Bot, comandos y juegos",
+ "Allowed.": "Permitido.",
+ "Skipped.": "Omitido.",
+ "Your PC didn't get that. Answer it in SprigCast.": "Tu PC no lo recibió. Respóndelo en SprigCast.",
+ "PC Alerts": "Alertas del PC",
+ "When something needs you while you're away from SprigCast.": "Cuando algo te necesita mientras estás lejos de SprigCast."
 }

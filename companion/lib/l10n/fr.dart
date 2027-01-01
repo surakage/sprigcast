@@ -84,6 +84,7 @@ const fr = <String, String>{
   'Allow "Display over other apps" for SprigCast Companion to show it.':
       'Autorisez « Superposition sur d\'autres applis » pour SprigCast Companion pour l\'afficher.',
   'Allow "Display over other apps" so your face bubble floats over your games, then tap Go Live again.': 'Autorisez « Superposition sur d\'autres applis » pour que la bulle de votre visage flotte sur vos jeux, puis touchez à nouveau Passer en direct.',
+  'Allowed.': 'Autorisé.',
   'Already Added': 'Déjà ajouté',
   'Already Sent': 'Déjà envoyé',
   'An item is faster.': 'Un objet va plus vite.',
@@ -1047,6 +1048,7 @@ const fr = <String, String>{
   'Own Title': 'Titre propre',
   'PAUSED': 'EN PAUSE',
   'PC Address': 'Adresse du PC',
+  'PC Alerts': 'Alertes du PC',
   'PC Backups': 'Sauvegardes du PC',
   'PC Pairing': 'Association du PC',
   'PC link needs Wi-Fi. It reconnects when this phone is back on the same Wi-Fi as SprigCast.': 'Le lien avec le PC a besoin du Wi-Fi. Il se reconnecte quand ce téléphone revient sur le même Wi-Fi que SprigCast.',
@@ -1416,6 +1418,7 @@ const fr = <String, String>{
   'Skip Speech': 'Passer la voix',
   'Skip Video': 'Passer la vidéo',
   'Skip {0} This Time': 'Sauter {0} cette fois',
+  'Skipped.': 'Ignoré.',
   'Sleepy Sloth': 'Paresseux endormi',
   'Slide Whistle': 'Sifflet à coulisse',
   'Sloth Face': 'Tête de paresseux',
@@ -1934,6 +1937,8 @@ const fr = <String, String>{
   'What’s on this tablet and your PC is still here.': 'Le contenu de la tablette et du PC est toujours là.',
   'When a critter shows up on stream, send your partner in, then throw a Basket.':
       'Quand un critter apparaît pendant le stream, envoyez votre partenaire, puis lancez un Panier.',
+  'When something needs you while you\'re away from SprigCast.':
+      'Quand quelque chose a besoin de vous pendant que vous êtes loin de SprigCast.',
   'When your phone is warm or Battery Saver is on, sharing gets lighter by itself.':
       'Quand le téléphone chauffe ou que l\'économiseur de batterie est activé, le partage s\'allège tout seul.',
   'Where Do You Stream?': 'Où streamez-vous ?',
@@ -2033,6 +2038,7 @@ const fr = <String, String>{
   'Your PC Said No': 'Votre PC a refusé',
   'Your PC Went Offline': 'Votre PC est hors ligne',
   'Your PC didn\'t answer. Pause any VPN on the phone and the PC, and look in Tools > Phone Companion: it says if Windows keeps phones out.': 'Votre PC n\'a pas répondu. Mettez en pause tout VPN sur le téléphone et le PC, et regardez dans Outils > Companion mobile : on y voit si Windows bloque les téléphones.',
+  'Your PC didn\'t get that. Answer it in SprigCast.': 'Votre PC ne l\'a pas reçu. Répondez dans SprigCast.',
   'Your PC is still live, so this phone didn\'t start.':
       'Votre PC est toujours en direct, donc ce téléphone n\'a pas démarré.',
   'Your PC is there, but SprigCast isn\'t answering. Open Tools > Phone Companion again and scan the new code.':
