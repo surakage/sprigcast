@@ -184,6 +184,7 @@ void main() {
       'phone.away',
       'crittercatch.changed',
       'plugins.changed',
+      'garden.changed',
     ]);
     expect(kept, 'sc_new');
     expect(client.state, Link.connected);
