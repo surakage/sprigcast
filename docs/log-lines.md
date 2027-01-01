@@ -123,3 +123,6 @@ out (one session)`. The code's state is asked every 2 s for 30 s, then every 4 s
 Account waiting to be deleted (part 3b): `account: this account is waiting to be deleted (at …, this PC's time)`
 once when first seen; `account: Keep My Account worked|didn't work …`; `account: the sign-in here is over 15
 minutes old: Delete waits 24 hours`; `account: delete starts in 24 hours|done at once`.
+Build 18 first openings (Dew, build 17 last trial): `settings: putting the <page> page in its place took N ms` (50 ms
+or more) shows a page moved into Settings slowly (its own page now, no holder: one move, not two); the Plugins
+window reads the store on a worker after a save (`background job plugin store failed` if that read fails).
