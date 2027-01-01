@@ -16,6 +16,8 @@ those are answered in SprigCast. Only what the phone shows goes out, never a fil
 Hand-off, the stream moves to the phone:
     {"do": "handoff.start", "held": true}  -> {"endsIn": 5, "bloom", "details": [...]}
     {"do": "handoff.cancel"}               -> {"cancelled"}: stay live on the PC (only before the end)
+    {"do": "handoff.start", "held": true, "dry": true}  -> the same, but the stream never ends: ENDS_IN_S later the
+                                           bloom that was on air comes back (a test nobody notices but the BRB)
 
 handoff.start puts Be Right Back on air (Away mode's bloom when one is set, else a bloom named "Be Right Back" or
 "BRB"; none: what's on air stays) and ends the stream ENDS_IN_S later, so viewers see Be Right Back while the phone
@@ -30,6 +32,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from typing import Any
 
 log = logging.getLogger(__name__)
@@ -176,7 +179,15 @@ def handoff_start(api, data: dict[str, Any]) -> Any:
         raise ApiError("not_allowed", "Not live.")
     if _state["handoff"] is not None:
         raise ApiError("not_allowed", "The stream is already moving to the phone.", reason="busy")
+    dry = data.get("dry") is True
     bloom = _brb_bloom(api)
+    before = ""
+    if bloom and dry:
+        try:
+            on_air = (api.run("bloom.current", {}) or {}).get("onAir") or {}
+            before = str((next((b for b in on_air.values() if b), None) or {}).get("name") or "")
+        except ApiError:
+            before = ""
     shown = False
     if bloom:
         try:
@@ -186,13 +197,15 @@ def handoff_start(api, data: dict[str, Any]) -> Any:
             log.info("hand-off: Be Right Back didn't go on air (%s)", exc.code)
     timer = QTimer()
     timer.setSingleShot(True)
-    _state["handoff"] = {"api": api, "timer": timer}
+    _state["handoff"] = {"api": api, "timer": timer, "dry": dry, "before": before if shown else "",
+                         "at": time.monotonic()}
     timer.timeout.connect(_end)
     timer.start(ENDS_IN_S * 1000)
     places = _places(api)
-    log.info("hand-off: the stream ends in %d s (Be Right Back %s, details of %d places asked)", ENDS_IN_S,
+    log.info("hand-off: %s in %d s (Be Right Back %s, details of %d places asked)",
+             "dry run, the stream stays live; the bloom comes back" if dry else "the stream ends", ENDS_IN_S,
              "on air" if shown else "not set", len(places) if api.later_ok else 0)
-    answer = {"endsIn": ENDS_IN_S, "bloom": bloom if shown else None, "details": None}
+    answer = {"endsIn": ENDS_IN_S, "bloom": bloom if shown else None, "details": None, "dry": dry}
     if not api.later_ok or not places:
         if api.later_ok:
             answer["details"] = []
@@ -211,6 +224,8 @@ def handoff_start(api, data: dict[str, Any]) -> Any:
         return got
 
     def then(future):
+        log.info("hand-off: details of %d places ready %.0f ms after the start", len(future.result()),
+                 1000 * (time.monotonic() - _state["handoff"]["at"]) if _state["handoff"] else 0)
         return {**answer, "details": [api._details_out(platform, d) for platform, d in future.result()]}
 
     return Later(job, then)
@@ -222,11 +237,21 @@ def _end() -> None:
     if run is None:
         return
     api = run["api"]
+    took = 1000 * (time.monotonic() - run["at"])
+    if run["dry"]:
+        if run["before"]:
+            try:
+                api.run("bloom.show", {"bloom": run["before"]})
+            except Exception as exc:  # noqa: BLE001
+                log.info("hand-off: dry run couldn't put the bloom back (%s)", getattr(exc, "code", type(exc).__name__))
+        log.info("hand-off: dry run done after %.0f ms, the stream stays live (bloom %s)", took,
+                 "back" if run["before"] else "left")
+        return
     if api.host.stream_status() is None:
         log.info("hand-off: the stream had already ended")
         return
     api.host.stop_stream()
-    log.info("hand-off: ended the stream on the PC")
+    log.info("hand-off: ended the stream on the PC %.0f ms after the start", took)
 
 
 def handoff_cancel(api, data: dict[str, Any]) -> dict[str, Any]:

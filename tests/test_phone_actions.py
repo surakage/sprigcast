@@ -104,6 +104,8 @@ class HandApi:
     def run(self, name, data):
         if name == "blooms.list":
             return {"blooms": [{"name": b} for b in self.blooms]}
+        if name == "bloom.current":
+            return {"onAir": {"horizontal": {"name": "Main"}, "vertical": None}}
         if name == "bloom.show":
             self.shown.append(data["bloom"])
             return {}
@@ -136,7 +138,7 @@ def test_hand_off_shows_be_right_back_then_ends(hand, caplog):
     caplog.set_level(logging.INFO, logger="sprigcast.phone_actions")
     api = HandApi()
     out = phone_actions.handoff_start(api, {})
-    assert out == {"endsIn": 0, "bloom": "BRB", "details": None} and api.shown == ["BRB"]
+    assert out == {"endsIn": 0, "bloom": "BRB", "details": None, "dry": False} and api.shown == ["BRB"]
     with pytest.raises(ApiError):
         phone_actions.handoff_start(api, {})  # one at a time
     _wait(lambda: api.host.stopped)
@@ -190,3 +192,12 @@ def test_each_new_one_alerts_a_linked_phone_with_the_viewers_words(requests, mon
     ids = [str(i["id"]) for i in phone_actions.needs_list()["items"]]
     assert told == [(ids[0], "snap", "Fern", "nap time / forever"), (ids[1], "drawing", "", "Drawing: Small Corner"),
                     (ids[2], "request", "Moss", "my favourite")]
+
+
+def test_a_dry_run_shows_be_right_back_and_puts_the_bloom_back_but_stays_live(hand, caplog):
+    caplog.set_level(logging.INFO, logger="sprigcast.phone_actions")
+    api = HandApi()
+    assert phone_actions.handoff_start(api, {"dry": True})["dry"] is True
+    _wait(lambda: len(api.shown) == 2)
+    assert api.shown == ["BRB", "Main"] and api.host.stopped == 0 and api.host.live
+    assert "hand-off: dry run done after" in caplog.text and "the stream stays live (bloom back)" in caplog.text
