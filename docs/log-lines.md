@@ -339,3 +339,7 @@ has no YouTube sign-in, nothing moved`. Signed in, a failed set-up leaves YouTub
 Pip's phone tour (Briar, 2027-01-01: Me's rows moved in the easier setup). A stop whose part isn't on screen a second
 after it opens shows its card with nothing lit and logs `tour: stop N "<part>" has nothing on screen to point at`, once
 per stop.
+Build 18, the 24/7's Kick tags (Root's PR 3231): Stream Details' Kick page has the tag box (10 tags; a tag too long for its
+chip is shortened, whole in its tooltip: `tags: a N-letter tag is shown shortened`). When Kick read
+nothing back and the box was left empty and untouched, the save keeps Kick's own tags:
+`details: Kick's tags left as they are (none read back, the box untouched)`.

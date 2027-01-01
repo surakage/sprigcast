@@ -320,7 +320,7 @@ def alerts_card(page):
 
 ALERTS = (("pc_offline", "PC Went Offline", "Can take up to 4 minutes"),
           ("frames", "Frames Dropping", "Only when the stream or recording really loses frames over several seconds"),
-          ("platform", "Platform Disconnected", ""),
+          ("platform", "Place Disconnected", ""),
           ("recording", "Recording Stopped", "Only when it stopped by itself"),
           ("mic_away", "Mic On While Away", ""),
           ("ends_soon", "Stream Ends in 5 Minutes", ""),

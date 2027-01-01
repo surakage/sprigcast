@@ -1071,8 +1071,9 @@ class ControlServer(QObject):
                 if socket.peerAddress().isLoopback():
                     continue
                 if self._unheard.get(socket, 0) >= PINGS_MISSED:
-                    log.info("control: %s doesn't answer any more (it left the network or went to sleep): "
-                             "connection let go", self._who(socket))
+                    link = "from anywhere" if getattr(socket, "link", None) is not None else "on the home network"
+                    log.info("control: %s (%s) doesn't answer any more (it left the network or went to sleep): "
+                             "connection let go", self._who(socket), link)
                     socket.abort()
                     continue
                 self._unheard[socket] = self._unheard.get(socket, 0) + 1
@@ -1343,6 +1344,9 @@ class ControlServer(QObject):
         self.sessions[peer] = session
         peer.textMessageReceived.connect(lambda text, s=peer: self._arrived(s, text))
         peer.disconnected.connect(lambda s=peer: self._gone(s))
+        # Its pings are answered by the Peer itself (the relay room checks the phone): without this every link from
+        # anywhere was let go ~100 s in, the phone unaware (Dew 01-01 run C, the hand-off's stream ended unheard).
+        peer.pong.connect(lambda _ms, _data, s=peer: self._unheard.pop(s, None))
         peer.sendTextMessage(session.hello())
         self._labels[peer] = (f"{device.name} from anywhere", time.monotonic())
         log.info("control: %s connected from anywhere", device.name)
@@ -1373,6 +1377,7 @@ class ControlServer(QObject):
         gone = self.sessions.get(socket)
         if gone is not None:
             self._mark_seen(gone, leaving=True)
+            gone.left = True  # a hand-off asked on it doesn't end the PC's stream (phone_actions._end)
         label, since = self._labels.pop(socket, ("an unnamed app", time.monotonic()))
         if gone is not None and (getattr(gone, "key", "") or getattr(gone, "name", "")):
             # Signed in with a key: its paired name says more than what it sent as it connected (Streamer.bot

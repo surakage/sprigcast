@@ -188,6 +188,13 @@ def _live_places(api) -> list[str]:
     return out
 
 
+def _twitch_test(api) -> bool:
+    """The PC's live Twitch is Test Only (bandwidthtest: never shown to viewers). The phone follows it (Dew 01-01)."""
+    ids = set((getattr(api.host, "stream_places", lambda: {})() or {}).keys())
+    return any(o.id in ids and o.service == "twitch" and getattr(o, "bandwidth_test", False)
+               for o in api.col.outputs)
+
+
 def handoff_start(api, data: dict[str, Any]) -> Any:
     from PySide6.QtCore import QTimer
 
@@ -217,7 +224,7 @@ def handoff_start(api, data: dict[str, Any]) -> Any:
     timer = QTimer()
     timer.setSingleShot(True)
     _state["handoff"] = {"api": api, "timer": timer, "dry": dry, "before": before if shown else {},
-                         "at": time.monotonic()}
+                         "at": time.monotonic(), "asker": getattr(api, "caller", None)}
     timer.timeout.connect(_end)
     timer.start(ENDS_IN_S * 1000)
     live = _live_places(api)
@@ -225,8 +232,11 @@ def handoff_start(api, data: dict[str, Any]) -> Any:
     log.info("hand-off: %s in %d s (Be Right Back %s, details of %d places asked)",
              "dry run, the stream stays live; the bloom comes back" if dry else "the stream ends", ENDS_IN_S,
              "on air" if shown else "not set", len(places) if api.later_ok else 0)
-    log.info("hand-off: the PC is live on %s", ", ".join(live) or "no known platform")
-    answer = {"endsIn": ENDS_IN_S, "bloom": bloom if shown else None, "details": None, "dry": dry, "live": live}
+    twitch_test = "twitch" in live and _twitch_test(api)
+    log.info("hand-off: the PC is live on %s%s", ", ".join(live) or "no known platform",
+             " (Twitch Test Only)" if twitch_test else "")
+    answer = {"endsIn": ENDS_IN_S, "bloom": bloom if shown else None, "details": None, "dry": dry, "live": live,
+              "twitchTest": twitch_test}
     if not api.later_ok or not places:
         if api.later_ok:
             answer["details"] = []
@@ -284,6 +294,12 @@ def _end() -> None:
         return
     if api.host.stream_status() is None:
         log.info("hand-off: the stream had already ended")
+        return
+    if getattr(run.get("asker"), "left", False):
+        # The phone's link went before the end: nobody would go live, so the PC stays on air (Dew 01-01 run C)
+        back = bool(run["before"]) and _put_back(api, run["before"])
+        log.info("hand-off: the phone's link went %.0f ms after the start, the stream stays live on the PC "
+                 "(bloom %s)", took, "back" if back else "left")
         return
     api.host.stop_stream()
     log.info("hand-off: ended the stream on the PC %.0f ms after the start", took)

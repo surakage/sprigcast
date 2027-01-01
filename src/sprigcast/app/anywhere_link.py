@@ -189,6 +189,8 @@ class Link(QObject):
         self._mine = b""
         self._session: bytes | None = None
         self._opener: anywhere.Opener | None = None
+        self._ending = False  # _end_peer closing the peer itself (no new hello then)
+        self._restarted = -RESTART_GAP_S  # when a let-go session last asked the phone to link again
         self._sent = 0
         self._retry = QTimer(self, singleShot=True)
         self._retry.timeout.connect(self._make_room)  # each try makes sure the room is there (a 404 on open, Cypress)
@@ -298,10 +300,11 @@ class Link(QObject):
             if n == 0:
                 self._end_peer()
                 self._mine = b""
-            elif went_up:
-                self._end_peer()  # a phone (re)joined: a fresh connection, hellos first
-                self._mine = b""
+            elif went_up and self.peer is None:
+                self._mine = b""  # a phone (re)joined: a fresh connection, hellos first
                 self._hello_out()
+            # (went up with a session already made: the phone's hello beat the room's count. Ending it here made a
+            # new random, so the phone linked twice in 0.6 s (Dew 01-01); its next hello replaces it anyway.)
 
     def _hello_out(self) -> None:
         """The PC's hello, sent on every phone hello too, with the same random until the room has no phone (Briar:
@@ -342,6 +345,7 @@ class Link(QObject):
             if theirs is None:
                 return
             self._end_peer()  # the phone started over: so does this side's session
+            self.phones = max(self.phones, 1)  # its hello says a phone is there, even before the room's count
             self._hello_out()
             self._session = anywhere.session_key(self.names.seal_key, self._mine, theirs)
             self._opener = anywhere.Opener(self._session, anywhere.FROM_PHONE)
@@ -362,13 +366,26 @@ class Link(QObject):
         self.socket.sendBinaryMessage(anywhere.seal(self._session, anywhere.FROM_PC, self._sent, text))
 
     def peer_closed(self, peer: Peer) -> None:
-        if peer is self.peer:
-            self.peer, self._session, self._opener = None, None, None
+        if peer is not self.peer:
+            return
+        self.peer, self._session, self._opener = None, None, None
+        now = time.monotonic()
+        if not self._ending and self.phones and self.socket is not None and now - self._restarted >= RESTART_GAP_S:
+            self._restarted = now  # at most once per RESTART_GAP_S: a session refused at once can't loop
+            # The control server let the phone's session go while the room is still up: a new PC hello (new random)
+            # tells the phone to start over, instead of it talking to nobody (Dew 01-01 run C).
+            log.info("anywhere: phone %s's session ended on the PC, asking it to link again", self.tag)
+            self._mine = b""
+            self._hello_out()
 
     def _end_peer(self) -> None:
         peer = self.peer
         if peer is not None:
-            peer.close(1001)
+            self._ending = True
+            try:
+                peer.close(1001)
+            finally:
+                self._ending = False
         self._session, self._opener = None, None
 
     def stop(self, drop_room: bool) -> None:
@@ -556,6 +573,7 @@ def make_session(native, pairing, device, peer=None):
     return session
 
 
+RESTART_GAP_S = 20  # a session the PC let go asks the phone to link again at most this often
 ASK_S = 60  # how long "Control From Anywhere?" waits on the PC for an answer
 _asks: dict[str, dict] = {}  # device id -> {"state": waiting|declined, "at", "card"}: phone.anywhere {"on": true}
 

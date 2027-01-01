@@ -63,7 +63,7 @@ _ALLOWED = frozenset({
     "sprouts.list", "sprouts.stop",
     "plugins.enabled", "plugins.list", "viewers.counts", "details.get", "details.categories",
     # Phase 2, full chat through the PC (the phone never holds platform sign-ins; YouTube sends use the shared allowance)
-    "chat.send", "chat.recent", "chat.status", "chat.delete", "chat.timeout", "chat.pin",
+    "chat.send", "chat.recent", "chat.status", "chat.delete", "chat.timeout", "chat.unban", "chat.pin",
     "chat.unpin", "chat.checkNow", "chat.modes.get", "chat.modes.set",
     # Phase 2, approvals (Needs You) and what plays
     "memes.show", "memes.skip", "tts.skip", "tts.pause", "tts.resume", "bingo.get", "bingo.mark",

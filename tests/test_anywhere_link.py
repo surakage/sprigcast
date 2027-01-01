@@ -312,3 +312,39 @@ def test_the_pc_cards_count_down(qapp):
         lines = [label.text() for label in card.findChildren(QLabel)]
         assert "Closes by itself in 60 s" in lines
         card.reject()
+
+
+def test_a_session_the_pc_lets_go_asks_the_phone_to_link_again(setup):
+    """Dew 01-01 run C: the PC let the phone's session go while the room stayed up, and the phone talked to nobody.
+    A new PC hello (new random) tells it to start over."""
+    links, server, device, sockets, calls, store = setup
+    links.set_on(device.id, True)
+    socket = sockets[0]
+    _phone_joins(links, server, device, socket)
+    link = links.links[device.id]
+    before = socket.frames[-1]
+    peer = server.adopted[-1][0]
+    peer.abort()  # the control server lets it go
+    names = aw.names(al.load_secret(device.id))
+    again = socket.frames[-1]
+    assert again != before and aw.open_hello(names.seal_key, aw.FROM_PC, again) is not None
+    assert link.peer is None
+    _phone_joins(links, server, device, socket)
+    sent = len(socket.frames)
+    server.adopted[-1][0].abort()  # let go again at once (a refused sign-in): no second hello, so no loop
+    assert len(socket.frames) == sent
+
+
+def test_a_hello_before_the_rooms_count_links_once(setup):
+    """Dew 01-01: each link from anywhere was adopted twice in 0.6 s. When the phone's hello came before the room's
+    phone count, the count ended that session and sent a new random."""
+    links, server, device, sockets, calls, store = setup
+    links.set_on(device.id, True)
+    socket = sockets[0]
+    names = aw.names(al.load_secret(device.id))
+    socket.binaryMessageReceived.emit(aw.hello_frame(names.seal_key, aw.FROM_PHONE, os.urandom(16)))
+    assert len(server.adopted) == 1
+    hello = socket.frames[-1]
+    socket.textMessageReceived.emit(json.dumps({"t": "phones", "n": 1}))
+    assert len(server.adopted) == 1 and not server.adopted[0][0].closed and socket.frames[-1] == hello
+    assert links.links[device.id].phones == 1  # the PC's sealed hello to it went out (not dropped for no phone)

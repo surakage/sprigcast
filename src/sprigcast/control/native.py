@@ -56,6 +56,7 @@ FEATURES = (
     "away.mode",           # away.start, away.back, away.toggle, away.set, away.status; away.changed events
     "phone.anywhere",      # Control From Anywhere: phone.anywhere gives a paired phone its secret (home network only)
     "phone.needs",         # Needs You from a phone: needs.list, needs.allow, needs.skip and the needs.changed event
+    "chat.unban",          # chat.unban undoes a chat.ban (chat.ban answers banId on YouTube)
     "phone.handoff",       # move the stream to the phone: handoff.start (held; dry: true tests it) and handoff.cancel
     "plugins.enabled",     # plugins.list: id, enabled, store plugins not added
     "plugin.missing",      # plugin_missing error
@@ -2662,8 +2663,8 @@ class NativeApi:
         text = message.text if message is not None else ""
 
         def job():
-            moderation.act(platform, channel, action, user_id=user_id, message_id=message_id, seconds=seconds,
-                           text=text)
+            return moderation.act(platform, channel, action, user_id=user_id, message_id=message_id,
+                                  seconds=seconds, text=text)
 
         def done(future):
             try:
@@ -2674,7 +2675,8 @@ class NativeApi:
                 raise ApiError("not_allowed", str(exc) or "That didn't work.", reason="platform") from None
             if hub is not None:  # at once here, as the Chat panel does (the platform says so too)
                 (hub._deleted(platform, message_id) if action == "delete" else hub._cleared(platform, user_id))
-            return {"done": action}
+            ban_id = future.result()
+            return {"done": action, **({"banId": ban_id} if action == "ban" and ban_id else {})}
 
         if self.later_ok:
             return Later(job, done)
@@ -2717,6 +2719,44 @@ class NativeApi:
 
         platform, user_id = _get(data, "platform", str), _get(data, "userId", str)
         return self._moderate(platform, "ban", to_apps.by_user(platform, user_id), user_id)
+
+    @action("chat.unban", "Undo a chat.ban (the phone's Undo after \"{name} Banned\"). YouTube needs the banId that "
+            "chat.ban answered.", platform="twitch, youtube or kick", userId="the chatter's id",
+            banId="?YouTube: chat.ban's banId")
+    def chat_unban(self, data):
+        from sprigcast.chat import moderation, to_apps
+
+        platform, user_id = _get(data, "platform", str), _get(data, "userId", str)
+        ban_id = _get(data, "banId", str, True, "")
+        if platform not in to_apps.PLACES:
+            raise _bad("platform must be one of twitch, youtube, kick.")
+        hub = to_apps.HUB
+        channel = hub.names().get(platform) if hub is not None else ""
+        if platform == "youtube":
+            channel = "youtube"  # unban works on the ban's id alone
+        if not channel:
+            raise ApiError("not_allowed", f"SprigCast isn't reading {platform.title()} chat right now.",
+                           reason="not_reading")
+
+        def job():
+            moderation.unban(platform, channel, user_id=user_id, ban_id=ban_id)
+
+        def done(future):
+            try:
+                future.result()
+            except moderation.NeedsAllow as exc:
+                raise ApiError("not_allowed", str(exc), reason="sign_in_again") from None
+            except moderation.ModerationError as exc:
+                raise ApiError("not_allowed", str(exc) or "That didn't work.", reason="platform") from None
+            log.info("control: %s ban undone from an app", platform)
+            return {"undone": True}
+
+        if self.later_ok:
+            return Later(job, done)
+        from sprigcast.core import workers
+
+        workers.run(job, name="chat-unban")
+        return {"queued": True}
 
     # The phone's Bot tab --------------------------------------------------------------------------------------
 

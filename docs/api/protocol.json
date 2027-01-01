@@ -1761,6 +1761,7 @@
     "away.mode",
     "phone.anywhere",
     "phone.needs",
+    "chat.unban",
     "phone.handoff",
     "plugins.enabled",
     "plugin.missing",
@@ -3345,6 +3346,11 @@
           "about": "ban: the place did it"
         },
         {
+          "name": "banId",
+          "type": "string",
+          "about": "YouTube only: the ban's id, for chat.unban"
+        },
+        {
           "name": "queued",
           "type": "string",
           "about": "ban: sent on (in a batch, where the answer can't wait)"
@@ -3646,6 +3652,47 @@
           "name": "queued",
           "type": "string",
           "about": "timeout: sent on (in a batch, where the answer can't wait)"
+        }
+      ]
+    },
+    {
+      "name": "chat.unban",
+      "group": "chat",
+      "about": "Undo a chat.ban (the phone's Undo after \"{name} Banned\"). YouTube needs the banId that chat.ban answered.",
+      "fields": [
+        {
+          "name": "platform",
+          "required": true,
+          "about": "twitch, youtube or kick",
+          "type": "string"
+        },
+        {
+          "name": "userId",
+          "required": true,
+          "about": "the chatter's id",
+          "type": "string",
+          "accepts": "id"
+        },
+        {
+          "name": "banId",
+          "required": false,
+          "about": "YouTube: chat.ban's banId",
+          "type": "string",
+          "accepts": "chat.ban's banId (YouTube)"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "undone",
+          "type": "boolean",
+          "about": "the place lifted the ban"
+        },
+        {
+          "name": "queued",
+          "type": "boolean",
+          "about": "sent on (in a batch, where the answer can't wait)"
         }
       ]
     },
