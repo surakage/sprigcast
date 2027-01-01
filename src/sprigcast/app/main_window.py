@@ -15790,11 +15790,15 @@ class MainWindow(QMainWindow):
         self._events_wanted()
         self._tikfinity_send()
 
-    @staticmethod
-    def _tikfinity_send() -> None:
+    def _tiktok_lost(self, why: str) -> None:
+        """TikTok replies aren't getting out (New Year live 2026-12-31: TikFinity was closed and nobody was told)."""
+        self.statusBar().showMessage(tr(why), 30000)
+
+    def _tikfinity_send(self) -> None:
         """TikTok chat writing (chat/tikfinity_send.py) runs only while both TikFinity switches are on."""
         from sprigcast.chat import tikfinity_send
 
+        tikfinity_send.ON_LOST[0] = lambda why: QTimer.singleShot(0, self, lambda: self._tiktok_lost(why))
         try:
             tikfinity_send.sync()
         except Exception:  # noqa: BLE001 (writing in TikTok chat is optional; reading carries on)

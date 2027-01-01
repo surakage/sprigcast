@@ -187,6 +187,12 @@ be read (<error kind>)` (info, tried again a minute later).
 - `discord: a test post sent` / `discord: a test post refused (404)…` (info / warning): a Discord step's Test button; a refusal means the webhook was deleted or mistyped.
 - `discord: the going-live post's picture sent` (info): Twitch's stream preview added to the going-live post five minutes in.
 - `discord: no VOD for the recap (…)` (info): the recap went without a VOD link (VODs off, or Twitch not signed in).
+Build 18, the New Year live (2026-12-31, build 17): TikFinity was closed for the whole TikTok LIVE, so 18 lines waited
+120 s each and were dropped, the log called them sent, and nobody was told. Now such a line is refused at once (`chat
+bot: a tiktok line didn't go out (TikFinity isn't open, ...)`), `tiktok send: the streamer is told lines aren't getting
+out (<why>)` shows when the window said so (once an hour at most while it lasts, also at going live on TikTok), and a
+line TikFinity still has to take is `chat bot: line queued for tiktok (<who>)`, never "line sent". The same night
+plugins wrote to Kick after Kick had ended: `chat: <what> not said on <place> (not live there)`.
 Build 18, the third Main switch pause (Dew, build 17 PC, 340 ms with 156-299 ms between strips' turns): while strips
 are made a turn at a time the row's layout rests and is laid out once with the last; `sound: N strips shown together
 in N ms (the row rested N ms while they were made)` shows it, and `sound: N ms between two strips' turns` should

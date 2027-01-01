@@ -164,6 +164,25 @@ def live_places() -> set[str] | None:
         return None
 
 
+def still_live(places, what: str = "a line") -> tuple[str, ...]:
+    """The ones of these chat places you're live on now, for a line nobody there asked for (a critter wandered in, a
+    game started). Critter Catch wrote to Kick's chat 17 minutes after Kick had ended while Twitch went on (New Year
+    live, 2026-12-31). TikTok counts while its LIVE is heard, whichever app sends it. All of them when SprigCast
+    streams nowhere viewers see, or can't tell: you may be live from another app, and a custom place may be a restream
+    to any of them (Violet). An answer to a viewer never asks."""
+    places = tuple(places)
+    live = live_places()
+    if not live or "custom" in live:
+        return places
+    from sprigcast.chat import tikfinity
+
+    on = tuple(p for p in places if p in live or (p == "tiktok" and tikfinity.tiktok_live()))
+    for place in places:
+        if place not in on:
+            log.info("chat: %s not said on %s (not live there)", what, place)
+    return on
+
+
 # A custom place sent to a chat place's own server is that place (Maple, Mac 24/7: YouTube as Custom RTMP to
 # rtmp://a.rtmp.youtube.com/live2, and timed messages skipped YouTube). Kick's server (live-video.net) is shared
 # with other Amazon IVS services, so only hosts that name the place count.
