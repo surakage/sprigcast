@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.core import systems
+from sprigcast.app import a11y
 from sprigcast.app import theme
 from sprigcast.app.menu_look import V1Menu
 from sprigcast.app.live_stage import Switch
@@ -2027,6 +2028,7 @@ class AudioPage(QWidget):
         self.sound_find = QLineEdit()
         self.sound_find.setPlaceholderText(tt("Find a sound"))
         self.sound_find.setClearButtonEnabled(True)
+        a11y.name_field(self.sound_find)  # (Dew, trial 3) its search and clear buttons named for screen readers
         self.sound_find.setAccessibleName(tt("Find a sound"))
         self.sound_find.setMinimumWidth(110)
         self.sound_find.setMaximumWidth(230)

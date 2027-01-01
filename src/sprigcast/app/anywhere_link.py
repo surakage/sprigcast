@@ -556,11 +556,52 @@ def make_session(native, pairing, device, peer=None):
     return session
 
 
+ASK_S = 60  # how long "Control From Anywhere?" waits on the PC for an answer
+_asks: dict[str, dict] = {}  # device id -> {"state": waiting|declined, "at", "card"}: phone.anywhere {"on": true}
+
+
 def register_actions(links: Links) -> None:
     """phone.anywhere: a paired phone, on the home network, reads its own switch and gets its secret while it's on
-    ({"on": false} turns it off from the phone). Turning it on is done on the PC (Your Phones, or Let This Phone In?)."""
+    ({"on": false} turns it off from the phone). {"on": true} asks the person at the PC first ("Control From
+    Anywhere?", Turn On / Not Now): the answer is waiting until they pick, so the phone asks again every 2 s; Not
+    Now, Esc or 60 s unanswered is declined. The phone's setup page uses it, so nobody has to find the switch."""
     from sprigcast.control.native import ApiError, register_action
     from sprigcast.control.who import asker_home
+
+    def _close(card) -> None:
+        try:
+            if card is not None:
+                card.reject()
+        except RuntimeError:  # gone with its window
+            pass
+
+    def _ask(api, device, now: float) -> dict:
+        ask = _asks.get(device.id)
+        if ask is not None and ask["state"] == "waiting" and now - ask["at"] > ASK_S:
+            ask["state"] = "declined"
+            _close(ask.get("card"))
+        if ask is None:
+            show = getattr(getattr(api, "host", None), "ask_anywhere_on", None)
+            if show is None:
+                raise ApiError("not_allowed", "Turn on Control From Anywhere on the PC (Tools › Phone & Guests).")
+            ask = _asks[device.id] = {"state": "waiting", "at": now, "card": None}
+
+            def answered(yes: bool, ask=ask, device=device) -> None:
+                if ask["state"] != "waiting":
+                    return  # too late: it already said declined
+                if not yes:
+                    ask["state"] = "declined"
+                    log.info("anywhere: Control From Anywhere not turned on (Not Now)")
+                    return
+                _asks.pop(device.id, None)
+                links.set_on(device.id, True)
+
+            ask["card"] = show(device.name or "Your phone", answered)
+            return {"on": False, "waiting": True}
+        if ask["state"] == "waiting":
+            return {"on": False, "waiting": True}
+        del _asks[device.id]
+        raise ApiError("declined", "Control From Anywhere wasn't turned on (Not Now was picked, or no one answered).")
 
     def run(api, data):
         if not asker_home():
@@ -572,8 +613,13 @@ def register_actions(links: Links) -> None:
             raise ApiError("not_paired", "Only a paired phone has Control From Anywhere.")
         if data.get("on") is False and is_on(device.id):
             links.set_on(device.id, False)
+        if data.get("on") is True and not is_on(device.id):
+            return _ask(api, device, time.monotonic())
+        _asks.pop(device.id, None)
         on = is_on(device.id)
         return {"on": on, "secret": secret_text(device.id) if on else None, "server": SERVER}
 
     register_action("phone.anywhere", "A paired phone's Control From Anywhere: whether it's on, and its secret "
-                    "while it is (home network only). on: false turns it off.", {"on": "?false turns it off"}, run)
+                    "while it is (home network only). on: false turns it off; on: true asks on the PC first "
+                    "(answers waiting: ask again every 2 s until on, or declined).",
+                    {"on": "?false turns it off, true asks the PC to turn it on"}, run)

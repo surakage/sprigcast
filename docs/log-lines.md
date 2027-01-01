@@ -72,7 +72,7 @@ issues in the future so that it can be as accurate as possible".
 | 3207 | Hand-off to the phone: nothing said why the PC's stream ended, or how long the hand-off took | **New:** `hand-off: the stream ends in 5 s (Be Right Back on air / not set, details of N places asked)` (or `dry run, the stream stays live; ...`), `hand-off: details of N places ready M ms after the start`, then `hand-off: ended the stream on the PC M ms after the start` or `hand-off: dry run done after M ms, the stream stays live (bloom back / left)`, `hand-off: canceled, the stream stays live on the PC`, `hand-off: the stream had already ended`, `hand-off: <platform>'s details didn't come (<error>)`, `hand-off: Be Right Back didn't go on air (<code>)` |
 | 3222 | Canceling a hand-off to the phone kept the stream live but left Be Right Back on screen (Dew, PC trial of 2292d8f4) | **Changed:** `hand-off: canceled, the stream stays live on the PC (bloom back / left / not back)`; **new:** `hand-off: the bloom before Be Right Back couldn't come back (<code>)` |
 | (this PR) | After a hand-off Cancel (or dry run) the vertical canvas got the horizontal canvas's bloom, not its own (Dew, PC trial of 407b7c6c) | **Changed:** `hand-off: the <canvas> bloom before Be Right Back couldn't come back (<code>)` names the canvas; each canvas is put back on its own |
-| (this PR) | Kick's tags couldn't be set through the API, and a title-only save while Kick answered nothing (offline, before each 24/7 go-live) sent an empty tag list that would clear tags set on Kick's site | **New:** `details: Kick kept N of the M tags sent` after an API tag change, when Kick's read-back differs (Kick's tag rules aren't in its API docs); the existing `stream details: kick saved` line now never hides a tag wipe: without tags sent, none are sent to Kick |
+| (this PR) | Kick's tags couldn't be set through the API, and a title-only save while Kick answered nothing (offline, before each 24/7 go-live) sent an empty tag list that would clear tags set on Kick's site | **New:** `details: Kick kept N of the M tags sent` after an API tag change and `stream details: Kick kept N of the M tags sent` after any Kick save that read fewer back (the pop-up says which), when Kick's read-back differs (Kick's tag rules aren't in its API docs); the existing `stream details: kick saved` line now never hides a tag wipe: without tags sent, none are sent to Kick |
 
 Looks only, nothing for the log to say: 3098 and 3113 (Tier Board), 3105 (status pill), 3106 (Garden Check
 words), 3120 and 3121 (plugin settings, open).
@@ -290,6 +290,10 @@ pop-up whose main button removes or deletes (Remove, Delete, Clear, Forget, Unin
 Cancel, `pop-up: ChoiceDialog's Remove is red, and Enter keeps`; a green Yes for one still warns `asked … with a green
 Yes`. The open bloom's rows wait while a pop-up asks: `blooms list: a bloom's rows were made N ms late, after a pop-up
 closed` (at 500 ms or more); core.pacing's hold line should no longer point at ask_choice -> _refresh_kids.
+Build 18, Dew's trial 3 (a Settings button had no name for screen readers): the clear × and the magnifier in search
+boxes are named (a11y.name_field on every box that has them, test_button_names guards it). Each Settings page logs
+`screen reader: N button(s) on Settings' <page> page have no name (first: a <type> in a <parent>)` when it's made with
+a button that has no words, name or tooltip.
 Build 18, the 24/7's Kick tags (Root's PR 3231): Stream Details' Kick page has the tag box (10 tags; a tag too long for its
 chip is shortened, whole in its tooltip: `tags: a N-letter tag is shown shortened`). When Kick read
 nothing back and the box was left empty and untouched, the save keeps Kick's own tags:

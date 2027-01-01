@@ -154,3 +154,18 @@ def test_needs_a_connected_app(api):
         api.run("details.get", {"platform": "twitch"})
     assert caught.value.code == "not_allowed"
     assert "details.edit" in FEATURES
+
+
+def test_kick_save_reads_tags_back_and_says_which_it_didnt_keep(monkeypatch):
+    """(Petal) Kick quietly keeping fewer tags left the pop-up saying "Saved to Kick."."""
+    monkeypatch.setattr(sd, "_with_token", lambda service, call: call("tok"))
+    monkeypatch.setattr(sd, "_call", lambda *a, **k: {})
+    monkeypatch.setattr(sd, "_kick_keep", lambda details: None)
+    monkeypatch.setattr(sd, "_kick_channel", lambda token: {"stream": {"custom_tags": ["SprigCast", "Trivia"]}})
+    details = sd.Details(title="Live", tags=["SprigCast", "Chat Games", "Trivia"])
+    sd._kick_save(details)
+    assert details.note == "Saved, but Kick didn't keep 'Chat Games'." and details.tags == ["SprigCast", "Trivia"]
+    monkeypatch.setattr(sd, "_kick_channel", lambda token: {})  # offline: Kick says nothing back
+    details = sd.Details(title="Live", tags=["SprigCast"])
+    sd._kick_save(details)
+    assert details.note == "" and details.tags == ["SprigCast"]

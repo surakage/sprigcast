@@ -344,7 +344,9 @@ def test_kick_reads_and_saves_title_and_category(monkeypatch):
     assert web.calls[-1]["body"] == {"stream_title": "New", "category_id": 15}  # no tags then, none sent
     details.tags = ["Cozy", "#Sloth facts", "cozy"]
     sd.save("kick", details)
-    assert web.calls[-1]["body"]["custom_tags"] == ["Cozy", "Sloth facts"]
+    patches = [c for c in web.calls if c["method"] == "PATCH"]
+    assert patches[-1]["body"]["custom_tags"] == ["Cozy", "Sloth facts"]
+    assert web.calls[-1]["method"] == "GET"  # tags sent: read back to see what Kick kept
     details.tags = []
     sd.save("kick", details)
     assert web.calls[-1]["body"]["custom_tags"] == []  # cleared on purpose

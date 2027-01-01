@@ -5900,6 +5900,11 @@
  "Use a Recovery Code": "Sans l'appli ?",
  "Recovery Code": "Code",
  "Enter Your Code": "Entrez votre code",
+ "Saved, but Kick didn't keep {tags}.": "Enregistré, mais Kick n'a pas gardé {tags}.",
+ "{tags} and {n} more": "{tags} et {n} de plus",
+ "Saved, but not the category, tags or thumbnail.": "Enregistré, sauf la catégorie, les tags et la miniature.",
+ "Saved, but not the thumbnail.": "Enregistré, sauf la miniature.",
+ "Saved, but not the category or tags.": "Enregistré, sauf la catégorie et les tags.",
  "Can't Sign In?": "Un problème ?",
  "Recover Your Account": "Récupérez votre compte",
  "Link a New Sign-In": "Liez un autre compte",
@@ -11797,5 +11802,8 @@
  "While you're away, viewers see this bloom": "En votre absence, les spectateurs voient ce bloom",
  "Something waits for you to allow or skip it, from the phone": "Quelque chose attend que vous l'autorisiez ou le passiez, depuis le téléphone",
  "Only when the stream or recording really loses frames over several seconds": "Seulement si le stream ou l'enregistrement perd vraiment des images pendant plusieurs secondes",
- "Only when it stopped by itself": "Seulement s'il s'est arrêté tout seul"
+ "Only when it stopped by itself": "Seulement s'il s'est arrêté tout seul",
+ "Control From Anywhere?": "Contrôle à distance ?",
+ "{device} asks to control SprigCast when it's away from your home network. Turn it on only for your own phone.": "{device} demande à contrôler SprigCast quand il est hors de votre réseau domestique. Ne l'activez que pour votre propre téléphone.",
+ "Closes by itself in {n} s": "Se ferme tout seul dans {n} s"
 }

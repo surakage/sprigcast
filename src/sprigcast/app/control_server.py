@@ -203,6 +203,31 @@ def _say_slow_inside(what: str, ms: float) -> None:
     log.info("control: %s changed %s through the API and held the window %.0f ms", who, what, ms)
 
 
+def _countdown(card, seconds: int) -> None:
+    """A quiet "Closes by itself in 42 s" line on a phone's question card (Dew 01-01: the 60 s keys card was easy to
+    miss and ran out unseen). Ticks once a second; stops with the card."""
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QLabel
+
+    from sprigcast.app import theme
+    from sprigcast.core.lang import tr
+
+    left = [seconds]
+    line = QLabel(tr("Closes by itself in {n} s", n=left[0]), card)
+    line.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
+    card.add_widget(line)
+    tick = QTimer(card)
+
+    def step() -> None:
+        left[0] = max(0, left[0] - 1)
+        line.setText(tr("Closes by itself in {n} s", n=left[0]))
+        if not left[0]:
+            tick.stop()
+
+    tick.timeout.connect(step)
+    tick.start(1000)
+
+
 class WindowHost:
     """ControlApi's view of the main window (see control/api.py Host)."""
 
@@ -383,6 +408,7 @@ class WindowHost:
         no = card.add_button("Don't Send")
         yes = card.add_button("Send", primary=True)
         card.set_default(no)
+        _countdown(card, 60)
         told = []
 
         def finished(*_):
@@ -401,6 +427,47 @@ class WindowHost:
 
         QTimer.singleShot(60_000, too_late)
         log.info("control: a paired device asked for the stream keys")
+        card.show()
+        card.raise_()
+        card.activateWindow()
+        return card
+
+    def ask_anywhere_on(self, device: str, answer):
+        """phone.anywhere {"on": true} (the phone's setup page): "Control From Anywhere?" on the PC, not waiting.
+        answer(True) only for Turn On; Not Now, Esc, closing it or 60 s unanswered is answer(False). Enter is Not
+        Now's, so a stray key never turns it on."""
+        from PySide6.QtCore import QTimer
+
+        from sprigcast.app.message import MessageCard
+        from sprigcast.core.lang import tr
+
+        card = MessageCard(tr("Control From Anywhere?"),
+                           tr("{device} asks to control SprigCast when it's away from your home network. Turn it on "
+                              "only for your own phone.", device=device),
+                           self.w, "ask")
+        no = card.add_button("Not Now")
+        yes = card.add_button("Turn On", primary=True)
+        card.set_default(no)
+        _countdown(card, 60)
+        told = []
+
+        def finished(*_):
+            if not told:
+                told.append(True)
+                answer(card.clicked is yes)
+                card.deleteLater()
+
+        card.finished.connect(finished)
+
+        def too_late():
+            if not told:
+                try:
+                    card.reject()
+                except RuntimeError:  # gone with its window
+                    pass
+
+        QTimer.singleShot(60_000, too_late)
+        log.info("anywhere: a paired phone asked to turn on Control From Anywhere")
         card.show()
         card.raise_()
         card.activateWindow()
