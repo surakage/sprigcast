@@ -1,0 +1,8 @@
+2027-01-01 06:33:57.901 app: alerts: key and words kept
+2027-01-01 06:34:16.938 app: alert: platform came (opened)
+2027-01-01 06:34:16.952 app: alert: recording came (kind only: the note didn't open)
+2027-01-01 06:34:16.967 app: alert: pc_offline came (opened)
+2027-01-01 06:34:16.972 app: alert: needs came (opened)
+2027-01-01 06:34:16.981 app: alert: platform came (opened)
+2027-01-01 06:35:06.164 app: alert: needs pressed (allow)
+2027-01-01 06:35:44.739 app: alert: platform pressed (open)

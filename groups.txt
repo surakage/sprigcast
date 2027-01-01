@@ -1,0 +1,1 @@
+group.com.slothbloom.sprigcastCompanion	/Users/runner/Library/Developer/CoreSimulator/Devices/30C6870E-AA68-44A7-B12E-03E531DF4DD1/data/Containers/Shared/AppGroup/2B1CEC11-5BC3-4345-8A58-4D88084C6F71
