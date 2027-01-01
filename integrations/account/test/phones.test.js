@@ -304,3 +304,25 @@ test("old codes and dead devices are cleared by the hourly job; the QR page neve
   assert.equal(page.status, 200);
   assert.match(await page.text(), /scan this code/);
 });
+
+test("the owner's delete for a request without the app: off unless set, needs the key, finds by the sign-in", async () => {
+  const off = env();
+  await pc(off);
+  assert.equal((await call(off, "POST", "/v1/admin/delete", { body: { place: "twitch", id: "4242" } })).status, 404);
+  const key = "admin-key-admin-key-admin-key-admin-1";
+  const e = env({ ADMIN_KEY: key });
+  await pc(e);
+  const wrong = await call(e, "POST", "/v1/admin/delete", { body: { place: "twitch", id: "4242" },
+    headers: { authorization: "Admin nope" } });
+  assert.equal(wrong.status, 404);
+  assert.equal(e.DB.raw.prepare("SELECT COUNT(*) AS n FROM accounts").get().n, 1);
+  const none = await call(e, "POST", "/v1/admin/delete", { body: { place: "kick", id: "1" },
+    headers: { authorization: `Admin ${key}` } });
+  assert.equal((await none.json()).error, "no_account");
+  const done = await call(e, "POST", "/v1/admin/delete", { body: { place: "twitch", id: "4242" },
+    headers: { authorization: `Admin ${key}` } });
+  assert.deepEqual(await done.json(), { deleted: true });
+  for (const table of ["accounts", "links", "sessions"]) {
+    assert.equal(e.DB.raw.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n, 0, table);
+  }
+});

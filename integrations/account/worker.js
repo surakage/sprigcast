@@ -839,6 +839,27 @@ async function keepAccount(env, account) {
   return me(env, account);
 }
 
+// POST /v1/admin/delete {place, id} with "Authorization: Admin <ADMIN_KEY>": the owner's tool for a deletion asked
+// for without the app (Contact on slothbloom.com; Cedar 2027-01-01: confirmed through that platform first, then
+// deleted within 7 days). Off unless ADMIN_KEY (32+ characters) is set. Finds the account only by the sign-in's
+// one-way lookup, and answers nothing about what it held.
+async function adminDelete(env, request, fields, ip) {
+  const key = String(env.ADMIN_KEY || "");
+  if (key.length < 32) return fail("not_found", 404);
+  if (await limited(env.CODE_LIMITER, `admin:${ip}`)) return fail("slow_down", 429);
+  const header = request.headers.get("authorization") || "";
+  const given = header.startsWith("Admin ") ? header.slice(6) : "";
+  if ((await lookupOf(env, `admin:${given}`)) !== (await lookupOf(env, `admin:${key}`))) return fail("not_found", 404);
+  const place = String(fields.place || "").toLowerCase();
+  const id = String(fields.id || "");
+  if (!/^[a-z]{2,12}$/.test(place) || !id || id.length > 128) return fail("invalid_request", 400);
+  const row = await env.DB.prepare("SELECT account FROM links WHERE lookup = ?").bind(await lookupOf(env, `${place}:${id}`))
+    .first();
+  if (!row) return fail("no_account", 404);
+  await env.DB.batch(removeStatements(env, row.account));
+  return json({ deleted: true });
+}
+
 // Hourly: deletes that were asked for 24 hours ago.
 export async function finishDeletes(env, at = now()) {
   const { results } = await env.DB.prepare("SELECT id FROM accounts WHERE delete_at > 0 AND delete_at <= ? LIMIT 20")
@@ -907,6 +928,7 @@ async function route(request, env) {
   if (path === "/v1/recover" && method === "POST") return recover(env, fields, ip);
   if (path === "/v1/phone/claim" && method === "POST") return claimPhoneCode(env, fields, ip);
   if (path === "/v1/phone/wait" && method === "POST") return waitPhone(env, fields);
+  if (path === "/v1/admin/delete" && method === "POST") return adminDelete(env, request, fields, ip);
   if (!path.startsWith("/v1/me")) return fail("not_found", 404);
 
   const account = await signedIn(env, request);

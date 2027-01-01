@@ -68,6 +68,11 @@ Sign In a Phone (the phone has no account buttons of its own, so Apple's Sign in
 App Review only: the secrets `REVIEW_CODE` (12+ letters) and `REVIEW_ACCOUNT` (a demo account's id, two-step off)
 let that one code sign in to the demo account again and again, with no Allow step. Unset = off; unset after review.
 
+A deletion asked for without the app (Contact on slothbloom.com; the person is confirmed through that platform
+first, then it's done within 7 days): `POST /v1/admin/delete {"place": "twitch", "id": "<their platform id>"}` with
+`Authorization: Admin <ADMIN_KEY>`. Off unless the `ADMIN_KEY` secret (32+ characters) is set; the user keeps it in
+their password manager. Answers `{"deleted": true}` or `404 no_account`, nothing else.
+
 Signed out: `401 signed_out` is a plain end (expired, two-step changed). `401 signed_out_elsewhere` means another
 device signed this one out, or Sign Out Everywhere: the phone app then clears its own Twitch, YouTube and Kick
 sign-ins and its PC pairing too. A session from before the device list gets its row on its next `GET /v1/me`
