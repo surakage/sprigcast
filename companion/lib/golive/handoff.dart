@@ -52,7 +52,7 @@ class Handoff extends ChangeNotifier {
   final Future<bool?> Function()? check;
 
   /// YouTube moving with the phone's own sign-in: keeps the PC's broadcast open for the phone (answers its id).
-  final Future<String?> Function()? youtubeHold;
+  final Future<String?> Function(String? known)? youtubeHold;
 
   /// A move that didn't happen: the PC's broadcast gets its auto-stop back.
   final Future<void> Function(String id)? youtubeRelease;
@@ -185,7 +185,11 @@ class Handoff extends ChangeNotifier {
     // while the PC is still live: find its YouTube broadcast and keep it open, so viewers stay in the same one
     if (places.any((p) => p.id == 'youtube') && setup.youtubeSignIn != null && youtubeHold != null) {
       unawaited(
-        youtubeHold!().then((id) => setup.youtubeJoin = id).catchError((Object e) {
+        youtubeHold!(
+          got['youtube'] is Map && (got['youtube'] as Map)['broadcastId'] is String
+              ? '${(got['youtube'] as Map)['broadcastId']}'
+              : null,
+        ).then((id) => setup.youtubeJoin = id).catchError((Object e) {
           PhoneLog.add('hand-off: youtube broadcast not looked up: $e');
           return null;
         }),

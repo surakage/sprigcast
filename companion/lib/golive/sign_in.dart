@@ -718,7 +718,7 @@ class KeySignIn {
   /// off, so the PC's end doesn't close it and the phone carries on in the same one, with the same viewers and link
   /// (Dew, trial 2679: the phone made a new broadcast and viewers were left on Be Right Back). Answers the broadcast's
   /// id, or null when none is live on the key. Logs what it found. Throws [SignInProblem].
-  Future<String?> youtubeHoldOpen({required String refresh, required String key}) async {
+  Future<String?> youtubeHoldOpen({required String refresh, required String key, String? known}) async {
     final token = await access('youtube', refresh);
     const api = 'https://www.googleapis.com/youtube/v3';
     Future<Map<String, dynamic>> yt(String method, String path, [Object? body]) async {
@@ -740,7 +740,10 @@ class KeySignIn {
     final bs = items(
       await yt(
         'GET',
-        'liveBroadcasts?part=id,status,contentDetails&broadcastStatus=active&broadcastType=all&maxResults=50',
+        // the PC names its live broadcast in handoff.start ("youtube": {"broadcastId"}, PR 3241); else look for it
+        known != null
+            ? 'liveBroadcasts?part=id,status,contentDetails&id=$known'
+            : 'liveBroadcasts?part=id,status,contentDetails&broadcastStatus=active&broadcastType=all&maxResults=50',
       ),
     );
     final b = bs.where((b) => '${(b['contentDetails'] as Map?)?['boundStreamId'] ?? ''}' == id).firstOrNull;
