@@ -976,6 +976,23 @@ class _SwitchWatch(QObject):
         self.deleteLater()
 
 
+
+class _PackedBack(QObject):
+    """Brings an Undo step packed on a worker back to the window's thread."""
+
+    done = Signal(object, object, object)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.done.connect(self.put)  # a slot of this window-thread object: the worker's emit is queued to it
+
+    def put(self, steps: list, text: str, packed: bytes) -> None:
+        for i, step in enumerate(steps):  # by identity: steps may have been trimmed or popped while it was packed
+            if step is text:
+                steps[i] = packed
+                return
+
+
 class MainWindow(QMainWindow):
     _record_finished = Signal(object, bool)  # a recording's files are closed (from the thread that waited)
     _phone_turn_wake = Signal()  # a phone's stream changed size (render thread): refit its leaf now
@@ -6694,20 +6711,24 @@ class MainWindow(QMainWindow):
 
     def _keep_step(self, steps: list, text: str) -> None:
         """(Dew, build 17 PC: an app's change landed during a switch to Main and packing it for Undo held the window
-        396 ms) the step goes in as it is, and is packed on a worker (zlib lets the window's thread run meanwhile)."""
+        396 ms) the step goes in as it is, and is packed on a worker (zlib lets the window's thread run meanwhile).
+        The packed copy is put back on the window's thread, so a trim or a pop can't land between finding it and
+        writing it (Dew's review of 3178)."""
         steps.append(text)
         from sprigcast.core import workers
 
+        back = getattr(self, "_pack_back", None)
+        if back is None:
+            back = self._pack_back = _PackedBack()  # made on the window's thread, kept with the window
+        packed_by = self._packed
+
         def pack() -> None:
             began = time.perf_counter()
-            packed = self._packed(text)
-            for i, step in enumerate(steps):  # (by identity: steps may have moved while it was packed)
-                if step is text:
-                    steps[i] = packed
-                    break
+            packed = packed_by(text)
             took = 1000 * (time.perf_counter() - began)
             if took >= 100:
                 log.info("undo: a step of %d KB took %.0f ms to pack (on a worker)", len(text) // 1024, took)
+            back.done.emit(steps, text, packed)
 
         workers.run(pack, name="undo pack")
 

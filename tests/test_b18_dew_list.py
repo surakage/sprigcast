@@ -61,21 +61,24 @@ def test_adding_a_plugin_makes_only_its_own_card_again(tmp_path, caplog):
     w.done(0)
 
 
-def test_undo_steps_are_packed_on_a_worker():
+def test_undo_steps_are_packed_on_a_worker_and_put_back_on_the_windows_thread():
+    app = _app()
     from sprigcast.app.main_window import MainWindow
 
     class Fake:
         _packed = staticmethod(MainWindow._packed)
         _keep_step = MainWindow._keep_step
 
-    steps: list = []
+    steps: list = ["older"]
     text = '{"garden": "' + "x" * 50000 + '"}'
-    Fake()._keep_step(steps, text)
-    assert steps and steps[0] in (text,) or isinstance(steps[0], bytes)
+    window = Fake()  # (kept: the window keeps what brings the packed step back)
+    window._keep_step(steps, text)
+    del steps[:-1]  # a trim on the window's thread while it is packed (Dew's review) keeps the right step
     end = time.time() + 5
     while isinstance(steps[0], str) and time.time() < end:
+        app.processEvents()
         time.sleep(0.01)
-    assert isinstance(steps[0], bytes) and MainWindow._unpacked(steps[0]) == text
+    assert steps == [steps[0]] and isinstance(steps[0], bytes) and MainWindow._unpacked(steps[0]) == text
     assert MainWindow._unpacked(text) == text  # a step not packed yet reads back the same
 
 
