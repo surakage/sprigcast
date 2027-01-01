@@ -1159,7 +1159,7 @@ class Engine:
                 self._warm_stingers(self._collection)
                 for canvas in self._collection.canvases:
                     self.frames.setdefault(canvas.id, Mailbox())
-                self._sync_sources(pictures)
+                self._sync_sources(pictures, command.another_garden)
                 self._reload_on_air(went_on_air)
                 self._refresh_shown(eye_opened - went_on_air)
                 for settings in settings_after:
@@ -1664,8 +1664,9 @@ class Engine:
             del self._state_fades[main.id]
         return collection.hide_items(layout, collection.state_hidden(layout)), None
 
-    def _sync_sources(self, pictures) -> None:
-        """Create, update and remove source instances so they match the collection."""
+    def _sync_sources(self, pictures, another_garden: bool = False) -> None:
+        """Create, update and remove source instances so they match the collection (another_garden: it was just
+        switched to, for the log)."""
         from sprigcast import sprigcore
 
         sprigcore.sources_named_by = self._collection  # the engine's late-frame line names sources from here
@@ -1732,7 +1733,9 @@ class Engine:
                     changed = sorted(k for k in {*settings, *existing.settings}
                                      if settings.get(k) != existing.settings.get(k))
                     keys = ", ".join(changed[:8]) + (" ..." if len(changed) > 8 else "")
-                    log.info(f"plugin {existing.kind} {source_id}: settings changed ({keys})")  # own message each
+                    # (Dew, 12-31: 40 "settings changed" lines from garden switches, with nobody changing anything)
+                    said = "settings loaded with another garden" if another_garden else "settings changed"
+                    log.info(f"plugin {existing.kind} {source_id}: {said} ({keys})")  # own message each
                 self._safely(source_id, existing, "update", existing.update, settings)
         self._sync_filters(pictures, wanted)
         self._sync_detail()

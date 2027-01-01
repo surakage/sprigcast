@@ -464,7 +464,7 @@ def test_a_plugins_settings_reach_the_engine_without_a_whole_garden(monkeypatch)
     # A whole garden queued before newer settings: the settings still win.
     older = engine._collection.model_copy(deep=True)
     next(s for s in older.sources if s.id == "game").settings = {"seconds": 1}
-    monkeypatch.setattr(engine, "_sync_sources", lambda pictures: None)
+    monkeypatch.setattr(engine, "_sync_sources", lambda pictures, *_: None)
     engine.send(ReplaceCollection(older))
     engine.send(UpdateSourceSettings({"game": {"seconds": 9}}))
     engine._drain_commands(FakePictures())
@@ -658,6 +658,30 @@ def test_a_garden_switch_cuts_and_leaves_nothing_of_the_old_garden_drawn():
     engine.commands.put(ReplaceCollection(same))  # a switch in the same garden still fades
     engine._drain_commands(fake)
     assert "h" in engine._transitions
+
+
+def test_the_log_tells_a_garden_switch_from_a_settings_change(caplog, monkeypatch):
+    """(Dew's PC, 12-31) 40 "settings changed" lines with nobody changing anything: another garden's plugin with the
+    same id has settings of its own."""
+    from sprigcast.core.events import ReplaceCollection
+    from sprigcast.render import engine as module
+
+    monkeypatch.setattr(module, "_plugin_kind", lambda source: True)
+    caplog.set_level("INFO", logger="sprigcast.render.engine")
+    engine, col = _engine()
+    for source, config in zip(engine._sources.values(), col.sources, strict=True):
+        source.kind = config.kind
+    fake = FakePictures()
+    said = []
+    for another_garden, bubbles in ((True, 1), (False, 2)):
+        new = col.model_copy(deep=True)
+        new.sources[2].settings = {"bubbles": bubbles}
+        caplog.clear()
+        engine.commands.put(ReplaceCollection(new, another_garden=another_garden))
+        engine._drain_commands(fake)
+        said.append([r.getMessage() for r in caplog.records if "(bubbles" in r.getMessage()])
+    assert said == [["plugin color cam: settings loaded with another garden (bubbles)"],
+                    ["plugin color cam: settings changed (bubbles)"]]
 
 
 # ---- a canvas nobody takes a picture of (next-level item 2) --------------------------------------------------------

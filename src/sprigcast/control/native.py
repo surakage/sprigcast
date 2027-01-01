@@ -225,6 +225,8 @@ def monitor_word(value: Any) -> str:
 
 
 class ApiError(Exception):
+    is_answer = True  # what the app is told ("No sprig called ..."), not a fault: workers.run logs one INFO line
+
     def __init__(self, code: str, message: str, **extra: Any):
         super().__init__(message)
         self.code = code

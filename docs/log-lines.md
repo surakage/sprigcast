@@ -51,6 +51,7 @@ issues in the future so that it can be as accurate as possible".
 | 3141 | A switch to Main held the window 840 ms: Clips restarted for the new path's shapes, the window waited for the old encoder, and the clips encoder's memory map held every thread | **New:** `clips restarted for new settings or a new path: held the window N ms` (from 100 ms); **new:** `memory map: <encoder> starts N s after a garden or path switch; no map now` |
 | 3148 | The first load of Main read every alert's sound back to back, and every thread waited 865 ms | **New:** `alert sounds: N read ahead in X s, one at a time (M asked for by an alert first)` (once per load) |
 | 3168 | A capture card in Custom device mode was asked for 60 a second, which it doesn't have (59.9999), at every opening | `media: the camera refused <mode>: <why>` (right after `media: a camera opened with <mode>`): already there, now gone for such a card. Many a day for one card = a mode asked first that its list doesn't have |
+| 3160 | A Control API refusal (Kick rewards off) logged an ERROR with a whole traceback (24/7 Mac, build 16) | **Now:** `background job <name>: refused (<kind> [code])`, one INFO line without the refusal's words; a real fault still logs `background job <name> failed` with its traceback |
 
 Looks only, nothing for the log to say: 3098 and 3113 (Tier Board), 3105 (status pill), 3106 (Garden Check
 words), 3120 and 3121 (plugin settings, open).
@@ -79,7 +80,26 @@ once in N ms (…)`.
 Build 17 trial 3 (Dew, first garden switch after start, 376 ms in `_refresh_properties` on Live): Build's inspector
 refreshes once it shows; `inspector: the refresh put off until it showed took N ms` (INFO at 50 ms or more).
 
+From the PC's log on 2026-12-31 (Dew): a plugin whose settings differ in the garden just switched to says `plugin <kind>
+<id>: settings loaded with another garden (...)`; `settings changed (...)` is only for a change in the same garden. A
+local page that is only listening (Video Requests' player) is no longer named in `everything waited N ms; busy then: ...`.
+
 Phone Go Live fruit (Briar, 12-31: the four fruit drew nothing because `assets/face/fruit/` wasn't one of the folders
 pubspec.yaml packs): the phone's log says `face: fruit <id> has none of its pictures in the app, so it isn't drawn`
 (warning) after a `face: picture not read (...)` for each file. A test checks every picture faces.json names is in a
 listed folder.
+
+Phone Go Live reconnects (Briar, 12-31 live: after each drop Twitch and Kick refused 6 to 11 new tries with EOF for about
+30 s, still holding the dropped stream): a place the phone drops itself now closes with a reset so the server lets go at
+once. `<place>: the server still holds the dropped stream N ms after the drop; it refuses new ones until it lets go`
+(warning, once a drop) and `<place>: live again N ms after the drop (N refused)` (info). The streamer sees "<place> is
+letting go of the last connection. Back in about 30 s." instead of "Lost <place>. Trying again". Network rungs under
+1 Mbps are named in kbps, so a step up and a step down no longer read the same.
+Phone Go Live critters (Briar, 12-31: Sloth Face, Bunny, Bear Cub, Fox, Kitty and Lion had no ears on the phone):
+`face: critter <id> (N ears[, a mane])` (info) once when one is put on; `face: critter <id> not read: ...` (warning)
+when its faces.json entry can't be read, after `face: picture not read (...)` for a missing file.
+Build 17 last trial (Dew, Clip Player reopened from the inspector, middle 836 -> 568 -> 385 before it showed): the
+pop-up's scroll is read once, a turn later and only once it is on screen; `plugin steps: the pop-up would scroll …`
+lines then come at most once per change, never in a cascade.
+Build 17 last trial (Dew): a Hotkeys search on screen waits SEARCH_PAUSE_MS (220 ms) after the last letter; the
+`hotkeys: the search …` line now names the layout change correctly (the words are already new when it reads them).

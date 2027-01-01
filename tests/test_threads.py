@@ -511,6 +511,30 @@ def test_the_stream_reports_writer_waiting_for_a_line_is_not_called_busy():
     assert "_write_lines" in pacing._IDLE_CALLS
 
 
+def test_a_local_page_only_listening_is_not_called_busy():
+    """On Windows a page server's wait ends in selectors.py's own _select, so Video Requests' page was named in 16
+    waits it had no part in (Dew's PC, 2026-12-31)."""
+    import time
+
+    from sprigcast.core import pacing
+
+    done = threading.Event()
+
+    def _select():  # as selectors.SelectSelector's on Windows: a Python step round a C wait
+        while not done.is_set():
+            time.sleep(0.01)
+    # the C wait itself has no Python frame, so the newest one is _select's
+    assert "_select" in pacing._IDLE_CALLS
+    page = threading.Thread(target=_select, name="video-requests-page", daemon=True)
+    page.start()
+    try:
+        stacks = pacing.thread_stacks()
+        assert stacks[page.ident][0][2] in pacing._IDLE_CALLS
+    finally:
+        done.set()
+        page.join()
+
+
 def test_a_helpers_processes_are_found_without_psutils_walk():
     """PC, build 43: psutil's children() held Python's lock 155-168 ms every 10 minutes and the engine woke that
     late. The processes under a helper come from a parent -> children map now (Windows' snapshot)."""
