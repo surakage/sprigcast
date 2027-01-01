@@ -4251,6 +4251,7 @@
  "Why: {cause}": "Pourquoi : {cause}",
  "the stream to {where} is reconnecting": "le direct vers {where} se reconnecte",
  "the stream is reconnecting": "le direct se reconnecte",
+ "{where} isn't showing this stream": "{where} n'affiche pas ce direct",
  "the stream to {where} dropped {n} frames in the last {s} s ({why})": "le direct vers {where} a perdu {n} images en {s} s ({why})",
  "the stream dropped {n} frames in the last {s} s ({why})": "le direct a perdu {n} images en {s} s ({why})",
  "the connection: {s} s of picture waiting to be sent": "la connexion : {s} s d'image en attente d'envoi",

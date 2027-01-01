@@ -1763,6 +1763,8 @@
     "phone.needs",
     "chat.unban",
     "phone.handoff",
+    "phone.handoff.youtube",
+    "details.youtubeLive",
     "plugins.enabled",
     "plugin.missing",
     "effects.autoend",

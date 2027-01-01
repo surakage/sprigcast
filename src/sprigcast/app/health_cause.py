@@ -15,6 +15,7 @@ from sprigcast.core.lang import ENGLISH, chosen, tr
 CAUSES = (
     "the stream to {where} is reconnecting",
     "the stream is reconnecting",
+    "{where} isn't showing this stream",
     "the stream to {where} dropped {n} frames in the last {s} s ({why})",
     "the stream dropped {n} frames in the last {s} s ({why})",
     "the connection: {s} s of picture waiting to be sent",

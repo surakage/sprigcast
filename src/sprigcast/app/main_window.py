@@ -16527,6 +16527,14 @@ class MainWindow(QMainWindow):
                        reconnecting=any(not getattr(st, "connected", True)
                                         and float(getattr(st, "_connected_at", 0.0) or 0.0) > 0.0
                                         and not getattr(st, "delay_left", lambda: 0.0)() for st in streamers))
+        # YouTube shows a stream only in a broadcast waiting on its key: none, and viewers see nothing (Dew 01-01)
+        from sprigcast.output import youtube_shown
+
+        by_id = {o.id: o for o in getattr(getattr(self, "collection", None), "outputs", ())}
+        youtube = [(o.canvas, o.key_ref) for _, st in (session.streamers if session is not None else ())
+                   if (o := by_id.get(getattr(st, "output_id", None))) is not None and o.service == "youtube"]
+        if youtube_shown.look(youtube):
+            out["unseen_places"] = ("YouTube",)
         rec = self.recording
         if rec is not None and not getattr(rec, "paused", False):
             # Every file counts: two canvases recording hold twice the frames, and a frame the PC didn't draw is

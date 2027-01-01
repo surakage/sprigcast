@@ -2477,6 +2477,24 @@ def _live_since() -> float | None:
     return live_for_viewers()  # a Test Only stream isn't live for chat
 
 
+_NOT_TWITCH = [False]  # live, but not on Twitch, at the last look (logged once each time it starts)
+
+
+def _twitch_live() -> bool:
+    """Live on Twitch, for Offline Lock (Twitch's Shield Mode): a YouTube-only live turned Shield Mode off (Dew 01-01,
+    "offline lock: live again"). Places that can't be told (no window yet) count as live, as before."""
+    if _live_since() is None:
+        _NOT_TWITCH[0] = False
+        return False
+    places = chat_extras.live_places()
+    # a custom place to a server it can't name may be a restream to Twitch: that one still counts
+    elsewhere = places is not None and "twitch" not in places and not places & {"", "custom"}
+    if elsewhere and not _NOT_TWITCH[0]:
+        log.info("bot defense: live, but not on Twitch, so Offline Lock keeps Twitch chat as it is")
+    _NOT_TWITCH[0] = elsewhere
+    return not elsewhere
+
+
 def _viewers_live() -> bool:
     """Live where viewers see it: not only Twitch's bandwidth test (Dew, build 21: a hidden test stream counted as
     a stream). Unknown places (no window yet) count as live, as before. The window's thread only."""
@@ -3797,7 +3815,7 @@ def tick(now: float | None = None) -> None:
     from sprigcast.chat import automod
 
     automod.one().scam_tick()  # today's scam list, only while that rule is on
-    bot_defense.one().tick(_live_since() is not None)  # a hate raid gone quiet ends; Offline Lock follows the stream
+    bot_defense.one().tick(_twitch_live())  # a hate raid gone quiet ends; Offline Lock follows the Twitch stream
     if _new_stream_check():
         chat_extras.went_live()
         _went_live()
