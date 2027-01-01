@@ -446,7 +446,11 @@ class _DeckTabState extends State<DeckTab> {
     final held = await showDialog<bool>(
       context: context,
       builder: (context) => _HoldCard(
-        title: k.kind == KeyKind.live ? (ending ? t('End Stream?') : t('Go Live?')) : '${k.title}?',
+        title: k.kind == KeyKind.live
+            ? (ending ? t('End Stream?') : t('Go Live?'))
+            : k.kind == KeyKind.record && m.recording
+            ? t('Stop Recording?')
+            : '${k.title}?',
         note: k.kind == KeyKind.live ? places : '',
         color: k.kind == KeyKind.live && !ending ? Canopy.save.fill : Canopy.remove.fill,
       ),
@@ -955,11 +959,18 @@ class _Key extends StatelessWidget {
     }
     // an Add a Button tile is a choice, not the key at work: no running time or state line under its name, so the
     // name keeps both its lines (Hawthorn: "Iniciar dire…" while live at 86 px)
+    // a live key says what a press does now (Petal): End Stream while live, Recording while it records (a name of
+    // the streamer's own stays)
+    final name = k.kind == KeyKind.live && m.live && (k.title == t('Go Live') || k.title == 'Go Live')
+        ? t('End Stream')
+        : k.kind == KeyKind.record && m.recording && (k.title == t('Record') || k.title == 'Record')
+        ? t('Recording')
+        : k.title;
     if (sending) under = t('Sending…');
     if (small) under = null;
     return Semantics(
       button: true,
-      label: [k.title, ?under].join(', '),
+      label: [name, ?under].join(', '),
       hint: t('Long press for settings'),
       excludeSemantics: true,
       child: Raised(
@@ -983,8 +994,8 @@ class _Key extends StatelessWidget {
                 final underSize = normal * 0.85;
                 final left = box.maxHeight - iconSize - 4 - (under != null ? underSize * 1.2 : 0);
                 final lines = (left / (normal * lineH * 1.08)).floor().clamp(1, 3);
-                var size = _bigName(context, k.title, normal * 1.25, box.maxWidth) ? normal * 1.25 : normal;
-                final word = _longest(context, k.title, size);
+                var size = _bigName(context, name, normal * 1.25, box.maxWidth) ? normal * 1.25 : normal;
+                final word = _longest(context, name, size);
                 if (word > box.maxWidth) size = max(7.0, size * box.maxWidth / word); // this name only
                 // a hair taller than the key (a font's own line gaps) shrinks a touch rather than spilling over
                 return FittedBox(
@@ -997,7 +1008,7 @@ class _Key extends StatelessWidget {
                         KitTile(icon!, tile, size: iconSize),
                         const SizedBox(height: 4),
                         Text(
-                          k.title,
+                          name,
                           textAlign: TextAlign.center,
                           maxLines: lines,
                           overflow: TextOverflow.ellipsis,
@@ -1617,12 +1628,16 @@ class _HoldCardState extends State<_HoldCard> with SingleTickerProviderStateMixi
 
   @override
   Widget build(BuildContext context) {
+    // a narrow phone (320 wide, long French words): the disc above the words, so no word breaks (Petal)
+    final narrow = MediaQuery.sizeOf(context).width < 380;
     return Dialog(
       backgroundColor: Canopy.panel,
+      insetPadding: narrow ? const EdgeInsets.symmetric(horizontal: 20, vertical: 24) : null,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 18, 24, 18),
-        child: Row(
+        child: Flex(
+          direction: narrow ? Axis.vertical : Axis.horizontal,
           mainAxisSize: MainAxisSize.min,
           children: [
             Semantics(
@@ -1661,14 +1676,16 @@ class _HoldCardState extends State<_HoldCard> with SingleTickerProviderStateMixi
                 ),
               ),
             ),
-            const SizedBox(width: 18),
+            const SizedBox(width: 18, height: 14),
             Flexible(
+              fit: FlexFit.loose,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: narrow ? CrossAxisAlignment.center : CrossAxisAlignment.start,
                 children: [
                   Text(
                     widget.title,
+                    textAlign: narrow ? TextAlign.center : TextAlign.start,
                     style: TextStyle(color: Canopy.bright, fontSize: 20, fontWeight: FontWeight.w800),
                   ),
                   const SizedBox(height: 4),
@@ -1676,6 +1693,7 @@ class _HoldCardState extends State<_HoldCard> with SingleTickerProviderStateMixi
                     animation: hold,
                     builder: (context, _) => Text(
                       hold.value > 0 ? t('Keep Holding… 1 s') : t('Hold the Button for 1 s'),
+                      textAlign: narrow ? TextAlign.center : TextAlign.start,
                       style: TextStyle(color: Canopy.muted, fontSize: 15, fontWeight: FontWeight.w800),
                     ),
                   ),
@@ -1683,6 +1701,7 @@ class _HoldCardState extends State<_HoldCard> with SingleTickerProviderStateMixi
                     const SizedBox(height: 4),
                     Text(
                       widget.note,
+                      textAlign: narrow ? TextAlign.center : TextAlign.start,
                       style: TextStyle(color: Canopy.muted, fontSize: 13, fontWeight: FontWeight.w700),
                     ),
                   ],

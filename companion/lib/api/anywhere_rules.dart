@@ -1,6 +1,6 @@
 // What an away phone may ask, as the PC judges it (src/sprigcast/control/anywhere.py, rule() and hotkey_rule()): the
 // phone uses the same lists, so a home-only key leaves an empty slot and a hold key opens the hold sheet instead of
-// asking and being refused. test/anywhere_rules_test.dart checks them against the PC's own answers.
+// asking and being refused. Made by tool/anywhere_rules.py; test/anywhere_rules_test.dart checks the PC's answers.
 
 enum AwayRule { allowed, hold, homeOnly }
 
@@ -30,10 +30,11 @@ const _allowed = {
   'bloom.show',
   'bloom.shown',
   'blooms.list',
+  'chat.checkNow',
   'chat.delete',
-  'chat.parts',
+  'chat.modes.get',
+  'chat.modes.set',
   'chat.pin',
-  'chat.polls',
   'chat.recent',
   'chat.send',
   'chat.status',
@@ -49,6 +50,9 @@ const _allowed = {
   'item.status',
   'item.toggle',
   'items.list',
+  'lights.color',
+  'lights.list',
+  'lights.set',
   'memes.show',
   'memes.skip',
   'needs.allow',

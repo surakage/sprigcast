@@ -313,25 +313,43 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(
-                            tabs[at].$1,
-                            maxLines: 1,
-                            style: TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: slim ? 21 : 26,
-                              color: Canopy.bright,
+                          // linked from outside the home: the globe "Anywhere" above the Deck's title, as on Home
+                          if (at == 4 && m.viaAnywhere)
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                AnywhereMark(size: slim ? 12.5 : 14),
+                                Text(
+                                  tabs[at].$1,
+                                  maxLines: 1,
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: slim ? 20 : 26,
+                                    height: 1.15,
+                                    color: Canopy.bright,
+                                  ),
+                                ),
+                              ],
+                            )
+                          else
+                            Text(
+                              tabs[at].$1,
+                              maxLines: 1,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: slim ? 21 : 26,
+                                color: Canopy.bright,
+                              ),
                             ),
-                          ),
-                          // linked from outside the home: the globe "Anywhere" beside the Deck's title (Petal)
-                          if (at == 4 && m.viaAnywhere) ...[
-                            const SizedBox(width: 8),
-                            AnywhereMark(size: slim ? 12 : 13),
-                          ],
-                          // the Deck's page name and dots (Petal deck-pages); a tap renames or deletes it
+                          // the Deck's page name and dots (Petal deck-pages); a tap renames or deletes it. From
+                          // anywhere on a narrow phone, the dots alone, so nothing shrinks
                           if (at == 4)
                             ValueListenableBuilder<DeckTitle?>(
                               valueListenable: deckTitle,
-                              builder: (context, t, _) => t == null ? const SizedBox.shrink() : _DeckTitle(t),
+                              builder: (context, t, _) => t == null
+                                  ? const SizedBox.shrink()
+                                  : _DeckTitle(t, name: !(m.viaAnywhere && room.maxWidth < 240)),
                             ),
                         ],
                       ),
@@ -465,7 +483,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         // This Phone mode streams on its own and reads chat itself: no PC warning on Home or Chat (user 2026-12-17:
         // "on the road this warning makes no sense"). Deck, Bot and Share still need the PC, so they keep the line.
         final phoneOnly = GoSetup.supported && goSetup.mode == 'phone' && (at == 0 || at == 1 || at == 6);
-        final bar = m.link != Link.connected && !phoneOnly;
+        // PC Offline and Switched Off fill Home (and the tablet's sides) with their own words: no bar over them
+        final bar = m.link != Link.connected && !phoneOnly && !((at == 0 || two) && AnywhereStatePage.showsFor(m));
         final page = two
             ? _twoSides(m, shape, at, bar: bar)
             : Scaffold(
@@ -621,8 +640,9 @@ class _LinkBar extends StatelessWidget {
 }
 
 class _DeckTitle extends StatelessWidget {
-  const _DeckTitle(this.t);
+  const _DeckTitle(this.t, {this.name = true});
   final DeckTitle t;
+  final bool name;
 
   @override
   Widget build(BuildContext context) => GestureDetector(
@@ -633,11 +653,13 @@ class _DeckTitle extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            t.text,
-            style: TextStyle(color: Canopy.muted, fontSize: 16, fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(width: 10),
+          if (name) ...[
+            Text(
+              t.text,
+              style: TextStyle(color: Canopy.muted, fontSize: 16, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(width: 10),
+          ],
           for (var i = 0; i < t.dots; i++)
             Container(
               key: i == t.dots - 1 ? const Key('deckDots') : null,

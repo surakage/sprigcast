@@ -6,10 +6,58 @@ import 'package:material_ui/material_ui.dart';
 import '../api/model.dart';
 import '../golive/phone_live.dart';
 import '../i18n.dart';
+import 'kit.dart';
 import 'theme.dart';
 
-/// Blue for "Anywhere" (never the amber of Away Mode's moon).
-const anywhereBlue = Canopy.details;
+/// Blue for "Anywhere" (never the amber of Away Mode's moon), readable on both looks (Petal: #8FC2FF / #1F5DA8).
+Color get anywhereBlue => Canopy.dark ? const Color(0xFF8FC2FF) : const Color(0xFF1F5DA8);
+
+/// [text] wrapped into lines of even length, so no word is left alone on the last line.
+class EvenText extends StatelessWidget {
+  const EvenText(this.text, {super.key, required this.style, this.textAlign = TextAlign.center});
+  final String text;
+  final TextStyle style;
+  final TextAlign textAlign;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final scaler = MediaQuery.textScalerOf(context);
+      final dir = Directionality.of(context);
+      final span = TextSpan(text: text, style: DefaultTextStyle.of(context).style.merge(style));
+      int lines(double w) {
+        final p = TextPainter(text: span, textDirection: dir, textScaler: scaler)..layout(maxWidth: w);
+        final n = p.computeLineMetrics().length;
+        p.dispose();
+        return n;
+      }
+
+      var width = box.maxWidth;
+      if (width.isFinite) {
+        final n = lines(width);
+        if (n > 1) {
+          // the narrowest width that still takes the same number of lines
+          var lo = width / 2, hi = width;
+          for (var i = 0; i < 12; i++) {
+            final mid = (lo + hi) / 2;
+            if (lines(mid) <= n) {
+              hi = mid;
+            } else {
+              lo = mid;
+            }
+          }
+          width = hi + 1;
+        }
+      }
+      return Center(
+        child: SizedBox(
+          width: width.isFinite ? width : null,
+          child: Text(text, textAlign: textAlign, style: style),
+        ),
+      );
+    },
+  );
+}
 
 /// The small globe + "Anywhere", where "Showing Now" sits at home and beside the Deck's title.
 class AnywhereMark extends StatelessWidget {
@@ -56,56 +104,73 @@ class AnywhereStatePage extends StatelessWidget {
             TimeOfDay.fromDateTime(was),
             alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
           );
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              offline ? Icons.cloud_off_rounded : Icons.lock_outline_rounded,
-              size: 64,
-              color: offline ? Canopy.standBy : Canopy.muted,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              offline ? t('Your PC Is Offline') : t('Control From Anywhere Is Off'),
-              key: Key(offline ? 'pcOffline' : 'anywhereOff'),
-              textAlign: TextAlign.center,
-              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 22, color: Canopy.bright),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              offline
-                  ? (time != null ? t('It was live at {0}. Your stream may have ended.', [time]) : t('Looking for it…'))
-                  : t('Turn it on for this phone in SprigCast on your PC.'),
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Canopy.text, height: 1.35),
-            ),
-            if (offline && time != null) ...[
-              const SizedBox(height: 14),
-              Text(
-                t('Looking for it…'),
-                style: TextStyle(color: Canopy.text, fontWeight: FontWeight.w700),
-              ),
-            ],
-            if (offline && GoSetup.supported) ...[
-              const SizedBox(height: 22),
-              OutlinedButton.icon(
-                key: const Key('goLiveFromPhone'),
-                onPressed: () => goSetup.setMode('phone'),
-                icon: const Icon(Icons.sensors_rounded, size: 18),
-                label: Text(t('Go Live From This Phone')),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Canopy.bright,
-                  side: BorderSide(color: Canopy.edge),
-                  shape: const StadiumBorder(),
+    final amber = Canopy.dark ? Canopy.standBy : Canopy.warn;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // the Home title row, as on every page (Petal)
+        Container(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: Canopy.edge)),
+          ),
+          child: Text(
+            t('Home'),
+            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 26, height: 1.15, color: Canopy.bright),
+          ),
+        ),
+        Expanded(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      offline ? Icons.cloud_off_rounded : Icons.lock_outline_rounded,
+                      size: 64,
+                      color: offline ? amber : Canopy.muted,
+                    ),
+                    const SizedBox(height: 16),
+                    EvenText(
+                      offline ? t('Your PC Is Offline') : t('Control From Anywhere Is Off'),
+                      key: Key(offline ? 'pcOffline' : 'anywhereOff'),
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 22, color: Canopy.bright),
+                    ),
+                    const SizedBox(height: 8),
+                    EvenText(
+                      offline
+                          ? (time != null
+                                ? t('It was live at {0}. Your stream may have ended.', [time])
+                                : t('Looking for it…'))
+                          : t('Turn it on for this phone in SprigCast on your PC.'),
+                      style: TextStyle(color: Canopy.text, height: 1.35),
+                    ),
+                    if (offline && time != null) ...[
+                      const SizedBox(height: 14),
+                      Text(
+                        t('Looking for it…'),
+                        style: TextStyle(color: Canopy.text, fontWeight: FontWeight.w700),
+                      ),
+                    ],
+                    if (offline && GoSetup.supported) ...[
+                      const SizedBox(height: 22),
+                      BigButton(
+                        key: const Key('goLiveFromPhone'),
+                        label: t('Go Live From This Phone'),
+                        icon: Icons.sensors_rounded,
+                        onTap: () => goSetup.setMode('phone'),
+                      ),
+                    ],
+                  ],
                 ),
               ),
-            ],
-          ],
+            ),
+          ),
         ),
-      ),
+      ],
     );
   }
 }

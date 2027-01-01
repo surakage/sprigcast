@@ -674,7 +674,7 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
               key: Key('mute-${s.id}'),
               sound: s,
               size: tight ? 50 : disc,
-              words: !tight,
+              words: !tight || MediaQuery.sizeOf(context).height >= 600, // a 320 x 640 phone has room
               onTap: connected
                   ? () {
                       Buzz.lightImpact(); // a mute is felt, not just seen

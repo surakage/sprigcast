@@ -358,7 +358,7 @@ class _MyPcPageState extends State<MyPcPage> {
                 // set only on the PC, per phone (Petal): the phone shows its state
                 KitRow(
                   key: const Key('pcAnywhere'),
-                  leading: const Icon(Icons.public_rounded, color: anywhereBlue),
+                  leading: Icon(Icons.public_rounded, color: anywhereBlue),
                   title: t('Control From Anywhere'),
                   sub: t('Change this on your PC'),
                   keepSub: true,

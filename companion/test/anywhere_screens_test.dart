@@ -2,7 +2,6 @@
 // keys leaving their place empty, "Sending…" on a key until the PC answers, PC Offline and Switched Off.
 //
 // To also save pictures:  SHOTS=/some/folder flutter test test/anywhere_screens_test.dart
-import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -19,6 +18,7 @@ import 'package:sprigcast_companion/golive/phone_live.dart' show GoSetup, goSetu
 import 'package:sprigcast_companion/i18n.dart';
 import 'package:sprigcast_companion/main.dart' show look;
 import 'package:sprigcast_companion/ui/home.dart';
+import 'package:sprigcast_companion/ui/me_tab.dart' show MyPcPage;
 import 'package:sprigcast_companion/ui/theme.dart';
 import 'package:sprigcast_companion/whats_new.dart';
 
@@ -62,12 +62,12 @@ void main() {
     }
     ..answers['sounds.list'] = {
       'sounds': [
-        {'id': 's1', 'name': 'Mic', 'muted': false},
+        {'id': 's1', 'name': 'Mic', 'kind': 'audio_input', 'muted': false},
         {'id': 's2', 'name': 'Music', 'muted': true},
       ],
     };
 
-  Future<CompanionModel> open(
+  Future<(CompanionModel, FakeSprigCast)> open(
     WidgetTester tester, {
     required Size size,
     required String lang,
@@ -114,7 +114,7 @@ void main() {
     // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
     model.notifyListeners();
     await settle(tester);
-    return model;
+    return (model, pc);
   }
 
   Future<void> shot(WidgetTester tester, String name) async {
@@ -138,6 +138,40 @@ void main() {
     expect(awayRule('clip.save'), AwayRule.homeOnly);
   });
 
+  for (final (name, size, lang) in [
+    ('412-dark-en', const Size(412, 892), 'en'),
+    ('320-dark-fr', const Size(320, 640), 'fr'),
+  ]) {
+    testWidgets('My PC shows the switch, and Go Live from anywhere holds ($name)', (tester) async {
+      final (model, pc) = await open(tester, size: size, lang: lang, dark: true);
+      final nav = tester.state<NavigatorState>(find.byType(Navigator).first);
+      for (final on in [true, false]) {
+        if (!on) model.client.away = null;
+        nav.push(MaterialPageRoute<void>(builder: (_) => MyPcPage(model: model)));
+        await settle(tester);
+        expect(find.byKey(const Key('pcAnywhere')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await shot(tester, 'my-pc-${on ? 'on' : 'off'}-$name');
+        nav.pop();
+        await settle(tester);
+      }
+      // not live: Go Live's hold card
+      model.client.away = AwayNames(List.filled(32, 7));
+      model.liveSince = null;
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      model.notifyListeners();
+      await tester.tap(find.text(t('Deck')).last);
+      await settle(tester);
+      await tester.tap(find.text(t('Go Live')).first);
+      await settle(tester);
+      expect(find.text(t('Go Live?')), findsOneWidget);
+      await shot(tester, 'hold-go-live-$name');
+      await tester.tap(find.text(t('Cancel')).last);
+      await settle(tester);
+      await close(tester, model);
+    });
+  }
+
   for (final (name, size, lang, dark) in [
     ('412-dark-en', const Size(412, 892), 'en', true),
     ('412-light-en', const Size(412, 892), 'en', false),
@@ -146,7 +180,7 @@ void main() {
     ('tablet-dark-en', const Size(800, 1200), 'en', true),
   ]) {
     testWidgets('from anywhere: the mark, the Deck, PC Offline and Switched Off ($name)', (tester) async {
-      final model = await open(tester, size: size, lang: lang, dark: dark);
+      final (model, pc) = await open(tester, size: size, lang: lang, dark: dark);
       expect(model.viaAnywhere, isTrue);
       expect(find.text(t('Anywhere|phone link')), findsWidgets);
       expect(tester.takeException(), isNull);
@@ -158,6 +192,32 @@ void main() {
       expect(find.text(t('Anywhere|phone link')), findsWidgets);
       expect(tester.takeException(), isNull);
       await shot(tester, 'deck-$name');
+
+      // the hold cards: End Stream, Stop Recording (from anywhere Record needs the hold too)
+      await tester.tap(find.text(t('End Stream')).first);
+      await settle(tester);
+      expect(find.text(t('End Stream?')), findsOneWidget);
+      await shot(tester, 'hold-end-$name');
+      await tester.tap(find.text(t('Cancel')).last);
+      await settle(tester);
+      await tester.tap(find.text(t('Recording')).first);
+      await settle(tester);
+      expect(find.text(t('Stop Recording?')), findsOneWidget);
+      await shot(tester, 'hold-record-$name');
+      await tester.tap(find.text(t('Cancel')).last);
+      await settle(tester);
+
+      // a key pressed from anywhere says Sending… until the PC answers
+      pc.quiet = true;
+      await tester.tap(find.text('Be Right Back').first);
+      await settle(tester);
+      expect(find.text(t('Sending…')), findsOneWidget);
+      await shot(tester, 'sending-$name');
+      pc.quiet = false;
+      await tester.pump(const Duration(seconds: 16)); // the ask times out
+      // its note ("took too long") isn't part of the next pictures
+      tester.state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger).first).clearSnackBars();
+      await settle(tester);
 
       // the PC went while live
       model.client.viaAnywhere = false;
@@ -176,6 +236,11 @@ void main() {
       );
       expect(tester.takeException(), isNull);
       await shot(tester, 'pc-offline-$name');
+      await tester.tap(find.text(t('Deck')).last);
+      await settle(tester);
+      await shot(tester, 'deck-pc-offline-$name');
+      await tester.tap(find.text(t('Home')).last);
+      await settle(tester);
 
       // switched off on the PC
       model.client.pcInRoom = null;
