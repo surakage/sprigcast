@@ -219,6 +219,9 @@ away from home kept (twitch, kick)` (info) once when chat.status names new chann
 `chat: away from the PC, reading twitch, kick here` and `chat: away reading stopped (the PC answers again | chat
 closed)`. YouTube on the phone (Cedar 2027-01-01, YouTube policy III.D.7/III.E.6): the youtubei reader is gone;
 `own chat: YouTube left to the PC (official API only)` says a phone stream or away reading skipped it.
+Build 18, Dew's build 17 live test (a sprig's box changed size and the log never said): `preview: a <kind> leaf's
+box changed size by itself, WxH -> WxH` (a window resized, a camera's new mode, a card that grew), at most once every
+10 s for the same leaf, with its kind and never its name.
 iPhone alerts with the app closed (Hawthorn, 2027-01-01; iPhone's phone log, kinds only, never names or text):
 `alerts: Apple gave this phone an address (sandbox|production)` or `alerts: Apple gave no address (<domain> <code>)`;
 `alerts: notifications are off for SprigCast`; `alerts: key and words kept` or `alerts: key not kept (<status>)`;
