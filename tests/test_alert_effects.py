@@ -148,3 +148,21 @@ def test_the_effects_sprig_covers_wide_and_tall_canvases(al):
         assert abs(item.x) < 1 and abs(item.y) < 1
         seen.add(tall)
     assert seen == {False, True}
+
+
+def test_the_preview_shows_the_effect_and_plays_its_sound(al):
+    """(user 2026-12-27 "make sure the preview actually works") Test and the still Preview show the Effect too."""
+    rows = [{"id": "big", "for": "twitch:cheer", "rule": "exactly", "value": 1000, "set": {"effect": "fireworks"}}]
+    settings = {"versions": rows}
+    film = al.AlertsSource.film(settings, "twitch:cheer:#big")
+    assert film.effect == "fireworks" and film.seconds == film.alert_seconds + al.EFFECT_TAIL_S
+    one, later = film.picture(0.2), film.picture(film.alert_seconds + 1.0)
+    assert (one.width(), one.height()) == (later.width(), later.height()) == (al.PREVIEW_W, al.PREVIEW_H)
+    sound = film.sound()
+    assert sound is not None and sound.any()
+    still = al.AlertsSource.sample(settings, 1.0, "twitch:cheer:#big")
+    assert (still.width(), still.height()) == (al.PREVIEW_W, al.PREVIEW_H)
+    plain = al.AlertsSource.film(settings, "twitch:cheer")  # the everyday Bits alert: just its card, as before
+    assert not plain.effect and plain.picture(0.5).width() != al.PREVIEW_W
+    rows[0]["set"]["effect_sound"] = False
+    assert al.AlertsSource.film(settings, "twitch:cheer:#big").sound() is None

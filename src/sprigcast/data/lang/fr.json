@@ -11532,5 +11532,6 @@
  "Coin Rain": "Pluie de pièces",
  "Heart Rain": "Pluie de cœurs",
  "Alert Effects": "Effets d'alerte",
- "Effects: any alert or version can set off a celebration over the whole screen (Fireworks, Confetti Pop, Sparkle Burst, Gem Shower, Balloon Lift, Coin Rain, Heart Rain), with its own sound. Add Alert Effects from Plugins once to show them.": "Effets : toute alerte ou version peut lancer une célébration sur tout l'écran (Feux d'artifice, Canon à confettis, Gerbe d'étoiles, Pluie de gemmes, Lâcher de ballons, Pluie de pièces, Pluie de cœurs), avec son propre son. Ajoutez Effets d'alerte depuis Plugins une fois pour les afficher."
+ "Effects: any alert or version can set off a celebration over the whole screen (Fireworks, Confetti Pop, Sparkle Burst, Gem Shower, Balloon Lift, Coin Rain, Heart Rain), with its own sound. Add Alert Effects from Plugins once to show them.": "Effets : toute alerte ou version peut lancer une célébration sur tout l'écran (Feux d'artifice, Canon à confettis, Gerbe d'étoiles, Pluie de gemmes, Lâcher de ballons, Pluie de pièces, Pluie de cœurs), avec son propre son. Ajoutez Effets d'alerte depuis Plugins une fois pour les afficher.",
+ "Preview and Test show an alert's Effect and play its sound.": "L'aperçu et Tester montrent l'effet d'une alerte et jouent son son."
 }
