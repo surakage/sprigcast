@@ -785,7 +785,7 @@ The last chat lines (up to 50, oldest first) and how each chat's reading is goin
 
 #### `chat.send`
 
-Say something in chat. It goes out on a helper thread; sent lists where it's going.
+Say something in chat. It goes out on a helper thread; sent lists where it's going (only places with a chat connected; none is not_allowed).
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
@@ -1732,7 +1732,7 @@ Move, size or turn something inside a bloom or sprig (only the fields you give c
 
 #### `item.remove`
 
-Take something out of a bloom or sprig. Its source stays (source.remove removes that). *(can be in one_step)*
+Take something out of a bloom or sprig. Its source stays (source.remove removes that); a sprig put there goes with its last place. *(can be in one_step)*
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |

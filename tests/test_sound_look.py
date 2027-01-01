@@ -110,3 +110,18 @@ def test_the_off_switch_looks_every_block(monkeypatch, mixer):
     for _ in range(5):
         mixer._feed(1)
     assert mixer.looks == ["mic"] * 5
+
+
+def test_every_sounds_engine_id_is_listed_once_until_one_comes_or_goes(mixer):
+    """Made again for each filter chain at each look, the list took a sixth of the sound thread's Python on a garden like
+    the user's Main (2027-01-01)."""
+    a, b = Mic("a"), Mic("b")
+    mixer.set_sources([a, b])
+    mixer._feed(1)
+    ids = mixer._engine_ids()
+    assert set(ids) == {"a", "b"} and mixer._engine_ids() is ids
+    mixer.set_sources([a, Mic("c")])
+    mixer._feed(1)
+    now = mixer._engine_ids()
+    assert set(now) == {"a", "c"} and now["a"] == ids["a"] and now["c"] not in ids.values()
+    assert set(mixer._engine_ids(pushed=False)) <= set(now)

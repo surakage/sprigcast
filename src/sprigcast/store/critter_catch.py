@@ -111,7 +111,7 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 111, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 112, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube, Kick and TikTok chat",
           "needs": ("Twitch channel points for the Basket rewards (Affiliate or Partner); YouTube viewers type !catch, Kick uses its channel rewards",
@@ -941,11 +941,12 @@ _SETTINGS: dict[str, Any] = {}
 _SEEN: list = [-1, None]  # chat FEED version and the time of the newest line read (None: not read yet)
 
 
-def _say_later(settings: dict[str, Any], at: float, text: str, place: str = "twitch") -> None:
+def _say_later(settings: dict[str, Any], at: float, text: str, place: str = "twitch", news: bool = False) -> None:
     """A throw's result, said once its Basket has played out on stream (user 2026-12-20 "chat said i caught before
-    animation ended"): viewers watch the stream a few seconds behind chat, so it's said at the end, never before."""
+    animation ended"): viewers watch the stream a few seconds behind chat, so it's said at the end, never before.
+    `news`: about the critter, not an answer to a viewer, so it's dropped if that stream has ended by then."""
     if settings.get("chat_replies", True):
-        STATE.later.append((at, text, place))
+        STATE.later.append((at, text, place, news))
 
 
 def say_due(settings: dict[str, Any], now: float) -> None:
@@ -954,8 +955,9 @@ def say_due(settings: dict[str, Any], now: float) -> None:
     if not due:
         return
     STATE.later = [line for line in STATE.later if line[0] > now]
-    for _, text, place in due:
-        _say(settings, text, place)
+    for _, text, place, news in due:
+        if not news or place in _news_places(settings):
+            _say(settings, text, place)
 
 
 def _say(settings: dict[str, Any], text: str, place: str = "twitch") -> None:
@@ -1662,11 +1664,12 @@ def send_partner(settings: dict[str, Any], key: str, name: str, now: float, rng:
         visit.first = (key, name, until)
         visit.ends = max(visit.ends, until)  # (it never wanders off inside their few seconds)
         for where in _news_places(settings):
-            _say_later(settings, lands, community.words(FIRST, name=name, partner=partner, seconds=int(FIRST_S)), where)
+            _say_later(settings, lands, community.words(FIRST, name=name, partner=partner, seconds=int(FIRST_S)), where,
+                       news=True)
     if is_worn and not visit.worn_said:
         visit.worn_said = True
         for where in _news_places(settings):
-            _say_later(settings, lands, community.words(WORN_OUT, critter=wild.name), where)
+            _say_later(settings, lands, community.words(WORN_OUT, critter=wild.name), where, news=True)
     return ("fumbled" if fumbled else "worn" if is_worn else "helped"), text
 
 

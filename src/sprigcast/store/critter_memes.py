@@ -55,7 +55,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_memes", "name": "Critter Memes", "version": 84, "adds": "Source",
+PLUGIN = {"id": "critter_memes", "name": "Critter Memes", "version": 85, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "The SprigCast Twitch extension, and !meme in Twitch, YouTube and Kick chat",
           "needs": ("The SprigCast Twitch extension, for viewers to make memes with pictures (optional)",
@@ -1087,7 +1087,7 @@ class CritterMemesSource(Source):
         if settings.get("say_chat", True):
             from sprigcast import community
 
-            community.say(f"A meme from {meme['name']} is on screen!" if meme.get("name") else "A new meme is on screen!")
+            community.tell(("twitch",), f"A meme from {meme['name']} is on screen!" if meme.get("name") else "A new meme is on screen!", "a meme's line")
         if str(meme.get("id") or "").startswith(("my:", "t:")) and settings.get("animate", True):  # it may move: its cards, then the wall
             from sprigcast.core import workers
 

@@ -83,3 +83,16 @@ def test_the_log_names_what_went_wrong_not_the_end_of_the_usage_text():
              "  -q  --quality  Resampler quality (0 - 15) (default 4)\n")
     assert pulse.said_why(usage) == "pw-record: unrecognized option '--raw'"
     assert pulse.said_why("") == ""
+
+
+def test_path_is_looked_through_once_for_many_questions(monkeypatch):
+    """The mixer asks for every desktop sound at every step: looking through PATH each time was a seventh of its thread's
+    Python (a garden like the user's Main, 2027-01-01)."""
+    asked = []
+    monkeypatch.setattr(pulse.shutil, "which", lambda tool: asked.append(tool) or f"/usr/bin/{tool}")
+    now = [100.0]
+    monkeypatch.setattr(pulse.time, "monotonic", lambda: now[0])
+    assert [pulse.tools() for _ in range(50)] == ["pulse"] * 50 and asked == ["pactl", "parec"]
+    now[0] += pulse.TOOLS_TTL_S + 0.1  # installed or removed meanwhile: seen after a moment
+    monkeypatch.setattr(pulse.shutil, "which", lambda tool: None)
+    assert pulse.tools() == ""

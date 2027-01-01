@@ -46,7 +46,7 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "first_five", "name": "First Five", "version": 80, "adds": "Source",
+PLUGIN = {"id": "first_five", "name": "First Five", "version": 81, "adds": "Source",
           "platforms": ("twitch", "kick"),
           "works_with": "Twitch channel points and Kick rewards",
           "about": "The first five viewers each stream claim 1st to 5th place, with a monthly leaderboard.",
@@ -200,9 +200,7 @@ def _winner(winner: dict | None, settings: dict[str, Any]) -> None:
         text = community.words(str(settings.get("winner_words") or WINNER), name=winner["name"], points=winner["points"],
                                firsts=f"{winner['firsts']} first place{'' if winner['firsts'] == 1 else 's'}",
                                month=community.month_name(winner["month"]))
-        community.say(text)
-        if any(r.id for r in KICK_REWARDS):
-            community.say_on("kick", text)
+        community.tell(("twitch", "kick") if any(r.id for r in KICK_REWARDS) else ("twitch",), text, "the winner")
 
 
 def _new_stream(settings: dict[str, Any], now: float) -> None:

@@ -52,7 +52,7 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 78, "adds": "Source",
+PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 79, "adds": "Source",
           "platforms": ("twitch", "kick"),
           "works_with": "Twitch channel points and Kick rewards",
           "about": "Viewers take a crown from each other with channel points; a monthly leaderboard picks a winner.",
@@ -258,9 +258,8 @@ def _winner(winner: dict | None, settings: dict[str, Any]) -> None:
     if winner:
         text = _words(str(settings.get("winner_words") or WINNER), name=winner["name"], points=winner["points"],
                       captures=winner["captures"], month=month_name(winner["month"]))
-        _say(text)
-        if KICK_REWARD.id:
-            _say(text, "kick")
+        if _SETTINGS.get("chat_says", True):
+            community.tell(("twitch", "kick") if KICK_REWARD.id else ("twitch",), text, "the winner")
         _rename(settings)
 
 

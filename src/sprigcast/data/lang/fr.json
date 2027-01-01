@@ -2403,7 +2403,6 @@
  "Thu": "jeu.",
  "Thumbnail": "Miniature",
  "Tick at least one canvas to record.": "Cochez au moins un canevas à enregistrer.",
- "Tick at least one place to stream to, or add one with Stream….": "Cochez au moins une plateforme, ou ajoutez-en une avec Stream….",
  "Tilt": "Inclinaison",
  "Tilt to": "Incliner vers",
  "Time": "Heure",
@@ -5536,6 +5535,9 @@
  "Version {n}": "Version {n}",
  "Viewers bet their points in chat (needs Points On)": "Les spectateurs misent leurs points dans le chat (points activés requis)",
  "Waiting for TikFinity. While you're live it links by itself with the first TikTok chat or alert (replies wait for it). Off-air, click Test Connection in TikFinity's Streamer.bot setup.": "En attente de TikFinity. En direct, il se lie seul au premier chat ou à la première alerte TikTok (les réponses l'attendent). Hors direct, cliquez sur Test Connection dans la configuration Streamer.bot de TikFinity.",
+ "TikFinity isn't open, so SprigCast can't read or answer TikTok chat. Open TikFinity on this PC.": "TikFinity n'est pas ouvert : SprigCast ne peut ni lire le chat TikTok ni y répondre. Ouvrez TikFinity sur cet ordinateur.",
+ "TikFinity isn't linked for sending. In its Setup, click Test Connection under Streamer.bot.": "TikFinity n'est pas lié pour l'envoi. Dans son Setup, cliquez sur Test Connection, sous Streamer.bot.",
+ "The Streamer.bot port is taken. Close Streamer.bot or pick another port in Tools › Chat › TikFinity.": "Le port de Streamer.bot est occupé. Fermez Streamer.bot ou choisissez un autre port dans Outils › Chat › TikFinity.",
  "Waiting for the phone's first picture": "En attente de la première image du téléphone",
  "Watch Chat": "Surveiller le chat",
  "Watches the phone for {s} seconds. Turn it once while it does.": "Observe le téléphone pendant {s} secondes. Tournez-le une fois pendant ce temps.",
@@ -11684,7 +11686,11 @@
  "Your picture, sign-ins and backups are deleted in 24 hours. You can stop it until then.": "Votre image, vos connexions et vos sauvegardes seront supprimées dans 24 heures. Vous pouvez annuler d'ici là.",
  "Sign In to Delete Now": "Supprimer sans délai",
  "{month} {day}||date": "{day} {month}",
+ "{month} {day}, {year}||date": "{day} {month} {year}",
+ "Last seen {when}": "Dernière connexion : {when}",
+ "Paired {date}": "Associé : {date}",
  "{n} more||devices": "{n} de plus",
  "Keep My Account didn't work. Try again.": "Impossible de garder votre compte. Réessayez.",
- "Garden Backups": "Sauvegardes du garden"
+ "Garden Backups": "Sauvegardes du garden",
+ "Tick at least one place to stream to, or add one in Settings › Going Live › Destinations.": "Cochez au moins une plateforme, ou ajoutez-en une dans Réglages › Passer en direct › Destinations."
 }

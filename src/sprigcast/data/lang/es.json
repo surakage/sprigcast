@@ -2418,7 +2418,6 @@
  "Thu": "jue",
  "Thumbnail": "Miniatura",
  "Tick at least one canvas to record.": "Marca al menos un lienzo para grabar.",
- "Tick at least one place to stream to, or add one with Stream….": "Marca al menos un sitio donde emitir, o añade uno con Directo….",
  "Tilt": "Inclinar",
  "Tilt to": "Inclinar a",
  "Time": "Hora",
@@ -5550,6 +5549,9 @@
  "Version {n}": "Versión {n}",
  "Viewers bet their points in chat (needs Points On)": "Los espectadores apuestan sus puntos en el chat (necesita Activado: puntos)",
  "Waiting for TikFinity. While you're live it links by itself with the first TikTok chat or alert (replies wait for it). Off-air, click Test Connection in TikFinity's Streamer.bot setup.": "Esperando a TikFinity. En directo se vincula solo con el primer chat o alerta de TikTok (las respuestas lo esperan). Fuera del aire, haz clic en Test Connection en la configuración de Streamer.bot de TikFinity.",
+ "TikFinity isn't open, so SprigCast can't read or answer TikTok chat. Open TikFinity on this PC.": "TikFinity no está abierto: SprigCast no puede leer ni responder el chat de TikTok. Abre TikFinity en este equipo.",
+ "TikFinity isn't linked for sending. In its Setup, click Test Connection under Streamer.bot.": "TikFinity no está vinculado para enviar. En su Setup, haz clic en Test Connection, en Streamer.bot.",
+ "The Streamer.bot port is taken. Close Streamer.bot or pick another port in Tools › Chat › TikFinity.": "El puerto de Streamer.bot está ocupado. Cierra Streamer.bot o elige otro puerto en Herramientas › Chat › TikFinity.",
  "Waiting for the phone's first picture": "Esperando la primera imagen del teléfono",
  "Watch Chat": "Vigilar el chat",
  "Watches the phone for {s} seconds. Turn it once while it does.": "Observa el teléfono durante {s} segundos. Gíralo una vez mientras tanto.",
@@ -11700,7 +11702,11 @@
  "Your picture, sign-ins and backups are deleted in 24 hours. You can stop it until then.": "Tu imagen, tus inicios de sesión y tus copias se borran en 24 horas. Hasta entonces puedes cancelarlo.",
  "Sign In to Delete Now": "Inicia sesión y borra ya",
  "{month} {day}||date": "{day} {month}",
+ "{month} {day}, {year}||date": "{day} {month} {year}",
+ "Last seen {when}": "Última conexión: {when}",
+ "Paired {date}": "Vinculado: {date}",
  "{n} more||devices": "{n} más",
  "Keep My Account didn't work. Try again.": "No se pudo conservar tu cuenta. Inténtalo de nuevo.",
- "Garden Backups": "Copias del garden"
+ "Garden Backups": "Copias del garden",
+ "Tick at least one place to stream to, or add one in Settings › Going Live › Destinations.": "Marca al menos un sitio donde emitir, o añade uno en Ajustes › Salir en directo › Destinos."
 }

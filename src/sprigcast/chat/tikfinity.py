@@ -47,6 +47,7 @@ CHANNEL = "TikFinity"  # the hub's name for TikTok: there's no channel to type, 
 # a day, so the wait grows to a few minutes; opening Tools → TikFinity or going live tries at once (poke())
 BACKOFF = (2, 5, 10, 20, 30, 60, 120, 180)
 QUICK_RETRY = 1
+NOT_OPEN = "TikFinity isn't open"  # the reader's word while its app is closed
 SEEN_KEPT = 500
 # (user 2026-12-30 "start using gifts") gifts to pick from on a Punishments card: TikTok's long-standing ones, with
 # their coins as TikTok listed them (TikTok can change these; the box also takes any name typed), then any other
@@ -450,7 +451,7 @@ class TikFinityChat(QObject):
 
     def _disconnected(self) -> None:
         was_reading = self._reading
-        self._failed("TikFinity closed the link" if was_reading else "TikFinity isn't open",
+        self._failed("TikFinity closed the link" if was_reading else NOT_OPEN,
                      QUICK_RETRY if was_reading else 0)
 
     def handle_text(self, payload: str) -> None:
