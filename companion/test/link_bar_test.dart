@@ -14,6 +14,7 @@ import 'package:sprigcast_companion/api/model.dart';
 import 'package:sprigcast_companion/golive/phone_live.dart' show GoSetup, goSetup;
 import 'package:sprigcast_companion/main.dart' show look;
 import 'package:sprigcast_companion/ui/home.dart';
+import 'package:sprigcast_companion/ui/kit.dart' show BigButton;
 import 'package:sprigcast_companion/ui/theme.dart';
 import 'package:sprigcast_companion/whats_new.dart';
 
@@ -103,6 +104,9 @@ void main() {
       expect(model.link, Link.needsWifi);
       expect(find.textContaining('PC link needs Wi-Fi'), findsOneWidget);
       expect(find.textContaining("Can't reach"), findsNothing);
+      // Petal's review 2: the picture says to join the PC's Wi-Fi, Go Live waits for the PC
+      expect(find.text("Join Your PC's Wi-Fi"), findsOneWidget);
+      expect(find.byKey(const Key('homeFromPhone')), findsOneWidget);
       await shot(tester, 'off-wifi-my-pc-$look');
       await close(tester, model);
     });
@@ -112,7 +116,16 @@ void main() {
     final model = await open(tester, wifi: true);
     expect(model.link, Link.reconnecting);
     expect(find.textContaining("Can't reach SprigCast"), findsOneWidget);
+    // Petal's review 2: the picture says to open SprigCast, with a way to go live from the phone
+    expect(find.text('Open SprigCast On Your PC'), findsOneWidget);
+    expect(tester.widget<BigButton>(find.byKey(const Key('homeGo'))).onTap, isNull, reason: 'dim until the PC answers');
     await shot(tester, 'on-wifi-pc-gone');
+    await tester.tap(find.byKey(const Key('homeFromPhone')));
+    await settle(tester);
+    expect(find.byKey(const Key('from-phone')), findsOneWidget);
+    await shot(tester, 'on-wifi-pc-gone-stream-from');
+    Navigator.of(tester.element(find.byKey(const Key('from-phone')))).pop();
+    await settle(tester);
     await close(tester, model);
   });
 

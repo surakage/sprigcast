@@ -674,6 +674,7 @@ const fr = <String, String>{
   'Join A Friend': 'Rejoindre un ami',
   'Join A Friend\'s Stream': 'Rejoindre le stream d\'un ami',
   'Join Again': 'Rejoindre à nouveau',
+  'Join Your PC\'s Wi-Fi': 'Rejoignez le Wi-Fi de votre PC',
   'Joke': 'Blague',
   'Jump Scare': 'Sursaut',
   'Just For {0}': 'Seulement pour {0}',
@@ -1059,6 +1060,7 @@ const fr = <String, String>{
   'Only you see it. Pick A Single App (your game) when you share.':
       'Vous seul la voyez. Choisissez Une seule appli (votre jeu) au partage.',
   'Open': 'Ouvrir',
+  'Open SprigCast On Your PC': 'Ouvrez SprigCast sur votre PC',
   'Open SprigCast on your PC to send this camera.': 'Ouvrez SprigCast sur votre PC pour envoyer cette caméra.',
   'Open SprigCast on your PC. This phone reconnects by itself.':
       'Ouvrez SprigCast sur votre PC. Ce téléphone se reconnecte tout seul.',
@@ -1791,10 +1793,12 @@ const fr = <String, String>{
   'This guest link has ended.': 'Ce lien d\'invité a expiré.',
   'This iPad': 'Cet iPad',
   'This iPad Only': 'Cet iPad seul',
+  'This iPad connects by itself.': 'Cet iPad se connecte tout seul.',
   'This iPad didn\'t start.': 'Cet iPad n\'a pas démarré.',
   'This needs a newer SprigCast.': 'Ceci demande un SprigCast plus récent.',
   'This part is above your clearance level.': 'Cette partie dépasse votre niveau d\'habilitation.',
   'This phone can\'t run two cameras at once.': 'Ce téléphone ne peut pas utiliser deux caméras à la fois.',
+  'This phone connects by itself.': 'Ce téléphone se connecte tout seul.',
   'This phone didn\'t start.': 'Ce téléphone n\'a pas démarré.',
   'This phone is on a different network than SprigCast. It reconnects when you\'re back.':
       'Ce téléphone est sur un autre réseau que SprigCast. Il se reconnecte à votre retour.',
@@ -1810,6 +1814,7 @@ const fr = <String, String>{
   'This sprig isn\'t in SprigCast anymore. Link it again.': 'Ce sprig n\'est plus dans SprigCast. Reliez-le à nouveau.',
   'This stopped working. Turn it off and on again here at home.':
       'Cela ne fonctionne plus. Désactivez puis réactivez-le ici, à la maison.',
+  'This tablet connects by itself.': 'Cette tablette se connecte toute seule.',
   'This tablet didn\'t start.': 'Cette tablette n\'a pas démarré.',
   'Thoughtful software that grows with you.': 'Des logiciels bien pensés qui grandissent avec vous.',
   'Through My Own Place': 'Via Ma plateforme',

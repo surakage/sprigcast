@@ -270,6 +270,7 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
             other: m.shapes.length > 1,
             watching: m.live ? m.viewers : null,
             note: connected ? null : linkWords(m).$1,
+            off: connected ? null : _pcOff(),
             onTap: m.shapes.length > 1
                 ? () {
                     Buzz.selectionClick();
@@ -748,6 +749,54 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
     return false;
   }
 
+  /// What the picture area says once the PC has had its first chance to answer (Petal's review 2): open
+  /// SprigCast, or join its Wi-Fi when this phone is off Wi-Fi and can't reach it from anywhere. While it
+  /// connects, and on the away pages, Pip and the link words stay.
+  Widget? _pcOff() {
+    final wifi = m.link == Link.needsWifi && !m.anywhereOn;
+    if (!wifi && (m.link != Link.reconnecting || m.pcOffline || m.anywhereSwitchedOff && m.awayFromPc)) return null;
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          key: const Key('homePcOff'),
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(wifi ? Icons.wifi_rounded : Icons.desktop_windows_outlined, size: 46, color: Canopy.warn),
+            const SizedBox(height: 8),
+            Text(
+              wifi ? t("Join Your PC's Wi-Fi") : t('Open SprigCast On Your PC'),
+              style: TextStyle(color: Canopy.text, fontWeight: FontWeight.w900, fontSize: 17),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              onDevice(
+                t('This phone connects by itself.'),
+                ipad: t('This iPad connects by itself.'),
+                tablet: t('This tablet connects by itself.'),
+              ),
+              style: TextStyle(color: Canopy.muted, fontSize: 13),
+            ),
+            if (GoSetup.supported) ...[
+              const SizedBox(height: 12),
+              SmallButton(
+                key: const Key('homeFromPhone'),
+                icon: Icons.smartphone_rounded,
+                label: onDevice(
+                  t('Go Live From This Phone'),
+                  ipad: t('Go Live From This iPad'),
+                  tablet: t('Go Live From This Tablet'),
+                ),
+                onTap: () => showStreamFrom(context, m),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buttons(bool connected, bool tight) =>
       LayoutBuilder(builder: (context, box) => _buttonRow(connected, tight, box.maxWidth));
 
@@ -817,7 +866,8 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
               icon: Icons.sensors_rounded,
               label: t('Go Live'),
               job: Canopy.save,
-              onTap: () => showGoLive(context, m),
+              // dim until the PC answers, unless this phone streams by itself (Petal's review 2)
+              onTap: connected || !pcRuns(m) ? () => showGoLive(context, m) : null,
             ),
           ),
         ],
@@ -934,7 +984,11 @@ class _Preview extends StatelessWidget {
     this.note,
     this.onTap,
     this.flat = false,
+    this.off,
   });
+
+  /// In place of Pip while the PC doesn't answer (Petal's review 2).
+  final Widget? off;
 
   /// Edge to edge: square corners and one line under it.
   final bool flat;
@@ -979,6 +1033,8 @@ class _Preview extends StatelessWidget {
           children: [
             if (picture != null)
               Image.memory(picture!, fit: BoxFit.contain, gaplessPlayback: true, filterQuality: FilterQuality.medium)
+            else if (off != null)
+              Center(child: off)
             else
               Center(
                 child: FittedBox(

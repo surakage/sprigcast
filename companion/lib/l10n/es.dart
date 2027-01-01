@@ -672,6 +672,7 @@ const es = <String, String>{
   'Join A Friend': 'Unirse a un amigo',
   'Join A Friend\'s Stream': 'Únete al directo de un amigo',
   'Join Again': 'Volver a unirse',
+  'Join Your PC\'s Wi-Fi': 'Conéctate al Wi-Fi de tu PC',
   'Joke': 'Chiste',
   'Jump Scare': 'Susto',
   'Just For {0}': 'Solo para {0}',
@@ -1053,6 +1054,7 @@ const es = <String, String>{
   'Only you see it. Pick A Single App (your game) when you share.':
       'Solo tú la ves. Elige Una sola app (tu juego) al compartir.',
   'Open': 'Abrir',
+  'Open SprigCast On Your PC': 'Abre SprigCast en tu PC',
   'Open SprigCast on your PC to send this camera.': 'Abre SprigCast en tu PC para enviar esta cámara.',
   'Open SprigCast on your PC. This phone reconnects by itself.':
       'Abre SprigCast en tu PC. Este teléfono se reconecta solo.',
@@ -1779,10 +1781,12 @@ const es = <String, String>{
   'This guest link has ended.': 'Este enlace de invitado ha terminado.',
   'This iPad': 'Este iPad',
   'This iPad Only': 'Solo este iPad',
+  'This iPad connects by itself.': 'Este iPad se conecta solo.',
   'This iPad didn\'t start.': 'Este iPad no ha iniciado.',
   'This needs a newer SprigCast.': 'Esto necesita un SprigCast más nuevo.',
   'This part is above your clearance level.': 'Esta parte supera tu nivel de autorización.',
   'This phone can\'t run two cameras at once.': 'Este teléfono no puede usar dos cámaras a la vez.',
+  'This phone connects by itself.': 'Este teléfono se conecta solo.',
   'This phone didn\'t start.': 'Este teléfono no ha iniciado.',
   'This phone is on a different network than SprigCast. It reconnects when you\'re back.':
       'Este teléfono está en una red distinta a la de SprigCast. Se reconecta cuando vuelvas.',
@@ -1797,6 +1801,7 @@ const es = <String, String>{
   'This sprig isn\'t in SprigCast anymore. Link it again.': 'Este sprig ya no está en SprigCast. Vincúlalo de nuevo.',
   'This stopped working. Turn it off and on again here at home.':
       'Dejó de funcionar. Apágalo y vuelve a activarlo aquí en casa.',
+  'This tablet connects by itself.': 'Esta tableta se conecta sola.',
   'This tablet didn\'t start.': 'Esta tableta no ha iniciado.',
   'Thoughtful software that grows with you.': 'Software hecho con cariño que crece contigo.',
   'Through My Own Place': 'A través de Mi propio sitio',
