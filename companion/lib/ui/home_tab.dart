@@ -8,8 +8,10 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/client.dart';
+import '../api/anywhere_rules.dart';
 import '../api/model.dart';
 import '../feel.dart';
+import '../golive/handoff_sheet.dart' show canHandOff, showHandoff;
 import '../golive/go_sheet.dart';
 import '../golive/live_screens.dart' show saverName;
 import '../golive/net_check.dart';
@@ -29,11 +31,13 @@ import 'kit.dart';
 import 'me_tab.dart' show linkWords, showStreamFrom;
 import 'my_buttons.dart';
 import 'raised.dart';
+import 'away_ui.dart' show AwayBar;
+import 'anywhere_ui.dart';
 import 'theme.dart';
 import 'tour.dart';
 
 class HomeTab extends StatelessWidget {
-  const HomeTab({super.key, this.model, this.onChat, this.shown = true, this.tablet = false});
+  const HomeTab({super.key, this.model, this.onChat, this.shown = true, this.tablet = false, this.awayBar = true});
   final CompanionModel? model;
 
   /// Opens the Chat tab (null where Chat already has its own pane).
@@ -45,18 +49,25 @@ class HomeTab extends StatelessWidget {
   /// A tablet's side: every bloom, New Bloom, and On Air where it's tall.
   final bool tablet;
 
+  /// Away Mode's bar under the head (off where the two sides share one).
+  final bool awayBar;
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([goSetup, ?model]),
-    builder: (context, _) =>
-        pcRuns(model) ? _PcHome(model: model!, onChat: onChat, shown: shown, tablet: tablet) : PhoneHome(model: model),
+    builder: (context, _) => !pcRuns(model)
+        ? PhoneHome(model: model)
+        : AnywhereStatePage.showsFor(model!)
+        ? AnywhereStatePage(model: model!)
+        : _PcHome(model: model!, onChat: onChat, shown: shown, tablet: tablet, awayBar: awayBar),
   );
 }
 
 /// The words at the top left: a small line and the big one under it.
 class _Head extends StatelessWidget {
-  const _Head({required this.small, required this.big, required this.children});
+  const _Head({required this.small, required this.big, required this.children, this.anywhere = false});
   final String small, big;
+  final bool anywhere; // the globe "Anywhere" takes the small line's place
   final List<Widget> children;
 
   @override
@@ -69,11 +80,14 @@ class _Head extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              OneLine(
-                small,
-                least: 0.75,
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: tight ? 12.5 : 14, color: Canopy.muted),
-              ),
+              if (anywhere)
+                AnywhereMark(size: tight ? 12.5 : 14)
+              else
+                OneLine(
+                  small,
+                  least: 0.75,
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: tight ? 12.5 : 14, color: Canopy.muted),
+                ),
               OneLine(
                 big,
                 least: 0.7,
@@ -96,10 +110,10 @@ class _Head extends StatelessWidget {
 bool _tight(BuildContext context) => small(context);
 
 class _PcHome extends StatefulWidget {
-  const _PcHome({required this.model, this.onChat, required this.shown, required this.tablet});
+  const _PcHome({required this.model, this.onChat, required this.shown, required this.tablet, this.awayBar = true});
   final CompanionModel model;
   final VoidCallback? onChat;
-  final bool shown, tablet;
+  final bool shown, tablet, awayBar;
 
   @override
   State<_PcHome> createState() => _PcHomeState();
@@ -244,7 +258,10 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
           final fits = box.maxHeight >= least || cover && box.maxHeight >= least - 150;
           // edge to edge under the header; a tablet's keeps its margin and round corners
           final bleeds = !widget.tablet;
-          final most = (bleeds ? box.maxWidth : wide) * 9 / 16;
+          // Away's bar takes room under the head: on a small phone the picture gives it back, so the mics and
+          // buttons keep their gaps (Petal)
+          final barRoom = tight && m.awayMode && connected && widget.awayBar ? 56.0 : 0.0;
+          final most = (bleeds ? box.maxWidth : wide) * 9 / 16 - barRoom;
           final preview = _Preview(
             flat: bleeds,
             picture: connected ? picture : null,
@@ -271,6 +288,7 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
               border: Border(bottom: BorderSide(color: Canopy.edge)),
             ),
             child: _Head(
+              anywhere: m.viaAnywhere,
               small: !connected
                   ? linkWords(m).$1
                   : m.live
@@ -316,6 +334,8 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 head,
+                // Away Mode's amber bar, under the head as on Petal's board 2
+                if (m.awayMode && connected && widget.awayBar) AwayBar(m),
                 Expanded(child: fits ? inside : SingleChildScrollView(child: inside)),
               ],
             ),
@@ -665,7 +685,7 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
               key: Key('mute-${s.id}'),
               sound: s,
               size: tight ? 50 : disc,
-              words: !tight,
+              words: !tight || MediaQuery.sizeOf(context).height >= 600, // a 320 x 640 phone has room
               onTap: connected
                   ? () {
                       Buzz.lightImpact(); // a mute is felt, not just seen
@@ -682,52 +702,75 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buttons(bool connected, bool tight) => Row(
-    key: tourKeys['go'],
-    children: [
-      if (m.live) ...[
-        Expanded(
-          child: BigButton(
-            key: const Key('homeClip'),
-            icon: Icons.content_cut_rounded,
-            label: t('Clip'),
-            onTap: connected ? _clip : null,
+  Widget _buttons(bool connected, bool tight) {
+    // three in a row on a small phone: no icons, so all three words keep one size (Petal)
+    final three = m.live && m.ruleFor('clip.save') != AwayRule.homeOnly && m.canAwayMode && !m.awayMode;
+    final plain = three && tight;
+    return Row(
+      key: tourKeys['go'],
+      children: [
+        if (m.live) ...[
+          // Clip is home only from anywhere (the PC's away rules): Mark takes the whole row
+          if (m.ruleFor('clip.save') != AwayRule.homeOnly) ...[
+            Expanded(
+              child: BigButton(
+                key: const Key('homeClip'),
+                icon: plain ? null : Icons.content_cut_rounded,
+                narrow: plain,
+                label: t('Clip'),
+                onTap: connected ? _clip : null,
+              ),
+            ),
+            const SizedBox(width: 10),
+          ],
+          Expanded(
+            child: BigButton(
+              key: const Key('homeMark'),
+              icon: plain ? null : Icons.flag_rounded,
+              narrow: plain,
+              label: t('Mark'),
+              onTap: connected && (m.recording || m.features.contains('stream.marker')) ? () => markNow(m, _say) : null,
+            ),
           ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: BigButton(
-            key: const Key('homeMark'),
-            icon: Icons.flag_rounded,
-            label: t('Mark'),
-            onTap: connected && (m.recording || m.features.contains('stream.marker')) ? () => markNow(m, _say) : null,
+          // Away Mode: one tap, as set on the PC; while away the amber bar has Back instead (Petal's board 2)
+          if (m.canAwayMode && !m.awayMode) ...[
+            const SizedBox(width: 10),
+            Expanded(
+              child: BigButton(
+                key: const Key('homeAway'),
+                icon: plain ? null : Icons.bedtime_outlined,
+                narrow: plain,
+                label: t('Away|mode'),
+                onTap: connected ? () => m.goAway().catchError((Object e) => _say('$e')) : null,
+              ),
+            ),
+          ],
+        ] else ...[
+          Expanded(
+            flex: 2,
+            child: BigButton(
+              key: const Key('homeRecord'),
+              icon: m.recording ? Icons.stop_rounded : Icons.fiber_manual_record_rounded,
+              iconColor: const Color(0xFFE5343E),
+              label: m.recording ? t('Stop') : t('Record|disc'),
+              onTap: connected ? () => recordTap(context, m, _say) : null,
+            ),
           ),
-        ),
-      ] else ...[
-        Expanded(
-          flex: 2,
-          child: BigButton(
-            key: const Key('homeRecord'),
-            icon: m.recording ? Icons.stop_rounded : Icons.fiber_manual_record_rounded,
-            iconColor: const Color(0xFFE5343E),
-            label: m.recording ? t('Stop') : t('Record|disc'),
-            onTap: connected ? () => recordTap(context, m, _say) : null,
+          const SizedBox(width: 10),
+          Expanded(
+            flex: 3,
+            child: BigButton(
+              key: const Key('homeGo'),
+              icon: Icons.sensors_rounded,
+              label: t('Go Live'),
+              job: Canopy.save,
+              onTap: () => showGoLive(context, m),
+            ),
           ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          flex: 3,
-          child: BigButton(
-            key: const Key('homeGo'),
-            icon: Icons.sensors_rounded,
-            label: t('Go Live'),
-            job: Canopy.save,
-            onTap: () => showGoLive(context, m),
-          ),
-        ),
+        ],
       ],
-    ],
-  );
+    );
+  }
 }
 
 /// Builds again each second, only its own words.
@@ -789,16 +832,27 @@ Future<void> recordTap(BuildContext context, CompanionModel m, void Function(Str
         leading: const KitTile(Icons.fiber_manual_record_rounded, Color(0xFFE5343E)),
         title: t('Stop Recording?'),
         sub: t('The file is saved and closed.'),
-        bottom: BigButton(
-          key: const Key('recordStop'),
-          label: t('Stop Recording'),
-          job: Canopy.remove,
-          onTap: () => Navigator.pop(context, true),
-        ),
+        // from anywhere a hold (Petal's link board): a stray tap never stops the recording from afar
+        bottom: m.viaAnywhere
+            ? HoldButton(
+                key: const Key('recordStop'),
+                label: t('Hold To Stop Recording'),
+                icon: Icons.stop_rounded,
+                job: Canopy.remove,
+                onHeld: () => Navigator.pop(context, true),
+              )
+            : BigButton(
+                key: const Key('recordStop'),
+                label: t('Stop Recording'),
+                job: Canopy.remove,
+                onTap: () => Navigator.pop(context, true),
+              ),
         children: const [],
       ),
     );
-    if (yes == true) await m.client.ask('record.stop').then((_) {}, onError: (Object e) => say('$e'));
+    if (yes == true) {
+      await m.client.ask('record.stop', const {}, m.viaAnywhere).then((_) {}, onError: (Object e) => say('$e'));
+    }
     return;
   }
   try {
@@ -1498,6 +1552,7 @@ class _Steps extends CustomPainter {
 
 /// On Air (the timer, or the places while live): how each place is doing, the title, recording, and Hold To End.
 Future<void> showOnAir(BuildContext context, CompanionModel m) {
+  final outer = context;
   void say(String text) {
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
@@ -1518,17 +1573,38 @@ Future<void> showOnAir(BuildContext context, CompanionModel m) {
           closeLabel: t('Done'),
           bottom: !m.live
               ? null
-              : HoldButton(
-                  key: const Key('endHold'),
-                  label: t('Hold To End Stream'),
-                  icon: Icons.stop_rounded,
-                  job: Canopy.remove,
-                  onHeld: m.link != Link.connected
-                      ? null
-                      : () {
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // the PC's stream moves to this phone: Be Right Back, the PC ends, the phone starts (handoff.dart)
+                    if (canHandOff(m)) ...[
+                      BigButton(
+                        key: const Key('openHandoff'),
+                        label: t('Move to Phone'),
+                        icon: Icons.swap_horiz_rounded,
+                        onTap: () {
                           Navigator.pop(context);
-                          m.client.ask('stream.stop').then((_) {}, onError: (Object e) => say('$e'));
+                          if (outer.mounted) showHandoff(outer, m);
                         },
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    HoldButton(
+                      key: const Key('endHold'),
+                      label: t('Hold To End Stream'),
+                      icon: Icons.stop_rounded,
+                      job: Canopy.remove,
+                      onHeld: m.link != Link.connected
+                          ? null
+                          : () {
+                              Navigator.pop(context);
+                              m.client
+                                  .ask('stream.stop', const {}, true)
+                                  .then((_) {}, onError: (Object e) => say('$e'));
+                            },
+                    ),
+                  ],
                 ),
           children: [
             if (m.live) ListCard(children: airRows(m)),

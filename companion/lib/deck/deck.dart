@@ -75,6 +75,8 @@ const deckJobs = [
   DeckJob('break-end', 'break.end', 'End Break', jobPlugins),
   DeckJob('end-stop', 'end.stop', 'Stay Live', jobPlugins),
   DeckJob('end-later', 'end.later', 'End Later', jobPlugins),
+  // Away Mode (link board 2): one key for Away and Back, lit while away
+  DeckJob('away', 'away.toggle', 'Away and Back', jobPlugins),
   DeckJob('alerts-pause', 'alerts.pause', 'Hold Alerts', jobPlugins),
   DeckJob('alerts-resume', 'alerts.resume', 'Alerts On', jobPlugins),
   DeckJob('alerts-skip', 'alerts.skip', 'Skip Alert', jobPlugins),

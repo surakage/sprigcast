@@ -1,6 +1,7 @@
 """Real SprigCast from this checkout, offscreen, for test/live/live_pc_test.dart (the phone's link against a real PC).
 Run by run_pc.sh. Writes /tmp/e2e/pc.json {port, code}; /tmp/e2e/cmd takes one word: code (a new pairing code) or
 close (closes open pop-ups, which hold garden switches)."""
+import json, os
 from pathlib import Path
 from PySide6.QtCore import QTimer, QCoreApplication
 from PySide6.QtWidgets import QApplication
@@ -26,6 +27,11 @@ def look():
                                 d.reject() if isinstance(d, QDialog) else d.close()
                         from sprigcast.app.gardens_menu import open_windows_holding_garden
                         print("E2E: still holding", open_windows_holding_garden(), flush=True)
+                    if word in ("anywhere", "anywhere-off"):
+                        links = getattr(server, "anywhere", None)
+                        for d in links._devices():
+                            links.set_on(d.id, word == "anywhere")
+                            print("E2E: anywhere", word, d.name, flush=True)
                     if word == "code":
                         OUT.write_text(json.dumps({"port": server.port, "code": server.pairing.start(), "pid": os.getpid()}))
                 QTimer.singleShot(300, tick)

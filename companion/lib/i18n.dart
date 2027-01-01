@@ -72,8 +72,12 @@ String t(String en, [List<Object?> args = const []]) {
   for (var i = 0; i < args.length; i++) {
     out = out.replaceAll('{$i}', '${args[i]}');
   }
+  // Spanish says "la una" and "las dos": "hasta la 01:00", "a la 1:30" (Poppy, 2027-01-01; the PC does the same)
+  if (appLang.value == 'es') out = out.replaceAllMapped(_lasOne, (m) => '${m[1]}a ${m[2]}');
   return out;
 }
+
+final _lasOne = RegExp(r'\b([Ll])as (0?1:\d\d)');
 
 /// For tests: every catalog by code.
 @visibleForTesting

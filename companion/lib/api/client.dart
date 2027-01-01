@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import 'anywhere.dart';
 import 'pairing.dart';
 import '../i18n.dart';
 
@@ -18,8 +19,10 @@ enum Link { connecting, connected, reconnecting, unpaired, codeExpired, needsWif
 
 /// Why SprigCast can't be reached, as far as the phone can tell. [closed]: the PC is on this network but SprigCast
 /// doesn't answer there. [elsewhere]: this phone is on another network than the PC. [offWifi]: on mobile data or no
-/// network. [blocked]: the iPhone's Local Network switch is off for this app.
-enum Why { unknown, closed, refused, elsewhere, offWifi, blocked }
+/// network. [blocked]: the iPhone's Local Network switch is off for this app. Through the away room (Control From
+/// Anywhere): [pcOffline] the room is there but the PC isn't in it; [anywhereOff] the PC has no room for this phone
+/// (the switch is off on the PC).
+enum Why { unknown, closed, refused, elsewhere, offWifi, blocked, pcOffline, anywhereOff }
 
 class ApiError implements Exception {
   ApiError(this.code, this.message, [this.extra = const {}]);
@@ -50,6 +53,9 @@ class Pairing {
 /// A phone that lost its Wi-Fi (or a PC that went to sleep) says no goodbye: the socket looks open for minutes. Pings
 /// notice within half a minute.
 const pingEvery = Duration(seconds: 15);
+
+WebSocketChannel _awayDial(Uri uri, Map<String, String> headers) =>
+    IOWebSocketChannel.connect(uri, headers: headers, pingInterval: pingEvery);
 
 WebSocketChannel _dial(Uri uri) =>
     kIsWeb ? WebSocketChannel.connect(uri) : IOWebSocketChannel.connect(uri, pingInterval: pingEvery);
@@ -118,6 +124,26 @@ class SprigCastClient {
   /// What the last failed try found.
   Why why = Why.unknown;
 
+  /// Control From Anywhere (the PC's switch for this phone, secret from phone.anywhere): off the home network the link
+  /// goes through the away room instead of waiting for Wi-Fi. Null: not on for this phone.
+  AwayNames? away;
+  String awayServer = 'https://away.slothbloom.com';
+  WebSocketChannel Function(Uri, Map<String, String>) awayOpen = _awayDial;
+
+  /// The link runs through the away room now (the app shows "Anywhere"; some Deck keys work only at home).
+  bool viaAnywhere = false;
+  bool _anywhereNow = false; // this try goes through the room
+
+  /// Trying the PC through the room now (off the home network with Control From Anywhere on).
+  bool get tryingAnywhere => _anywhereNow && away != null;
+  bool? pcInRoom; // what the room last said about the PC
+
+  /// The room said whether the PC is in it (PC Offline while it isn't).
+  void Function(bool here)? onPcHere;
+
+  /// The PC has no room for this phone any more: the app forgets the secret and shows Switched Off.
+  void Function()? onAnywhereOff;
+
   /// Failed tries in a row since the link was last up.
   int get misses => _retry;
   bool _refused = false;
@@ -161,23 +187,42 @@ class SprigCastClient {
       _set(Link.unpaired);
       return;
     }
-    _tryingUsb = usbFirst && _usbNow && code == null;
+    final awayNames = away;
+    final viaRoom = _anywhereNow && awayNames != null && code == null;
+    _tryingUsb = !viaRoom && usbFirst && _usbNow && code == null;
     _up = false;
     // (the cable's own try says nothing about the home address: with no cable it is always refused)
     final cable = _tryingUsb;
     if (!cable) _refused = false;
-    final channel = _socket(Uri(scheme: 'ws', host: _tryingUsb ? usbHost : host, port: port, path: '/sprigcast'));
+    final WebSocketChannel channel;
+    if (viaRoom) {
+      final base = Uri.parse(awayServer);
+      final room = base.replace(
+        scheme: base.scheme == 'http' ? 'ws' : 'wss',
+        path: '/v1/rooms/${awayNames.room}/phone',
+      );
+      channel = AwayChannel(awayNames, room, open: awayOpen, pcHere: _pcHere);
+    } else {
+      channel = _socket(Uri(scheme: 'ws', host: _tryingUsb ? usbHost : host, port: port, path: '/sprigcast'));
+    }
     _channel = channel;
     // a failed connect also fails `ready`; nobody else listens to it, so without this every miss is an uncaught error
     channel.ready.then<void>(
       (_) {},
       onError: (Object e) {
+        if (viaRoom) {
+          // 404: the PC has no room for this phone (Control From Anywhere off); 403: not this phone's room any more
+          if ('$e'.contains('404') || '$e'.contains('403')) why = Why.anywhereOff;
+          return;
+        }
         if (!cable) _refused = '$e'.contains('refused');
       },
     );
     // a connect that hangs (phone just woke, Wi-Fi changing) would never call onDone: give up after 10 s and retry
     // (2 s for the cable: over USB the PC answers at once or not at all)
     _again = Timer(Duration(seconds: _tryingUsb ? 2 : 10), () {
+      // through the room with the PC away: keep the room's socket and wait there for the PC (it says when it's back)
+      if (viaRoom && pcInRoom == false) return;
       if (_channel == channel && state != Link.connected) {
         _sub?.cancel();
         channel.sink.close();
@@ -264,6 +309,10 @@ class SprigCastClient {
       _retry = 0;
       _up = true;
       viaUsb = _tryingUsb;
+      final wasAway = viaAnywhere;
+      viaAnywhere = _anywhereNow && _channel is AwayChannel;
+      _awayTries = 0;
+      if (viaAnywhere != wasAway) note?.call(viaAnywhere ? 'link: connected from anywhere' : 'link: connected at home');
       why = Why.unknown;
       _set(Link.connected);
     } else if (message.containsKey('event')) {
@@ -300,6 +349,15 @@ class SprigCastClient {
     // (4009 over the cable: it goes to another PC, which doesn't know this phone. The home address decides)
     final usbMissed = _tryingUsb && !_up && closeCode != 4011;
     viaUsb = false;
+    viaAnywhere = false;
+    if (_anywhereNow && (closeCode == 4004 || why == Why.anywhereOff)) {
+      // the room is gone: Control From Anywhere was turned off on the PC (or this phone removed there)
+      note?.call('link: Control From Anywhere is off on the PC');
+      away = null;
+      _anywhereNow = false;
+      why = Why.anywhereOff;
+      onAnywhereOff?.call();
+    }
     if (usbMissed) {
       // no cable (or no adb on the PC): straight on to the home address, no wait
       _usbNow = false;
@@ -346,7 +404,11 @@ class SprigCastClient {
     _home().then(
       (home) {
         if (_closed || held || _channel != null) return;
+        if (home && away != null && code == null && why != Why.closed && (_anywhereNow || _retry >= 1)) {
+          return _goAway(); // a Wi-Fi without the PC on it (a café, a friend's): the room too
+        }
         if (home) {
+          _anywhereNow = false;
           _offHome = false;
           if (code != null && _retry >= 1) {
             code = null; // linking a new PC: two tries, then say what's wrong instead of trying for ever
@@ -403,7 +465,44 @@ class SprigCastClient {
     return home;
   }
 
+  /// Off the home network with Control From Anywhere on: through the room, with a growing pause between tries.
+  void _goAway() {
+    if (!_anywhereNow) note?.call('link: away from home, going through Control From Anywhere');
+    _anywhereNow = true;
+    _offHome = true;
+    if (state == Link.needsWifi || state == Link.connected) _set(Link.reconnecting);
+    _again?.cancel();
+    final wait = [0, 2, 5, 10, 20, 30][_awayTries.clamp(0, 5)];
+    _awayTries++;
+    _again = Timer(Duration(seconds: wait), () {
+      if (!_closed && _channel == null && state != Link.connected) connect();
+    });
+  }
+
+  int _awayTries = 0;
+
+  void _pcHere(bool here) {
+    if (pcInRoom != here) note?.call(here ? 'link: the PC is in the room' : 'link: the PC is not in the room');
+    pcInRoom = here;
+    onPcHere?.call(here);
+    if (!here && state != Link.connected) {
+      why = Why.pcOffline;
+      _set(Link.reconnecting);
+    }
+  }
+
+  /// Through the room now, and the home PC answers on this network again: the home link takes over.
+  Future<void> tryHome() async {
+    if (!viaAnywhere || _closed) return;
+    final near = await nearPc?.call(host) ?? false;
+    if (!near || !viaAnywhere) return;
+    note?.call('link: home again, leaving the room for the home link');
+    _anywhereNow = false;
+    _channel?.sink.close(1000, 'home');
+  }
+
   void _waitForWifi() {
+    if (away != null && code == null) return _goAway();
     if (!_offHome) note?.call('link: not on Wi-Fi, waiting for it before trying SprigCast again');
     _offHome = true;
     if (state != Link.needsWifi) _set(Link.needsWifi);
@@ -436,14 +535,15 @@ class SprigCastClient {
   }
 
   /// Ask SprigCast to do something; answers its result or throws [ApiError].
-  Future<Map<String, dynamic>> ask(String action, [Map<String, dynamic> data = const {}]) {
+  /// [held]: the streamer held the button (the hold sheet), which an away phone needs for Go Live, End and the like.
+  Future<Map<String, dynamic>> ask(String action, [Map<String, dynamic> data = const {}, bool held = false]) {
     if (_channel == null || state != Link.connected) {
       return Future.error(ApiError('failed', t('Not connected to SprigCast.')));
     }
     final id = '${++_asked}';
     final waiting = Completer<Map<String, dynamic>>();
     _waiting[id] = waiting;
-    _send({'id': id, 'do': action, 'data': data});
+    _send({'id': id, 'do': action, 'data': data, if (held) 'held': true});
     return waiting.future.timeout(
       const Duration(seconds: 15),
       onTimeout: () {
@@ -466,8 +566,10 @@ class SprigCastClient {
     _home().then(
       (home) {
         if (_closed || held || _channel != null || state == Link.connected) return;
+        if (home && away != null && why != Why.closed && _anywhereNow) return _goAway();
         if (home) {
           if (_offHome) note?.call('link: back on a home network, trying now');
+          _anywhereNow = false;
           _offHome = false;
           if (state == Link.needsWifi) _set(Link.reconnecting);
           connect();

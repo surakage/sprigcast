@@ -168,7 +168,7 @@ void main() {
       ),
     );
     await settle(tester);
-    expect(find.text('Go Live'), findsWidgets);
+    expect(find.text('End Stream'), findsWidgets);
     expect(await const DeckKeeper().load(), isNull, reason: 'nothing is kept without the blooms');
     model.blooms.addAll(blooms);
     // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
@@ -249,7 +249,7 @@ void main() {
           ),
         );
         await settle(tester);
-        expect(find.text('Go Live'), findsOneWidget);
+        expect(find.text('End Stream'), findsOneWidget);
         expect(find.text('On Air'), findsOneWidget); // Gaming
         expect(find.text('1:24:11'), findsOneWidget);
         expect(tester.takeException(), isNull);
@@ -507,7 +507,7 @@ void main() {
         ),
       );
       await settle(tester);
-      expect(find.text('Go Live'), findsOneWidget);
+      expect(find.text('End Stream'), findsOneWidget);
       expect(find.text('Deck'), findsNWidgets(2)); // the title and the rail
       expect(tester.takeException(), isNull);
       await shot(tester, 'deck-app-${dark ? 'dark' : 'light'}-915');
@@ -586,14 +586,14 @@ void main() {
       await settle(tester);
       expect(find.byKey(const Key('deckChatSmall')), findsOneWidget); // and comes back
 
-      final goLiveSmall = tester.getRect(find.text('Go Live'));
+      final goLiveSmall = tester.getRect(find.text('End Stream'));
       // bigger: a chat window floating over one side
       await tester.tap(find.byKey(const Key('deckChatBigger')));
       await settle(tester);
       expect(find.byKey(const Key('deckChatBig')), findsOneWidget);
       expect(find.textContaining('MossyMoth', findRichText: true), findsOneWidget);
       final chat = tester.getRect(find.byKey(const Key('deckChatBig')));
-      final goLive = tester.getRect(find.text('Go Live'));
+      final goLive = tester.getRect(find.text('End Stream'));
       expect(goLive.overlaps(chat), isFalse); // opens on the side away from Go Live
       // it floats: the keys keep their size (Go Live's place is the same as with chat small)
       expect(goLive.center.dx, closeTo(goLiveSmall.center.dx, 1));
@@ -606,7 +606,7 @@ void main() {
       await settle(tester);
       expect(
         tester.getRect(find.byKey(const Key('deckChatBig'))).left,
-        lessThan(tester.getRect(find.text('Go Live')).left),
+        lessThan(tester.getRect(find.text('End Stream')).left),
       );
       await shot(tester, 'deck-chat-big-left-$look');
 

@@ -434,8 +434,12 @@ class GoSetup extends ChangeNotifier {
 
   List<GoPlace> get picked => [
     for (final p in [...goPlaces, ownPlace])
-      if (on.contains(p.id) && keys.containsKey(p.id)) p,
+      if (on.contains(p.id) && keys.containsKey(p.id) && (only?.contains(p.id) ?? true)) p,
   ];
+
+  /// A hand-off's stream goes only where the PC was live (handoff.dart): never a new stream somewhere else. Not
+  /// kept; the next Go Live from the phone's own sheet clears it.
+  Set<String>? only;
 
   /// One title and category for every place, or each place its own (Places > Same On Every Place).
   bool sameTitle = true;
@@ -464,7 +468,26 @@ class GoSetup extends ChangeNotifier {
   }
 
   String serverFor(String place) => servers[place] ?? goPlace(place).server;
+
+  /// Twitch's own test mode (?bandwidthtest=true on the key): Twitch takes the stream but shows it to nobody. Like
+  /// the PC's hidden "Test Only" place; offered in trial builds only (the hand-off test, 2027-01-01). Never kept.
+  bool twitchTest = false;
+  void setTwitchTest(bool on) {
+    twitchTest = on;
+    notifyListeners();
+  }
+
+  /// The key a place is sent, with Twitch's test mark when [twitchTest] is on.
+  String keyToSend(String place) {
+    final key = keys[place]!;
+    if (place != 'twitch' || !twitchTest || key.contains('bandwidthtest')) return key;
+    return '$key${key.contains('?') ? '&' : '?'}bandwidthtest=true';
+  }
 }
+
+/// A trial build (flutter build ... --dart-define=SPRIGCAST_TRIAL=true): shows the hand-off's test run and Twitch's
+/// test mode, for Dew's private tests.
+const trialBuild = bool.fromEnvironment('SPRIGCAST_TRIAL');
 
 /// One place while live: its state from the phone's sender.
 class PlaceNow {
@@ -802,7 +825,7 @@ class PhoneLive extends ChangeNotifier {
         'keepDeadZones': setup.keepDeadZones,
         'line': t('Live on {0}', [setup.picked.map((p) => p.name).join(', ')]),
         'places': [
-          for (final p in setup.picked) {'name': p.name, 'server': setup.serverFor(p.id), 'key': setup.keys[p.id]!},
+          for (final p in setup.picked) {'name': p.name, 'server': setup.serverFor(p.id), 'key': setup.keyToSend(p.id)},
         ],
       });
       textureId = (r?['textureId'] as num?)?.toInt() ?? -1;

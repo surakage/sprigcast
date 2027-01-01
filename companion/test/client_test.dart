@@ -185,6 +185,7 @@ void main() {
       'crittercatch.changed',
       'plugins.changed',
       'garden.changed',
+      'away',
     ]);
     expect(kept, 'sc_new');
     expect(client.state, Link.connected);

@@ -232,6 +232,31 @@ away from home kept (twitch, kick)` (info) once when chat.status names new chann
 `chat: away from the PC, reading twitch, kick here` and `chat: away reading stopped (the PC answers again | chat
 closed)`. YouTube on the phone (Cedar 2027-01-01, YouTube policy III.D.7/III.E.6): the youtubei reader is gone;
 `own chat: YouTube left to the PC (official API only)` says a phone stream or away reading skipped it.
+
+Control From Anywhere on the phone (Briar, 2027-01-01, Honeysuckle's link, phase 1): `link: Control From Anywhere
+is on for this phone` once when the home link hands over a new secret (never the secret, tokens or room); `link: away
+from home, going through Control From Anywhere` when the phone tries the room instead of waiting for Wi-Fi; `link:
+the PC is in the room | is not in the room` (PC Offline); `link: connected from anywhere | connected at home`; `link:
+home again, leaving the room for the home link`; `link: Control From Anywhere is off on the PC` (the room is gone, or
+the home link said so: the secret is forgotten). A sealed frame that doesn't open is dropped without a line (a bad
+frame is someone else's, or an old one played again).
+
+Move To This Phone (Briar, 2027-01-01, the hand-off test before build 18; PC half = Root's phone_actions.py):
+`hand-off: asked the PC (test run), N places on this phone`, `hand-off: Be Right Back on air, N places' details, M
+kept for this phone, T ms`, `hand-off: the PC ended its stream T ms after the ask, starting here`, `hand-off: this
+phone's stream starting T ms after the ask` (the gap viewers see is the PC's "ended the stream on the PC" line to this
+one), `hand-off: test run done after T ms, the PC stays live`, `hand-off: the PC didn't end its stream in time,
+nothing started here`, `hand-off: cancelled on the phone, the stream stays on the PC`, `hand-off: the PC said no
+(why)`, `hand-off: this phone didn't start (why)`. Never a title, a key or a viewer's name.
+
+Away Mode on the phone (Briar, 2027-01-01, link board 2; PC half = away_mode.py): `away: on (from the PC's answer)`
+and `away: back` each time the phone sees Away change (from its own tap, the PC's Start, a hotkey or a Deck key).
+What Away hid or muted stays on the PC's own line, counts only.
+A switch in the phone's Away sheet writes `away: guard off for this time (phone switch)` (part names only). When the
+phone shows Mic On While Away it writes `away: mic on while away (PC says)`, or `(guessed from sounds)` when an older PC
+gives no micOn, so a wrong warning can be traced to its source. The Deck's Away key shows nothing on success (the bar
+says it); a failure still shows the PC's refusal.
+
 Build 18, Dew's build 17 live test (a sprig's box changed size and the log never said): `preview: a <kind> leaf's
 box changed size by itself, WxH -> WxH` (a window resized, a camera's new mode, a card that grew), at most once every
 10 s for the same leaf, with its kind and never its name.

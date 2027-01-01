@@ -16,6 +16,7 @@ import 'chat_look.dart';
 import 'event_look.dart';
 import 'bot_tab.dart' show botColor, modesOn, sendBotCommand;
 import 'raised.dart';
+import 'anywhere_ui.dart';
 import 'theme.dart';
 import '../log.dart';
 import '../i18n.dart';
@@ -569,7 +570,8 @@ class _ChatTabState extends State<ChatTab> {
                     },
                   ),
                 ),
-                if (!connected && !reading)
+                // (PC Offline and Switched Off say it beside this, on a tablet)
+                if (!connected && !reading && !AnywhereStatePage.showsFor(m))
                   _StatusLine(
                     children: [
                       TextSpan(
