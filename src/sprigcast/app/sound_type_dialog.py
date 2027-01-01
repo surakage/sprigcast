@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from sprigcast.app import a11y
 from sprigcast.app import icons, theme
 from sprigcast.app.card import PILL_SHAPE, CardDialog
 from sprigcast.app.card import section as card_section
@@ -338,6 +339,7 @@ class SoundTypeDialog(CardDialog):
         self.find.setClearButtonEnabled(True)
         self.find.setAccessibleName(tr("Find a sound"))
         self.find.addAction(icons.icon("search", theme.TEXT, 14), QLineEdit.ActionPosition.LeadingPosition)
+        a11y.name_field(self.find)  # (Dew, trial 3) its search and clear buttons named for screen readers
         self.find.textChanged.connect(lambda _t: self._lay_out())
         rbox.addWidget(self.find)
         holder = QWidget()

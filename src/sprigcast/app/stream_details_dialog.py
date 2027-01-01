@@ -238,6 +238,9 @@ class Pane(QWidget):
             from sprigcast.app import icons
 
             self.category.addAction(icons.icon("search", theme.MUTED, 16), QLineEdit.ActionPosition.LeadingPosition)
+            from sprigcast.app import a11y
+
+            a11y.name_field(self.category)  # (Dew, trial 3) its search and clear buttons named for screen readers
             self._model = QStringListModel(self)
             completer = QCompleter(self._model, self)
             completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)

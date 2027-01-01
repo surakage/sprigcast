@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from sprigcast.app import a11y
 from sprigcast.app import icons, theme, voice_icons
 from sprigcast.app.rail_window import RailWindow
 from sprigcast.core import voices
@@ -371,6 +372,7 @@ class VoicesWindow(RailWindow):
         self.search.setPlaceholderText(tr("Search Voices"))
         self.search.setClearButtonEnabled(True)
         self.search.addAction(icons.icon("search", theme.LABEL, 16), QLineEdit.ActionPosition.LeadingPosition)
+        a11y.name_field(self.search)  # (Dew, trial 3) its search and clear buttons named for screen readers
         self.search.setMinimumWidth(180)
         self.search.textChanged.connect(lambda _t: self._filter())
         self.group = QComboBox()

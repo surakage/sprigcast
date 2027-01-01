@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from sprigcast.app import a11y
 from sprigcast.app import icons, theme
 from sprigcast.app.level_box import BARE_W, LevelBox
 from sprigcast.app.sound_card import (  # the garden's sound types: these change in place
@@ -1356,6 +1357,7 @@ class SoundStrips(QFrame):
         self.search.setPlaceholderText(tt("Find a sound"))
         self.search.setClearButtonEnabled(True)
         self.search.addAction(icons.icon("search", theme.TEXT, 14), QLineEdit.ActionPosition.LeadingPosition)
+        a11y.name_field(self.search)  # (Dew, trial 3) its search and clear buttons named for screen readers
         # Up to 172 wide; down to 110 in a half-screen window (Version 1), so Title Case pills keep their room.
         self.search.setFixedHeight(30)
         self.search.setMinimumWidth(96)

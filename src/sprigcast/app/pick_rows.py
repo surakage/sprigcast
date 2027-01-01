@@ -25,6 +25,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPen, QP
 from PySide6.QtWidgets import (QAbstractButton, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
                                QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
+from sprigcast.app import a11y
 from sprigcast.app import icons, theme
 from sprigcast.core.lang import tr, tt
 
@@ -146,6 +147,7 @@ class ComboRows(QWidget):
             self.find_box.setMinimumHeight(34)
             self.find_box.setClearButtonEnabled(True)
             self.find_box.addAction(icons.icon("search", theme.TEXT, 14), QLineEdit.ActionPosition.LeadingPosition)
+            a11y.name_field(self.find_box)  # (Dew, trial 3) its search and clear buttons named for screen readers
             self.find_box.textChanged.connect(lambda _t: self._filter())
             self.find_box.installEventFilter(self)
             col.addWidget(self.find_box)

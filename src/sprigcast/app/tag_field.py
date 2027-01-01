@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QWidgetItem,
 )
 
+from sprigcast.app import a11y
 from sprigcast.app import theme
 from sprigcast.app.live_panel import FlowLayout
 from sprigcast.core.lang import tr
@@ -232,6 +233,7 @@ class TagBox(QWidget):
         self.box.setPlaceholderText(tr("Use Enter after each tag"))
         self.box.addAction(QAction(icons.icon("search", theme.LABEL, 16), "", self.box),
                            QLineEdit.ActionPosition.LeadingPosition)
+        a11y.name_field(self.box)  # (Dew, trial 3) its search and clear buttons named for screen readers
         self.box.setStyleSheet(
             f"QLineEdit {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
             f" border-radius: 10px; padding: 7px 8px;"

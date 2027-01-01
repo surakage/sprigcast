@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEd
 
 from sprigcast import plugin_store
 from sprigcast.app import message as msgbox
+from sprigcast.app import a11y
 from sprigcast.app import card, pop_look, theme
 from sprigcast.app.card import SECTION_STYLE, CardWindow, section_title
 from sprigcast.plugins import PluginReport
@@ -728,6 +729,7 @@ class PluginStorePage(QWidget):
         self.search.setPlaceholderText(tt("Search Plugins"))
         self.search.setClearButtonEnabled(True)
         self.search.addAction(icons.icon("search", theme.LABEL, 16), QLineEdit.ActionPosition.LeadingPosition)
+        a11y.name_field(self.search)  # (Dew, trial 3) its search and clear buttons named for screen readers
         self.search.setMinimumWidth(200)
         self.search.textChanged.connect(lambda _t: self._apply_filter())
         top.addWidget(self.search, 1)

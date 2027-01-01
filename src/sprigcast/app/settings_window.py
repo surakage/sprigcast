@@ -42,6 +42,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from sprigcast.app import a11y
 from sprigcast.app import theme
 from sprigcast.app.menu_look import V1Menu
 from sprigcast.core import systems
@@ -909,6 +910,17 @@ PAGE_LATE_MS = 400  # a picked page still not in its place this long after: put 
 SLICE_GAP_MS = 20  # between the parts of a page made a tick apart (SettingsWindow._slice)
 
 
+def _say_nameless(name: str, page) -> None:
+    """(Dew, trial 3) a button a screen reader would read as only "button": no words, no name, no tooltip."""
+    from PySide6.QtWidgets import QAbstractButton
+
+    nameless = [b for b in page.findChildren(QAbstractButton)
+                if not b.text().strip() and not b.accessibleName() and not b.toolTip()]
+    if nameless:
+        log.info("screen reader: %d button(s) on Settings' %s page have no name (first: a %s in a %s)", len(nameless),
+                 name, type(nameless[0]).__name__, type(nameless[0].parent()).__name__)
+
+
 class SettingsWindow(SimplePages, QDialog):
     LEAST = (960, 560)  # (user 12-27 size limits) Going Live › Quality's preset tiles keep their words whole
     applied = Signal()
@@ -1024,6 +1036,7 @@ class SettingsWindow(SimplePages, QDialog):
         self.search.setClearButtonEnabled(True)
         self.search.setFocusPolicy(Qt.FocusPolicy.ClickFocus)  # not lit up the moment Settings opens
         self.search.addAction(icons.icon("search", theme.TEXT, 16), QLineEdit.ActionPosition.LeadingPosition)
+        a11y.name_field(self.search)  # (Dew, trial 3) its search and clear buttons named for screen readers
         completer = QCompleter(QStringListModel([tr(label) for label, _where, _x in searchable()]), self.search)
         completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
         completer.setFilterMode(Qt.MatchFlag.MatchContains)
@@ -1556,6 +1569,7 @@ class SettingsWindow(SimplePages, QDialog):
             self._show_sub(name)
             self._tab_changed(current)
             line_up_labels(page)
+            _say_nameless(name, page)
 
         if self.isVisible():
             # Made now, put in its place (titled, styled, laid out) first thing next tick: both at once were the
