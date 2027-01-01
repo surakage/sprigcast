@@ -277,10 +277,16 @@ def test_strips_made_a_turn_at_a_time_are_shown_together(monkeypatch):
     strips._next_batch()  # one more turn: made, and held hidden
     later = strips.strips[sounds[sound_strips.STRIPS_AT_ONCE].id]
     assert later.isHidden() and strips._held
+    assert not strips.row.isEnabled()  # (Dew, build 17 PC) the row isn't laid out again after each held insert
     for _ in range(6):
         app.processEvents()
     assert list(strips.strips) == [s.id for s in sounds] and not strips._held
     assert all(not strips.strips[s.id].isHidden() for s in sounds)
+    assert strips.row.isEnabled()  # laid out once, with the last
+    app.processEvents()
+    assert all(strips.strips[s.id].width() > 0 and strips.strips[s.id].geometry().isValid() for s in sounds)
+    xs = [strips.strips[s.id].geometry().topLeft() for s in sounds]
+    assert len(set((p.x(), p.y()) for p in xs)) == len(sounds)  # each in its own place, not piled up
     strips.close()
 
 

@@ -303,6 +303,9 @@ class HotkeysPage(QWidget):
         self._typed = QTimer(self, singleShot=True, interval=SEARCH_PAUSE_MS)
         self._typed.timeout.connect(self._filter)
         self.search.textChanged.connect(lambda _t: self._typed.start() if self.isVisible() else self._filter())
+        # (Dew, build 17 PC) Enter runs the waiting search at once and stays here: with no handler it went to
+        # Settings' Save and closed the window
+        self.search.returnPressed.connect(self._search_now)
         top.addWidget(self.search, 2)
         col.addLayout(top)
         if not heard_everywhere():  # (a Wayland desktop without the system's shortcuts feature)
@@ -625,6 +628,11 @@ class HotkeysPage(QWidget):
         self.kinds.set_value(kind)
         self.finish()
         self._filter()
+
+    def _search_now(self) -> None:
+        if self._typed.isActive():
+            self._typed.stop()
+            self._filter()
 
     def _filter(self, *_args) -> None:
         from contextlib import ExitStack
