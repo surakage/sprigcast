@@ -19,8 +19,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from sprigcast.core import showing
-
 log = logging.getLogger(__name__)
 
 TRY_AGAIN_S = 120.0
@@ -290,6 +288,14 @@ def say_on(platform: str, text: str) -> None:
         from sprigcast import chat_bot
 
         chat_bot.say(text, ("kick",), what="plugin")
+
+
+def tell(places, text: str, what: str = "a plugin's line") -> None:
+    """A line no viewer asked for, on these places (Twitch, Kick): only where you're still live."""
+    from sprigcast import chat_extras
+
+    for place in chat_extras.still_live(places, what) if text else ():
+        say_on(place, text)
 
 
 def viewer_key(event) -> str:
@@ -1145,6 +1151,8 @@ def take_turn(who: str, seconds: float, settings: dict[str, Any] | None = None,
     name = queue_of(settings) if settings is not None else MAIN_QUEUE
     now = time.monotonic() if now is None else now
     seconds = max(0.0, float(seconds))
+    from sprigcast.core import showing  # here: numpy comes with it, and the phone's critter pack reads this file
+
     if settings is not None and showing.chat_only(settings):
         # (user's live 2026-12-31) a chat-only Roll Call held the line 20 s for a card nobody saw
         log.info("%s in chat only: %s, no turn on screen", "simulated redemption" if simulated else "redemption", who)

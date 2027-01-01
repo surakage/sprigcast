@@ -44,7 +44,7 @@ async function signJwt(header, claims, key, algorithm) {
 
 function serviceAccount(env) {
   try {
-    const account = JSON.parse(env.FCM_SERVICE_ACCOUNT || "");
+    const account = JSON.parse(String(env.FCM_SERVICE_ACCOUNT || "").replace(/^\uFEFF/, ""));
     return account.client_email && account.private_key && account.project_id ? account : null;
   } catch {
     return null;
@@ -57,12 +57,15 @@ export function pushReady(env) {
 }
 
 /** The Apple key for this kind of build: one "Sandbox & Production" key, or a sandbox-only one beside it. */
+// Secrets piped in from Windows PowerShell end with a line break: ids and names are trimmed before use.
+const plain = (value) => String(value || "").trim();
+
 function apnsKey(env, sandbox) {
-  if (!env.APNS_TEAM_ID || !env.APNS_TOPIC) return null;
-  if (sandbox && env.APNS_KEY_SANDBOX && env.APNS_KEY_ID_SANDBOX) {
-    return { pem: env.APNS_KEY_SANDBOX, id: env.APNS_KEY_ID_SANDBOX, slot: "apns_sandbox" };
+  if (!plain(env.APNS_TEAM_ID) || !plain(env.APNS_TOPIC)) return null;
+  if (sandbox && env.APNS_KEY_SANDBOX && plain(env.APNS_KEY_ID_SANDBOX)) {
+    return { pem: env.APNS_KEY_SANDBOX, id: plain(env.APNS_KEY_ID_SANDBOX), slot: "apns_sandbox" };
   }
-  return env.APNS_KEY && env.APNS_KEY_ID ? { pem: env.APNS_KEY, id: env.APNS_KEY_ID, slot: "apns" } : null;
+  return env.APNS_KEY && plain(env.APNS_KEY_ID) ? { pem: env.APNS_KEY, id: plain(env.APNS_KEY_ID), slot: "apns" } : null;
 }
 
 // Apple's and Google's answers that mean the PHONE's token is no longer good (forget it). Anything else, such as
@@ -108,7 +111,7 @@ async function apnsToken(env, apple) {
   const key = await crypto.subtle.importKey("pkcs8", pemBytes(apple.pem), { name: "ECDSA", namedCurve: "P-256" },
     false, ["sign"]);
   const token = await signJwt({ alg: "ES256", kid: apple.id },
-    { iss: env.APNS_TEAM_ID, iat: Math.floor(Date.now() / 1000) }, key, { name: "ECDSA", hash: "SHA-256" });
+    { iss: plain(env.APNS_TEAM_ID), iat: Math.floor(Date.now() / 1000) }, key, { name: "ECDSA", hash: "SHA-256" });
   cache[apple.slot] = { token, until: Date.now() + TOKEN_LIFE_MS };
   return token;
 }
@@ -149,7 +152,7 @@ export async function sendPush(env, target, data) {
         method: "POST",
         headers: {
           authorization: `bearer ${await apnsToken(env, apple)}`,
-          "apns-topic": env.APNS_TOPIC,
+          "apns-topic": plain(env.APNS_TOPIC),
           "apns-push-type": "alert",
           "apns-priority": "10",
           "apns-expiration": String(Math.floor(Date.now() / 1000) + 300),

@@ -187,6 +187,12 @@ be read (<error kind>)` (info, tried again a minute later).
 - `discord: a test post sent` / `discord: a test post refused (404)…` (info / warning): a Discord step's Test button; a refusal means the webhook was deleted or mistyped.
 - `discord: the going-live post's picture sent` (info): Twitch's stream preview added to the going-live post five minutes in.
 - `discord: no VOD for the recap (…)` (info): the recap went without a VOD link (VODs off, or Twitch not signed in).
+Build 18, the New Year live (2026-12-31, build 17): TikFinity was closed for the whole TikTok LIVE, so 18 lines waited
+120 s each and were dropped, the log called them sent, and nobody was told. Now such a line is refused at once (`chat
+bot: a tiktok line didn't go out (TikFinity isn't open, ...)`), `tiktok send: the streamer is told lines aren't getting
+out (<why>)` shows when the window said so (once an hour at most while it lasts, also at going live on TikTok), and a
+line TikFinity still has to take is `chat bot: line queued for tiktok (<who>)`, never "line sent". The same night
+plugins wrote to Kick after Kick had ended: `chat: <what> not said on <place> (not live there)`.
 Build 18, the third Main switch pause (Dew, build 17 PC, 340 ms with 156-299 ms between strips' turns): while strips
 are made a turn at a time the row's layout rests and is laid out once with the last; `sound: N strips shown together
 in N ms (the row rested N ms while they were made)` shows it, and `sound: N ms between two strips' turns` should
@@ -196,6 +202,11 @@ Build 18, Lichen's Linux build 17 notes on Random Clip Player: added from Tools 
 Sprig didn't list it and its search didn't find it; a loose one is filed at the next start). Its sprig (the player
 and its frame, which has no settings of its own) is one row with a gear and "Plugin Sprig" on its card, never
 "Group · 2 sprigs".
+Build 18, Dew's build 17 live pauses (New Year's stream): `preview: sprig sizes read N ms late, after a menu closed`
+(while a right-click menu or other pop-up is up, the once-a-second sprig sizes wait; they held menus 355 and 686 ms);
+`stream: a quick pick's look took N ms to set (N choices)` (a pick no longer sets the same look again: 1,148 ms
+while the Stream window loaded); `inspector: its rows settled in N ms` (only the inspector's own layouts, not the
+whole window's, on a canvas tab change: 306 ms). A sprig's shapes are looked up rather than searched for.
 Phone and PC live try (Briar, 2027-01-01, before build 18: the phone's own link code against a real SprigCast): after a
 garden switch the phone reloaded only its blooms, so its sounds, media, Phone leaves and commands were the old
 garden's. It now listens for garden.changed: `link: the PC switched gardens, loading its lists again` (phone log). A chat
@@ -233,6 +244,9 @@ phone shows Mic On While Away it writes `away: mic on while away (PC says)`, or 
 gives no micOn, so a wrong warning can be traced to its source. The Deck's Away key shows nothing on success (the bar
 says it); a failure still shows the PC's refusal.
 
+Build 18, Dew's build 17 live test (a sprig's box changed size and the log never said): `preview: a <kind> leaf's
+box changed size by itself, WxH -> WxH` (a window resized, a camera's new mode, a card that grew), at most once every
+10 s for the same leaf, with its kind and never its name.
 iPhone alerts with the app closed (Hawthorn, 2027-01-01; iPhone's phone log, kinds only, never names or text):
 `alerts: Apple gave this phone an address (sandbox|production)` or `alerts: Apple gave no address (<domain> <code>)`;
 `alerts: notifications are off for SprigCast`; `alerts: key and words kept` or `alerts: key not kept (<status>)`;

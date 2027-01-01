@@ -6132,6 +6132,7 @@ High volume: only when asked for by name.
 
 | Event | Fields | About |
 | --- | --- | --- |
+| `chat.batch` | `events` array, `skipped` integer | A phone linked from away from home gets every chat event in these, never one by one: events is the events in order, each just as it would have come alone; skipped is how many older lines a flood left out. At most one about every 1.5 seconds. |
 | `chat.cleared` | `platform` string, `userId` string | A chatter's lines were removed (a timeout or ban), or the whole chat when userId is empty. |
 | `chat.deleted` | `platform` string, `id` string | A moderator deleted one line. |
 | `chat.modes.changed` | `places` array | Chat modes changed (chat.modes.set): places as chat.modes.get. |

@@ -92,10 +92,10 @@ log = logging.getLogger(__name__)
 # stops or starts TikTok, even where an older setting asked it to.
 TIKTOK_ACTIONS = False
 
-PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 76, "adds": "Source",
+PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 77, "adds": "Source",
           "works_with": "Any place you go live",
           "about": "Breaks while you're live (your Break bloom, then back), and a heads-up before your stream limit.",
-          "new": "Every notice says it's from Break & End Guard, when things happen, and has one button to go on. Before: A notice said \"Your stream limit is in 15 minutes\", with no name."}
+          "new": "A phone linked from anywhere buzzes when the stream is about to end by itself. Before: only the PC showed it."}
 
 KIND = "break_guard"
 H = cards.H
