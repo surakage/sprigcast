@@ -215,6 +215,7 @@ def test_in_the_real_window_a_batch_is_one_ctrl_z(tmp_path, monkeypatch, caplog)
         api = w.control.native
         cam = lambda: next(i for i in w.collection.scene("main-h").items if i.source == "cam")  # noqa: E731
         api.run("item.place", {"bloom": "Main", "item": "Cam", "shape": "horizontal", "x": 150})  # a change just before
+        w._undo_now()  # (an app's change takes its step once things settle: here at once, to count)
         steps = len(w._undo)
         out = api.run_batch([{"do": "item.place", "bloom": "Main", "item": "Cam", "shape": "horizontal", "x": 5, "y": 6},
                              {"do": "item.place", "bloom": "Main", "item": "Chat", "shape": "horizontal", "x": 7}])

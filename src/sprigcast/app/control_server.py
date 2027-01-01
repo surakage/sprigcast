@@ -237,7 +237,8 @@ class WindowHost:
     def _commit(self, what: str) -> None:
         w = self.w
         before = dict(getattr(w, "_audio_on_air", None) or {})  # on air before this change (the last Sound refresh)
-        w._changed(undo_later=True)
+        own_step, self._own_step = getattr(self, "_own_step", False), False
+        w._changed(undo_later=not own_step)  # a batch's own step is taken at once: an app may undo it next
         if what == "program":
             self._follow_program(before)
         elif what == "items":
@@ -506,9 +507,14 @@ class WindowHost:
         after an undo."""
         self.w._refresh_all()
 
+    def undo_now(self) -> None:
+        """An earlier change still waiting for its Undo step (an app's) gets it now, before a batch changes things."""
+        self.w._undo_now()
+
     def new_undo_step(self) -> None:
         """The next change is an undo step of its own, however soon after the last (a batch from an app)."""
         self.w._undo_at = 0.0
+        self._own_step = True
 
     def bloom_screenshot(self, scene_id: str, name: str, width: int | None, save: bool,
                          as_data: bool) -> dict[str, Any] | None:
