@@ -185,6 +185,37 @@ def test_chat_moderation_actions(moderated):
     assert later.then(future) == {"done": "ban"} and done[-1] == ("cleared", "twitch", "u1")
 
 
+def test_a_ban_can_be_undone(moderated, monkeypatch):
+    """Petal 01-01 (phone review, user "looks good"): "{name} Banned" gets Undo. chat.ban gives YouTube's ban id,
+    chat.unban lifts it."""
+    from concurrent.futures import Future
+
+    from sprigcast.chat import moderation
+
+    hub, calls, done = moderated
+    lifted = []
+    monkeypatch.setattr(moderation, "unban", lambda *a, **k: lifted.append((a, k)))
+    api = NativeApi(FakeHost(_collection()))
+    api.later_ok = True
+    later = api.run("chat.ban", {"platform": "twitch", "userId": "u1"})
+    future = Future()
+    future.set_result("yt-ban-7")  # what act() gives back on YouTube
+    assert later.then(future) == {"done": "ban", "banId": "yt-ban-7"}
+    later = api.run("chat.unban", {"platform": "twitch", "userId": "u1"})
+    later.job()
+    assert lifted[-1] == (("twitch", "mychannel"), {"user_id": "u1", "ban_id": ""})
+    future = Future()
+    future.set_result(None)
+    assert later.then(future) == {"undone": True}
+    api.run("chat.unban", {"platform": "youtube", "userId": "y1", "banId": "yt-ban-7"}).job()
+    assert lifted[-1][1]["ban_id"] == "yt-ban-7"
+    future = Future()
+    future.set_exception(moderation.ModerationError("YouTube didn't give that ban an id"))
+    with pytest.raises(ApiError):
+        api.run("chat.unban", {"platform": "youtube", "userId": "y1"}).then(future)
+    assert "chat.unban" in __import__("sprigcast.control.native", fromlist=["FEATURES"]).FEATURES
+
+
 def test_chat_moderation_says_why_not(moderated, monkeypatch):
     from concurrent.futures import Future
 
