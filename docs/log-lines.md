@@ -79,6 +79,7 @@ issues in the future so that it can be as accurate as possible".
 | (this PR) | viewers.counts had no YouTube broadcast 45 s into a live (the next read was a minute away) | **New:** `youtube viewers: YouTube shows the stream now` |
 | (this PR) | A YouTube-only live turned Twitch's Shield Mode off (Offline Lock "live again", Dew 01-01) | **New:** `bot defense: live, but not on Twitch, so Offline Lock keeps Twitch chat as it is` |
 | (this PR) | The phone couldn't get the TikTok key saved in SprigCast (hard to type on a phone; user 2027-01-01) | **New:** `phone keys: N TikTok places handed over, M left out (no server URL saved)` |
+| 3245 | A mic and a capture card both went quiet for 1.6 s while live, and the log said only "its sound system paused", whoever held it up (a tester's E2-7110, build 17); a late look by Python could even say it of sound that was all there | **Changed:** `sound <id>: <device> gave nothing for N s, then went on (...)` now says which: `Windows passed on no sound; SprigCast looked all the while, at most N ms apart`, with `N s it recorded meanwhile never came` or `the device itself recorded nothing meanwhile`; or `this computer was too busy: SprigCast's reader got no turn for N s`; or `its device was gone, then came back`. Nothing is said when nothing was missing |
 
 Looks only, nothing for the log to say: 3098 and 3113 (Tier Board), 3105 (status pill), 3106 (Garden Check
 words), 3120 and 3121 (plugin settings, open).

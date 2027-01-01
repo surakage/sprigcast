@@ -185,6 +185,32 @@ class SlowDevice:
         self.reopens += 1
         self.samples.clear()  # judged afresh once it's open again
         return "reopen"
+def pause_why(pause, seconds: float) -> tuple[float, str | None]:
+    """How long a device gave nothing and whose doing that was, from the engine's own reader (SoundCapture.pause), for
+    the log; None when nothing was missing. Mike's mic and capture card stopped together for 1.6 s while live (E2-7110,
+    0.7 build 17) and the log said only "its sound system paused", whoever held it up."""
+    try:
+        said = pause() if pause is not None else None
+    except Exception:  # noqa: BLE001 (only for the log)
+        said = None
+    if said is None:
+        return seconds, "its sound system paused"
+    new, length, late, lost = said
+    if not new:
+        return seconds, None
+    if late >= length * 0.5:
+        why = f"this computer was too busy: SprigCast's reader got no turn for {late:.1f} s"
+    elif late >= 0:
+        why = f"{SYSTEM_NAME} passed on no sound; SprigCast looked all the while, at most {late * 1000:.0f} ms apart"
+    else:
+        why = "its sound system paused"
+    if lost >= 0.05:
+        why += f"; {lost:.1f} s it recorded meanwhile never came"
+    elif lost >= 0 and 0 <= late < length * 0.5:
+        why += "; the device itself recorded nothing meanwhile"
+    return length, why
+
+
 PY_CUSHION = BLOCK * 2  # a sound Python pushes keeps about 43 ms queued ahead in the engine
 # A web page's sound keeps more: switching to a bloom full of pages holds Python up for 50 to 100 ms a few times,
 # and with two blocks a clips page ran dry 5 to 7 times in its first 30 s on air, every time (the user's stream,
@@ -1321,9 +1347,13 @@ class NativeMixer:
             # 655 during a test stream, said only as INFO)
             gone, sound.was_gone = sound.was_gone, False
             # Mikedog151's mic, build 19: unplugged for 169.5 s was put down to "its sound system paused"
+            seconds, why = watch.paused_s, "its device was gone, then came back"
+            if not gone:
+                seconds, why = pause_why(getattr(sound.capture, "pause", None), seconds)
+            if why is None:
+                return False  # only this look was late: the engine had its sound all the while
             (log.warning if awake.held() else log.info)(
-                "sound %s: %s gave nothing for %.1f s, then went on (%s)", sid, device, watch.paused_s,
-                "its device was gone, then came back" if gone else "its sound system paused")
+                "sound %s: %s gave nothing for %.1f s, then went on (%s)", sid, device, seconds, why)
         elif said == "steady":
             log.info("sound %s: %s delivers a steady %s, opened again or not; left as it is (the engine evens a "
                      "steady rate out)", sid, device, delivered)

@@ -366,7 +366,8 @@ _UNIX_ONLY = frozenset({"sc_engine_source_shared_frame"})
 
 # Functions an older library may lack: only what they are for is missing then (core/drawn.py FACES).
 _MAY_LACK = frozenset({"sc_source_draws_faces", "sc_engine_source_draws_faces", "sc_face_draw_kinds",
-                       "sc_mixer_source_filters_latency", "sc_debug_frame", "sc_preview_keep", "sc_engines_left_behind"})
+                       "sc_mixer_source_filters_latency", "sc_debug_frame", "sc_preview_keep", "sc_engines_left_behind",
+                       "sc_capture_pause"})
 
 
 def shader_cache_folder() -> Path | None:
@@ -2040,6 +2041,7 @@ def _media_sigs() -> dict:
         "sc_capture_open": (c_int, [vp, c_int, ctypes.c_wchar_p, c_int, ctypes.POINTER(vp)]),
         "sc_audio_windows_ducking": (c_int, [c_int]),
         "sc_capture_stats_get": (c_int, [vp, ctypes.POINTER(CaptureStats)]),
+        "sc_capture_pause": (c_int, [vp] + [ctypes.POINTER(ctypes.c_double)] * 3),
         "sc_capture_close": (None, [vp]),
         "sc_capture_set_apps": (c_int, [vp, ctypes.POINTER(ctypes.c_uint32), c_int]),
         "sc_playback_open": (c_int, [vp, c_int, ctypes.c_wchar_p, ctypes.POINTER(vp)]),
@@ -2940,6 +2942,7 @@ class SoundCapture:
     def __init__(self, lib, handle: ctypes.c_void_p, mixer: SoundMixer):
         self._lib, self._handle, self._mixer = lib, handle, mixer
         self._stats = CaptureStats()
+        self._pauses = 0  # how many have been told (pause)
         self._lock = __import__("threading").Lock()
 
     def stats(self) -> dict:
@@ -2953,6 +2956,19 @@ class SoundCapture:
             state = CAPTURE_STATES[st.state] if 0 <= st.state < len(CAPTURE_STATES) else "failed"
             return {"state": state, "device": st.device, "error": st.error.decode("utf-8", "replace"),
                     "frames": int(st.frames), "gaps": int(st.gaps), "channels": st.channels, "rate": st.rate}
+
+    def pause(self) -> tuple[int, float, float, float] | None:
+        """(how many times since last asked its device gave nothing for a second or more, and of the last time: its
+        length, the longest the engine went without looking, what was recorded meanwhile and never came), in seconds, -1 where not
+        known. None on an engine that can't say."""
+        with self._lock:
+            if not self._handle or not hasattr(self._lib, "sc_capture_pause"):
+                return None
+            seconds, late, lost = ctypes.c_double(), ctypes.c_double(), ctypes.c_double()
+            count = self._lib.sc_capture_pause(self._handle, ctypes.byref(seconds), ctypes.byref(late),
+                                               ctypes.byref(lost))
+            new, self._pauses = int(count) - self._pauses, int(count)
+            return new, seconds.value, late.value, lost.value
 
     def set_apps(self, pids) -> None:
         """APPS: which apps (process ids; each with what it started) from now on. The engine opens and closes them on
