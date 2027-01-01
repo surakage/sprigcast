@@ -700,7 +700,11 @@ class StreamTabState extends State<StreamTab> with WidgetsBindingObserver {
                         ? t('Add Twitch, YouTube or Kick in SprigCast on your PC and they show here.')
                         : mm!.link == Link.connected
                         ? t('Reading…')
-                        : t("Your PC isn't connected. Tap This Phone to stream from it instead."),
+                        : onDevice(
+                            t("Your PC isn't connected. Tap This Phone to stream from it instead."),
+                            ipad: t("Your PC isn't connected. Tap This iPad to stream from it instead."),
+                            tablet: t("Your PC isn't connected. Tap This Tablet to stream from it instead."),
+                          ),
                     style: TextStyle(color: Canopy.text, fontWeight: FontWeight.w700, fontSize: 14.5),
                   )
                 else

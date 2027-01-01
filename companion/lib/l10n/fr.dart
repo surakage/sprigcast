@@ -1818,7 +1818,7 @@ const fr = <String, String>{
   'Tier Vote': 'Tier Vote',
   'Tier {0}': 'Niveau {0}',
   'TikTok takes one stream per key, and your PC is live on it.':
-      'TikTok accepte un stream par clé, et votre PC est déjà en direct avec.',
+      'TikTok accepte un stream par clé, et votre PC l\'utilise déjà.',
   'Time Live': 'Temps en direct',
   'Timed Messages': 'Messages programmés',
   'Timeout 1 Hour': 'Exclure 1 heure',
@@ -2113,6 +2113,10 @@ const fr = <String, String>{
       'Votre PC n\'est pas connecté : impossible de changer ces réglages pour l\'instant.',
   'Your PC isn\'t connected. Tap This Phone to stream from it instead.':
       'Votre PC n\'est pas connecté. Touchez Ce téléphone pour streamer d\'ici.',
+  'Your PC isn\'t connected. Tap This Tablet to stream from it instead.':
+      'Votre PC n\'est pas connecté. Touchez Cette tablette pour streamer d\'ici.',
+  'Your PC isn\'t connected. Tap This iPad to stream from it instead.':
+      'Votre PC n\'est pas connecté. Touchez Cet iPad pour streamer d\'ici.',
   'Your PC stayed live, and its bloom is back.': 'Votre PC est resté en direct et son bloom est revenu.',
   'Your PC stays live and nothing starts here': 'Votre PC reste en direct et rien ne démarre ici',
   'Your Partner': 'Votre partenaire',

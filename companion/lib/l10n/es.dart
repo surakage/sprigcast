@@ -148,9 +148,9 @@ const es = <String, String>{
   'Battery At {0}%': 'Batería al {0} %',
   'Battery Low · Lower Quality': 'Batería baja · Menor calidad',
   'Battery Saver': 'Ahorro de batería',
-  'Battery Saver eases off sooner.': 'Ahorro de batería baja antes.',
+  'Battery Saver eases off sooner.': 'El ahorro de batería reduce antes la calidad.',
   'Battery Saver is on, so sharing is lighter.': 'El ahorro de batería está activado, así que compartir es más ligero.',
-  'Battery Saver keeps it cooler.': 'Ahorro de batería lo mantiene más fresco.',
+  'Battery Saver keeps it cooler.': 'El ahorro de batería lo mantiene más fresco.',
   'Battery Saver|mode': 'Ahorro de batería',
   'Battle Royale': 'Battle Royale',
   'Be Right Back is on. Test run: your PC stays live.':
@@ -1809,7 +1809,7 @@ const es = <String, String>{
   'Tier Vote': 'Tier Vote',
   'Tier {0}': 'Nivel {0}',
   'TikTok takes one stream per key, and your PC is live on it.':
-      'TikTok admite un directo por clave, y tu PC ya está en directo con ella.',
+      'TikTok admite un directo por clave, y tu PC ya la está usando.',
   'Time Live': 'Tiempo en directo',
   'Timed Messages': 'Mensajes programados',
   'Timeout 1 Hour': 'Expulsar 1 hora',
@@ -2103,6 +2103,10 @@ const es = <String, String>{
       'Tu PC no está conectado, así que estos ajustes no se pueden cambiar ahora.',
   'Your PC isn\'t connected. Tap This Phone to stream from it instead.':
       'Tu PC no está conectado. Toca Este teléfono para emitir desde aquí.',
+  'Your PC isn\'t connected. Tap This Tablet to stream from it instead.':
+      'Tu PC no está conectado. Toca Esta tableta para emitir desde aquí.',
+  'Your PC isn\'t connected. Tap This iPad to stream from it instead.':
+      'Tu PC no está conectado. Toca Este iPad para emitir desde aquí.',
   'Your PC stayed live, and its bloom is back.': 'Tu PC siguió en directo y su bloom ha vuelto.',
   'Your PC stays live and nothing starts here': 'Tu PC sigue en directo y aquí no se inicia nada',
   'Your Partner': 'Tu compañero',

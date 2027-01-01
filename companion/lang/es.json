@@ -2361,10 +2361,12 @@
  "Screen, lock screen, pop-ups": "Pantalla, bloqueo y avisos",
  "Chat And Games": "Chat y juegos",
  "Look And Text": "Aspecto y texto",
- "Battery Saver eases off sooner.": "Ahorro de batería baja antes.",
- "Battery Saver keeps it cooler.": "Ahorro de batería lo mantiene más fresco.",
- "TikTok takes one stream per key, and your PC is live on it.": "TikTok admite un directo por clave, y tu PC ya está en directo con ella.",
+ "Battery Saver eases off sooner.": "El ahorro de batería reduce antes la calidad.",
+ "Battery Saver keeps it cooler.": "El ahorro de batería lo mantiene más fresco.",
+ "TikTok takes one stream per key, and your PC is live on it.": "TikTok admite un directo por clave, y tu PC ya la está usando.",
  "Turn on Control in From Anywhere": "Activa Control en A distancia",
  "Your PC isn't connected. Tap This Phone to stream from it instead.": "Tu PC no está conectado. Toca Este teléfono para emitir desde aquí.",
- "{0} · {1} fps · {2} an hour": "{0} · {1} fps · {2} por hora"
+ "{0} · {1} fps · {2} an hour": "{0} · {1} fps · {2} por hora",
+ "Your PC isn't connected. Tap This iPad to stream from it instead.": "Tu PC no está conectado. Toca Este iPad para emitir desde aquí.",
+ "Your PC isn't connected. Tap This Tablet to stream from it instead.": "Tu PC no está conectado. Toca Esta tableta para emitir desde aquí."
 }

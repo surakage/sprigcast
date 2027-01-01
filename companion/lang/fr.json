@@ -2363,8 +2363,10 @@
  "Look And Text": "Apparence et texte",
  "Battery Saver eases off sooner.": "Éco batterie s'allège plus tôt.",
  "Battery Saver keeps it cooler.": "Éco batterie le garde moins chaud.",
- "TikTok takes one stream per key, and your PC is live on it.": "TikTok accepte un stream par clé, et votre PC est déjà en direct avec.",
+ "TikTok takes one stream per key, and your PC is live on it.": "TikTok accepte un stream par clé, et votre PC l'utilise déjà.",
  "Turn on Control in From Anywhere": "Activez Contrôle dans À distance",
  "Your PC isn't connected. Tap This Phone to stream from it instead.": "Votre PC n'est pas connecté. Touchez Ce téléphone pour streamer d'ici.",
- "{0} · {1} fps · {2} an hour": "{0} · {1} fps · {2} par heure"
+ "{0} · {1} fps · {2} an hour": "{0} · {1} fps · {2} par heure",
+ "Your PC isn't connected. Tap This iPad to stream from it instead.": "Votre PC n'est pas connecté. Touchez Cet iPad pour streamer d'ici.",
+ "Your PC isn't connected. Tap This Tablet to stream from it instead.": "Votre PC n'est pas connecté. Touchez Cette tablette pour streamer d'ici."
 }
