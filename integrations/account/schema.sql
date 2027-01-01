@@ -59,6 +59,10 @@ CREATE TABLE IF NOT EXISTS sessions (
   ended INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS sessions_account ON sessions (account);
+-- the hourly job's lookups (Cypress, 2027-01-01): no full scans as accounts grow
+CREATE INDEX IF NOT EXISTS sessions_made ON sessions (made);
+CREATE INDEX IF NOT EXISTS sessions_ended ON sessions (ended, seen_day);
+CREATE INDEX IF NOT EXISTS accounts_delete_at ON accounts (delete_at) WHERE delete_at > 0;
 -- Sign In a Phone: a one-time code the signed-in PC shows, for 5 minutes. hash = HMAC of the code; claim = HMAC of
 -- the secret the phone got when it used the code. The PC answers Allow or Deny before the phone gets a session.
 -- kind is the device kind the phone said (shown on the PC's question). A row lives minutes, then goes.
@@ -74,6 +78,7 @@ CREATE TABLE IF NOT EXISTS phone_codes (
 );
 CREATE INDEX IF NOT EXISTS phone_codes_account ON phone_codes (account);
 CREATE INDEX IF NOT EXISTS phone_codes_claim ON phone_codes (claim);
+CREATE INDEX IF NOT EXISTS phone_codes_expires ON phone_codes (expires);
 -- The phone app's own setup (one per account, at most 64 KB gzip), apart from the PC's three garden backups.
 CREATE TABLE IF NOT EXISTS phone_backups (
   account TEXT PRIMARY KEY,
