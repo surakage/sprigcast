@@ -146,6 +146,16 @@ controls have no name for screen readers` no longer lists CountBox.
 Build 18 first openings (Dew, build 17 last trial): `settings: putting the <page> page in its place took N ms` (50 ms
 or more) shows a page moved into Settings slowly (its own page now, no holder: one move, not two); the Plugins
 window reads the store on a worker after a save (`background job plugin store failed` if that read fails).
+
+Phone account (Briar, 2027-01-01, new): `account: code claimed, waiting for the PC` (never the code), `account: code
+refused (<status> <error>)`, `account: waiting for the PC got <status> <error>` for an answer it doesn't know,
+`account: signed in on this phone`, `account: signed out (the sign-in ran out | from another device | the account was
+deleted)`, `account: a session from before the app was put back, dropped`, `account: phone backed up (N bytes[, by
+itself])`, `account: phone backup refused (<status> <error>)`, `account: phone backup didn't reach the service`,
+`account: phone setup brought back (N settings)`, `account: not read (...)` when the Keystore/Keychain can't be read.
+Each says only what happened, once; no names, codes or sessions.
+Phone Go Live effects kept (Briar, 2027-01-01): `go live: last effects back (voice <id|off>, face <id|off>)` (info) once
+when the kept picks come back at the live screen; `go live: last effects not read (...)` (warning).
 Discord plugin (Bluebell, 2027-01-01, new): `discord: settings saved (going live on|off|on, no channel, chat …, clips …,
 screenshots …)` (info, never the webhook); `discord: <what> sent` (info) per post; `discord: <what> refused (401|403|404):
 the webhook was deleted or its address is wrong` and `discord: <what> not sent (Discord answered N: …)` (warnings);
@@ -171,3 +181,8 @@ Build 18, Lichen's Linux build 17 notes on Random Clip Player: added from Tools 
 Sprig didn't list it and its search didn't find it; a loose one is filed at the next start). Its sprig (the player
 and its frame, which has no settings of its own) is one row with a gear and "Plugin Sprig" on its card, never
 "Group · 2 sprigs".
+Phone chat away from home (Briar, 2027-01-01, user: chat on mobile data while the PC is live): `chat: channels for
+away from home kept (twitch, kick)` (info) once when chat.status names new channels (places only, never names);
+`chat: away from the PC, reading twitch, kick here` and `chat: away reading stopped (the PC answers again | chat
+closed)`. YouTube on the phone (Cedar 2027-01-01, YouTube policy III.D.7/III.E.6): the youtubei reader is gone;
+`own chat: YouTube left to the PC (official API only)` says a phone stream or away reading skipped it.

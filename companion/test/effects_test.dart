@@ -30,6 +30,7 @@ void main() {
   setUpAll(loadFonts);
   setUp(() {
     calls.clear();
+    FlutterSecureStorage.setMockInitialValues({}); // no effects kept from an earlier test
     GoSetup.testAndroid = true;
     GoFun.folder = () async => Directory.systemTemp.createTemp('fun');
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_ch, (c) async {
