@@ -7513,7 +7513,7 @@ class MainWindow(QMainWindow):
         row.setData(ROLE_NAME, config.name)
         row.setData(ROLE_TAG, " · ".join(tags))  # only what needs saying: problems, hidden bits, filters
         row.setData(ROLE_SPRIG, config.kind == PART_KIND)
-        row.setData(ROLE_OPENS, config.kind == PART_KIND and self._sprig_settings_leaf(config, canvas_id) is None)
+        row.setData(ROLE_OPENS, config.kind == PART_KIND and self._plugin_inside(config, canvas_id) is None)
         kind, swatch = self._kind_and_swatch(config, canvas_id)
         row.setData(ROLE_KIND, kind)  # a sprig: what it shows (camera, chat...), so it reads at a glance
         row.setData(ROLE_SWATCH, swatch)
@@ -9050,8 +9050,7 @@ class MainWindow(QMainWindow):
         if action == "settings":
             item, scene = self._item(), self._scene()
             config = self.collection.source(item.source) if item is not None else None
-            inner = self._sprig_settings_leaf(config, scene.canvas) if config is not None and scene is not None \
-                and config.kind == PART_KIND else None
+            inner = self._plugin_inside(config, scene.canvas) if scene is not None else None
             # (Dew's sweep 1) a plugin's own sprig holds just its leaf: the row's gear opens that leaf's settings,
             # as its inner gear does, not the sprig
             self._edit_source_settings(inner)
@@ -12943,6 +12942,32 @@ class MainWindow(QMainWindow):
         one = own[0] if own else None
         return one if one is not None and one.kind != PART_KIND else None
 
+    def _plugin_inside(self, config: SourceConfig | None, canvas_id: str) -> SourceConfig | None:
+        """The leaf whose settings a sprig's Settings opens, or None for a group of several things. Besides the one leaf
+        a sprig holds: a plugin beside the leaves it made for itself (Video Requests and its player, named in its
+        settings), and either of them inside a sprig that holds just that sprig. (user 2026-12-31 "when i press
+        settings for video request nothing pops up": its sprig opened in place instead.)"""
+        seen: set[str] = set()
+        while config is not None and config.kind == PART_KIND and config.id not in seen:
+            seen.add(config.id)
+            if (one := self._sprig_settings_leaf(config, canvas_id)) is not None:
+                return one
+            part = self.collection.part_of(config)
+            layout = self.collection.shape_for(part, canvas_id) if part is not None else None
+            if layout is None:
+                return None
+            inner = [c for i in layout.items for c in self.collection.sources if c.id == i.source]
+            if len(layout.items) == 1 and len(inner) == 1:
+                config = inner[0]
+                continue
+            for c in inner:
+                made = {v for v in (c.settings or {}).values() if isinstance(v, str)}
+                if _from_plugin(c) and len(inner) == len(layout.items) and all(
+                        o.id in made for o in inner if o is not c):
+                    return c
+            return None
+        return None
+
     def _settings_owner(self, config: SourceConfig) -> SourceConfig:
         """The leaf whose settings this one's are: itself, or for a leaf with none of its own that its plugin put
         in a sprig with another (Random Clip Player's frame, on top so a double-click picks it), that other leaf.
@@ -12994,8 +13019,9 @@ class MainWindow(QMainWindow):
             # a plugin's own sprig (one leaf): its settings, like its row's gear (Dew, 0.6 test build 4: Source
             # Settings on Alerts in a bloom opened the sprig the first time)
             scene = self._scene()
-            inner = self._sprig_settings_leaf(config, scene.canvas) if scene is not None else None
+            inner = self._plugin_inside(config, scene.canvas) if scene is not None else None
             if inner is None:
+                log.info("settings: %s is a group of things, so it opens in place, with no pop-up", config.id)
                 self._open_part_item()
                 return False
             config = inner

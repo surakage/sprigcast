@@ -71,6 +71,10 @@ Build 17 check (Dew, the switch to Main): `video requests: the player has this r
 step` once a run; seeing it at every switch means the page's port changes again. Alert sounds are read from 2 s after a
 garden loads, so `alert-sounds` in an `everything waited` line in the first 2 s would be an alert's own sound.
 
+Build 17 (the user: Settings on Video Requests opened nothing): `settings: <id> is a group of things, so it opens in
+place, with no pop-up` when Settings is pressed on a sprig that holds several things. For a plugin's own sprig it should
+never show: the plugin's pop-up opens, also from a sprig that holds just that sprig.
+
 Still open when this was written: 3117 adds a pop-up's title to `pop-up <name> took N ms to come up` and timing lines
 for Sound strips. 3119's hold showed in the stall watch.
 
