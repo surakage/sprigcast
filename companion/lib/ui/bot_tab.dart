@@ -12,7 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import '../feel.dart';
 import '../api/client.dart';
 import '../api/model.dart';
-import 'chat_tab.dart' show PlatformMark;
+import 'chat_tab.dart' show PlatformMark, banWithUndo;
 import 'kit.dart' show CanopyToggle, SmallButton;
 import 'raised.dart';
 import 'theme.dart';
@@ -1135,7 +1135,7 @@ class _ModSideState extends State<ModSide> {
         ],
       ),
     );
-    if (yes == true) await _ask('chat.ban', {'platform': p.platform, 'userId': p.userId}, t('{0} Banned', [p.user]));
+    if (yes == true && mounted) await banWithUndo(context, m, p.platform, p.userId, p.user);
   }
 }
 

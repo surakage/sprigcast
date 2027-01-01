@@ -368,9 +368,7 @@ class _ChatTabState extends State<ChatTab> {
       case 'timeout':
         await _timeout(line);
       case 'ban':
-        if (await _confirmBan(line)) {
-          await _ask('chat.ban', {'platform': line.platform, 'userId': line.userId}, t('{0} Banned', [line.user]));
-        }
+        if (await _confirmBan(line) && mounted) await banWithUndo(context, m, line.platform, line.userId, line.user);
     }
   }
 
@@ -1447,5 +1445,55 @@ class _Faded extends StatelessWidget {
         ),
       ),
     ],
+  );
+}
+
+/// Bans, then says so with an Undo for 8 seconds where the PC can undo it (features list chat.unban, PR 3233;
+/// Petal's review 16). YouTube's undo needs the ban's id, which the ban's answer gives.
+Future<void> banWithUndo(BuildContext context, CompanionModel m, String platform, String userId, String name) async {
+  final say = ScaffoldMessenger.of(context);
+  void show(String words, {SnackBarAction? action}) => say
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text(words, style: TextStyle(color: Canopy.bright)),
+        backgroundColor: Canopy.panel,
+        duration: action == null ? const Duration(seconds: 4) : const Duration(seconds: 8),
+        action: action,
+      ),
+    );
+  Map<String, dynamic> got;
+  try {
+    got = await m.client.ask('chat.ban', {'platform': platform, 'userId': userId});
+  } on ApiError catch (e) {
+    return show(e.message);
+  } catch (_) {
+    return show(t("SprigCast didn't answer. Try again."));
+  }
+  final undo = m.features.contains('chat.unban');
+  PhoneLog.add('chat: banned on $platform${undo ? ', undo offered' : ''}');
+  show(
+    t('{0} Banned', [name]),
+    action: !undo
+        ? null
+        : SnackBarAction(
+            label: t('Undo'),
+            textColor: Canopy.accent,
+            onPressed: () async {
+              try {
+                await m.client.ask('chat.unban', {
+                  'platform': platform,
+                  'userId': userId,
+                  if (got['banId'] != null) 'banId': '${got['banId']}',
+                });
+                PhoneLog.add('chat: ban undone on $platform');
+                show(t('{0} Unbanned', [name]));
+              } on ApiError catch (e) {
+                show(e.message);
+              } catch (_) {
+                show(t("SprigCast didn't answer. Try again."));
+              }
+            },
+          ),
   );
 }
