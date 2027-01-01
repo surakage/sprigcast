@@ -52,3 +52,28 @@ def test_the_open_blooms_rows_wait_while_a_pop_up_asks(monkeypatch):
     assert stub._kids_later.isActive()
     monkeypatch.setattr(QApplication, "activeModalWidget", staticmethod(lambda: None))
     assert not stub._kids_wait_for_popup()  # gone: now
+
+
+def test_enter_in_a_remove_pop_up_keeps_and_the_buttons_meet_the_field_edge():
+    """Enter pressed in "Remove 'Window Capture'?" is Cancel (nothing removed), and (Petal, PR 3219) the buttons end
+    on the drop-down's right edge, not 4 px short."""
+    app = _app()
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QDialog
+
+    from sprigcast.app.card import ChoiceDialog
+
+    for primary in ("Remove", "Choose"):
+        dialog = ChoiceDialog("Remove 'Window Capture'?", "Remove From", ["Both", "Only Horizontal"], 0, None,
+                              primary)
+        dialog.show()
+        app.processEvents()
+        field = dialog.box.mapTo(dialog, QPoint(dialog.box.width(), 0)).x()
+        button = dialog.ok.mapTo(dialog, QPoint(dialog.ok.width(), 0)).x()
+        assert abs(field - button) <= 1, (primary, field, button)
+        if primary == "Remove":
+            QTest.keyClick(dialog, Qt.Key.Key_Return)
+            app.processEvents()
+            assert dialog.result() == QDialog.DialogCode.Rejected
+        dialog.close()

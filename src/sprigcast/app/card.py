@@ -1015,7 +1015,7 @@ class CardDialog(QDialog):
         bar = QWidget()
         bar.setObjectName("popCardButtons")
         bar.setStyleSheet("#popCardButtons { background: transparent; }")
-        row.setContentsMargins(24, 10, 24, 0)
+        row.setContentsMargins(24, 10, 20, 0)  # (Petal, PR 3219) the body's own right edge: buttons line up with the fields
         if self._flat:  # the foot bar over its hairline
             bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
             bar.setStyleSheet(f"#popCardButtons {{ background: transparent; border: none;"
