@@ -126,3 +126,23 @@ def test_names_are_different_for_each_use():
     n = aw.names(KEY)
     assert len({n.room, n.pc_token, n.phone_token}) == 3 and len(n.seal_key) == 32
     assert n.pc_hash != n.phone_hash
+
+
+def test_a_long_text_is_sealed_the_same_way_as_a_short_one():
+    """From _BIG bytes every block is worked out at once; byte for byte what one block at a time gives."""
+    nonce = b"P" * 12
+    for size in (aw._BIG - 1, aw._BIG, aw._BIG + 1, 1000, 4096, 9999):
+        data = os.urandom(size)
+        slow = b"".join(aw.chacha20(KEY, 1 + i // 64, nonce, data[i:i + 64]) for i in range(0, size, 64))
+        assert aw.chacha20(KEY, 1, nonce, data) == slow
+    sealed = aw.aead_seal(KEY, nonce, data, b"head")
+    assert aw.aead_open(KEY, nonce, sealed, b"head") == data
+
+
+def test_what_an_away_phone_may_do_in_chat():
+    for name in ("chat.send", "chat.recent", "chat.status", "chat.checkNow", "chat.delete", "chat.timeout", "chat.pin",
+                 "chat.unpin", "chat.modes.get", "chat.modes.set", "poll.start", "poll.end", "poll.status"):
+        assert aw.rule(name) == aw.ALLOWED, name
+    assert aw.rule("chat.ban") == aw.rule("chat.clear") == aw.NEEDS_HOLD
+    for name in ("chat.announce", "chatbot.run", "automod.rules"):
+        assert aw.rule(name) == aw.HOME_ONLY, name

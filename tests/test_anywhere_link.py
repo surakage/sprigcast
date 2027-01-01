@@ -193,3 +193,59 @@ def test_a_removed_phone_loses_its_link(setup):
     server.pairing.devices = []
     links.sync()
     assert calls[-1][0] == "DELETE" and al.load_secret(device.id) is None
+
+
+class Out:
+    def __init__(self):
+        self.sent = []
+
+    def sendTextMessage(self, text):  # noqa: N802
+        self.sent.append(json.loads(text))
+
+
+def _chat_session(api, events=("chat",)):
+    peer, qt = Out(), QObject()
+    qt.sendTextMessage = peer.sendTextMessage
+    session = al.make_session(FakeApi(), None, Device("d1", "Phone", "k"), qt)
+    session.welcomed, session.api_version = True, api
+    session._set_events(list(events))
+    return session, peer.sent, qt
+
+
+@pytest.mark.parametrize("api", [0, 1])
+def test_chat_goes_out_in_batches_in_order(qapp, api):
+    session, sent, _keep = _chat_session(api)
+    line = {"platform": "kick", "id": "1", "user": "Fern", "userId": "9", "text": "hi"}
+    assert session.event("chat.received", line) is None  # never one by one
+    body = [m.get("data", m) for m in sent]
+    assert len(sent) == 1 and sent[0]["event"] == "chat.batch"  # the first after a quiet spell goes at once
+    assert body[0]["events"][0]["event"] == "chat.received" and body[0]["skipped"] == 0
+    for n in range(2, 5):
+        session.event("chat.received", {**line, "id": str(n)})
+    session.event("chat.deleted", {"platform": "kick", "id": "3"})
+    assert len(sent) == 1 and session.chat._timer.isActive()
+    session.chat._timer.stop()
+    session.chat.flush()
+    got = sent[1].get("data", sent[1])["events"]
+    assert [e["event"] for e in got] == ["chat.received"] * 3 + ["chat.deleted"]
+    assert (got[0]["data"] if api else got[0])["userId"] == "9"  # each just as it comes at home
+
+
+def test_a_flood_keeps_the_newest_lines_and_says_how_many_it_left_out(qapp):
+    session, sent, _keep = _chat_session(1)
+    for n in range(al.CHAT_MOST + 11):
+        session.event("chat.received", {"platform": "twitch", "id": str(n)})
+    session.event("chat.cleared", {"platform": "twitch", "userId": "5"})
+    session.chat.flush()
+    data = sent[1]["data"]
+    assert data["skipped"] == 10 and len(data["events"]) == al.CHAT_MOST + 1
+    assert data["events"][-2]["data"]["id"] == str(al.CHAT_MOST + 10)
+    assert data["events"][-1]["event"] == "chat.cleared"
+
+
+def test_other_events_go_at_once_and_sound_levels_stay_home(qapp):
+    session, sent, _keep = _chat_session(1, ("chat", "bloom", "meters"))
+    assert json.loads(session.event("bloom.shown", {"bloom": "BRB"}))["event"] == "bloom.shown" and not sent
+    assert session.event("meters", {"levels": {}}) is None and session.unknown_events == ["meters"]
+    only, sent, _keep2 = _chat_session(1, ("chat.received",))  # asked for by its own name
+    assert only.event("chat.received", {"id": "1"}) is None and sent[0]["event"] == "chat.batch"

@@ -172,7 +172,8 @@ EVENT_FIELD_TYPES: dict[str, Any] = {
         "time", "volumeDb", "duration", "length", "position", "breakLeft", "nextBreakIn", "endIn", "amount")},
     **{name: "integer" for name in (
         "reconnects", "months", "streakMonths", "totalGifted", "level", "progress", "goal", "total", "votes",
-        "secondsLeft", "redeemedThisStream", "redeemedTotal", "queued", "behindMs", "soundBehindMs")},
+        "secondsLeft", "redeemedThisStream", "redeemedTotal", "queued", "behindMs", "soundBehindMs", "skipped")},
+    "events": "array",
     **{name: "boolean" for name in (
         "applied", "done", "dropped", "loop", "onAir", "onBreak", "paused", "playing", "restart", "running", "removed",
         "test", "gifted", "firstTime", "mine", "vodSafe", "action", "notice", "usb", "musicMode")},
@@ -400,6 +401,10 @@ EVENTS: dict[str, dict[str, Any]] = {
     "chat.deleted": {"group": "chat", "about": "A moderator deleted one line.", "fields": ["platform", "id"]},
     "chat.cleared": {"group": "chat", "about": "A chatter's lines were removed (a timeout or ban), or the whole chat "
                      "when userId is empty.", "fields": ["platform", "userId"]},
+    "chat.batch": {"group": "chat", "about": "A phone linked from away from home gets every chat event in these, never one "
+                   "by one: events is the events in order, each just as it would have come alone; skipped is how "
+                   "many older lines a flood left out. At most one about every 1.5 seconds.",
+                   "fields": ["events", "skipped"]},
     "chat.status": {"group": "chat", "about": "How reading chat is going changed: places has {platform, state, why?} "
                     "for twitch, youtube and kick; state is connected, connecting, failed or off.",
                     "fields": ["places"]},
