@@ -169,3 +169,27 @@ def test_the_api_groups_places_sending_now_by_platform(monkeypatch):
                           host=SimpleNamespace(stream_places=lambda: {"o1": {}, "o2": {}}))
     NativeApi.viewers_counts(api, {})
     assert asked == [{"youtube": [("horizontal", "k1")], "twitch": [("horizontal", "k2")]}]
+
+
+def test_no_broadcast_yet_is_read_again_sooner(youtube, monkeypatch, caplog):
+    """Dew 01-01: the first read at the start found none (YouTube takes 10 to 30 s) and the next came a minute later:
+    no broadcasts 45 s in while Studio said Live. While none is found, it's read every FIND_AGAIN_S."""
+    import logging
+
+    caplog.set_level(logging.INFO, logger="sprigcast.output.youtube_viewers")
+    state, calls = youtube
+    live = state["active"]
+    state["active"] = []
+    places = [("horizontal", "key-h")]
+    yv.viewers(places)
+    assert _settled(places)["broadcasts"] == []
+    reads = len(calls)
+    monkeypatch.setattr(yv, "_read_at", time.monotonic() - yv.FIND_AGAIN_S)
+    state["active"] = live
+    yv.viewers(places)
+    assert _settled(places)["broadcasts"] == [{"canvas": "horizontal", "viewers": 7}] and len(calls) > reads
+    assert "youtube viewers: YouTube shows the stream now" in caplog.text
+    monkeypatch.setattr(yv, "_read_at", time.monotonic() - yv.FIND_AGAIN_S)
+    reads = len(calls)
+    yv.viewers(places)
+    assert len(calls) == reads  # found: back to once a minute

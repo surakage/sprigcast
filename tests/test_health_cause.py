@@ -28,6 +28,7 @@ def _made() -> list[str]:
     seconds = [
         {**live, "reconnecting": True},
         {**live, "reconnecting": True, "reconnecting_places": ("Twitch", "Kick")},
+        {**live, "unseen_places": ("YouTube",)},
         {**live, "stream_dropped": 5},
         {**live, "stream_dropped": 5, "stream_places": ("TikTok",)},
         {**live, "stream_dropped": 5, "stream_places": ("TikTok", "Kick"), "stream_backlog": 3.9},

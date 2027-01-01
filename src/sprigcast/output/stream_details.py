@@ -712,6 +712,12 @@ def _youtube_broadcast(token: str, stream_id: str | None = None) -> dict | None:
     return waiting[0] if waiting else None
 
 
+def youtube_is_live(details: Details) -> bool:
+    """YouTube shows this stream live now (its broadcast started), not only waiting."""
+    status = ((details.waiting_setup or {}).get("status") or {}).get("lifeCycleStatus")
+    return bool(details.broadcast_id) and status in ("live", "liveStarting")
+
+
 def _youtube_last(token: str) -> dict | None:
     """Your most recent finished stream, or None."""
     try:
@@ -738,6 +744,10 @@ def _youtube_load(stream_key: str | None = None, vertical_key: str | None = None
             found = _youtube_last(token)
             from_last = True
         chosen = chosen_privacy()
+        # what YouTube says of it (Dew 01-01: a waiting stream was gone 2 minutes later, nothing live)
+        log.info("stream details: youtube's stream is %s", "none (nothing waiting or finished)" if found is None else
+                 "none waiting, your last one's details" if from_last else
+                 str((found.get("status") or {}).get("lifeCycleStatus") or "of unknown state"))
         if found is None:
             return Details(privacy=chosen, vertical_key_name=vertical_name, latency=chosen_latency())
         snippet, status = found.get("snippet") or {}, found.get("status") or {}

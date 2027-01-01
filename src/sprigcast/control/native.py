@@ -58,6 +58,8 @@ FEATURES = (
     "phone.needs",         # Needs You from a phone: needs.list, needs.allow, needs.skip and the needs.changed event
     "chat.unban",          # chat.unban undoes a chat.ban (chat.ban answers banId on YouTube)
     "phone.handoff",       # move the stream to the phone: handoff.start (held; dry: true tests it) and handoff.cancel
+    "phone.handoff.youtube",  # handoff.start answers youtube {broadcastId, streamId}: the phone joins that broadcast
+    "details.youtubeLive",  # details.get youtubeLive: YouTube shows the stream live now (waiting is then false)
     "plugins.enabled",     # plugins.list: id, enabled, store plugins not added
     "plugin.missing",      # plugin_missing error
     "effects.autoend",     # hide.*, roll.spin, freeze.* end by themselves after seconds (1-600); a new call restarts the time
@@ -3667,7 +3669,10 @@ class NativeApi:
         if platform == "youtube":
             out.update(description=d.description, privacy=d.privacy, latency=d.latency, videoCategoryId=d.video_category,
                        videoCategories=[{"id": k, "name": v} for k, v in sd.YOUTUBE_CATEGORIES.items()],
-                       waiting=bool(d.broadcast_id),
+                       # waiting: a stream set up and not live yet; youtubeLive: YouTube shows it live now (Dew
+                       # 01-01: waiting said true 45 s in, while Studio showed Live)
+                       waiting=bool(d.broadcast_id) and not sd.youtube_is_live(d),
+                       youtubeLive=sd.youtube_is_live(d),
                        # what the stream waiting on YouTube really has (privacy is your choice for it), so a script
                        # can check "private" before going live (Dew, build 6); null with nothing waiting
                        youtubePrivacy=(d.youtube_privacy or d.privacy) if d.broadcast_id else None)

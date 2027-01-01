@@ -4263,6 +4263,7 @@
  "Why: {cause}": "Motivo: {cause}",
  "the stream to {where} is reconnecting": "el directo a {where} se está reconectando",
  "the stream is reconnecting": "el directo se está reconectando",
+ "{where} isn't showing this stream": "{where} no está mostrando este directo",
  "the stream to {where} dropped {n} frames in the last {s} s ({why})": "el directo a {where} perdió {n} fotogramas en {s} s ({why})",
  "the stream dropped {n} frames in the last {s} s ({why})": "el directo perdió {n} fotogramas en {s} s ({why})",
  "the connection: {s} s of picture waiting to be sent": "la conexión: {s} s de imagen esperando a enviarse",

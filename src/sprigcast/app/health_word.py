@@ -63,6 +63,7 @@ class Second:
     stream_congested: bool = False  # a place that lost frames was skipping them to catch up (the connection's doing)
     reconnecting: bool = False
     reconnecting_places: tuple = ()
+    unseen_places: tuple = ()  # places that say they show no stream on the key sent to (YouTube: nothing waiting)
     recording: bool = False
     record_due: float = 0.0
     record_lost: int = 0
@@ -95,6 +96,9 @@ def _level(seconds: list[Second], least: int = LEAST_S, holding: bool = False,
     if live and any(s.reconnecting for s in seconds[-2:]):
         where = _places([p for s in seconds[-2:] for p in s.reconnecting_places])
         causes.append((2, f"the stream to {where} is reconnecting" if where else "the stream is reconnecting"))
+    if live and seconds[-1].unseen_places:
+        # Sent, but nobody can watch it: YouTube had no broadcast waiting on the key (Dew 01-01, 2 minutes "live")
+        causes.append((2, f"{_places(list(seconds[-1].unseen_places))} isn't showing this stream"))
     sent = sum(s.stream_frames for s in seconds)
     dropped = sum(s.stream_dropped for s in seconds)
     if live and dropped:
