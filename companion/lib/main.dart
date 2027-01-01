@@ -32,6 +32,8 @@ import 'phone_unlocked.dart';
 import 'update_check.dart';
 import 'whats_new.dart' show buildLabel, readAppVersion;
 import 'i18n.dart';
+import 'account/account.dart' show startAccount;
+import 'account/account_pages.dart' show showDeletedNotice;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -43,6 +45,7 @@ Future<void> main() async {
   Future.wait([PhoneLog.start(), readAppVersion()])
       .then((_) => PhoneLog.add('app: started, $buildLabel, ${defaultTargetPlatform.name}'));
   await phoneUnlocked();
+  startAccount();
   // before the first frame: the saved language, look and feel, so nothing flips after it, and the opening logos'
   // pictures. The look and pictures get a second at most.
   final saved = SecurePairingStore().look().then((v) => look.value = v ?? 'system', onError: (_) => 'system');
@@ -288,6 +291,11 @@ class _RootState extends State<Root> {
       phoneOnly = GoSetup.supported && goSetup.mode == 'phone' && goSetup.picked.isNotEmpty;
       if (saved != null) _start(saved.host, saved.port, key: saved.key, pcId: saved.pcId);
       setState(() => loading = false);
+      // "Your Account Was Deleted", once, at the first open after it
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final c = appNavigator.currentContext;
+        if (c != null && c.mounted) showDeletedNotice(c);
+      });
     });
   }
 

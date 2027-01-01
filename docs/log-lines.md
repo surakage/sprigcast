@@ -115,3 +115,11 @@ pop-up's scroll is read once, a turn later and only once it is on screen; `plugi
 lines then come at most once per change, never in a cascade.
 Build 17 last trial (Dew): a Hotkeys search on screen waits SEARCH_PAUSE_MS (220 ms) after the last letter; the
 `hotkeys: the search …` line now names the layout change correctly (the words are already new when it reads them).
+
+Phone account (Briar, 2027-01-01, new): `account: code claimed, waiting for the PC` (never the code), `account: code
+refused (<status> <error>)`, `account: waiting for the PC got <status> <error>` for an answer it doesn't know,
+`account: signed in on this phone`, `account: signed out (the sign-in ran out | from another device | the account was
+deleted)`, `account: a session from before the app was put back, dropped`, `account: phone backed up (N bytes[, by
+itself])`, `account: phone backup refused (<status> <error>)`, `account: phone backup didn't reach the service`,
+`account: phone setup brought back (N settings)`, `account: not read (...)` when the Keystore/Keychain can't be read.
+Each says only what happened, once; no names, codes or sessions.

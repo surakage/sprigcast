@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../api/client.dart' show Link;
+import '../account/account_pages.dart' show AccountPage, AccountRow;
 import '../api/model.dart';
 import '../feel.dart';
 import '../golive/cards_page.dart';
@@ -105,6 +106,7 @@ class _MeTabState extends State<MeTab> {
             ListCard(
               key: widget.guided ? tourKeys['mypc'] : null,
               children: [
+                AccountRow(picked: OtherSide.shows(context, AccountPage)),
                 KitRow(
                   key: const Key('meMyPc'),
                   picked: OtherSide.shows(context, MyPcPage),
