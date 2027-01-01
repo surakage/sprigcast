@@ -11,6 +11,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:sprigcast_companion/golive/stream_tab.dart';
+import 'package:sprigcast_companion/golive/tiktok_sheet.dart';
+import 'package:sprigcast_companion/ui/share_page.dart';
 import 'package:sprigcast_companion/api/client.dart';
 import 'package:sprigcast_companion/api/critters.dart' show Keeper;
 import 'package:sprigcast_companion/api/model.dart';
@@ -265,12 +268,6 @@ void main() {
   void alone(BuildContext c, Widget page) =>
       Navigator.of(c, rootNavigator: true).pushReplacement(MaterialPageRoute<void>(builder: (_) => page));
   void push(BuildContext c, Widget page) => openPage<void>(c, page);
-  void sheet(BuildContext c, Widget s) => showModalBottomSheet<void>(
-    context: c,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
-    builder: (_) => s,
-  );
 
   String? tapped; // a page opened by its own button
   final pages = <(String, {int tab, bool live, bool phone, Open? open})>[
@@ -279,18 +276,58 @@ void main() {
     ('home-phone', tab: 0, live: false, phone: true, open: null),
     ('chat', tab: 1, live: true, phone: false, open: null),
     ('deck', tab: 4, live: true, phone: false, open: null),
-    ('share', tab: 2, live: true, phone: false, open: null),
-    ('goesto', tab: 2, live: true, phone: false, open: (c, m, _) => tapped = 'changeLeaf'),
-    ('sharesettings', tab: 2, live: true, phone: false, open: (c, m, _) => tapped = 'shareOptions'),
-    ('sharescreen', tab: 2, live: true, phone: false, open: (c, m, _) => tapped = 'share-screen'),
+    ('stream', tab: 2, live: true, phone: false, open: null),
+    ('stream-pc', tab: 2, live: false, phone: false, open: null),
+    ('stream-phone', tab: 2, live: false, phone: true, open: null),
+    ('share', tab: 2, live: true, phone: false, open: (c, m, _) => push(c, SharePage(model: m))),
+    (
+      'goesto',
+      tab: 2,
+      live: true,
+      phone: false,
+      open: (c, m, _) {
+        push(c, SharePage(model: m));
+        tapped = 'changeLeaf';
+      },
+    ),
+    (
+      'sharesettings',
+      tab: 2,
+      live: true,
+      phone: false,
+      open: (c, m, _) {
+        push(c, SharePage(model: m));
+        tapped = 'shareOptions';
+      },
+    ),
+    ('sharescreen', tab: 2, live: true, phone: false, open: (c, m, _) => push(c, SharePage(model: m, screen: true))),
+    ('tiktok', tab: 2, live: false, phone: true, open: (c, m, _) => showTikTokSheet(c, goSetup, m)),
+    ('whilelive', tab: 2, live: false, phone: true, open: (c, m, _) => push(c, const WhileLivePage())),
+    ('chatgear', tab: 1, live: true, phone: false, open: (c, m, _) => showChatMore(c, m)),
     ('me', tab: 6, live: false, phone: false, open: null),
-    ('golive', tab: 0, live: false, phone: false, open: (c, m, _) => sheet(c, GoLiveSheet(model: m, status: status))),
+    (
+      'golive',
+      tab: 0,
+      live: false,
+      phone: false,
+      open: (c, m, _) => push(
+        c,
+        Scaffold(
+          body: StreamTab(model: m, guided: false, status: status),
+        ),
+      ),
+    ),
     (
       'golive-phone',
       tab: 0,
       live: false,
       phone: true,
-      open: (c, m, _) => sheet(c, GoLiveSheet(model: m, status: status)),
+      open: (c, m, _) => push(
+        c,
+        Scaffold(
+          body: StreamTab(model: m, guided: false, status: status),
+        ),
+      ),
     ),
     (
       'golive-iphone', // Screen: the broadcast sheet's Microphone starts off
@@ -304,7 +341,12 @@ void main() {
           GoSetup.testAndroid = true;
           goSetup.setSource('camera');
         });
-        sheet(c, GoLiveSheet(model: m, status: status));
+        push(
+          c,
+          Scaffold(
+            body: StreamTab(model: m, guided: false, status: status),
+          ),
+        );
       },
     ),
     ('fix', tab: 0, live: false, phone: true, open: (c, m, _) => showSlowUpload(c, goSetup, onGo: () {})),
@@ -455,7 +497,10 @@ void main() {
               ? find.byType(Home)
               : find.descendant(of: side.first, matching: find.byType(Scaffold)).first;
           open(tester.element(from), model, titles);
-          if (tapped != null) await tester.tap(find.byKey(Key(tapped!)));
+          if (tapped != null) {
+            await settle(tester);
+            await tester.tap(find.byKey(Key(tapped!)));
+          }
           tapped = null;
           await settle(tester);
           if (name.startsWith('critter')) {
@@ -514,15 +559,14 @@ void main() {
     const middle = 669 / 2;
     await tester.tap(find.byKey(const Key('homeGo')));
     await settle(tester);
-    expect(tester.getRect(find.byType(KitSheet)).right, lessThanOrEqualTo(middle), reason: 'Go Live stays on its side');
+    expect(tester.getRect(find.byType(StreamTab)).right, lessThanOrEqualTo(middle), reason: 'Go Live opens Stream');
     await tester.tap(find.text(t('Me')).last);
     await settle(tester);
-    expect(find.byType(KitSheet), findsNothing);
-    expect(tester.getTopLeft(find.byType(PlacesPage)).dx, greaterThanOrEqualTo(middle));
-    await tester.tap(find.byKey(const Key('meApp')));
+    expect(tester.getTopLeft(find.byType(MyPcPage)).dx, greaterThanOrEqualTo(middle));
+    await tester.tap(find.byKey(const Key('meLook')));
     await settle(tester);
-    expect(find.byType(PlacesPage), findsNothing);
-    expect(tester.getTopLeft(find.byType(AppSettingsPage)).dx, greaterThanOrEqualTo(middle));
+    expect(find.byType(MyPcPage), findsNothing);
+    expect(tester.getTopLeft(find.byType(LookPage)).dx, greaterThanOrEqualTo(middle));
     expect(tester.getRect(find.byType(MeTab)).right, lessThanOrEqualTo(middle), reason: 'Me stays');
     await tester.tap(find.byIcon(Icons.chat_bubble_rounded).last);
     await settle(tester);
@@ -554,9 +598,9 @@ void main() {
     await tester.tap(find.byIcon(Icons.person_rounded).last);
     await settle(tester);
     expect(find.byType(ChatTab), findsNothing);
-    await tester.tap(find.byKey(const Key('meApp')));
+    await tester.tap(find.byKey(const Key('meLook')));
     await settle(tester);
-    expect(tester.getTopLeft(find.byType(AppSettingsPage)).dx, greaterThan(tester.getRect(find.byType(MeTab)).right));
+    expect(tester.getTopLeft(find.byType(LookPage)).dx, greaterThan(tester.getRect(find.byType(MeTab)).right));
     expect(tester.takeException(), isNull);
     await closeHome(tester, model);
   });
@@ -592,35 +636,37 @@ void main() {
     (Size(412, 915), 32.0, 48.0),
     (Size(440, 956), 62.0, 34.0),
   ]) {
-    testWidgets('This Phone: every reading is in sight over Go Live, ${size.width.round()} x ${size.height.round()}', (
-      tester,
-    ) async {
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
-        const MethodChannel('sprigcast/phoneLive'),
-        (call) async => call.method == 'status' ? {'battery': 86, 'charging': true, 'heat': 34.0} : null,
-      );
-      await phoneSetup(phone: true);
-      addTearDown(() => goSetup.mode = 'pc');
-      final model = await openHome(tester, gardenPc(live: false), size: size);
-      tester.view.padding = FakeViewPadding(top: top * 2, bottom: bottom * 2);
-      tester.view.viewPadding = tester.view.padding;
-      addTearDown(() => appLang.value = 'en');
-      for (final lang in ['en', 'es', 'fr']) {
-        appLang.value = lang;
-        await settle(tester);
-        if (shots != null) await shot(tester, '$shots/readings-${size.width.round()}x${size.height.round()}-$lang.png');
-        final page = tester.state<ScrollableState>(
-          find.ancestor(of: find.byKey(const Key('homeSource')), matching: find.byType(Scrollable)).first,
+    testWidgets(
+      'This Phone: the warning and Hold To Go Live stay in sight, ${size.width.round()} x ${size.height.round()}',
+      (tester) async {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+          const MethodChannel('sprigcast/phoneLive'),
+          (call) async => call.method == 'status' ? {'battery': 86, 'charging': true, 'heat': 41.0} : null,
         );
-        expect(find.byIcon(Icons.device_thermostat_rounded), findsOneWidget);
-        for (final source in ['screen', 'camera']) {
-          goSetup.setSource(source); // the screen brings the Hide Pop-ups row
+        await phoneSetup(phone: true);
+        addTearDown(() => goSetup.mode = 'pc');
+        final model = await openHome(tester, gardenPc(live: false), size: size, tab: 2);
+        tester.view.padding = FakeViewPadding(top: top * 2, bottom: bottom * 2);
+        tester.view.viewPadding = tester.view.padding;
+        addTearDown(() => appLang.value = 'en');
+        for (final lang in ['en', 'es', 'fr']) {
+          appLang.value = lang;
           await settle(tester);
-          expect(page.position.maxScrollExtent, 0, reason: '$lang, $source');
+          if (shots != null) {
+            await shot(tester, '$shots/readings-${size.width.round()}x${size.height.round()}-$lang.png');
+          }
+          // the Stream tab may scroll; the warning and the big button sit pinned under it
+          for (final source in ['screen', 'camera']) {
+            goSetup.setSource(source);
+            await settle(tester);
+            expect(find.byKey(const Key('goWarning')).hitTestable(), findsOneWidget, reason: '$lang, $source');
+            expect(find.byKey(const Key('goHold')).hitTestable(), findsOneWidget, reason: '$lang, $source');
+            expect(tester.takeException(), isNull, reason: '$lang, $source');
+          }
         }
-      }
-      await closeHome(tester, model);
-    });
+        await closeHome(tester, model);
+      },
+    );
   }
 
   for (final size in const [Size(412, 892), Size(320, 568), Size(344, 882), Size(800, 1280), Size(1280, 800)]) {

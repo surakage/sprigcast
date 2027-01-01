@@ -84,9 +84,9 @@ void main() {
 
       await settle();
       await shot('1-home');
-      await tester.tap(find.byIcon(Icons.cast_rounded).last);
+      await tester.tap(find.byIcon(Icons.sensors_rounded).last);
       await settle();
-      await shot('2-share');
+      await shot('2-stream');
       await tester.tap(find.byIcon(Icons.home_rounded).last);
       await settle();
       await tester.tap(find.byIcon(Icons.person_rounded).last);

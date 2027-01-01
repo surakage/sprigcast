@@ -197,9 +197,10 @@ const tablets = <Phone>[
 const tabletopFold = Rect.fromLTWH(0, 448, 412, 18);
 
 // Share holds Camera and Screen (user 2026-12-12 overhaul): its tab, then the pick at its top
-const tabs = ['Home', 'Chat', 'Camera', 'Screen'];
-const tabIcons = [Icons.home_rounded, Icons.chat_bubble_rounded, Icons.cast_rounded, Icons.cast_rounded];
-const sharePicks = {'Camera': 'share-camera', 'Screen': 'share-screen'};
+// the Stream tab took the Share tab's place (Petal's layout 1); Share To My PC is a page from it
+const tabs = ['Home', 'Chat', 'Stream', 'Me'];
+const tabIcons = [Icons.home_rounded, Icons.chat_bubble_rounded, Icons.sensors_rounded, Icons.person_rounded];
+const sharePicks = <String, String>{};
 
 Future<void> loadFonts() async {
   final nunito = FontLoader('Nunito');

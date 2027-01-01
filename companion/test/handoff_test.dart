@@ -374,13 +374,12 @@ void main() {
       final ctx = tester.element(find.byType(Home));
       final nav = Navigator.of(ctx);
 
-      // On Air offers it above Hold To End Stream
+      // the Stream tab offers it among its options while the PC is live, over Hold To End Stream
       showOnAir(ctx, model);
       await settle(tester);
-      expect(find.byKey(const Key('openHandoff')), findsOneWidget);
+      expect(find.byKey(const Key('optMove')), findsOneWidget);
+      expect(find.byKey(const Key('endHold')), findsOneWidget);
       await shot(tester, 'on-air-$name');
-      nav.pop();
-      await settle(tester);
 
       // every place live on the PC; one that can't move says why
       final titles = Titles((action, [data = const {}]) async => <String, dynamic>{})

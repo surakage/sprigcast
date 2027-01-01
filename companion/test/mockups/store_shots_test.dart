@@ -10,9 +10,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:sprigcast_companion/golive/stream_tab.dart';
 import 'package:sprigcast_companion/camera/camera_sender.dart';
 import 'package:sprigcast_companion/golive/cards_page.dart';
-import 'package:sprigcast_companion/golive/go_sheet.dart';
 import 'package:sprigcast_companion/golive/net_check.dart';
 import 'package:sprigcast_companion/ui/home_tab.dart';
 import 'package:sprigcast_companion/golive/phone_live.dart';
@@ -142,6 +142,7 @@ void main() {
     ('onair', 0, true, false),
     ('cards', 6, false, true),
     ('places', 6, false, true),
+    ('stream', 2, false, true),
     ('share-screen-live', 2, true, false),
   ];
 
@@ -191,12 +192,15 @@ void main() {
           final c = tester.element(from);
           switch (page) {
             case 'golive':
-              showModalBottomSheet<void>(
-                context: c,
-                isScrollControlled: true,
-                backgroundColor: Colors.transparent,
-                builder: (_) =>
-                    GoLiveSheet(model: model, status: const PhoneStatus(battery: 86, charging: true, heatC: 34)),
+              openPage<void>(
+                c,
+                Scaffold(
+                  body: StreamTab(
+                    model: model,
+                    guided: false,
+                    status: const PhoneStatus(battery: 86, charging: true, heatC: 34),
+                  ),
+                ),
               );
             case 'onair':
               showOnAir(c, model);
@@ -205,6 +209,9 @@ void main() {
             case 'places':
               openPage<void>(c, PlacesPage(model: model));
             case 'share-screen-live':
+              // Share To My PC, from the Stream tab's options (Petal's layout 1)
+              await tester.tap(find.byKey(const Key('optShare')));
+              await settle(tester);
               await tester.tap(find.byKey(const Key('share-screen')));
               await settle(tester);
               final s = model.cameraSlot(screen: true).sender!

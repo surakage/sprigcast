@@ -15,12 +15,76 @@ import '../golive/own_chat.dart' show OwnChat, ownChat, pcOnly;
 import 'chat_look.dart';
 import 'event_look.dart';
 import 'bot_tab.dart' show botColor, modesOn, sendBotCommand;
-import 'kit.dart' show SmallButton;
+import '../golive/phone_live.dart' show GoSetup, phoneLive;
+import '../golive/setup.dart' show ReadAloudSwitch;
+import 'critters_page.dart' show openCritters;
+import 'kit.dart';
+import 'me_tab.dart' show openCrittersSide;
 import 'raised.dart';
 import 'anywhere_ui.dart';
 import 'theme.dart';
 import '../log.dart';
 import '../i18n.dart';
+
+/// Chat Look, opened from Chat's gear in the header (Petal's layout 1); set while Chat is open.
+Future<void> Function()? openChatLook;
+
+/// Chat's gear (Petal's layout 1): Chat Look, Read Chat Aloud, Critter Catch and your critters as a viewer.
+Future<void> showChatMore(BuildContext context, CompanionModel m) => showKitSheet<void>(
+  context,
+  (context) => ListenableBuilder(
+    listenable: Listenable.merge([m, m.critters]),
+    builder: (context, _) {
+      final tile = small(context) ? 30.0 : 36.0;
+      return KitSheet(
+        title: t('Chat'),
+        closeLabel: t('Done'),
+        children: [
+          ListCard(
+            children: [
+              KitRow(
+                key: const Key('chatLook'),
+                leading: KitTile(Icons.tune_rounded, Canopy.menu, size: tile),
+                title: t('Chat Look'),
+                onTap: () {
+                  Navigator.pop(context);
+                  openChatLook?.call();
+                },
+              ),
+              if (GoSetup.supported) const ReadAloudSwitch(key: Key('readAloudSwitch')),
+            ],
+          ),
+          if (m.critters.here || openCrittersSide != null)
+            ListCard(
+              children: [
+                if (m.critters.here)
+                  KitRow(
+                    key: const Key('meCritters'),
+                    leading: KitTile(Icons.pets_rounded, Canopy.save.edge, size: tile),
+                    title: 'Critter Catch',
+                    onTap: () {
+                      Navigator.pop(context);
+                      openCritters(context, m);
+                    },
+                  ),
+                // (not while this phone streams by itself: its Stop and Mute would be out of reach)
+                if (openCrittersSide case final go? when !phoneLive.live && !phoneLive.starting)
+                  KitRow(
+                    key: const Key('meWatch'),
+                    leading: KitTile(Icons.pets_rounded, Canopy.add, size: tile),
+                    title: t('My Critters As A Viewer'),
+                    onTap: () {
+                      Navigator.pop(context);
+                      go();
+                    },
+                  ),
+              ],
+            ),
+        ],
+      );
+    },
+  ),
+);
 
 class ChatTab extends StatefulWidget {
   const ChatTab({super.key, required this.model, this.me, this.keeper = const ChatLookKeeper(), this.own});
@@ -60,6 +124,7 @@ class _ChatTabState extends State<ChatTab> {
   @override
   void initState() {
     super.initState();
+    openChatLook = _changeLook;
     scroll.addListener(_onScroll);
     widget.keeper.load().then((l) {
       if (mounted) setState(() => look = l);
@@ -112,6 +177,7 @@ class _ChatTabState extends State<ChatTab> {
 
   @override
   void dispose() {
+    if (openChatLook == _changeLook) openChatLook = null;
     m.removeListener(_awayCheck);
     _stopAway('chat closed', closing: true);
     _look?.cancel();
@@ -552,20 +618,6 @@ class _ChatTabState extends State<ChatTab> {
                               }),
                             ),
                           ),
-                          const Spacer(),
-                          Semantics(
-                            button: true,
-                            label: t('Chat Look'),
-                            excludeSemantics: true,
-                            child: InkResponse(
-                              onTap: _changeLook,
-                              radius: 22,
-                              child: Padding(
-                                padding: EdgeInsets.fromLTRB(8, 6, 2, 6),
-                                child: Icon(Icons.tune_rounded, color: Canopy.bright, size: 22),
-                              ),
-                            ),
-                          ),
                         ],
                       );
                     },
@@ -715,8 +767,10 @@ class _ChatTabState extends State<ChatTab> {
                                   style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w700, fontSize: 14),
                                 ),
                               ),
-                              if (note.undo case final undo?)
+                              if (note.undo case final undo?) ...[
+                                const SizedBox(width: 10), // a long name never touches Undo (Petal)
                                 SmallButton(key: const Key('banUndo'), label: t('Undo'), onTap: () => undo()),
+                              ],
                             ],
                           ),
                         ),

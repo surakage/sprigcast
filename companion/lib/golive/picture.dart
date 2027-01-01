@@ -1,5 +1,5 @@
-// Picture: how sharp a phone stream is. Three picks (Light, Balanced, Sharp) with their real data use, the measured
-// upload, Long Stream, and More Picture for the exact size and frame rate.
+// Stream Mode: how a phone stream spends the battery. Three picks (Performance, Optimized, Battery Saver) with their
+// real data use and the measured upload, and More Picture for the exact size and frame rate.
 import 'package:material_ui/material_ui.dart';
 
 import '../feel.dart';
@@ -9,23 +9,23 @@ import '../ui/theme.dart';
 import 'net_check.dart';
 import 'phone_live.dart';
 
-/// The three picks and the quality each one is.
-const picturePicks = [('light', '480p30'), ('balanced', '720p30'), ('sharp', '1080p30')];
-
-String pictureName(String id) => switch (id) {
-  'light' => t('Light|picture'),
-  'balanced' => t('Balanced'),
-  _ => t('Sharp'),
+/// A Stream Mode's name.
+String modeName(String id) => switch (id) {
+  'performance' => t('Performance'),
+  'saver' => t('Battery Saver|mode'),
+  _ => t('Optimized'),
 };
 
-/// "Balanced", or the exact size when it isn't one of the three ("720p 60 fps").
-String pictureWords(String quality) {
-  for (final (id, q) in picturePicks) {
-    if (q == quality) return pictureName(id);
-  }
-  final q = goQuality(quality);
-  return '${q.label} ${q.fps} fps';
+/// "Optimized", or the exact size when it isn't one of the modes ("480p · 30 fps", Petal: a size set in More Picture
+/// Settings shows as that size).
+String modeWords(GoSetup s) {
+  if (s.streamMode case final id?) return modeName(id);
+  final q = goQuality(s.quality);
+  return '${q.label} · ${q.fps} fps';
 }
+
+/// The old name, for the pages that show the picture by its quality alone.
+String pictureWords(String quality) => modeWords(GoSetup()..quality = quality);
 
 String gbWords(double gb) => t('{0} GB', [gb >= 10 ? gb.round() : decimal(gb)]);
 
@@ -44,6 +44,7 @@ String netWords(NetCheck net) {
   return t('{0} tested: {1} Mbps up', [kind, decimal(up, up >= 10 ? 0 : 1)]);
 }
 
+/// Stream Mode: Performance, Optimized or Battery Saver, with the real data each uses for the places picked.
 Future<void> showPictureSheet(BuildContext context, {NetCheck? net, GoSetup? setup}) {
   final n = net ?? netCheck, s = setup ?? goSetup;
   n.run();
@@ -53,43 +54,42 @@ Future<void> showPictureSheet(BuildContext context, {NetCheck? net, GoSetup? set
       listenable: Listenable.merge([s, n]),
       builder: (context, _) {
         final places = s.picked.length;
-        final best = n.mbps == null ? null : bestFor(n.mbps!, places, n.network);
-        final bestPick = best == null || !best.fits
-            ? null
-            : goQuality(best.quality.id).short >= 720
-            ? 'balanced'
-            : 'light';
+        // Optimized is best unless the tested upload can't carry it
+        final best = n.mbps != null && n.mbps! < needsMbps(goQuality('720p30').kbps, places) ? 'saver' : 'optimized';
         return KitSheet(
-          title: t('Picture'),
+          title: t('Stream Mode'),
           sub: netWords(n),
           closeLabel: t('Done'),
           children: [
-            for (final (id, q) in picturePicks)
+            for (final (id, q, _) in GoSetup.streamModes)
               PickCard(
-                key: Key('picture-$id'),
-                title: pictureName(id),
-                badge: bestPick == id ? t('Best') : null,
-                text: t('{0} · {1} an hour', [goQuality(q).label, gbWords(gbPerHour(goQuality(q).kbps, places))]),
-                picked: s.quality == q,
+                key: Key('mode-$id'),
+                leading: KitTile(modeIcon(id), modeColor(id), size: 40),
+                title: modeName(id),
+                badge: best == id ? t('Best|mode') : null,
+                text: switch (id) {
+                  'performance' => t('Sharpest picture. Uses the most battery.'),
+                  'saver' => t('Smaller picture. Your screen dims after 1 minute.'),
+                  _ => t('Good picture that lasts longer.'),
+                },
+                note: t('{0} · {1} fps · {2} an hour', [
+                  goQuality(q).label,
+                  goQuality(q).fps,
+                  gbWords(gbPerHour(goQuality(q).kbps, places)),
+                ]),
+                picked: s.streamMode == id,
                 onTap: () {
                   Buzz.selectionClick();
-                  s.setQuality(q);
+                  s.setStreamMode(id);
                 },
               ),
             ListCard(
               children: [
-                SwitchRow(
-                  key: const Key('longStream'),
-                  title: t('Long Stream'),
-                  sub: t('Cooler phone, steadier picture'),
-                  keepSub: true,
-                  value: s.longStream,
-                  onChanged: s.setLongStream,
-                ),
                 KitRow(
                   key: const Key('morePicture'),
+                  leading: Icon(Icons.tune_rounded, color: Canopy.text),
                   title: t('More Picture Settings'),
-                  sub: t('Exact size, frame rate'),
+                  sub: s.streamMode == null ? modeWords(s) : t('Exact size, frame rate'),
                   keepSub: true,
                   onTap: () => openPage(context, MorePicturePage(setup: s)),
                 ),
@@ -101,6 +101,19 @@ Future<void> showPictureSheet(BuildContext context, {NetCheck? net, GoSetup? set
     ),
   );
 }
+
+IconData modeIcon(String? id) => switch (id) {
+  'performance' => Icons.speed_rounded,
+  'saver' => Icons.battery_saver_rounded,
+  'optimized' => Icons.balance_rounded,
+  _ => Icons.tune_rounded,
+};
+
+Color modeColor(String? id) => switch (id) {
+  'performance' => Canopy.details,
+  'saver' => Canopy.edit,
+  _ => Canopy.save.fill,
+};
 
 /// The exact size and frame rate, and what keeps a stream going. Only sizes the phone can really send are pickable.
 class MorePicturePage extends StatelessWidget {
@@ -181,12 +194,6 @@ class MorePicturePage extends StatelessWidget {
               label: t('Keep It Steady'),
               child: ListCard(
                 children: [
-                  SwitchRow(
-                    title: t('Step Down Sooner'),
-                    sub: t('Long Stream: eases off when the phone is warm or at 20% battery'),
-                    value: setup.longStream,
-                    onChanged: setup.setLongStream,
-                  ),
                   if (!GoSetup.iPhone)
                     SwitchRow(
                       key: const Key('keepDeadZones'),

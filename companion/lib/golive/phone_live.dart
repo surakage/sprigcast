@@ -50,8 +50,19 @@ final goPlaces = [
   GoPlace('kick', 'Kick', 'rtmps://fa723fc1b171.global-contribute.live-video.net:443/app/'),
 ];
 
-GoPlace goPlace(String id) =>
-    id == ownPlace.id ? ownPlace : goPlaces.firstWhere((p) => p.id == id, orElse: () => goPlaces.first);
+/// TikTok on the phone (Petal's board 9, user 2027-01-01 "its hard to type it on the phone so if we could carry it
+/// over"): its own place with a server link and key, brought over from the PC by Get From My PC. TikTok has no fixed
+/// address, so nothing is filled in; a phone stream stays one landscape box there too (user: "leave it the way it is").
+final tiktokPlace = GoPlace('tiktok', 'TikTok', '');
+
+/// Every place the phone can stream to, in the order they show.
+List<GoPlace> get phonePlaces => [...goPlaces, tiktokPlace, ownPlace];
+
+GoPlace goPlace(String id) => id == ownPlace.id
+    ? ownPlace
+    : id == tiktokPlace.id
+    ? tiktokPlace
+    : goPlaces.firstWhere((p) => p.id == id, orElse: () => goPlaces.first);
 
 /// A stream size and speed. The long side follows how the phone is held when you go live.
 class GoQuality {
@@ -272,12 +283,13 @@ class GoSetup extends ChangeNotifier {
       ownPlace.name = own.isEmpty ? ownPlaceName : own;
       sameTitle = all['golive.same'] != 'off';
       sameCards = all['golive.cards.same'] == 'on';
-      for (final p in [...goPlaces, ownPlace]) {
+      for (final p in phonePlaces) {
         final k = all['golive.key.${p.id}'];
         if (k != null && k.isNotEmpty) keys[p.id] = k;
         final s = all['golive.server.${p.id}'];
         if (s != null && s.isNotEmpty) servers[p.id] = s;
         if (all['golive.on.${p.id}'] == 'on' && keys.containsKey(p.id)) on.add(p.id);
+        if (all['golive.frompc.${p.id}'] == 'yes') fromPc.add(p.id);
         final c = all['golive.chat.${p.id}'];
         if (c != null && c.isNotEmpty) chatNames[p.id] = c;
       }
@@ -346,6 +358,32 @@ class GoSetup extends ChangeNotifier {
   void setQuality(String q) {
     quality = q;
     _keep('golive.quality', q);
+    notifyListeners();
+  }
+
+  /// Stream Mode (user 2027-01-01 "add modes for perfomance, battery saver, and optimized", Petal's layout 1): one
+  /// pick in place of Light / Balanced / Sharp and Long Stream. Each mode is a size plus Long Stream, so what was
+  /// saved before keeps working; any other mix is a size from More Picture Settings ([streamMode] is null).
+  static const streamModes = [
+    ('performance', '1080p30', false),
+    ('optimized', '720p30', false),
+    ('saver', '480p30', true),
+  ];
+
+  String? get streamMode {
+    for (final (id, q, long) in streamModes) {
+      if (q == quality && long == longStream) return id;
+    }
+    return null;
+  }
+
+  void setStreamMode(String id) {
+    final (_, q, long) = streamModes.firstWhere((m) => m.$1 == id);
+    if (id != streamMode) PhoneLog.add('stream mode: $id ($q${long ? ', long stream' : ''})');
+    quality = q;
+    longStream = long;
+    _keep('golive.quality', q);
+    _keep('golive.long', long ? 'on' : 'off');
     notifyListeners();
   }
 
@@ -426,20 +464,33 @@ class GoSetup extends ChangeNotifier {
       if (p is! Map) continue;
       final id = '${p['service'] ?? ''}'.toLowerCase();
       final key = '${p['key'] ?? ''}'.trim();
-      if (key.isEmpty || !goPlaces.any((g) => g.id == id) || !taken.add(id)) continue;
+      if (key.isEmpty || !goPlaces.any((g) => g.id == id) && id != tiktokPlace.id || !taken.add(id)) continue;
       var server = '${p['server'] ?? ''}'.trim();
+      // TikTok gives its link with the key: without one there's nowhere to send it
+      if (id == tiktokPlace.id && server.isEmpty) continue;
       // the PC's plain Twitch default: use the phone's encrypted one instead
       if (server.startsWith('rtmp://live.twitch.tv')) server = '';
       saveKey(id, key, server.isEmpty ? null : server);
+      if (id == tiktokPlace.id) setFromPc(id);
       got++;
     }
     return got;
   }
 
   List<GoPlace> get picked => [
-    for (final p in [...goPlaces, ownPlace])
-      if (on.contains(p.id) && keys.containsKey(p.id) && (only?.contains(p.id) ?? true)) p,
+    for (final p in phonePlaces)
+      if (on.contains(p.id) && keys.containsKey(p.id) && serverFor(p.id).isNotEmpty && (only?.contains(p.id) ?? true))
+        p,
   ];
+
+  /// Places whose link and key came from the PC (Get From My PC), so TikTok's sheet can say so. Kept.
+  final Set<String> fromPc = {};
+
+  void setFromPc(String place, [bool yes = true]) {
+    yes ? fromPc.add(place) : fromPc.remove(place);
+    _keep('golive.frompc.$place', yes ? 'yes' : null);
+    notifyListeners();
+  }
 
   /// A hand-off's stream goes only where the PC was live (handoff.dart): never a new stream somewhere else. Not
   /// kept; the next Go Live from the phone's own sheet clears it.
@@ -865,7 +916,12 @@ class PhoneLive extends ChangeNotifier {
       _away?.dispose();
       _away = AppLifecycleListener(onHide: () => appAway(true), onShow: () => appAway(false));
       // the phone never sleeps while live (user 2026-12-11: "The phone sleeps when live")
-      KeepAwake.want(KeepAwake.phoneLive, true, screen: !GoSetup.camerasOnly(setup.source));
+      KeepAwake.want(
+        KeepAwake.phoneLive,
+        true,
+        screen: !GoSetup.camerasOnly(setup.source),
+        saver: setup.streamMode == 'saver',
+      );
       seconds = 0;
       dropped = 0;
       lighter = '';

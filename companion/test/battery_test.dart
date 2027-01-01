@@ -125,13 +125,12 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
-  test('a shared camera dims after a minute like a stream does; a shared screen never does', () {
+  test('a shared camera or screen never dims by itself (only Battery Saver does, user 2027-01-01)', () {
     KeepAwake.want(KeepAwake.camera, true);
-    expect(KeepAwake.dims.value, isTrue);
+    expect(KeepAwake.dims.value, isFalse);
     KeepAwake.want('slottrue', true); // viewers see this phone's screen
     expect(KeepAwake.dims.value, isFalse);
     KeepAwake.want('slottrue', false);
-    expect(KeepAwake.dims.value, isTrue);
     KeepAwake.want(KeepAwake.camera, false);
     expect(KeepAwake.dims.value, isFalse);
   });
