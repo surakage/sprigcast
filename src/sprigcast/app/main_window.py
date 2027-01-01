@@ -312,6 +312,16 @@ def lost_device(status: str) -> bool:
     return said.startswith("no device named") or " went away (" in said or "disconnected" in said
 
 
+RESIZE_SAY_S = 10.0  # one line a leaf in this long at most: a ticker or a clock card can change often
+
+
+def resized_by_itself(before: dict, now: dict) -> list[tuple[str, tuple[int, int], tuple[int, int]]]:
+    """The leaves whose own size changed between two SourceInfos (a new window size, a camera's new mode, a card
+    that grew): (id, was, is). A leaf just added or gone isn't a change."""
+    return [(sid, tuple(before[sid]), tuple(size)) for sid, size in now.items()
+            if sid in before and tuple(before[sid]) != tuple(size)]
+
+
 def measured_sizes(event) -> dict[str, tuple[int, int]]:
     """The sizes in a SourceInfo that are a leaf's own: one that hasn't drawn a picture yet (unmeasured) reports a
     stand-in, a plugin card's start width, and cards were moved for it (Maple, build 19)."""
@@ -6073,6 +6083,24 @@ class MainWindow(QMainWindow):
         finally:
             note_poll(began)  # (a menu coming up runs this in its own loop)
 
+    def _say_resized(self, before: dict, now: dict) -> None:
+        """(Dew, build 17 live test: the log never said a sprig's box changed size by itself) one light line per leaf
+        whose own size changed, at most every RESIZE_SAY_S for the same leaf; its kind and sizes, never its name."""
+        import time
+
+        changed = resized_by_itself(before, now)
+        if not changed:
+            return
+        said = self.__dict__.setdefault("_resize_said", {})
+        at = time.monotonic()
+        kinds = {s.id: s.kind for s in self.collection.sources}
+        for sid, was, size in changed:
+            if at - said.get(sid, -RESIZE_SAY_S) < RESIZE_SAY_S:
+                continue
+            said[sid] = at
+            log.info("preview: a %s leaf's box changed size by itself, %dx%d -> %dx%d", kinds.get(sid, "gone"),
+                     was[0], was[1], size[0], size[1])
+
     def _poll_engine_now(self) -> None:
         tray = getattr(self, "tray", None)
         if tray is not None and tray.icon is not None:
@@ -6160,6 +6188,7 @@ class MainWindow(QMainWindow):
                     plugin_hooks.levels_heard(self.api, event.levels)
             elif isinstance(event, SourceInfo):
                 sized = set(event.sizes) != set(self.source_sizes)
+                self._say_resized(self.source_sizes, measured_sizes(event))
                 self.source_sizes, self.source_statuses = event.sizes, event.statuses
                 self._say_picture_leaves()
                 # An empty chat counts as idle too: Build shows its sample lines (Dew, 0.6 test build 4)
