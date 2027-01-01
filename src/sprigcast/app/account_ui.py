@@ -110,7 +110,8 @@ def when_words(at: float, clock_only_today: bool = False) -> str:
         return clock(at) if clock_only_today else tt("Today, {time}", time=clock(at))
     if day == today - datetime.timedelta(days=1):
         return tt("Yesterday, {time}", time=clock(at))
-    return f"{tt(day.strftime('%b'))} {day.day}, {clock(at)}"
+    date = tt("{month} {day}||date", month=tt(day.strftime("%b")), day=day.day)  # (Poppy) "27 dic" in es/fr
+    return f"{date}, {clock(at)}"
 
 
 def deleting_words(at: float, banner: bool) -> str:
@@ -274,7 +275,18 @@ def account_menu(parent: QWidget, open_account: Callable[[], None], back_up: Cal
     menu.least_wide = MENU_WIDE
     menu.setFixedWidth(MENU_WIDE)
     head = QWidgetAction(menu)
-    head.setDefaultWidget(_MenuHead(account.state() or {}, menu))
+    top = _MenuHead(account.state() or {}, menu)
+    head.setDefaultWidget(top)
+    # (Petal 3b) "Deleted Tomorrow, 11:05 AM" is longer than a backup time: the menu widens to keep 16 px after it
+    from PySide6.QtGui import QFont, QFontMetrics
+
+    font = QFont(QApplication.font())
+    font.setPixelSize(12)
+    font.setWeight(QFont.Weight.Bold)
+    need = 9 + 42 + 12 + QFontMetrics(font).horizontalAdvance(top.when.text()) + 16 + 10
+    if need > MENU_WIDE:
+        menu.least_wide = need
+        menu.setFixedWidth(need)
     menu.addAction(head)
     menu.addSeparator()
     menu.addAction(line_icon("person"), tt("Account")).triggered.connect(open_account)
@@ -587,6 +599,7 @@ class AccountCards:
         codes.clicked.connect(lambda: new_codes(self.window))
         said = tt("None yet||codes") if left is None else tt("{n} left||codes", n=left)
         codes_line = line("Recovery Codes", codes, say=said)
+        codes_line.setVisible(bool(state.get("two_step")))  # (Petal) no codes to count while two-step is off
         if left is not None and left <= 2:
             for label in codes_line.findChildren(QLabel):
                 if label.text() == said:

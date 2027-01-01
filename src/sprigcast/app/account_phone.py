@@ -35,7 +35,16 @@ CODE_LENGTH = 8
 
 
 def device_name(kind: str) -> str:
-    return tr(account.KINDS.get(kind, "Device"))  # (tr, not tt: Title Case would make it "IPhone")
+    """The kind's own name: not Title Cased ("IPhone") and not the platform words ("Linux computer", Petal)."""
+    from sprigcast.core import lang
+
+    name = account.KINDS.get(kind, "Device")
+    return name if lang.chosen() == lang.ENGLISH else tr(name)
+
+
+def month_day(day) -> str:
+    """(Poppy) "Dec 12", "12 dic": the order is the language's own."""
+    return tt("{month} {day}||date", month=tt(day.strftime("%b")), day=day.day)
 
 
 def device_icon(kind: str) -> str:
@@ -50,7 +59,7 @@ def used_words(last_used: float, now: float | None = None) -> str:
     today = datetime.datetime.fromtimestamp(time.time() if now is None else now, datetime.timezone.utc).date()
     if day >= today:
         return tt("Used Today")
-    return tt("Last Used {date}", date=f"{tt(day.strftime('%b'))} {day.day}")
+    return tt("Last Used {date}", date=month_day(day))
 
 
 def ordered(devices: list[dict]) -> list[dict]:
@@ -128,6 +137,33 @@ class _Answer(QObject):
     came = Signal(object)
 
 
+class _Pages(QWidget):
+    """A stack whose height is the shown page's own (a QStackedWidget keeps the tallest page's)."""
+
+    def __init__(self, pages: list[QWidget], parent: QWidget | None = None):
+        super().__init__(parent)
+        box = QVBoxLayout(self)
+        box.setContentsMargins(0, 0, 0, 0)
+        self.pages = pages
+        for page in pages:
+            box.addWidget(page)
+            page.hide()
+        self._at = 0
+        pages[0].show()
+
+    def setCurrentIndex(self, index: int) -> None:  # noqa: N802
+        if index != self._at:
+            self.pages[self._at].hide()
+            self._at = index
+            self.pages[index].show()
+            top = self.window()
+            if top is not None:
+                top.adjustSize()
+
+    def currentIndex(self) -> int:  # noqa: N802
+        return self._at
+
+
 class _Round(QWidget):
     """The big round mark over a state's name: the phone (Let This Phone In?) or the check (signed in)."""
 
@@ -177,10 +213,8 @@ class PhonePopup(CardDialog):
         self._shown_at = 0.0
         self._answer = _Answer(self)
         self._answer.came.connect(self._heard)
-        self.stack = QStackedWidget()
-        self.stack.addWidget(self._code_page())
-        self.stack.addWidget(self._ask_page())
-        self.stack.addWidget(self._done_page())
+        # (Petal) each state as tall as what it holds: only the page on show is in the layout
+        self.stack = _Pages([self._code_page(), self._ask_page(), self._done_page()])
         self.body.addWidget(self.stack)
         self._buttons()
         self.ticker = QTimer(self, interval=1000)
@@ -302,10 +336,10 @@ class PhonePopup(CardDialog):
         self.cancel = QPushButton(tt("Cancel"))
         self.cancel.setStyleSheet(CANCEL_PILL)
         self.cancel.clicked.connect(self.reject)
-        self.done = QPushButton(tt("Done"))
-        self.done.setStyleSheet(SAVE_PILL)
-        self.done.clicked.connect(self.accept)
-        for button in (self.cancel, self.done):
+        self.done_button = QPushButton(tt("Done"))
+        self.done_button.setStyleSheet(SAVE_PILL)
+        self.done_button.clicked.connect(self.accept)
+        for button in (self.cancel, self.done_button):
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setAutoDefault(False)
             self.button_row.addWidget(button)
@@ -314,12 +348,12 @@ class PhonePopup(CardDialog):
     def _foot(self, step: str) -> None:
         """Which buttons the foot shows: Cancel (code), Deny + Allow with Deny the default (asking), Done (signed in)."""
         for button, on in ((self.cancel, step == "code"), (self.deny, step == "ask"), (self.allow, step == "ask"),
-                           (self.done, step == "done")):
+                           (self.done_button, step == "done")):
             button.setVisible(on)
             button.setDefault(False)
             button.setAutoDefault(False)
             button.setProperty("enterPresses", False)
-        main = {"code": self.cancel, "ask": self.deny, "done": self.done}[step]
+        main = {"code": self.cancel, "ask": self.deny, "done": self.done_button}[step]
         main.setDefault(True)
         main.setAutoDefault(True)
         main.setProperty("enterPresses", True)
@@ -334,11 +368,27 @@ class PhonePopup(CardDialog):
         self.show_code.setVisible(button is self.show_code)
         self.new_code_button.setVisible(button is self.new_code_button)
         self.square.setCurrentIndex(1)
-        for letter in self.letters:
-            letter.setText("•")
+        self._nothing_to_type(True)
         self.foot_words.setText(words)
         self.stack.setCurrentIndex(0)
         self._foot("code")
+
+    def _nothing_to_type(self, empty: bool) -> None:
+        """(Petal) hidden or ran out: "Or type this code" keeps its room but shows nothing, the dots at 45%."""
+        from PySide6.QtWidgets import QGraphicsOpacityEffect
+
+        if not hasattr(self, "_or_type_sheet"):
+            self._or_type_sheet = self.or_type.styleSheet()
+        self.or_type.setStyleSheet(self._or_type_sheet.replace(f"color: {theme.MUTED}", "color: transparent") if empty
+                                   else self._or_type_sheet)
+        for letter in self.letters:
+            if empty:
+                letter.setText("•")
+                fade = QGraphicsOpacityEffect(letter)
+                fade.setOpacity(0.45)
+                letter.setGraphicsEffect(fade)
+            else:
+                letter.setGraphicsEffect(None)
 
     def _show_hidden(self) -> None:
         self.step = "hidden"
@@ -395,6 +445,7 @@ class PhonePopup(CardDialog):
         code = str(self.made.get("code") or "").replace("-", "").upper()
         self.qr.setPixmap(qr_picture(str(self.made.get("link") or code), QR_SIDE - 16, self.modules))
         self.square.setCurrentIndex(0)
+        self._nothing_to_type(False)
         for n, letter in enumerate(self.letters):
             letter.setText(code[n] if n < len(code) else "")
         self.stack.setCurrentIndex(0)
@@ -480,7 +531,7 @@ class PhonePopup(CardDialog):
         self._end("denied")
         super().reject()
 
-    def _end(self, why: str) -> None:
+    def _end(self, why: str, wait: bool = True) -> None:
         """A code still working ends when the pop-up closes, on a worker (closing never waits for the service)."""
         self.ticker.stop()
         self.poller.stop()
@@ -489,7 +540,7 @@ class PhonePopup(CardDialog):
             return
         self.step = ""
         code_id = str(made.get("id") or "")
-        if why == "denied":
+        if why == "denied" and wait:
             from sprigcast.app.account_ui import _try
 
             _try(self, lambda: account.phone_deny(code_id, "denied"))
@@ -499,7 +550,8 @@ class PhonePopup(CardDialog):
         workers.run(lambda: account.phone_deny(code_id, why), name="phone code end")
 
     def reject(self) -> None:
-        self._end("cancelled")
+        """Cancel, Esc or the window closed. On Let This Phone In? that is Deny: the code ends either way."""
+        self._end("denied" if self.step == "ask" else "cancelled", wait=False)
         super().reject()
 
     @staticmethod

@@ -28,7 +28,7 @@ NAMES = {"twitch": "Twitch", "kick": "Kick", "youtube": "YouTube", "tiktok": "Ti
 SIGN_IN_NAMES = {**NAMES, "youtube": "YouTube (Google)"}  # Google's sign-in is YouTube's own
 
 # What the account keeps online and what never leaves this PC (Cedar's privacy wording).
-KEPT_ONLINE = ("Name and Picture", "Linked Sign-Ins", "Last 3 Backups", "Date You Joined")
+KEPT_ONLINE = ("Name and Picture", "Linked Sign-Ins", "Garden Backups", "Date You Joined")  # (Petal 01-01: beside Phone Backup)
 # (Petal ACCOUNT-SPEC part 3) shown once the service keeps phones' sessions: their backup and each device's last day
 PHONE_KEPT = ("Phone Backup", "Devices and Last Use")
 # (Myrtle 01-01) a device is named by its kind only: no model, no device name is kept

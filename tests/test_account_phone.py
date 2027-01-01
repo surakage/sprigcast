@@ -143,7 +143,7 @@ def test_phone_pop_up_code_ask_allow_done(app, faked, caplog):
     assert pop.deny.isDefault() and not pop.allow.isDefault()  # (Petal) Deny is the default button
     pop.allow.click()
     assert pop.step == "done" and pop.done_name.text() == "Android Phone Is Signed In"
-    assert pop.done.isVisibleTo(pop)
+    assert pop.done_button.isVisibleTo(pop)
     logged = caplog.text
     assert "code was made" in logged and "asks to sign in (android)" in logged and "allowed" in logged
     assert "K7M4" not in logged and "P2XD" not in logged and "slothbloom.com/p" not in logged  # never the code
@@ -201,7 +201,8 @@ def test_two_step_asks_for_the_code_first(app, faked, monkeypatch):
     pop.deleteLater()
 
 
-def test_one_size_for_code_ask_and_done(app, faked):
+def test_ask_and_done_shrink_to_what_they_hold(app, faked):
+    """(Petal's check) Let This Phone In? and signed in are as tall as their content; the width stays."""
     from sprigcast.app.account_phone import PHONE_WIDE, PhonePopup
 
     faked({**SIGNED_IN, "devices": list(DEVICES), "phone_code": dict(CODE)})
@@ -216,8 +217,8 @@ def test_one_size_for_code_ask_and_done(app, faked):
     pop.allow.click()
     app.processEvents()
     sizes.append(pop.size())
-    assert len(set((s.width(), s.height()) for s in sizes)) == 1
-    assert sizes[0].width() <= PHONE_WIDE
+    assert len({s.width() for s in sizes}) == 1 and sizes[0].width() <= PHONE_WIDE
+    assert sizes[1].height() < sizes[0].height() - 100 and sizes[2].height() < sizes[0].height() - 100
     pop.hide()
     pop.deleteLater()
 
@@ -274,3 +275,29 @@ def test_delete_goes_by_the_services_sign_in_time(faked, monkeypatch):
     assert account.fresh_sign_in()
     faked({**SIGNED_IN, "signed_in_at": time.time() - 20 * 60})
     assert not account.fresh_sign_in()
+
+
+def test_petal_check_fixes(app, faked, caplog):
+    from sprigcast.app import account_ui
+    from sprigcast.app.account_phone import PhonePopup, device_name
+
+    assert device_name("linux") == "Linux PC" and device_name("iphone") == "iPhone"  # no platform words here
+    faked({**SIGNED_IN, "devices": list(DEVICES), "phone_code": dict(CODE), "deleting_at": time.time() + 3600 * 20})
+    menu = account_ui.account_menu(None, lambda: None, lambda: None, lambda: None)
+    assert menu.width() >= 232
+    security = account_ui.AccountCards(None).security_card(account.state())
+    assert "Recovery Codes" not in _texts(security)  # two-step off: no codes line
+    caplog.set_level(logging.INFO)
+    pop = PhonePopup(None, busy=True)
+    assert pop.letters[0].graphicsEffect() is not None and "color: transparent" in pop.or_type.styleSheet()
+    pop.show_code.click()
+    assert pop.letters[0].graphicsEffect() is None and "color: transparent" not in pop.or_type.styleSheet()
+    pop._heard({"state": "asking", "kind": "android"})
+    pop.reject()  # Esc or the window's close on Let This Phone In? is Deny
+    app.processEvents()
+    import time as _t
+
+    end = _t.time() + 2
+    while "was denied" not in caplog.text and _t.time() < end:
+        app.processEvents()
+    assert "was denied" in caplog.text

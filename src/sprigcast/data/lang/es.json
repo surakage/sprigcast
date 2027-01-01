@@ -11543,7 +11543,7 @@
  "Sign In a Phone": "Conectar un teléfono",
  "This PC too": "También este equipo",
  "Used Today": "Usado hoy",
- "Last Used {date}": "Último uso: {date}",
+ "Last Used {date}": "Usado el {date}",
  "Sign Out All": "Cerrar todas",
  "Show All": "Mostrar todos",
  "Android Phone": "Teléfono Android",
@@ -11569,5 +11569,8 @@
  "Deleted Tomorrow, {time}": "Se borra mañana, {time}",
  "Deleted Tomorrow": "Se borra mañana",
  "Your picture, sign-ins and backups are deleted in 24 hours. You can stop it until then.": "Tu imagen, tus inicios de sesión y tus copias se borran en 24 horas. Hasta entonces puedes cancelarlo.",
- "Sign In to Delete Now": "Inicia sesión y borra ya"
+ "Sign In to Delete Now": "Inicia sesión y borra ya",
+ "{month} {day}||date": "{day} {month}",
+ "{n} more||devices": "{n} más",
+ "Keep My Account didn't work. Try again.": "No se pudo conservar tu cuenta. Inténtalo de nuevo."
 }
