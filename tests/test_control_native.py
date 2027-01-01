@@ -755,3 +755,52 @@ def test_item_add_to_a_bloom_skips_its_group_and_plugin_sprigs():
     assert len(bloom.items) == 2
     again = _ok(api, "item.add", source="Clip", bloom="T Plugins")  # the bloom's own sprig now: no third one
     assert len(bloom.items) == 2, again
+
+
+def test_a_request_that_holds_the_window_is_said_with_the_app(caplog):
+    """(Dew, build 17) A source.set held a switch to Main 396 ms and the log couldn't say which app sent it."""
+    import logging
+    from types import SimpleNamespace
+
+    pytest.importorskip("PySide6.QtWebSockets")
+    from sprigcast.app import control_server
+
+    server = control_server.ControlServer.__new__(control_server.ControlServer)
+    server.pairing = SimpleNamespace(devices=[SimpleNamespace(name="StreamBridge", key="sc_secret")])
+    server.local_key = ""
+    socket = object()
+    session = NativeSession(api=None, key="sc_secret")
+    session.asked = ["source.set"]
+    server.sessions = {socket: session}
+    with caplog.at_level(logging.INFO, logger="sprigcast.app.control_server"):
+        server._say_slow(socket, session, 396.0)
+        server._say_slow(socket, session, 400.0)  # once a minute per app
+    said = [r.getMessage() for r in caplog.records]
+    assert said == ["control: StreamBridge (a SprigCast API app) asked source.set and held the window 396 ms"]
+    assert "sc_secret" not in caplog.text
+
+
+def test_a_plugins_change_through_the_api_is_said_by_the_plugin(caplog, monkeypatch):
+    """(Dew, build 17) The 396 ms source.set in a switch to Main came from Video Requests' own player address, not an
+    app: the line names the plugin and never says an app asked."""
+    import logging
+    import os
+
+    pytest.importorskip("PySide6.QtWebSockets")
+    from sprigcast.app import control_server
+
+    monkeypatch.setattr(control_server, "_SLOW_INSIDE_SAID", {})
+    host = control_server.WindowHost.__new__(control_server.WindowHost)
+    ticks = iter([0.0, 0.396])
+    monkeypatch.setattr(control_server.time, "perf_counter", lambda: next(ticks))
+    monkeypatch.setattr(host, "_commit", lambda what: None)
+    code = compile("def _keep_player(host):\n    host.commit('sources')\n",
+                   os.path.join("sprigcast", "store", "video_requests.py"), "exec")
+    space: dict = {}
+    exec(code, space)
+    with caplog.at_level(logging.INFO, logger="sprigcast.app.control_server"):
+        space["_keep_player"](host)
+    said = [r.getMessage() for r in caplog.records]
+    assert said == ["control: plugin video_requests (_keep_player) changed sources through the API and held the "
+                    "window 396 ms"]
+    assert "app" not in said[0].replace("_keep_player", "")

@@ -4125,8 +4125,15 @@ class MainWindow(QMainWindow):
         self.prop_name.setToolTip(named.name)
         n = len(scene.items)
         count = tr("{n} sprigs", n=n) if n != 1 else tr("1 sprig")
-        self.prop_head.show_icon("bloom" if bloom else "layers")
-        self.prop_head.show_kind(f"{tt('Bloom') if bloom else tt('Group')} · {count}", True)
+        inner = [c for i in scene.items for c in self.collection.sources if c.id == i.source]
+        own = [c for c in inner if not _settings_elsewhere(c)]
+        if not bloom and n >= 2 and len(inner) == n and len(own) == 1 and own[0].kind != PART_KIND:
+            # (Lichen, Linux build 17: "Group · 2 sprigs") a plugin's own sprig and its frame: the plugin's sprig
+            self.prop_head.show_icon(self._tree_icon(own[0], scene.canvas))
+            self.prop_head.show_kind(tt("Plugin Sprig"), True)
+        else:
+            self.prop_head.show_icon("bloom" if bloom else "layers")
+            self.prop_head.show_kind(f"{tt('Bloom') if bloom else tt('Group')} · {count}", True)
         card = self.bloom_card
         card.show_row(self.bloom_live_row, bloom)
         card.show_row(self.bloom_overlay_row, bloom and bool(self.collection.overlay) and self.collection.overlay != scene.id)
@@ -4889,6 +4896,13 @@ class MainWindow(QMainWindow):
         account_slot.setVisible(account.available())
         self._account_slot = account_slot
         self._account_stop = account.listen(lambda: QTimer.singleShot(0, self, self.account_button.show_state))
+        # (Petal part 3b) a delete started on a phone shows here in time: the account read again every 6 hours and
+        # when SprigCast comes back to the front, at most once every 15 minutes (account_link.reread_if_due)
+        self._account_reread = QTimer(self, interval=int(account.REREAD_EVERY_S * 1000))
+        self._account_reread.timeout.connect(lambda: account.reread_if_due("every 6 hours", least=0))
+        self._account_reread.start()
+        QApplication.instance().applicationStateChanged.connect(
+            lambda st: account.reread_if_due("back to the front") if st == Qt.ApplicationState.ApplicationActive else None)
         if account.available():
             self._account_watch = QTimer(self)
             self._account_watch.setInterval(60_000)
@@ -6602,9 +6616,10 @@ class MainWindow(QMainWindow):
             self.engine.send(ReplaceCollection(_with_draft(self, type(self.collection).model_validate(dump))))
         self._engine_dump = dump
 
-    def _changed(self, save: bool = True, by_itself: bool = False) -> None:
+    def _changed(self, save: bool = True, by_itself: bool = False, undo_later: bool = False) -> None:
         """Hand a copy of the collection to the engine after every edit, and save it unless mid-drag. by_itself: nobody
-        edited (a card grew, a phone turned): no Undo step, Undo goes back to your own last edit."""
+        edited (a card grew, a phone turned): no Undo step, Undo goes back to your own last edit. undo_later: an app's
+        change over the Control API: its Undo step is taken once things settle (_undo_soon)."""
         if save:
             self._sync_phones()
             self._tidy_guests()
@@ -6628,6 +6643,8 @@ class MainWindow(QMainWindow):
         self._save_soon()
         if by_itself:
             self._undo_current = self.collection.to_text()
+        elif undo_later:
+            self._undo_soon()
         else:
             self._remember_for_undo()
         self._send_to_engine()
@@ -6724,6 +6741,9 @@ class MainWindow(QMainWindow):
         if frame is None:
             return
         who = f"{Path(frame.f_code.co_filename).name} {frame.f_code.co_name}"
+        waited = self.__dict__.pop("_undo_for", None)
+        if waited and frame.f_code.co_name in ("_undo_when_settled", "_undo_now"):
+            who = waited  # a change that waited for its step: the one who made it
         said = self.__dict__.setdefault("_undo_from", set())
         if who not in said:
             said.add(who)
@@ -6766,6 +6786,9 @@ class MainWindow(QMainWindow):
         workers.run(pack, name="undo pack")
 
     def _remember_for_undo(self, now_json: str | None = None) -> None:
+        timer = getattr(self, "_undo_timer", None)
+        if timer is not None:
+            timer.stop()  # this step carries an app's change that was waiting for one
         now_json = now_json if now_json is not None else self.collection.to_text()
         if self._undo_current is None or now_json == self._undo_current:
             self._undo_current = now_json
@@ -6779,7 +6802,39 @@ class MainWindow(QMainWindow):
         self._undo_current = now_json
         self._redo.clear()
 
+    UNDO_LATER_MS = 1500  # an app's changes in a row (a source.set a second) make one step, taken once they stop
+
+    def _undo_soon(self) -> None:
+        """An app's change gets its Undo step a moment later, once a bloom switch has settled: packing the whole
+        garden for it at once held the window 396 ms in a switch to Main (Dew, build 17: a source.set over the
+        Control API). Your own edit, Undo or Redo takes it first (_undo_now), so no change is left out of a step."""
+        from sprigcast.app.control_server import caller_outside_api
+
+        self._undo_for = caller_outside_api()  # named when its step is taken (_say_who_changed), not the timer
+        timer = getattr(self, "_undo_timer", None)
+        if timer is None:
+            timer = self._undo_timer = QTimer(self)
+            timer.setSingleShot(True)
+            timer.timeout.connect(self._undo_when_settled)
+        timer.start(self.UNDO_LATER_MS)
+
+    def _undo_when_settled(self) -> None:
+        from sprigcast.core import pacing
+
+        wait = pacing._quiet_until - time.monotonic()
+        if wait > 0:
+            self._undo_timer.start(int(1000 * wait) + 50)
+            return
+        self._remember_for_undo()
+
+    def _undo_now(self) -> None:
+        timer = getattr(self, "_undo_timer", None)
+        if timer is not None and timer.isActive():
+            timer.stop()
+            self._remember_for_undo()
+
     def undo(self) -> None:
+        self._undo_now()
         if not self._undo:
             self.statusBar().showMessage(tr("Nothing to undo."), 3000)
             return
@@ -6788,6 +6843,7 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(tr("Undone. Ctrl+Y puts it back."), 3000)
 
     def redo(self) -> None:
+        self._undo_now()
         if not self._redo:
             self.statusBar().showMessage(tr("Nothing to redo."), 3000)
             return
@@ -9196,7 +9252,13 @@ class MainWindow(QMainWindow):
         if part is None:
             return None
         layout = self.collection.shape_for(part, canvas_id)
-        return layout if len(layout.items) >= 2 else None
+        if layout is None or len(layout.items) < 2:
+            return None
+        if self._sprig_settings_leaf(config, canvas_id) is not None:
+            # (Lichen, Linux build 17) a plugin's own sprig (Random Clip Player and its frame) is one thing with a
+            # gear, not "Group · 2 sprigs": its frame has no settings of its own
+            return None
+        return layout
 
     def _fill_bloom_kids(self, bloom_row: QTreeWidgetItem, bloom: Scene) -> None:
         """The bloom's sprigs, front at the top: a one-thing sprig shows as that thing, a group opens to its things,
@@ -9225,7 +9287,8 @@ class MainWindow(QMainWindow):
             if config.kind == PART_KIND and group is None:  # one thing: its own icon
                 part = self.collection.part_of(config)
                 layout = self.collection.shape_for(part, bloom.canvas) if part is not None else None
-                only = sources.get(layout.items[0].source) if layout is not None and layout.items else None
+                only = self._sprig_settings_leaf(config, bloom.canvas) or (
+                    sources.get(layout.items[0].source) if layout is not None and layout.items else None)
                 icon = self._tree_icon(only, bloom.canvas) if only is not None else "layers"
             else:
                 icon = "layers" if group is not None else self._tree_icon(config, bloom.canvas)
@@ -11448,10 +11511,7 @@ class MainWindow(QMainWindow):
         scene = self._scene()
         place_new = getattr(cls, "place_new", None)  # a plugin that sets itself up (the clip player and its frame)
         if callable(place_new):
-            self.collection.sources.append(config)
-            place_new(self.collection, scene, config)
-            self._changed()
-            self._refresh_all()
+            self._place_itself(cls, config, scene)
             return
         size = getattr(cls, "own_sprig", None)  # overlays like Snap: a sprig of their own, filling the canvas
         if size:  # a sprig of its own, placed like a sprig: on the bloom, filed in the Plugins folder
@@ -11496,6 +11556,20 @@ class MainWindow(QMainWindow):
         item.x, item.y = round((x - vx) / k, 2), round((y - vy) / k, 2)
         self._changed()
         self._refresh_properties()
+
+    def _place_itself(self, cls, config: SourceConfig, scene) -> None:
+        """A plugin that sets itself up (the clip player and its frame) in the bloom you're on."""
+        self.collection.sources.append(config)
+        before = {s.id for s in self.collection.scenes}
+        cls.place_new(self.collection, scene, config)
+        made = [s for s in self.collection.scenes if s.id not in before and s.kind == "part"]
+        folder = self._plugins_folder()
+        for part in made:  # (Lichen, Linux build 17: added from Tools > Plugins, it wasn't under Plugins in Add a
+            part.folder = folder.id  # Sprig, so a search there didn't find it) filed as the Sprigs side files it
+        log.info("plugin sprig: %s put its own sprig in %s, filed in Plugins (%d made)", config.kind,
+                 repr(scene.name) if scene is not None else "no bloom", len(made))
+        self._changed()
+        self._refresh_all()
 
     def _new_plugin_sprig(self, cls, config: SourceConfig) -> bool:
         """A plugin added from the Sprigs side: its own sprig in the Plugins folder, placed in no bloom, opened

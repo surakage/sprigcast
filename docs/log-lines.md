@@ -59,7 +59,9 @@ issues in the future so that it can be as accurate as possible".
 | 3165 | `community: a plugin reward picked` 114 times named nothing | **Changed:** `community: <plugin key>'s reward picked` (the key, never the reward's title or id) |
 | 3165 | `housekeeping: tidy took N ms` 918 times a day at 16 ms | **Changed:** said only from 50 ms (three frames), once a minute at most |
 | 3185 | Switching to a big garden made everything wait 470 to 750 ms, and no line could name what held it | `everything waited N ms` now goes on: **new** `only Python waited: in its last M ms <thread> used X ms of CPU (Y in the system itself), now at ...`, or `... no Python thread worked ...: one held Python's lock while it waited for something else`, or `the whole of SprigCast was kept from running for N ms of it` (the PC, not Python) |
-| (this PR) | A screen that looked still was still drawn again 3 to 9 times a second on Linux: a text cursor blinked, unasked, in the bloom's name on Build and the capture filmed it | `capture: <id>: the last N min, X new pictures a second ...`; **new** at its end: `N of M new ones looked at changed in one small spot only (the last WxH at X,Y)` (screens Python reads; one picture looked at every 10 s) |
+| 3188 | A screen that looked still was still drawn again 3 to 9 times a second on Linux: a text cursor blinked, unasked, in the bloom's name on Build and the capture filmed it | `capture: <id>: the last N min, X new pictures a second ...`; **new** at its end: `N of M new ones looked at changed in one small spot only (the last WxH at X,Y)` (screens Python reads; one picture looked at every 10 s) |
+| 3177 | An app's source.set over the Control API in a switch to Main packed the whole garden for Undo at once and held the window 396 ms, and the log couldn't say which app it was | **New:** `control: <app> asked <requests> and held the window N ms` (from 150 ms, once a minute per app; the app's paired name or its own word, never its key). A change from inside SprigCast through the API (a plugin) is said as `control: plugin <name> (<function>) changed <what> through the API and held the window N ms`. The Undo step of either now waits for the switch to settle, and `undo: a step for a change from ...` still names who made it |
+| 3177 | `nothing shows or sends the horizontal canvas; its sources rest after 10 s` read as if they had already rested | **Changed:** `nothing shows or sends the <canvas> canvas now; its sources rest in 10 s if that lasts` |
 
 Looks only, nothing for the log to say: 3098 and 3113 (Tier Board), 3105 (status pill), 3106 (Garden Check
 words), 3120 and 3121 (plugin settings, open).
@@ -121,6 +123,14 @@ pop-up's scroll is read once, a turn later and only once it is on screen; `plugi
 lines then come at most once per change, never in a cascade.
 Build 17 last trial (Dew): a Hotkeys search on screen waits SEARCH_PAUSE_MS (220 ms) after the last letter; the
 `hotkeys: the search …` line now names the layout change correctly (the words are already new when it reads them).
+Phone accounts (Petal ACCOUNT-SPEC part 3, user 2027-01-01): each Sign In a Phone step has one line and never the
+code or its link: `account: a phone sign-in code was made (works once, N s)`, `… the phone code is hidden (live or
+recording) until Show Code`, `… a phone asks to sign in (android)`, `… the phone was allowed in`, `… the phone
+sign-in was denied|canceled (the code ended)`, `… the phone sign-in code ran out`; `account: a device was signed
+out (one session)`. The code's state is asked every 2 s for 30 s, then every 4 s, only while it is on screen.
+Account waiting to be deleted (part 3b): `account: this account is waiting to be deleted (at …, this PC's time)`
+once when first seen; `account: Keep My Account worked|didn't work …`; `account: the sign-in here is over 15
+minutes old: Delete waits 24 hours`; `account: delete starts in 24 hours|done at once`.
 Build 18, Dew's build 17 PC list: `settings: Enter stayed in <box> (Save not pressed)` (Enter in a search box, which
 used to press Save and close Settings; Hotkeys' search runs at once on Enter); `plugins: <id>'s card made again
 after it was added (N ms)` (only that card, not all of them); `undo: a step of N KB took N ms to pack (on a worker)`
@@ -133,3 +143,8 @@ Build 18, the third Main switch pause (Dew, build 17 PC, 340 ms with 156-299 ms 
 are made a turn at a time the row's layout rests and is laid out once with the last; `sound: N strips shown together
 in N ms (the row rested N ms while they were made)` shows it, and `sound: N ms between two strips' turns` should
 now stay under 100 ms.
+Build 18, Lichen's Linux build 17 notes on Random Clip Player: added from Tools > Plugins into a bloom,
+`plugin sprig: clip_player put its own sprig in '<bloom>', filed in Plugins (N made)` (it wasn't filed, so Add a
+Sprig didn't list it and its search didn't find it; a loose one is filed at the next start). Its sprig (the player
+and its frame, which has no settings of its own) is one row with a gear and "Plugin Sprig" on its card, never
+"Group · 2 sprigs".

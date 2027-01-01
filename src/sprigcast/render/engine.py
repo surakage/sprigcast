@@ -2106,8 +2106,8 @@ class Engine:
         untaken = self._untaken_canvases()
         if untaken != self._untaken_said:
             if untaken:
-                log.info("nothing shows or sends the %s canvas%s; %s sources rest after %.0f s (cameras keep their "
-                         "own wait)", " and ".join(sorted(untaken)), "es" if len(untaken) > 1 else "",
+                log.info("nothing shows or sends the %s canvas%s now; %s sources rest in %.0f s if that lasts "
+                         "(cameras keep their own wait)", " and ".join(sorted(untaken)), "es" if len(untaken) > 1 else "",
                          "their" if len(untaken) > 1 else "its", UNTAKEN_SLEEP_AFTER)
             else:
                 log.info("every canvas is shown or sent again; their sources are awake")
