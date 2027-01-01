@@ -84,7 +84,7 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 85, "adds": "Source",
+PLUGIN = {"id": "punishments", "name": "Streamer Punishments", "version": 86, "adds": "Source",
           "platforms": ("twitch", "kick", "tiktok"),
           "works_with": "Twitch channel points, Kick rewards, chat commands and the Twitch extension; TikTok gifts through TikFinity",
           "about": "Viewers spend channel points on screen effects or exercises you do on camera.",
@@ -309,7 +309,9 @@ def _bought(settings: dict[str, Any], reward_id: str, place: str = "twitch"):
 
 
 def _plain_gift(name: str) -> str:
-    return " ".join(str(name or "").lower().split())
+    from sprigcast.chat import tikfinity
+
+    return tikfinity.gift_key(name)
 
 
 def _gift_name(event: StreamEvent) -> str:

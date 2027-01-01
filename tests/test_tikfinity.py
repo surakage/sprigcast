@@ -479,3 +479,10 @@ def test_a_closed_tikfinity_is_tried_less_often_and_at_once_when_looked_at(reade
     r._reading = True  # reading already: nothing to try
     tikfinity.poke()
     assert opened == [1]
+
+
+def test_a_gift_picked_under_an_old_name_still_plays():
+    """(Canopy Climb thread 12-31) TikTok calls the 100-coin gift "Hand Heart"; the list said "Hand Hearts"."""
+    assert ("Hand Heart", 100) in tikfinity.GIFTS and all(name != "Hand Hearts" for name, _c in tikfinity.GIFTS)
+    assert tikfinity.gift_key("Hand Hearts") == tikfinity.gift_key("Hand Heart ×3") == "hand heart"
+    assert tikfinity.gift_key("  Money   Gun ") == "money gun"

@@ -79,7 +79,7 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 106, "adds": "Source", "platforms": ("twitch",),
+PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 107, "adds": "Source", "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension",
           "needs": ("The SprigCast Twitch extension, for viewers to throw",
                     "Chat Bot points (Leaves), for throws paid with Leaves (optional)",
@@ -2252,7 +2252,9 @@ def gift_rows(settings: dict[str, Any]) -> dict[str, list[str]]:
     for line in str(settings.get("tiktok_gifts") or "").splitlines():
         parts = [p.strip() for p in line.split("|")]
         if len(parts) >= 2 and parts[0] and parts[1]:
-            out.setdefault(parts[0].lower(), []).append(parts[1])
+            from sprigcast.chat import tikfinity
+
+            out.setdefault(tikfinity.gift_key(parts[0]), []).append(parts[1])
     return out
 
 
@@ -2265,7 +2267,9 @@ def from_gift(event, now: float | None = None) -> str:
         return ""
     settings = {**AcornTossSource.defaults, **_SETTINGS}
     sent = str(getattr(event, "reward", "") or "").rsplit(" ×", 1)[0].strip()
-    wanted = gift_rows(settings).get(sent.lower())
+    from sprigcast.chat import tikfinity
+
+    wanted = gift_rows(settings).get(tikfinity.gift_key(sent))
     if not sent or not wanted:
         return ""
     from sprigcast import community
