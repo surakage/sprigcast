@@ -50,6 +50,7 @@ class _Pc {
       },
     ],
     'dry': false,
+    'live': ['twitch', 'youtube'],
   };
 
   Future<Map<String, dynamic>> ask(String action, [Map<String, dynamic> data = const {}, bool held = false]) async {
@@ -80,7 +81,8 @@ void main() {
   });
   tearDown(() => GoSetup.testAndroid = null);
 
-  Handoff make(_Pc pc, GoSetup s) => Handoff(ask: pc.ask, pcLive: () => pc.live.value, pc: pc.live, setup: s);
+  Handoff make(_Pc pc, GoSetup s, {Set<String> moving = const {'twitch', 'youtube'}}) =>
+      Handoff(ask: pc.ask, pcLive: () => pc.live.value, pc: pc.live, setup: s, moving: moving);
 
   testWidgets('the phone starts only once the PC has ended, with YouTube\'s details kept', (tester) async {
     final pc = _Pc(), s = _setup(), h = make(pc, s);
@@ -173,7 +175,55 @@ void main() {
     final pc = _Pc(), h = make(pc, GoSetup());
     await h.start();
     expect(pc.asked, isEmpty);
-    expect(h.step, HandoffStep.ready);
+    expect(h.step, HandoffStep.failed);
+    h.dispose();
+  });
+
+  testWidgets('the PC live on Twitch only: the phone goes live on Twitch only, though it has a YouTube key', (
+    tester,
+  ) async {
+    // Dew's hand-off test 2027-01-01: the phone went live on every place it had a key for
+    final pc = _Pc(), s = _setup(), h = make(pc, s, moving: {'twitch'});
+    expect(h.places.map((p) => p.id), ['twitch']);
+    await h.start();
+    expect(s.picked.map((p) => p.id), ['twitch']);
+    await tester.pump(const Duration(seconds: 6));
+    pc.live.value = false;
+    await tester.pump();
+    expect(h.step, HandoffStep.goLive);
+    expect(s.picked.map((p) => p.id), ['twitch'], reason: 'checked again right before the start');
+    h.dispose();
+  });
+
+  testWidgets('a PC that doesn\'t say where it is live (older): nothing starts, the stream stays there', (
+    tester,
+  ) async {
+    final pc = _Pc()..answer.remove('live');
+    final s = _setup(), h = make(pc, s);
+    await h.start();
+    expect(h.step, HandoffStep.failed);
+    expect(pc.asked.map((a) => a.$1), ['handoff.start', 'handoff.cancel']);
+    h.dispose();
+  });
+
+  testWidgets('the PC says Twitch only: YouTube stays off though the phone was told both', (tester) async {
+    final pc = _Pc()..answer['live'] = ['twitch'];
+    final s = _setup(), h = make(pc, s);
+    await h.start();
+    expect(h.places.map((p) => p.id), ['twitch']);
+    await tester.pump(const Duration(seconds: 6));
+    pc.live.value = false;
+    await tester.pump();
+    expect(h.step, HandoffStep.goLive);
+    expect(s.picked.map((p) => p.id), ['twitch']);
+    h.dispose();
+  });
+
+  testWidgets('the PC live nowhere the phone has a key: nothing is asked', (tester) async {
+    final pc = _Pc(), h = make(pc, _setup(), moving: {'kick'});
+    await h.start();
+    expect(pc.asked, isEmpty);
+    expect(h.step, HandoffStep.failed);
     h.dispose();
   });
 
@@ -216,9 +266,11 @@ void main() {
         'on': true,
         'seconds': 3725,
         'places': [
-          {'place': 'out-1', 'name': 'Twitch', 'service': 'twitch', 'state': 'live'},
-          {'place': 'out-2', 'name': 'Kick', 'service': 'kick', 'state': 'live'},
-          {'place': 'out-3', 'name': 'TikTok', 'service': 'tiktok', 'state': 'live'},
+          {'place': 'out-1', 'name': 'Twitch', 'service': 'twitch', 'state': 'live', 'on': true},
+          {'place': 'out-2', 'name': 'Kick', 'service': 'kick', 'state': 'live', 'on': true},
+          {'place': 'out-3', 'name': 'TikTok', 'service': 'tiktok', 'state': 'live', 'on': true},
+          // every place is listed, switched off or not (the PC's stream.status): an off one never moves
+          {'place': 'out-4', 'name': 'YouTube', 'service': 'youtube', 'state': 'stopped', 'on': false},
         ],
       };
     final model = CompanionModel(
@@ -328,6 +380,7 @@ void main() {
       // moving: the picture with the count over it, one button back to the PC, no swipe away
       await page();
       expect(find.byKey(const Key('handoffCount')), findsOneWidget);
+      expect(find.byKey(const Key('handoffWhere')), findsOneWidget);
       expect(find.byKey(const Key('handoffCancel')), findsOneWidget);
       expect(find.text(t('Cancel')), findsNothing);
       expect(tester.takeException(), isNull);

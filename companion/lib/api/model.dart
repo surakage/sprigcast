@@ -716,6 +716,9 @@ class CompanionModel extends ChangeNotifier {
     }
   }
 
+  /// Reads stream.status now (a hand-off reads where the PC is live at the moment it asks).
+  Future<void> loadStreamNow() => _loadStream();
+
   Future<void> _loadStream() async {
     final Map<String, dynamic> s;
     try {
@@ -1300,7 +1303,12 @@ class CompanionModel extends ChangeNotifier {
     // (a PC that has Control From Anywhere says so in app.info's features; an older one isn't asked)
     if (!features.contains('phone.anywhere') || _gone) return;
     try {
-      final a = await client.ask('phone.anywhere');
+      await _anywhereTake(await client.ask('phone.anywhere'));
+    } catch (_) {}
+  }
+
+  Future<void> _anywhereTake(Map<String, dynamic> a) async {
+    {
       final secret = a['on'] == true && a['secret'] is String ? AwayNames.secretFrom('${a['secret']}') : null;
       if (secret == null) {
         if (anywhereOn) PhoneLog.add('link: Control From Anywhere is off on the PC');
@@ -1320,7 +1328,7 @@ class CompanionModel extends ChangeNotifier {
         alertsKeep?.call(secret);
       }
       if (!_gone) notifyListeners();
-    } catch (_) {}
+    }
   }
 
   Future<void> _anywhereForget() async {

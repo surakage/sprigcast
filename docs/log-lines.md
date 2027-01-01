@@ -289,3 +289,12 @@ pop-up whose main button removes or deletes (Remove, Delete, Clear, Forget, Unin
 Cancel, `pop-up: ChoiceDialog's Remove is red, and Enter keeps`; a green Yes for one still warns `asked … with a green
 Yes`. The open bloom's rows wait while a pop-up asks: `blooms list: a bloom's rows were made N ms late, after a pop-up
 closed` (at 500 ms or more); core.pacing's hold line should no longer point at ask_choice -> _refresh_kids.
+
+Move to This Phone goes live only where the PC really was (Briar, 2027-01-01, Dew's hand-off run B: the PC was on
+hidden Twitch only and the phone went live on Twitch, YouTube and Kick, because stream.status lists every place, off
+ones too, and the phone took them all). Now only places with "on": true, read again at the hold, and only those
+handoff.start's "live" names (none named, as on an older PC: nothing starts, handoff.cancel is sent). The phone logs
+`hand-off: asked the PC, moving twitch, twitch test on|off`, `hand-off: the PC says it is live on twitch`, and
+`hand-off: the PC ended its stream N ms after the ask, starting here on twitch, twitch test on`; a `go live: … places`
+line naming more than that is this fault again. Refusals: `hand-off: the PC isn't live on a place this phone has a
+key for, nothing asked`, `hand-off: none of those is on this phone, nothing will start here`.
