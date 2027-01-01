@@ -273,3 +273,8 @@ stream ends (liveBroadcasts 1, each streamList 5, viewers 1); `own chat: youtube
 next day`; `own chat: youtube chat ended or not found (404), looking again`; `own chat: youtube turned the sign-in down
 (401)` and `own chat: youtube has no sign-in now`. Away chat (from the PC's names) still leaves YouTube to the PC: `own
 chat: YouTube left to the PC (no YouTube sign-in on the phone)`. Never a token, a chat id or words.
+Build 18, the user's build 17 note ("Remove 'Window Capture'?" had a green Remove, and held the window 357 ms): every
+pop-up whose main button removes or deletes (Remove, Delete, Clear, Forget, Uninstall) makes it red with Enter on
+Cancel, `pop-up: ChoiceDialog's Remove is red, and Enter keeps`; a green Yes for one still warns `asked … with a green
+Yes`. The open bloom's rows wait while a pop-up asks: `blooms list: a bloom's rows were made N ms late, after a pop-up
+closed` (at 500 ms or more); core.pacing's hold line should no longer point at ask_choice -> _refresh_kids.
