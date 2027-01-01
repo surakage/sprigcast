@@ -1222,6 +1222,7 @@ const fr = <String, String>{
   'Save to {0}': 'Enregistrer sur {0}',
   'Saved on your PC': 'Enregistré sur votre PC',
   'Saved on {0}': 'Enregistré sur {0}',
+  'Saved {0}': 'Enregistrée : {0}',
   'Saved. It joins you when {0} is live next.': 'Enregistré. Il vous rejoint au prochain stream de {0}.',
   'Saver': 'Éco',
   'Saves battery, tap to wake': 'Économise la batterie, touchez pour réveiller',
@@ -1882,7 +1883,7 @@ const fr = <String, String>{
   'What happened, and what were you doing?': 'Que s\'est-il passé, et que faisiez-vous ?',
   'What viewers see now': 'Ce que les viewers voient',
   'What\'s New': 'Nouveautés',
-  'What’s on this iPad and your PC is still here.': 'Le contenu de l’iPad et du PC est toujours là.',
+  'What’s on this iPad and your PC is still here.': 'Le contenu de l\'iPad et du PC est toujours là.',
   'What’s on this phone and your PC is still here.': 'Le contenu du téléphone et du PC est toujours là.',
   'What’s on this tablet and your PC is still here.': 'Le contenu de la tablette et du PC est toujours là.',
   'When a critter shows up on stream, send your partner in, then throw a Basket.':
@@ -2041,11 +2042,11 @@ const fr = <String, String>{
   'Your phone shows up as a sprig in this bloom.': 'Votre téléphone apparaît comme un sprig dans ce bloom.',
   'Your places show here when SprigCast is open.': 'Vos plateformes s\'affichent ici quand SprigCast est ouvert.',
   'Your places, channel sign-ins and PC stay on this iPad.':
-      'Vos lieux, connexions aux chaînes et votre PC restent sur cet iPad.',
+      'Vos plateformes, vos connexions aux chaînes et votre PC restent sur cet iPad.',
   'Your places, channel sign-ins and PC stay on this phone.':
       'Vos plateformes, vos connexions aux chaînes et votre PC restent sur ce téléphone.',
   'Your places, channel sign-ins and PC stay on this tablet.':
-      'Vos lieux, connexions aux chaînes et votre PC restent sur cette tablette.',
+      'Vos plateformes, vos connexions aux chaînes et votre PC restent sur cette tablette.',
   'Your screen is going to SprigCast': 'Votre écran part vers SprigCast',
   'Your screen share sends at the size you pick (720p or 1080p).':
       'Votre partage d\'écran est envoyé à la taille choisie (720p ou 1080p).',

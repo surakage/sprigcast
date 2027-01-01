@@ -2118,8 +2118,9 @@
  "Places, cards, titles and effects come back": "Plateformes, cartes, titres et effets reviennent",
  "Stays on This Tablet": "Reste sur cette tablette",
  "Stays on This iPad": "Reste sur cet iPad",
- "What’s on this iPad and your PC is still here.": "Le contenu de l’iPad et du PC est toujours là.",
+ "What’s on this iPad and your PC is still here.": "Le contenu de l'iPad et du PC est toujours là.",
  "What’s on this tablet and your PC is still here.": "Le contenu de la tablette et du PC est toujours là.",
- "Your places, channel sign-ins and PC stay on this iPad.": "Vos lieux, connexions aux chaînes et votre PC restent sur cet iPad.",
- "Your places, channel sign-ins and PC stay on this tablet.": "Vos lieux, connexions aux chaînes et votre PC restent sur cette tablette."
+ "Your places, channel sign-ins and PC stay on this iPad.": "Vos plateformes, vos connexions aux chaînes et votre PC restent sur cet iPad.",
+ "Your places, channel sign-ins and PC stay on this tablet.": "Vos plateformes, vos connexions aux chaînes et votre PC restent sur cette tablette.",
+ "Saved {0}": "Enregistrée : {0}"
 }

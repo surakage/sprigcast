@@ -341,7 +341,7 @@ Future<void> signInPhone(BuildContext context) async {
 enum _Step { code, waiting, denied }
 
 class SignInSheet extends StatefulWidget {
-  const SignInSheet({super.key, this.camera = true, this.showStep});
+  const SignInSheet({super.key, this.camera = true, this.showStep, this.cameraStandIn});
 
   /// Tests have no camera.
   final bool camera;
@@ -349,6 +349,10 @@ class SignInSheet extends StatefulWidget {
   /// For pictures: opens on waiting, denied or ranOut.
   @visibleForTesting
   final String? showStep;
+
+  /// For pictures: in the camera's place (a test has no camera).
+  @visibleForTesting
+  final Widget? cameraStandIn;
 
   @override
   State<SignInSheet> createState() => _SignInSheetState();
@@ -370,8 +374,9 @@ class _SignInSheetState extends State<SignInSheet> {
       case 'denied':
         _step = _Step.denied;
       case 'ranOut':
-        _note = t('That code ran out. Get a new one on your PC.');
+        _note = 'That code ran out. Get a new one on your PC.'; // (read in the language when drawn)
         _typed.text = 'K7PM4RTW';
+        _code = 'K7PM4RTW';
     }
   }
 
@@ -512,10 +517,16 @@ class _SignInSheetState extends State<SignInSheet> {
         label: _busy ? t('Checking…') : t('Sign In'),
         icon: Icons.login_rounded,
         job: Canopy.save,
-        onTap: code == null || _busy ? null : () => _try(code),
+        // a code that just failed stays grey until it's changed
+        onTap: code == null || _busy || (_note != null && code == _code) ? null : () => _try(code),
       ),
       children: [
-        if (widget.camera) ScanFrame(onDetect: _scanned),
+        if (widget.cameraStandIn != null)
+          Center(
+            child: SizedBox.square(dimension: small(context) ? 190 : 250, child: widget.cameraStandIn),
+          )
+        else if (widget.camera)
+          ScanFrame(onDetect: _scanned),
         Text(
           t('Or type it'),
           style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800, fontSize: 15),
@@ -533,7 +544,7 @@ class _SignInSheetState extends State<SignInSheet> {
         ),
         if (_note != null)
           Text(
-            _note!,
+            t(_note!),
             key: const Key('accountNote'),
             style: TextStyle(color: Canopy.warn, fontWeight: FontWeight.w800, fontSize: 14.5),
           ),
@@ -921,7 +932,11 @@ Future<void> bringBackSetup(BuildContext context) async {
     context,
     (s) => KitSheet(
       title: t('Bring Back Your Phone Setup?'),
-      sub: t('Sign in to each place again to go live.'),
+      sub: [
+        if (account.phoneBackup?['made'] is num)
+          t('Saved {0}', [whenWords(context, (account.phoneBackup!['made'] as num).toInt())]),
+        t('Sign in to each place again to go live.'),
+      ].join('\n'),
       head: const SizedBox.shrink(),
       bottom: Row(
         children: [
@@ -1466,7 +1481,7 @@ class _DeletingState extends State<_Deleting> {
 
 /// At the next open after a delete: once, then Me goes back to Optional.
 Future<void> showDeletedNotice(BuildContext context) async {
-  await account.ready.timeout(const Duration(seconds: 5), onTimeout: () {});
+  if (!account.loaded) await account.ready;
   if (!account.deletedNotice || !context.mounted) return;
   await showKitSheet<void>(
     context,
