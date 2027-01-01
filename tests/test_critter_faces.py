@@ -757,6 +757,50 @@ def test_a_face_is_led_on_between_the_finders_looks(cf):
     assert still.v["mid"][0] == pytest.approx(0.5 * cf.W, abs=0.5)  # a still head stays still
 
 
+@pytest.mark.parametrize("kind", ["tilt", "turn"])
+def test_headwear_stays_on_a_head_that_tilts_or_turns(cf, kind):
+    # (the user, 2027-01-01: "the face filters need to tighten a bit more the sit ok but still float off especially the
+    # ears for a few filters or thing supposed to be on the head")
+    model = np.zeros((468, 3))
+    model[:, 1] = np.linspace(-6, 6, 468)
+    model[list(cf.HEAD_AT)] = cf.HEAD_IS
+    model[cf.LEFT_SIDE], model[cf.RIGHT_SIDE] = (-7.5, 0, 3), (7.5, 0, 3)
+
+    def head(t):
+        a = math.radians(20 if kind == "tilt" else 28) * math.sin(t * 2 * math.pi * 0.7)
+        c, s = math.cos(a), math.sin(a)
+        by = [[c, -s, 0], [s, c, 0], [0, 0, 1]] if kind == "tilt" else [[c, 0, s], [0, 1, 0], [-s, 0, c]]
+        return (model @ np.array(by, float).T) * 15 + (640, 360, 0)
+
+    look, off, leans = cf.Look(), [], []
+    for n in range(60 * 6):  # drawn 60 times a second, looked at 30 times, and each look comes 45 ms late
+        t = n / 60
+        seen = math.floor((t - 0.045) * 30) / 30
+        if seen < 0:
+            continue
+        if 100 + seen != look.stamp:
+            one = face(mesh=[tuple(p) for p in head(seen) / (1280, 720, 1280)], time=100 + seen)
+        look.follow(one, 100 + t, 1280, 720)
+        if n < 60:
+            continue
+        level, middle, _shows = cf.head_fit(head(t))
+        off.append(float(np.linalg.norm(look.v["top"] + look.v["back"] * look.v["broad"] - middle)) / look.v["broad"])
+        leans.append(abs(math.degrees(look.v["level"] - level)))
+    assert np.mean(off) < 0.03 and np.mean(leans) < 2.0  # (0.037 and 0.06 off before)
+
+
+def test_the_log_says_how_far_off_a_moving_head_the_filter_was(cf, caplog):
+    import logging
+
+    look = cf.Look()
+    with caplog.at_level(logging.INFO, logger=cf.log.name):
+        for i in range(400):
+            t = i / 30
+            look.follow(meshed(x=0.5 + 0.15 * math.sin(t * 4), time=100 + t), 100 + t, 1280, 720)
+    said = [r.message for r in caplog.records if "on a moving head" in r.message]
+    assert len(said) == 1 and "30 a second" in said[0]  # once in five minutes
+
+
 def test_the_log_says_when_a_face_is_found_and_when_it_goes(cf, caplog):
     # (Dew, build 5 on the PC: "the plugin writes no log line when the face finder starts or finds a face, so logs
     # can't tell whether it worked")

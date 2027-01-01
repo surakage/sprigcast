@@ -16,6 +16,9 @@ from sprigcast.core.scene import SourceConfig
 
 HOME = {"Wi-Fi": [("192.168.1.20", "255.255.255.0")]}
 
+# the home address is looked up on a worker, which may be done only in a later test: without this it logged an error there
+HOME_FOUND = SimpleNamespace(emit=lambda address: None)
+
 
 def test_the_address_is_the_home_one_even_with_a_vpn_on():
     assert pick_address("192.168.1.20", HOME) == "192.168.1.20"
@@ -130,7 +133,7 @@ def test_a_phone_that_left_without_a_word_is_let_go(monkeypatch):
 
     phone, deck = Socket(), Socket(home=False)
     server = SimpleNamespace(password="x", sessions={phone: None, deck: None}, _unheard={},
-                             _advertise=lambda on: None, _who=lambda s: "the phone")
+                             _advertise=lambda on: None, _who=lambda s: "the phone", _home_found=HOME_FOUND)
     for _ in range(cs.PINGS_MISSED):
         cs.ControlServer._look_home(server)
     assert phone.pings == cs.PINGS_MISSED and not phone.gone
@@ -288,7 +291,7 @@ def test_a_phone_linked_from_anywhere_is_kept_past_many_looks(monkeypatch):
     server = SimpleNamespace(password="x", sessions={}, _unheard={}, _labels={}, ready=False, native=None,
                              pairing=None, watch=SimpleNamespace(start=lambda: None),
                              on_clients_changed=lambda n: None, _arrived=lambda s, t: None, _gone=lambda s: None,
-                             _advertise=lambda on: None, _who=lambda s: "the phone")
+                             _advertise=lambda on: None, _who=lambda s: "the phone", _home_found=HOME_FOUND)
     cs.ControlServer.adopt_anywhere(server, peer, SimpleNamespace(name="Pixel"))
     for _ in range(cs.PINGS_MISSED * 3):
         cs.ControlServer._look_home(server)
