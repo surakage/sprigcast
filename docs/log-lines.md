@@ -195,3 +195,10 @@ away from home kept (twitch, kick)` (info) once when chat.status names new chann
 `chat: away from the PC, reading twitch, kick here` and `chat: away reading stopped (the PC answers again | chat
 closed)`. YouTube on the phone (Cedar 2027-01-01, YouTube policy III.D.7/III.E.6): the youtubei reader is gone;
 `own chat: YouTube left to the PC (official API only)` says a phone stream or away reading skipped it.
+YouTube chat on a phone-only stream again (Briar, 2027-01-01, user "Yes get it started"; Cedar: same sign-in and
+verified scope, no new review): official API only, with the phone's Go Live YouTube sign-in. `own chat: youtube
+reading its live chat (official API)` once live; `own chat: youtube used about N units of the daily limit` when the
+stream ends (liveBroadcasts 1, each streamList 5, viewers 1); `own chat: youtube daily limit used up, paused until its
+next day`; `own chat: youtube chat ended or not found (404), looking again`; `own chat: youtube turned the sign-in down
+(401)` and `own chat: youtube has no sign-in now`. Away chat (from the PC's names) still leaves YouTube to the PC: `own
+chat: YouTube left to the PC (no YouTube sign-in on the phone)`. Never a token, a chat id or words.

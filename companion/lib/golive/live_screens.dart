@@ -287,10 +287,11 @@ Future<bool> resumeScreenLive(NavigatorState? nav, {PhoneLive? live, GoSetup? se
   if (stats == null || !nav.mounted) return false;
   final s = setup ?? goSetup;
   l.resumeScreen(stats);
+  final details = PhoneDetails(s);
   ownChat
     ..clear()
-    ..twitchCount = PhoneDetails(s).twitchViewers
-    ..start(s.chatToRead);
+    ..twitchCount = details.twitchViewers
+    ..start(s.chatToRead, youtube: details.youtubeChatToken);
   SystemChrome.setPreferredOrientations(anyWay);
   nav.push(
     MaterialPageRoute(
