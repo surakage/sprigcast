@@ -655,7 +655,8 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
     final fx = _fx && _fxAny;
     // Effects open (Petal): the phone's own view shrinks whole beside or above the panel, so the face stays in view
     final fxW = size.width < 600 ? 272.0 : 336.0;
-    final fxH = min(320.0, max(255.0, size.height * 0.36));
+    // (at least 290: the Face row keeps 54 px square pictures on a small phone, Petal)
+    final fxH = min(320.0, max(290.0, size.height * 0.36));
     final picture = Stack(
       fit: StackFit.expand,
       children: [

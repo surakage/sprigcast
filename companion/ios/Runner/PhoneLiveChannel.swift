@@ -8,10 +8,11 @@
 //   stop            -> {seconds, dropped, averageKbps, hottest, places}
 //   mute {on}, pause {on} (viewers see a dark picture, the sound goes on), flip (Camera), bubble (Android only)
 //   effects {source} -> {voice, sounds, beauty, face: Bool, blocks: [voice blocks this phone can run]}
-//   fx {voice, beauty, face}   the whole state each time (null: off); voice = a recipe as the PC's voices.py
+//   fx {voice, beauty, face}   the whole state each time (null: off); voice = a recipe as the PC's voices.py, beauty
+//                   and face = PhoneFace.set (PhoneFx.swift)
 //   soundPlay {id, path, volume} -> Bool, soundStop {id} ({}: all)   the sound board (Camera)
 //   network         -> "wifi" | "mobile" | "ethernet" | "none"   (for the network test before Go Live)
-// Events to Dart: "event" {type: place|stats|stepdown|ended|sound {id, playing, ms}, ...}.
+// Events to Dart: "event" {type: place|stats|stepdown|ended|sound {id, playing, ms}|face {seen}, ...}.
 //
 // Camera runs here in the app. Screen runs in the ScreenShare extension (only it can see the whole screen): the
 // app saves the plan to the App Group, opens the Start Broadcast sheet and answers at once; the extension streams
@@ -35,6 +36,9 @@ final class PhoneLiveChannel {
   private static var lockCard: CIImage?
   /// The newest voice recipe (Dart "fx"), kept so a stream never starts with the plain voice before Dart's own fx.
   private static var voiceRecipe: [String: Any]?
+  /// The Face tab's newest look, kept the same way.
+  private static var beauty: [String: Any]?
+  private static var face: [String: Any]?
   // Screen mode (the extension streams)
   private static var screenOn = false
   private static var screenStarted: Date?  // the sheet was opened; nil once the extension spoke
@@ -150,10 +154,21 @@ final class PhoneLiveChannel {
       case "effects":
         // Screen runs in the extension, which has none of these
         let own = (args["source"] as? String) != "screen"
-        result(["voice": own, "sounds": own, "beauty": false, "face": false, "blocks": PhoneVoice.blocks] as [String: Any])
+        let faces = own && PhoneFace.can
+        result(["voice": own, "sounds": own, "beauty": faces, "face": faces, "blocks": PhoneVoice.blocks] as [String: Any])
       case "fx":
-        Self.voiceRecipe = args["voice"] as? [String: Any]
-        camera?.setVoice(Self.voiceRecipe)
+        // the whole state comes at every step of a slider: only what changed goes on
+        let voice = args["voice"] as? [String: Any]
+        if !same(voice, Self.voiceRecipe) {
+          Self.voiceRecipe = voice
+          camera?.setVoice(voice)
+        }
+        let beauty = args["beauty"] as? [String: Any], face = args["face"] as? [String: Any]
+        if !same(beauty, Self.beauty) || !same(face, Self.face) {
+          Self.beauty = beauty
+          Self.face = face
+          camera?.setFace(beauty: beauty, face: face)
+        }
         result(nil)
       case "soundPlay":
         guard let id = args["id"] as? String, let path = args["path"] as? String else { return result(false) }
@@ -174,6 +189,10 @@ final class PhoneLiveChannel {
         result(FlutterMethodNotImplemented)
       }
     }
+  }
+
+  private static func same(_ a: [String: Any]?, _ b: [String: Any]?) -> Bool {
+    a.map { $0 as NSDictionary } == b.map { $0 as NSDictionary }
   }
 
   static func event(_ e: [String: Any]) {
@@ -267,6 +286,7 @@ final class PhoneLiveChannel {
     cam.awayCard = Self.standByAway
     if let lockCard = Self.lockCard { cam.stream.setLockCard(lockCard) }
     cam.setVoice(Self.voiceRecipe)
+    cam.setFace(beauty: Self.beauty, face: Self.face)
     cam.begin { id, error in
       if let error {
         if camera === cam { camera = nil }
@@ -422,6 +442,7 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
   private let awayMic = AwayMic()
   private let voice = PhoneVoice()
   private let sounds = PhoneSounds()
+  private let face = PhoneFace()
 
   init(plan: PhoneLivePlan, front: Bool, textures: FlutterTextureRegistry) {
     self.plan = plan
@@ -435,6 +456,7 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
     stream.setFx(
       change: { [voice] in voice.run($0) }, forget: { [voice] in voice.forget() },
       sounds: { [sounds] in sounds.mix(into: $0, silent: $1) })
+    face.onSeen = { PhoneLiveChannel.event(["type": "face", "seen": $0]) }
     stream.onPreview = { [weak self] picture in
       guard let self else { return }
       self.previewLock.lock()
@@ -456,6 +478,10 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
 
   func setVoice(_ recipe: [String: Any]?) {
     stream.onWork { [voice] in voice.set(recipe) }
+  }
+
+  func setFace(beauty: [String: Any]?, face look: [String: Any]?) {
+    face.set(beauty: beauty, face: look)
   }
 
   func playSound(id: String, path: String, volume: Float, _ done: @escaping (Bool) -> Void) {
@@ -636,6 +662,7 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
     observers.forEach(NotificationCenter.default.removeObserver)
     observers = []
     awayMic.stop()
+    face.rest(true)
     queue.async {
       self.session.stopRunning()
       // let music and other apps' sound carry on as before
@@ -702,6 +729,7 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
     observers.append(
       center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) {
         [weak self] _ in
+        self?.face.rest(true)  // iOS closes an app that draws from the background
         PhoneLog.write("go live: app left the screen (camera stops until it's back)")
         self?.awayPause("app left the screen")
       })
@@ -709,6 +737,7 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
       center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) {
         [weak self] _ in
         PhoneLog.write("go live: app back on screen")
+        self?.face.rest(false)
         self?.awayMic.stop()
         self?.wake()
       })
@@ -799,7 +828,8 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
       stream.sound(sample)
       return
     }
-    guard let pixels = CMSampleBufferGetImageBuffer(sample) else { return }
+    guard let camera = CMSampleBufferGetImageBuffer(sample) else { return }
+    let pixels = face.run(camera)
     previewLock.lock()
     preview = pixels
     let own = streamPreview != nil

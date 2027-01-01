@@ -50,6 +50,8 @@ flutter:
     - assets/fun/sounds/
     - assets/face/
     - assets/face/tiles/
+    - assets/face/fruit/
+    - assets/face/critter/
   fonts:
     - family: Nunito
       fonts:

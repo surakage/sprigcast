@@ -1,5 +1,5 @@
 {
- "from": "597332fca66bcfc0",
+ "from": "67e1cf6f9b62cbeb",
  "beauty": [
   {
    "id": "soft",
@@ -103,6 +103,235 @@
   }
  ],
  "filters": [
+  {
+   "id": "sloth",
+   "name": "Sloth Face",
+   "group": "Critters",
+   "paint": "assets/face/paint-sloth.webp",
+   "critter": {
+    "id": "sloth",
+    "ears": [
+     {
+      "file": "assets/face/critter/ear-sloth-0.webp",
+      "w": 175,
+      "h": 243,
+      "pivot": [
+       77.0,
+       241.0
+      ],
+      "boxH": 243,
+      "side": -1,
+      "size": 0.49,
+      "spread": 0.556,
+      "lift": -0.313
+     },
+     {
+      "file": "assets/face/critter/ear-sloth-1.webp",
+      "w": 162,
+      "h": 238,
+      "pivot": [
+       88.0,
+       236.0
+      ],
+      "boxH": 238,
+      "side": 1,
+      "size": 0.49,
+      "spread": 0.556,
+      "lift": -0.313
+     }
+    ],
+    "bounce": 3,
+    "flick": false
+   }
+  },
+  {
+   "id": "bunny",
+   "name": "Bunny",
+   "group": "Critters",
+   "paint": "assets/face/paint-bunny.webp",
+   "deep": "assets/face/paint-bunny@deep.webp",
+   "critter": {
+    "id": "bunny",
+    "ears": [
+     {
+      "file": "assets/face/critter/ear-bunny-0.webp",
+      "w": 139,
+      "h": 323,
+      "pivot": [
+       75.0,
+       321.0
+      ],
+      "boxH": 323,
+      "side": -1,
+      "size": 1.338,
+      "spread": 0.326,
+      "lift": 0.105
+     },
+     {
+      "file": "assets/face/critter/ear-bunny-1.webp",
+      "w": 134,
+      "h": 320,
+      "pivot": [
+       62.0,
+       318.0
+      ],
+      "boxH": 320,
+      "side": 1,
+      "size": 1.338,
+      "spread": 0.326,
+      "lift": 0.105
+     }
+    ],
+    "bounce": 5,
+    "flick": false
+   }
+  },
+  {
+   "id": "bear",
+   "name": "Bear Cub",
+   "group": "Critters",
+   "paint": "assets/face/paint-bear.webp",
+   "critter": {
+    "id": "bear",
+    "ears": [
+     {
+      "file": "assets/face/critter/ear-bear-0.webp",
+      "w": 172,
+      "h": 175,
+      "pivot": [
+       70.0,
+       172.0
+      ],
+      "boxH": 175,
+      "side": -1,
+      "size": 0.484,
+      "spread": 0.512,
+      "lift": 0.003
+     },
+     {
+      "file": "assets/face/critter/ear-bear-1.webp",
+      "w": 159,
+      "h": 179,
+      "pivot": [
+       100.0,
+       177.0
+      ],
+      "boxH": 179,
+      "side": 1,
+      "size": 0.484,
+      "spread": 0.512,
+      "lift": 0.003
+     }
+    ],
+    "bounce": 3,
+    "flick": false
+   }
+  },
+  {
+   "id": "fox",
+   "name": "Fox",
+   "group": "Critters",
+   "paint": "assets/face/paint-fox.webp",
+   "critter": {
+    "id": "fox",
+    "ears": [
+     {
+      "file": "assets/face/critter/ear-fox-0.webp",
+      "w": 187,
+      "h": 364,
+      "pivot": [
+       74.0,
+       362.0
+      ],
+      "boxH": 364,
+      "side": -1,
+      "size": 1.121,
+      "spread": 0.528,
+      "lift": -0.236
+     },
+     {
+      "file": "assets/face/critter/ear-fox-1.webp",
+      "w": 184,
+      "h": 361,
+      "pivot": [
+       109.0,
+       359.0
+      ],
+      "boxH": 361,
+      "side": 1,
+      "size": 1.121,
+      "spread": 0.528,
+      "lift": -0.236
+     }
+    ],
+    "bounce": 3,
+    "flick": true
+   }
+  },
+  {
+   "id": "cat",
+   "name": "Kitty",
+   "group": "Critters",
+   "paint": "assets/face/paint-cat.webp",
+   "critter": {
+    "id": "cat",
+    "ears": [
+     {
+      "file": "assets/face/critter/ear-cat-0.webp",
+      "w": 156,
+      "h": 243,
+      "pivot": [
+       55.0,
+       241.0
+      ],
+      "boxH": 243,
+      "side": -1,
+      "size": 0.728,
+      "spread": 0.478,
+      "lift": -0.106
+     },
+     {
+      "file": "assets/face/critter/ear-cat-1.webp",
+      "w": 153,
+      "h": 242,
+      "pivot": [
+       100.0,
+       241.0
+      ],
+      "boxH": 242,
+      "side": 1,
+      "size": 0.728,
+      "spread": 0.478,
+      "lift": -0.106
+     }
+    ],
+    "bounce": 3,
+    "flick": false
+   }
+  },
+  {
+   "id": "lion",
+   "name": "Lion",
+   "group": "Critters",
+   "paint": "assets/face/paint-lion.webp",
+   "critter": {
+    "id": "lion",
+    "ears": [],
+    "bounce": 3,
+    "flick": false,
+    "mane": {
+     "file": "assets/face/critter/prop-lion.webp",
+     "w": 511,
+     "h": 674,
+     "eyes": [
+      247.2,
+      277.3
+     ],
+     "gap": 119.2,
+     "snug": 0.8
+    }
+   }
+  },
   {
    "id": "skull",
    "name": "Sugar Skull",

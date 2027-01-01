@@ -51,6 +51,14 @@ class WrongCode(RuntimeError):
     """The code given didn't work."""
 
 
+class TooSoon(RuntimeError):
+    """(Dew, build 16) A backup was made in the last 10 minutes: not a failure. next_at, ago: seconds."""
+
+    def __init__(self, next_at: float, ago: float):
+        super().__init__("too soon")
+        self.next_at, self.ago = next_at, ago
+
+
 class NeedsSignIn(RuntimeError):
     """No kept sign-in for that platform: its own sign-in first, then the same call again."""
 
@@ -313,6 +321,8 @@ def _ours(exc: BaseException) -> BaseException:
         return exc
     if isinstance(exc, client.NeedsSignIn):
         return NeedsSignIn(exc.service)
+    if hasattr(client, "TooSoon") and isinstance(exc, client.TooSoon):
+        return TooSoon(exc.next_at, exc.ago)
     if isinstance(exc, (client.CodeNeeded, client.SignInAgain)):
         return CodeNeeded(str(exc))
     if isinstance(exc, client.NoAccount):
@@ -326,6 +336,12 @@ def say(exc: BaseException) -> str:
     """The client's own words for a refusal (they never hold a token), or one plain sentence."""
     if isinstance(exc, NotReady):
         return "SprigCast accounts aren't ready in this version yet."
+    if isinstance(exc, TooSoon):
+        from sprigcast.core.lang import tr
+
+        minutes = max(1, round(exc.ago / 60))
+        at = time.strftime("%I:%M %p", time.localtime(exc.next_at)).lstrip("0")
+        return tr("Already backed up {n} min ago. The next backup can be made at {time}.", n=minutes, time=at)
     if isinstance(exc, NeedsSignIn):
         from sprigcast.core.lang import tr
 
@@ -452,7 +468,7 @@ def back_up_now() -> None:
 
 
 def backups() -> list[dict[str, Any]]:
-    """The last three, newest first: [{"id", "at" (epoch seconds), "blooms", "plugins"}]."""
+    """The last three, newest first: [{"id", "at" (epoch seconds), "blooms", "plugins", "garden"}]."""
     if _faked or _client() is None:
         return []
     kept = []
@@ -462,8 +478,12 @@ def backups() -> list[dict[str, Any]]:
             at = float(made)
         except (TypeError, ValueError):
             at = _iso(str(made))
+        label = str(backup.get("label") or "")
+        prefix = getattr(_client(), "GARDEN_LABEL", "Garden: ")
         kept.append({"id": str(backup.get("id") or ""), "at": at / 1000 if at > 1e11 else at,
-                     "blooms": int(backup.get("blooms") or 0), "plugins": int(backup.get("plugins") or 0)})
+                     "blooms": int(backup.get("blooms") or 0), "plugins": int(backup.get("plugins") or 0),
+                     # (user 12-31) a backup holds one garden: its name ("" for older ones, which hold them all)
+                     "garden": label[len(prefix):] if label.startswith(prefix) else ""})
     return kept
 
 
