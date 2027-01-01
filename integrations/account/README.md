@@ -44,6 +44,9 @@ Careful actions (link, unlink, new recovery codes, two-step setup or off, Delete
 two-step is on, or a sign-in in the last 15 minutes when it's off (`401 sign_in_again`: sign in, then repeat).
 Delete Account is the exception for an older sign-in with two-step off: `{"confirm": "DELETE"}` starts a delete
 that runs 24 hours later (`202 {"deleting_at"}`), which any signed-in device can stop (`POST /v1/me/keep`).
+Nothing is kept once it runs, so the service can't say "deleted" afterwards: the app remembers `deleting_at`, and a
+`401 signed_out` after that time means the account was deleted (say so, and keep the phone's own sign-ins and
+pairing). Only `signed_out_elsewhere` clears those.
 Sessions end 90 days after the real sign-in, however often they're renewed. Ten wrong codes lock two-step for an
 hour (`429 locked`).
 
