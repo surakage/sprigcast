@@ -2151,5 +2151,7 @@
  "Drawing": "Dessin",
  "Meme": "Mème",
  "Allow": "Autoriser",
- "Viewer Request": "Demande d'un spectateur"
+ "Viewer Request": "Demande d'un spectateur",
+ "Waiting for YouTube to go live": "En attente du direct sur YouTube",
+ "YouTube's daily limit is used up. YouTube chat is paused until {0}.": "La limite quotidienne de YouTube est atteinte. Le chat YouTube est en pause jusqu'à {0}."
 }

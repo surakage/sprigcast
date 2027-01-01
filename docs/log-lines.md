@@ -190,6 +190,13 @@ Build 18, Lichen's Linux build 17 notes on Random Clip Player: added from Tools 
 Sprig didn't list it and its search didn't find it; a loose one is filed at the next start). Its sprig (the player
 and its frame, which has no settings of its own) is one row with a gear and "Plugin Sprig" on its card, never
 "Group · 2 sprigs".
+Phone and PC live try (Briar, 2027-01-01, before build 18: the phone's own link code against a real SprigCast): after a
+garden switch the phone reloaded only its blooms, so its sounds, media, Phone leaves and commands were the old
+garden's. It now listens for garden.changed: `link: the PC switched gardens, loading its lists again` (phone log). A chat
+line from the phone with no chat connected on the PC answered sent on all three, cleared the box and went nowhere:
+chat.send now sends only where a chat is connected and says `control: a chat line wasn't sent: no chat connected for
+kick` (PC, never the words) when none is, and the phone keeps the line and shows "Not sent: SprigCast isn't connected to
+that chat."
 Phone chat away from home (Briar, 2027-01-01, user: chat on mobile data while the PC is live): `chat: channels for
 away from home kept (twitch, kick)` (info) once when chat.status names new channels (places only, never names);
 `chat: away from the PC, reading twitch, kick here` and `chat: away reading stopped (the PC answers again | chat
@@ -201,3 +208,10 @@ iPhone alerts with the app closed (Hawthorn, 2027-01-01; iPhone's phone log, kin
 `alerts: this phone's key and address are gone`; then for each alert `alert: <kind> came (opened | kind only: no key on
 this phone (<status>) | kind only: the note didn't open)` and `alert: <kind> pressed (open|allow|skip)`. An alert the PC
 says it sent with no `came` line on the phone was lost at the relay or at Apple.
+YouTube chat on a phone-only stream again (Briar, 2027-01-01, user "Yes get it started"; Cedar: same sign-in and
+verified scope, no new review): official API only, with the phone's Go Live YouTube sign-in. `own chat: youtube
+reading its live chat (official API)` once live; `own chat: youtube used about N units of the daily limit` when the
+stream ends (liveBroadcasts 1, each streamList 5, viewers 1); `own chat: youtube daily limit used up, paused until its
+next day`; `own chat: youtube chat ended or not found (404), looking again`; `own chat: youtube turned the sign-in down
+(401)` and `own chat: youtube has no sign-in now`. Away chat (from the PC's names) still leaves YouTube to the PC: `own
+chat: YouTube left to the PC (no YouTube sign-in on the phone)`. Never a token, a chat id or words.

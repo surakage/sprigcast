@@ -785,7 +785,7 @@ The last chat lines (up to 50, oldest first) and how each chat's reading is goin
 
 #### `chat.send`
 
-Say something in chat. It goes out on a helper thread; sent lists where it's going.
+Say something in chat. It goes out on a helper thread; sent lists where it's going (only places with a chat connected; none is not_allowed).
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |

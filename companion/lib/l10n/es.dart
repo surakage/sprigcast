@@ -1866,6 +1866,7 @@ const es = <String, String>{
   'Volume 0': 'Volumen 0',
   'Waiting for SprigCast on your PC…': 'Esperando a SprigCast en tu PC…',
   'Waiting for SprigCast…': 'Esperando a SprigCast…',
+  'Waiting for YouTube to go live': 'Esperando a que YouTube salga en directo',
   'Waiting for the streamer…': 'Esperando al streamer…',
   'Waiting for {0}…': 'Esperando a {0}…',
   'Wakepepper': 'Pimienta despierta',
@@ -1971,6 +1972,8 @@ const es = <String, String>{
   'YouTube turns off chat and comments': 'YouTube desactiva el chat y los comentarios',
   'YouTube turns off chat and comments on streams made for kids.':
       'YouTube desactiva el chat y los comentarios en directos para niños.',
+  'YouTube\'s daily limit is used up. YouTube chat is paused until {0}.':
+      'Se agotó el límite diario de YouTube. El chat de YouTube está en pausa hasta las {0}.',
   'YouTube\'s own list': 'Lista propia de YouTube',
   'YouTube: {0}': 'YouTube: {0}',
   'Your Account': 'Tu cuenta',

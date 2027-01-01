@@ -508,12 +508,16 @@ class Account:
     def phone_code_state(self, code_id: str) -> dict:
         """{state: waiting | asking | allowed | denied | ran_out | used, kind}. Ask every 2 s while on screen."""
         answer = self._me("GET", f"/phone-code/{_safe_id(code_id)}")
-        return {"state": str(answer.get("state") or "used"), "kind": str(answer.get("kind") or "")}
+        return {"state": str(answer.get("state") or "used"), "kind": str(answer.get("kind") or ""),
+                "device": str(answer.get("device") or "")}
 
-    def phone_allow(self, code_id: str) -> None:
-        self._me("POST", f"/phone-code/{_safe_id(code_id)}/allow", {})
+    def phone_allow(self, code_id: str) -> dict:
+        """Let the asking phone in: {"device", "kind"}. device is that phone's device id, the same the phone holds,
+        so the PC can pair with it (Honeysuckle, 2027-01-01) using the secret it put after the code in the QR."""
+        answer = self._me("POST", f"/phone-code/{_safe_id(code_id)}/allow", {})
         log.info("account: phone allowed")
         self._reread()
+        return {"device": str(answer.get("device") or ""), "kind": str(answer.get("kind") or "")}
 
     def phone_deny(self, code_id: str) -> None:
         self._me("POST", f"/phone-code/{_safe_id(code_id)}/deny", {})
