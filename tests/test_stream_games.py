@@ -3595,3 +3595,21 @@ def test_tier_vote_words_fit_their_chip_in_low_tiers():
         assert tv.layout(pen, ["Cookies"], wide - 20, tall)[0][1] == 24  # six tiers: as before
     finally:
         p.end()
+
+
+def test_a_games_chat_line_carries_its_own_name_in_the_log(monkeypatch):
+    """(Dew, 01-01: a Pond Cast catch told in chat only was logged as "(chat game)", so it read as never said)"""
+    from sprigcast.core import showing, workers
+    from sprigcast.store import pond_cast as pc
+
+    sent = []
+    monkeypatch.setattr(workers, "run", lambda fn, text, places, as_bot, what, who, name="": sent.append((text, places, what, who)))
+    feed = Feed()
+    _fresh(pc, monkeypatch, feed)
+    monkeypatch.setattr(pc, "POND", pc.pg.Pond(random.Random(5)))
+    settings = {**pc.PondCastSource.defaults, showing.KEY: showing.CHAT, "only_live": False, "fights": False}
+    assert pc.paid_cast("twitch:1", "Ivy", "twitch", 0.0, settings, "test") == 1
+    for second in range(30):
+        pc.tick(settings, float(second))
+    caught = [s for s in sent if s[0].startswith(("Ivy caught", "Ivy fished up"))]
+    assert len(caught) == 1 and caught[0][1:] == (("twitch",), "chat game", "pond_cast")
