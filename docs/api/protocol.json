@@ -1759,6 +1759,8 @@
     "viewers.counts",
     "screenshot.source",
     "phone.anywhere",
+    "phone.needs",
+    "phone.handoff",
     "plugins.enabled",
     "plugin.missing",
     "effects.autoend",
