@@ -11806,5 +11806,6 @@
  "Only when it stopped by itself": "Seulement s'il s'est arrêté tout seul",
  "Control From Anywhere?": "Contrôle à distance ?",
  "{device} asks to control SprigCast when it's away from your home network. Turn it on only for your own phone.": "{device} demande à contrôler SprigCast quand il est hors de votre réseau domestique. Ne l'activez que pour votre propre téléphone.",
- "Closes by itself in {n} s": "Se ferme tout seul dans {n} s"
+ "Closes by itself in {n} s": "Se ferme tout seul dans {n} s",
+ "Place Disconnected": "Destination déconnectée"
 }
