@@ -882,8 +882,10 @@ def _youtube_save(details: Details, thumbnail: bytes | None, stream_key: str | N
         except DetailsError as exc:  # the rest is saved: say what didn't go
             missed.append(("thumbnail", str(exc)))
     if missed:
-        what = " or ".join(name for name, _ in missed)
-        details.note = " ".join([f"Saved, but not the {what}.", *(why for _, why in missed if why)])
+        names = {name for name, _ in missed}  # whole lines, so Spanish and French find them (Bramble 01-01)
+        line = tr("Saved, but not the category, tags or thumbnail.") if len(names) > 1 else \
+            tr("Saved, but not the thumbnail.") if names == {"thumbnail"} else tr("Saved, but not the category or tags.")
+        details.note = " ".join([line, *(why for _, why in missed if why)])
 
 
 def thumbnail_bytes(path: str) -> bytes:
@@ -1026,8 +1028,10 @@ def _kick_save(details: Details) -> None:
         lost = [t for t in tags if t.lower() not in {k.lower() for k in kept}]
         if lost:
             log.info("stream details: Kick kept %d of the %d tags sent", len(kept), len(tags))
-            details.note = "Saved, but Kick didn't keep " + ", ".join(f"'{t}'" for t in lost[:3]) + \
-                (f" and {len(lost) - 3} more" if len(lost) > 3 else "") + "."
+            named = ", ".join(f"'{t}'" for t in lost[:3])
+            if len(lost) > 3:
+                named = tr("{tags} and {n} more", tags=named, n=len(lost) - 3)
+            details.note = tr("Saved, but Kick didn't keep {tags}.", tags=named)  # whole lines, so they translate
         tags = kept
     details.tags = details.old_tags = tags
     _kick_keep(details)
