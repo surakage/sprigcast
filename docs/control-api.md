@@ -117,6 +117,7 @@ These codes are never renamed; new ones may be added. `app.actions` returns ever
 | `youtube.viewers` | youtube.viewers |
 | `viewers.counts` | viewers.counts |
 | `screenshot.source` | screenshot.take with source or bloom |
+| `away.mode` | away.start, away.back, away.toggle, away.set, away.status; away.changed events |
 | `phone.anywhere` | Control From Anywhere: phone.anywhere gives a paired phone its secret (home network only) |
 | `plugins.enabled` | plugins.list: id, enabled, store plugins not added |
 | `plugin.missing` | plugin_missing error |

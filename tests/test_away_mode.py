@@ -92,3 +92,21 @@ def test_toggle_goes_away_then_back(fresh):
     away_mode.set_settings({"mute": ["Mic"], "guard": False})
     assert away_mode.toggle(api)["away"] is True
     assert away_mode.toggle(api)["away"] is False
+
+
+def test_one_part_off_and_on_while_away(fresh):
+    api = FakeApi()
+    away_mode.set_settings({"hide": [{"item": "Facecam"}], "mute": ["Mic"], "guard": True})
+    with pytest.raises(ApiError):
+        away_mode.set_part(api, "mute", False)  # not away
+    away_mode.start(api)
+    out = away_mode.set_part(api, "mute", False)
+    assert api.sounds["Mic"] is False and out["off"] == ["mute"] and out["did"]["muted"] == 0
+    assert api.items["Facecam"] is False  # the rest stays away
+    out = away_mode.set_part(api, "mute", True)
+    assert api.sounds["Mic"] is True and out["off"] == []
+    with pytest.raises(ApiError):
+        away_mode.set_part(api, "webcam", True)
+    away_mode.back(api)
+    assert api.sounds["Mic"] is False and api.items["Facecam"] is True
+    assert away_mode.settings()["mute"] == ["Mic"]  # the next Away is unchanged

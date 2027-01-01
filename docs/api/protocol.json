@@ -1758,6 +1758,7 @@
     "youtube.viewers",
     "viewers.counts",
     "screenshot.source",
+    "away.mode",
     "phone.anywhere",
     "plugins.enabled",
     "plugin.missing",
