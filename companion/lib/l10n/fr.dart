@@ -1853,7 +1853,7 @@ const fr = <String, String>{
   'Version {0} · Build {1} ({2})': 'Version {0} · Build {1} ({2})',
   'Vertical': 'Vertical',
   'Videos & Sound Files': 'Vidéos et sons',
-  'Viewer Request': 'Demande d\'un viewer',
+  'Viewer Request': 'Demande d\'un spectateur',
   'Viewers': 'Spectateurs',
   'Viewers Can\'t See Or Hear You': 'Les spectateurs ne vous voient ni ne vous entendent',
   'Viewers See Your Privacy Break Card': 'Les spectateurs voient votre carte de pause privée',

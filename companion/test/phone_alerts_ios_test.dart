@@ -74,8 +74,9 @@ void main() {
       alertWords().forEach((name, lines) {
         expect(lines.length, english[name]!.length);
         for (var i = 0; i < lines.length; i++) {
-          if (!['needs.meme', 'needs.snap', 'needs.bingo'].contains(name))
+          if (!['needs.meme', 'needs.snap', 'needs.bingo'].contains(name)) {
             expect(lines[i], isNot(english[name]![i]), reason: '$code $name');
+          }
           expect(lines[i].contains('{0}'), english[name]![i].contains('{0}'), reason: '$code $name');
         }
       });
