@@ -205,6 +205,7 @@ server → {"id": "9", "ok": true, "result": {"steps": [{"id": "hide", "ok": tru
 | `phone.cameras` | `phone.cameras` and `phone.cameraKey`: a paired app sends its phone's camera to a Phone Camera leaf without a second pairing |
 | `phone.addLeaf` | `phone.addLeaf` {`kind`, `bloom`}: a paired app adds its own Phone Camera or Phone Screen leaf |
 | `events.chat` | Events `chat.received`, `chat.deleted`, `chat.cleared` (group `chat`, asked for by name), `chat.recent`, and the phone chat page at `/phone` |
+| `chat.batch` | Away from home only (Control From Anywhere): every chat event comes inside `chat.batch` {`events`, `skipped`}, in order, at most one about every 1.5 seconds; never one by one |
 | `chat.parts` | `chat.received` has `parts` (words and emote pictures), `badgeInfo` and `first` |
 | `chat.moderate` | `chat.delete` {`platform`, `id`}, `chat.timeout` {`platform`, `userId`, `seconds`}, `chat.ban` {`platform`, `userId`} |
 | `chat.pin` | `chat.pin` {`platform`, `id`, `seconds`}, `chat.unpin`; events `chat.pinned`, `chat.unpinned` (Pinned message plugin) |

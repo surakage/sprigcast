@@ -1341,6 +1341,18 @@ class MainWindow(QMainWindow):
         from sprigcast.app.control_server import start_for
 
         self.control = start_for(self)  # Streamer.bot, Stream Deck... (Settings → Connections; off by default)
+        try:
+            from sprigcast import anywhere_alerts, away_mode
+
+            away_mode.register_actions()  # away.start / away.back (phone, Deck, hotkey, Your Phones)
+            self.control.start_anywhere()  # Control From Anywhere: nothing runs while every phone's switch is off
+            anywhere_alerts.attach(self.control)  # stream health alerts to those phones
+            anywhere_alerts.register_actions()
+            from sprigcast import anywhere_peek
+
+            anywhere_peek.register_actions()
+        except Exception:  # noqa: BLE001 - the link never stops the window opening
+            log.exception("anywhere: couldn't start")
         self._chat_to_apps()  # (the chat panel was built before the server)
         # Seeds (Tools → Brand Kit → Seeds): small scripts in a helper of their own, which only runs while one is switched on.
         # None in safe mode (one may be what went wrong) and without a settings folder (tests).
@@ -6178,6 +6190,9 @@ class MainWindow(QMainWindow):
                         levels[sid] = level
                 self.peak_watch.feed(event.levels)
                 self.control.meters(event.levels)  # only when a connected app asked for meters
+                from sprigcast import anywhere_peek
+
+                anywhere_peek.remember(event.levels)  # a phone's Peek reads the last ones
                 if plugin_hooks._LEVEL_WATCHERS:  # plugins following sound levels (register_level_watcher)
                     plugin_hooks.levels_heard(self.api, event.levels)
             elif isinstance(event, SourceInfo):
@@ -14105,6 +14120,9 @@ class MainWindow(QMainWindow):
         log.warning("recording stopped: the drive is almost full (%s free)",
                     storage.size_text(free) if free is not None else "?")
         self._stop_recording(low_disk=True)
+        from sprigcast import anywhere_alerts
+
+        anywhere_alerts.recording_stopped_by_itself("disk")
         self._saved_note(tr("Recording stopped: the drive is almost full"), self._recordings_folder(),
                          detail="Your files are saved. Free up space to record again.", kind="warn", ms=30000, icon="disk")
 
@@ -14264,6 +14282,9 @@ class MainWindow(QMainWindow):
         session = self.recording
         if session.errors:
             self._stop_recording()
+            from sprigcast import anywhere_alerts
+
+            anywhere_alerts.recording_stopped_by_itself("error")
             return
         if getattr(session, "shed", None) is not None:  # Leaf Record files on (WithSourceRecord)
             self._shed_leaf_records(session)
@@ -16488,6 +16509,11 @@ class MainWindow(QMainWindow):
         if word != getattr(self, "_render_word", "Smooth"):
             log.info("status word: %s%s", word, f" ({cause})" if cause else "")
         colour = {"Struggling": theme.BAD, "Busy": theme.WARN}.get(word, theme.ACCENT)
+        if word != getattr(self, "_render_word", "Smooth"):
+            from sprigcast import anywhere_alerts
+
+            anywhere_alerts.status_word(word, bool(output.get("stream_dropped") or output.get("stream_places")))
+            # Struggling while live: a phone linked from anywhere buzzes
         self._render_word = word
         self.status.setText(f"<span style=\"color:{colour}\">●</span><span style=\"color:{theme.MUTED}\">&nbsp;&nbsp;{tr(word)}</span>")
         why = tr("Why: {cause}", cause=health_cause.said(cause)) + "\n" if cause else ""
