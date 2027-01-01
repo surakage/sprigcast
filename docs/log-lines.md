@@ -225,6 +225,10 @@ one), `hand-off: test run done after T ms, the PC stays live`, `hand-off: the PC
 nothing started here`, `hand-off: cancelled on the phone, the stream stays on the PC`, `hand-off: the PC said no
 (why)`, `hand-off: this phone didn't start (why)`. Never a title, a key or a viewer's name.
 
+Away Mode on the phone (Briar, 2027-01-01, link board 2; PC half = away_mode.py): `away: on (from the PC's answer)`
+and `away: back` each time the phone sees Away change (from its own tap, the PC's Start, a hotkey or a Deck key).
+What Away hid or muted stays on the PC's own line, counts only.
+
 iPhone alerts with the app closed (Hawthorn, 2027-01-01; iPhone's phone log, kinds only, never names or text):
 `alerts: Apple gave this phone an address (sandbox|production)` or `alerts: Apple gave no address (<domain> <code>)`;
 `alerts: notifications are off for SprigCast`; `alerts: key and words kept` or `alerts: key not kept (<status>)`;
