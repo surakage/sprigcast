@@ -1,0 +1,41 @@
+# Deploy steps: README.md in this folder.
+name = "sprigcast-away"
+main = "entry.js"
+compatibility_date = "2026-11-01"
+workers_dev = false
+
+# slothbloom.com's DNS is on Cloudflare: this makes https://away.slothbloom.com (the phone's link to its PC from
+# anywhere, user 2027-01-01).
+routes = [{ pattern = "away.slothbloom.com", custom_domain = true }]
+
+# One small room per paired phone. It sleeps between messages (hibernation), keeps no messages, and forgets itself
+# 14 days after its PC was last on it. Free plan only.
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "AwayRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["AwayRoom"]
+
+# No Workers Logs: they would keep each request's address and headers. The Worker writes no logs of its own.
+[observability]
+enabled = false
+
+# At most 30 room makes or connects a minute from one address.
+[[ratelimits]]
+name = "LIMITER"
+namespace_id = "4480"
+
+  [ratelimits.simple]
+  limit = 30
+  period = 60
+
+[vars]
+# The iPhone app's bundle id, for Apple notifications sent straight to Apple (only used when APNS_KEY is set).
+APNS_TOPIC = "com.slothbloom.sprigcastCompanion"
+
+# Secrets (never here), all optional. Without them the link works and only notifications are off:
+#   FCM_SERVICE_ACCOUNT  the Firebase service account JSON (Android, and iPhone too if its app uses Firebase)
+#   APNS_KEY             the Apple push key (.p8 text), with APNS_KEY_ID and APNS_TEAM_ID, for iPhones sent
+#                        straight to Apple
