@@ -422,6 +422,7 @@ const es = <String, String>{
   'End Quiz': 'Terminar quiz',
   'End Stream': 'Terminar directo',
   'End Stream?': '¿Terminar directo?',
+  'End Timer Paused': 'Fin automático en pausa',
   'End Visit': 'Terminar visita',
   'End Word Bloom': 'Terminar Word Bloom',
   'Ended Cleanly': 'Terminó bien',
@@ -2041,6 +2042,8 @@ const es = <String, String>{
   'Your PC is still live, so this phone didn\'t start.':
       'Tu PC sigue en directo, así que este teléfono no ha iniciado.',
   'Your PC is there, but SprigCast isn\'t answering. Open Tools > Phone Companion again and scan the new code.': 'Tu PC está ahí, pero SprigCast no responde. Vuelve a abrir Herramientas > Phone Companion y escanea el código nuevo.',
+  'Your PC isn\'t connected, so these can\'t change now.':
+      'Tu PC no está conectado, así que no se pueden cambiar ahora.',
   'Your PC isn\'t connected. Tap My PC to stream from this phone instead.':
       'Tu PC no está conectado. Toca Mi PC para emitir desde este teléfono.',
   'Your PC stayed live, and its bloom is back.': 'Tu PC siguió en directo y su bloom ha vuelto.',

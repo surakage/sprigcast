@@ -15,7 +15,11 @@ import 'package:sprigcast_companion/api/model.dart';
 import 'package:sprigcast_companion/i18n.dart';
 import 'package:sprigcast_companion/main.dart' show look;
 import 'package:sprigcast_companion/phone_alerts.dart';
+import 'package:sprigcast_companion/golive/phone_live.dart' show goSetup;
 import 'package:sprigcast_companion/ui/alerts_page.dart';
+import 'package:sprigcast_companion/ui/home.dart';
+import 'package:sprigcast_companion/ui/kit.dart' show openPage;
+import 'package:sprigcast_companion/whats_new.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
 
 import 'fake_sprigcast.dart';
@@ -40,8 +44,17 @@ void main() {
     required bool dark,
     String allowed = 'yes',
     bool sheet = false,
+    bool paused = false,
+    bool live = true,
+    bool linked = true,
   }) async {
-    FlutterSecureStorage.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({'whatsNewSeen': whatsNew.first.id, 'firstRunSeen': 'yes'});
+    for (final call in ['toggle', 'isEnabled']) {
+      tester.binding.defaultBinaryMessenger.setMockMessageHandler(
+        'dev.flutter.pigeon.wakelock_plus_platform_interface.WakelockPlusApi.$call',
+        (_) async => const StandardMessageCodec().encodeMessage(<Object?>[false]),
+      );
+    }
     final calls = <MethodCall>[];
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call);
@@ -55,10 +68,18 @@ void main() {
     tester.view.physicalSize = size * 2;
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
-    final kinds = <String, bool>{for (final r in alertRows()) r.$1: true, 'needs': true}..['mic_away'] = false;
+    goSetup.setMode('pc');
+    final kinds = <String, bool>{for (final r in alertRows()) r.$1: true, 'needs': true};
     final pc = FakeSprigCast()
       ..answers['app.info'] = {'features': const []}
-      ..answers['break.get'] = {'endIn': 272, 'paused': false};
+      ..answers['stream.status'] = {
+        'on': live,
+        'seconds': 3725,
+        'places': [
+          {'place': 'out-1', 'name': 'Twitch', 'service': 'twitch', 'state': 'live'},
+        ],
+      }
+      ..answers['break.get'] = {'endIn': live ? 272 : null, 'paused': paused};
     pc.replies['alerts.settings'] = (d) {
       final set = d['set'];
       if (set is Map && set['kinds'] is Map) {
@@ -70,35 +91,34 @@ void main() {
     final model = CompanionModel(
       SprigCastClient(host: 'pc', port: 4455, key: 'k', events: CompanionModel.wanted, socket: pc.connect),
     );
+    final nav = GlobalKey<NavigatorState>();
     await tester.pumpWidget(
       RepaintBoundary(
         key: const ValueKey('shot'),
         child: MaterialApp(
+          navigatorKey: nav,
           debugShowCheckedModeBanner: false,
           theme: Canopy.theme(),
           locale: Locale(lang),
           supportedLocales: const [Locale('en'), Locale('es'), Locale('fr')],
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
-          home: sheet
-              ? Builder(
-                  builder: (context) => Scaffold(
-                    body: Center(
-                      child: TextButton(
-                        key: const Key('go'),
-                        onPressed: () => openAlert(context, model, 'ends_soon'),
-                        child: const Text('go'),
-                      ),
-                    ),
-                  ),
-                )
-              : AlertsPage(
-                  model: model,
-                  alerts: PhoneAlerts(channel: channel),
-                ),
+          home: Home(model: model, onForget: () {}),
         ),
       ),
     );
-    await tester.runAsync(() async => model.client.connect());
+    if (linked) await tester.runAsync(() async => model.client.connect());
+    await settle(tester);
+    if (sheet) {
+      openAlert(nav.currentContext!, model, 'ends_soon');
+    } else {
+      openPage(
+        nav.currentContext!,
+        AlertsPage(
+          model: model,
+          alerts: PhoneAlerts(channel: channel),
+        ),
+      );
+    }
     await settle(tester);
     return (model, pc, calls);
   }
@@ -152,12 +172,47 @@ void main() {
 
   testWidgets('Stream Ends: Pause Timer pauses Break & End Guard', (tester) async {
     final (model, pc, _) = await open(tester, size: const Size(412, 892), lang: 'en', dark: true, sheet: true);
-    await tester.tap(find.byKey(const Key('go')));
-    await settle(tester);
     expect(find.text('Stream Ends in 4:32'), findsOneWidget);
     await tester.tap(find.byKey(const Key('pauseTimer')));
     await settle(tester);
     expect(pc.got.any((m) => m['do'] == 'break.pause' && (m['data'] as Map)['on'] == true), isTrue);
+    await close(tester, model);
+  });
+
+  testWidgets('a late tap, the timer already paused: it says so, no buttons', (tester) async {
+    final (model, _, _) = await open(
+      tester,
+      size: const Size(412, 892),
+      lang: 'en',
+      dark: true,
+      sheet: true,
+      paused: true,
+    );
+    expect(find.text('End Timer Paused'), findsOneWidget);
+    expect(find.byKey(const Key('pauseTimer')), findsNothing);
+    await close(tester, model);
+  });
+
+  testWidgets('a late tap, the stream already ended: it says so, no buttons', (tester) async {
+    final (model, _, _) = await open(
+      tester,
+      size: const Size(412, 892),
+      lang: 'en',
+      dark: true,
+      sheet: true,
+      live: false,
+    );
+    expect(find.text('Stream Ended'), findsOneWidget);
+    expect(find.byKey(const Key('pauseTimer')), findsNothing);
+    await close(tester, model);
+  });
+
+  testWidgets('no PC: the switches say why they cannot change', (tester) async {
+    final (model, pc, _) = await open(tester, size: const Size(412, 892), lang: 'en', dark: true, linked: false);
+    expect(find.byKey(const Key('alertsNoPc')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('alert-frames')));
+    await settle(tester);
+    expect(pc.got.where((m) => m['do'] == 'alerts.settings'), isEmpty);
     await close(tester, model);
   });
 
@@ -166,6 +221,7 @@ void main() {
     ('412-light-en', const Size(412, 892), 'en', false),
     ('320-dark-es', const Size(320, 640), 'es', true),
     ('320-dark-fr', const Size(320, 640), 'fr', true),
+    ('320-light-fr', const Size(320, 640), 'fr', false),
     ('tablet-dark-en', const Size(800, 1280), 'en', true),
   ]) {
     for (final allowed in ['yes', 'no']) {
@@ -176,13 +232,27 @@ void main() {
         await close(tester, model);
       });
     }
-    testWidgets('the Stream Ends sheet ($name)', (tester) async {
-      final (model, _, _) = await open(tester, size: size, lang: lang, dark: dark, sheet: true);
-      await tester.tap(find.byKey(const Key('go')));
-      await settle(tester);
+    testWidgets('no PC ($name)', (tester) async {
+      final (model, _, _) = await open(tester, size: size, lang: lang, dark: dark, linked: false);
       expect(tester.takeException(), isNull);
-      await shot(tester, 'ends-soon-$name');
+      await shot(tester, 'no-pc-$name');
       await close(tester, model);
     });
+    for (final (what, paused, live) in [('ends-soon', false, true), ('paused', true, true), ('ended', false, false)]) {
+      testWidgets('the Stream Ends sheet, $what ($name)', (tester) async {
+        final (model, _, _) = await open(
+          tester,
+          size: size,
+          lang: lang,
+          dark: dark,
+          sheet: true,
+          paused: paused,
+          live: live,
+        );
+        expect(tester.takeException(), isNull);
+        await shot(tester, '$what-$name');
+        await close(tester, model);
+      });
+    }
   }
 }
