@@ -48,6 +48,22 @@ def same_picture(a: np.ndarray, b: np.ndarray) -> bool:
     return np.array_equal(a, b)
 
 
+def changed_box(a: np.ndarray, b: np.ndarray) -> tuple[int, int, int, int] | None:
+    """The smallest box (x, y, width, height) holding all that differs between two BGRA pictures of one size;
+    None: nothing does, or they can't be compared."""
+    if a.shape != b.shape or a.dtype != np.uint8 or b.dtype != np.uint8 or a.ndim != 3 or a.shape[2] != 4:
+        return None
+    if not (a.flags.c_contiguous and b.flags.c_contiguous):
+        a, b = np.ascontiguousarray(a), np.ascontiguousarray(b)
+    differs = a.view(np.uint32)[..., 0] != b.view(np.uint32)[..., 0]
+    rows = np.flatnonzero(differs.any(axis=1))
+    if not len(rows):
+        return None
+    top, bottom = int(rows[0]), int(rows[-1])
+    columns = np.flatnonzero(differs[top:bottom + 1].any(axis=0))
+    return int(columns[0]), top, int(columns[-1] - columns[0]) + 1, bottom - top + 1
+
+
 class FrameRing:
     """A mailbox for big image frames that reuses two buffers instead of allocating one per frame.
 
@@ -68,6 +84,10 @@ class FrameRing:
         self._lock = threading.Lock()
         self._last: np.ndarray | None = None  # the buffer put() filled last
         self._last_at = 0.0
+
+    def changed(self, image: np.ndarray) -> tuple[int, int, int, int] | None:
+        """What differs between the picture put last and this one (changed_box). Writer thread, before put_new()."""
+        return None if self._last is None else changed_box(self._last, image)
 
     def put_new(self, image: np.ndarray, now: float | None = None) -> bool:
         """put(), unless it is the very picture put last: a screen standing still is then not drawn again. The same
