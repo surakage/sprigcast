@@ -51,6 +51,12 @@ issues in the future so that it can be as accurate as possible".
 | 3141 | A switch to Main held the window 840 ms: Clips restarted for the new path's shapes, the window waited for the old encoder, and the clips encoder's memory map held every thread | **New:** `clips restarted for new settings or a new path: held the window N ms` (from 100 ms); **new:** `memory map: <encoder> starts N s after a garden or path switch; no map now` |
 | 3148 | The first load of Main read every alert's sound back to back, and every thread waited 865 ms | **New:** `alert sounds: N read ahead in X s, one at a time (M asked for by an alert first)` (once per load) |
 | 3160 | A Control API refusal (Kick rewards off) logged an ERROR with a whole traceback (24/7 Mac, build 16) | **Now:** `background job <name>: refused (<kind> [code])`, one INFO line without the refusal's words; a real fault still logs `background job <name> failed` with its traceback |
+| 3165 | Plugin settings sent again on every garden send were applied again each time (Picture Peek, Critter Bingo on the 24/7 Mac), held the main loop | The engine keeps what it was last given and skips the same settings; an update still logs as before |
+| 3165 | A python tidy held the window 427 ms at rest on the PC while it counted what it kept, one object at a time | `python tidy took N ms (...)` as before; counting is done in C now |
+| 3165 | `after the garden switch: looked through everything` came 16 min after the switch and read as if the switch had just happened | **Changed:** `at rest N min after a garden switch: looked through everything in N ms (private N MB before)` |
+| 3165 | A capture card's silence (the console off) was a WARNING 13 times a day, after every bloom switch | **Changed:** `sound <id>: only silence from ... Is the console sending sound over HDMI` is INFO for a capture card and said once a run per input |
+| 3165 | `community: a plugin reward picked` 114 times named nothing | **Changed:** `community: <plugin key>'s reward picked` (the key, never the reward's title or id) |
+| 3165 | `housekeeping: tidy took N ms` 918 times a day at 16 ms | **Changed:** said only from 50 ms (three frames), once a minute at most |
 
 Looks only, nothing for the log to say: 3098 and 3113 (Tier Board), 3105 (status pill), 3106 (Garden Check
 words), 3120 and 3121 (plugin settings, open).

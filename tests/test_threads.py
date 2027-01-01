@@ -1,4 +1,5 @@
 import threading
+import logging
 import time
 
 import pytest
@@ -347,7 +348,7 @@ def test_housekeeping_waits_for_the_end_of_a_frame_and_says_when_it_was_slow(mon
         time.sleep(0.03)
         order.clear()
         with caplog.at_level(logging.INFO, logger="sprigcast.core.pacing"):
-            pacing.housekeeping("tidy", lambda: (order.append("work"), time.sleep(0.02)))
+            pacing.housekeeping("tidy", lambda: (order.append("work"), time.sleep(0.06)))  # over 50 ms
     finally:
         stop.set()
         thread.join(1)
@@ -592,3 +593,13 @@ def test_the_full_look_says_how_much_was_only_cycles(caplog):
     with caplog.at_level("INFO"):
         pacing.settle()
     assert "were left in cycles and are freed" in caplog.text
+
+
+def test_a_quick_housekeeping_step_is_not_logged(caplog, monkeypatch):
+    """(Dew, build 16 PC log) "housekeeping: tidy took" 918 times in a day at 16 ms: only a step over 50 ms is said."""
+    monkeypatch.setattr(pacing, "_quiet_until", 0.0)
+    monkeypatch.setattr(pacing, "_housekeeping_logged", -1e9)
+    monkeypatch.setattr(pacing, "at_frame_end", lambda: None)
+    with caplog.at_level(logging.INFO, logger="sprigcast.core.pacing"):
+        pacing.housekeeping("tidy", lambda: time.sleep(0.02))
+    assert "housekeeping:" not in caplog.text

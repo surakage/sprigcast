@@ -138,3 +138,19 @@ def test_boards_follow_the_signed_in_twitch_account(tmp_path):
     ACCOUNT[0] = "beta"
     community.follow_accounts()
     assert board.rows == {"u2": 1}
+
+
+def test_a_picked_reward_is_logged_by_its_plugin(caplog):
+    """(Dew, build 16 PC log) "community: a plugin reward picked" 114 times named nothing: the line names the plugin's
+    key, never the reward's title or id."""
+    LISTS["alpha"] = [rewards.Reward("twitch", id="R1", title="Throw a Jar")]
+    reward = community.OwnReward("Throw a Jar", 100, key="critter_catch:jar")
+    try:
+        with caplog.at_level(logging.INFO, logger="sprigcast.community"):
+            reward.ensure(picked="R1")
+            reward.ensure(picked="")
+    finally:
+        community._REWARDS.remove(reward)
+    said = [r.getMessage() for r in caplog.records if r.getMessage().startswith("community:")]
+    assert said == ["community: critter_catch:jar's reward picked", "community: critter_catch:jar's reward unpicked"]
+    assert "R1" not in caplog.text and "Throw a Jar" not in caplog.text
