@@ -336,6 +336,9 @@ Move a private or unlisted YouTube stream (Dew, 2027-01-01: a bare key goes live
 may be public). Without the phone's YouTube sign-in nothing moves: `hand-off: the PC's YouTube is private and this phone
 has no YouTube sign-in, nothing moved`. Signed in, a failed set-up leaves YouTube off rather than go live blind:
 `go live: youtube left off, it is private and couldn't be set up`. The countdown names it "YouTube (private)".
+Pip's phone tour (Briar, 2027-01-01: Me's rows moved in the easier setup). A stop whose part isn't on screen a second
+after it opens shows its card with nothing lit and logs `tour: stop N "<part>" has nothing on screen to point at`, once
+per stop.
 Build 18, the 24/7's Kick tags (Root's PR 3231): Stream Details' Kick page has the tag box (10 tags; a tag too long for its
 chip is shortened, whole in its tooltip: `tags: a N-letter tag is shown shortened`). When Kick read
 nothing back and the box was left empty and untouched, the save keeps Kick's own tags:

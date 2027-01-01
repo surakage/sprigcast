@@ -884,8 +884,8 @@ const fr = <String, String>{
   'My Own Server': 'Mon propre serveur',
   'My PC': 'Mon PC',
   'My PC Has': 'Mon PC a',
-  'My PC has Camera From Anywhere, so your camera reaches your stream from outside too.':
-      'Mon PC propose Caméra à distance : votre caméra rejoint votre stream même dehors.',
+  'My PC has From Anywhere, to control your stream and send your camera from outside your Wi-Fi too.':
+      'Mon PC propose À distance, pour piloter votre stream et envoyer votre caméra même hors de votre Wi-Fi.',
   'My Partner': 'Mon partenaire',
   'My Pictures': 'Mes photos',
   'My Reports': 'Mes rapports',
@@ -1262,8 +1262,8 @@ const fr = <String, String>{
   'Rename Page': 'Renommer la page',
   'Replace {0}\'s Own Title?': 'Remplacer le titre propre à {0} ?',
   'Replay The Tour': 'Revoir la visite',
-  'Replay the tour any time from Me, then Help And Logs. My Critters As A Viewer is there too, for when you watch.':
-      'Revoyez la visite quand vous voulez dans Moi, puis Aide et journaux. Mes critters de spectateur y est aussi, pour quand vous regardez.',
+  'Replay the tour any time from Me, then App Settings and Help And Logs. My Critters As A Viewer is in App Settings too, for when you watch.':
+      "Revoyez la visite quand vous voulez dans Moi, puis Réglages de l'appli et Aide et journaux. Mes critters de spectateur est aussi dans Réglages de l'appli, pour quand vous regardez.",
   'Reply': 'Répondre',
   'Report A Problem': 'Signaler un problème',
   'Reset Countdown': 'Décompte à zéro',
@@ -1658,8 +1658,8 @@ const fr = <String, String>{
   'Talk with chat almost live. Most likely to stall on slow mobile data.':
       'Parlez au chat presque en temps réel. Le plus susceptible de couper sur des données mobiles lentes.',
   'Tangled': 'Emmêlé',
-  'Tap Change to link SprigCast. This phone becomes its remote.':
-      'Touchez Changer pour relier SprigCast. Ce téléphone devient sa télécommande.',
+  'Tap Stream From, then My PC, to link SprigCast. This phone becomes its remote.':
+      'Touchez Streamer depuis, puis Mon PC, pour relier SprigCast. Ce téléphone devient sa télécommande.',
   'Tap Copy beside Primary Stream Key, then come back.': 'Touchez Copier à côté de Primary Stream Key, puis revenez.',
   'Tap Copy beside Stream Key, then come back.': 'Touchez Copier à côté de Stream Key, puis revenez.',
   'Tap Leave or close the app': 'Touchez Quitter ou fermez l\'appli',
@@ -2184,12 +2184,16 @@ const fr = <String, String>{
       'Votre nom, votre image, vos comptes liés et toutes les sauvegardes sont supprimés maintenant. Le contenu du téléphone et du PC reste.',
   'Your name, picture, linked sign-ins and every backup are deleted now. What’s on this tablet and your PC stays.':
       'Votre nom, votre image, vos comptes liés et toutes les sauvegardes sont supprimés maintenant. Le contenu de la tablette et du PC reste.',
-  'Your own Stand By and Privacy cards, picture quality, Critter Catch, and friends to stream with.':
-      'Vos propres cartes En Attente et Vie privée, la qualité d\'image, Critter Catch et des amis avec qui streamer.',
-  'Your own Stand By and Privacy cards, picture quality, and friends to stream with.':
-      'Vos propres cartes En Attente et Vie privée, la qualité d\'image et des amis avec qui streamer.',
-  'Your own cards, picture quality, streaming with friends, My Critters As A Viewer, and Help And Logs to replay this tour.':
-      'Vos cartes, la qualité d\'image, le stream entre amis, Mes critters de spectateur, et Aide et journaux pour refaire la visite.',
+  'Your places, your own stream and cards, Critter Catch, and friends to stream with.':
+      'Vos plateformes, votre propre stream et vos cartes, Critter Catch et des amis avec qui streamer.',
+  'Your places, your own stream and cards, and friends to stream with.':
+      'Vos plateformes, votre propre stream et vos cartes, et des amis avec qui streamer.',
+  'Your places, Critter Catch, and friends to stream with.':
+      'Vos plateformes, Critter Catch et des amis avec qui streamer.',
+  'Your places and friends to stream with.':
+      'Vos plateformes et des amis avec qui streamer.',
+  'Your places, your own stream and cards, streaming with friends, and App Settings, where Help And Logs replays this tour.':
+      "Vos plateformes, votre propre stream et vos cartes, le stream entre amis, et Réglages de l'appli, où Aide et journaux permet de refaire la visite.",
   'Your partner, critters and items are deleted for every streamer in this app. This can\'t be undone.':
       'Votre partenaire, vos critters et vos objets sont supprimés pour chaque streamer de cette appli. C\'est définitif.',
   'Your phone is on 2.4 GHz Wi-Fi. A 5 GHz network gives a smoother picture.':
