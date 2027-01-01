@@ -498,6 +498,39 @@ class Account:
             self.sign_out()
         return answer
 
+    # Chat away from home (2027-01-01) -------------------------------------------------------------------------
+
+    def share_chat(self, names: dict, live: bool) -> None:
+        """While a phone is signed in to this account, keep the account's chat names (this PC's own channels: Twitch,
+        Kick, YouTube; never a token) and live yes/no up to date, so the phone can show the chat away from home.
+        Sends on a change (at most every 30 s unless live changed) and once a day; removes them when no phone is
+        left. Runs on a worker (the account tick)."""
+        if not self.signed_in():
+            return
+        phones = [d for d in (self.devices() or []) if d.get("kind") in ("android", "iphone", "ipad")]
+        body: dict[str, Any] = {}
+        if phones:
+            body = {p: str(names.get(p) or "") for p in ("twitch", "kick", "youtube") if names.get(p)}
+            if body:
+                body["live"] = bool(live)
+        sent, at = getattr(self, "_chat_sent", (None, 0.0))
+        now = self._clock()
+        if not body and not sent and not (self.account or {}).get("chat"):
+            return  # nothing kept, nothing to keep
+        if body == sent and (not body or now - at < 86400):
+            return
+        if sent and body and now - at < 30 and sent.get("live") == body.get("live"):
+            return  # the service takes one every 30 s; the next tick sends it
+        try:
+            self._me("PUT", "/chat", body)
+        except TooSoon:
+            return
+        except AccountError as exc:
+            log.info("account: chat names not sent (%s)", type(exc).__name__)
+            return
+        self._chat_sent = (body, now)
+        log.info("account: chat names %s", "sent" if body else "removed")
+
     def phone_code(self, code: str = "") -> dict:
         """A one-time code for the phone: {id, code, link, expires_at}. Show link as a QR and code as text. Raises
         CodeNeeded when two-step asks for the six digits. Never log the code or the link."""

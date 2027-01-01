@@ -73,6 +73,12 @@ first, then it's done within 7 days): `POST /v1/admin/delete {"place": "twitch",
 `Authorization: Admin <ADMIN_KEY>`. Off unless the `ADMIN_KEY` secret (32+ characters) is set; the user keeps it in
 their password manager. Answers `{"deleted": true}` or `404 no_account`, nothing else.
 
+Chat away from home (2027-01-01): while an account has a phone signed in, the PC sends its own chat channel
+names and whether it's live (`PUT /v1/me/chat`: on a change, at most every 30 s, and once a day to stay fresh). The
+phone reads them from `GET /v1/me` and reads Twitch and Kick chat itself as a guest; YouTube chat only through the
+PC (Cedar 2027-01-01: no youtubei, no API key in the phone app). Names not updated in 30 days are dropped by the
+daily job (the YouTube channel is YouTube data, policy III.E.4).
+
 Signed out: `401 signed_out` is a plain end (expired, two-step changed). `401 signed_out_elsewhere` means another
 device signed this one out, or Sign Out Everywhere: the phone app then clears its own Twitch, YouTube and Kick
 sign-ins and its PC pairing too. A session from before the device list gets its row on its next `GET /v1/me`
@@ -90,6 +96,7 @@ The code is spent and that sign-in is linked to the account.
 | `DELETE /v1/me` | `{"code"?, "confirm"?}` | `{"deleted": true}`, or `202 {"deleting_at"}` (above) |
 | `POST /v1/me/keep` | | account (`deleting_at` back to 0) |
 | `DELETE /v1/me/devices/<id>` | | account (its own id: `{"ok": true}`) |
+| `PUT /v1/me/chat` | `{"twitch", "kick", "youtube" ("channel/UC…" or "@handle"), "live"}` (names only; `{}` removes it) | `{"chat"}` (`429 too_soon` within 30 s unless `live` changed) |
 | `PUT /v1/me/phone-backup` | gzip bytes (≤ 64 KB); header `x-backup-label` (the device kind) | `201 {"id", "made", "size", "label"}` |
 | `GET /v1/me/phone-backup` | | the gzip bytes |
 | `DELETE /v1/me/phone-backup` | | account |
@@ -112,7 +119,7 @@ The account: `{"id", "created", "name", "picture": {"kind": "none"} | {"kind": "
 "from", "url"}, "has_upload", "links": [{"id", "place", "name", "picture", "linked"}], "backups": [{"id", "made",
 "size", "label", "blooms", "plugins"}] (newest first), "stored", "stored_max", "two_step", "recovery_codes_left",
 "phone_backup": null | {"id", "made", "size", "label"}, "devices": [{"id", "kind", "last_used" (start of the UTC
-day), "this"}], "deleting_at", "signed_in_at"}` (signed_in_at: this session's real sign-in, epoch s).
+day), "this"}], "deleting_at", "signed_in_at", "chat": null | {"twitch", "kick", "youtube", "live", "at"}}` (signed_in_at: this session's real sign-in, epoch s).
 
 Limits: at most 20 signed-in devices (the longest unused is signed out past that); the phone backup ≤ 64 KB, one per
 10 minutes; backups ≤ 256 KB each, one per 10 minutes (`429 too_soon`), three fixed slots (the oldest is replaced), so

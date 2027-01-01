@@ -15444,7 +15444,18 @@ class MainWindow(QMainWindow):
         if stamp != getattr(self, "_account_seen", None):
             self._account_seen = stamp
             client.something_changed()
-        threading.Thread(target=client.tick, name="account backup", daemon=True).start()
+        from sprigcast.plugin_hooks import live_for_viewers
+
+        # (user 2027-01-01) the phone shows this PC's chat away from home: its channel names, only while a phone is in
+        names, live = self.chat_panel.reading(), live_for_viewers() is not None
+
+        def work() -> None:
+            client.tick()
+            share = getattr(client, "share_chat", None)
+            if share is not None:
+                share(names, live)
+
+        threading.Thread(target=work, name="account backup", daemon=True).start()
 
     def _gear_clicked(self) -> None:
         log.info("settings: gear clicked (window %s)", "active" if self.isActiveWindow() else "not active")

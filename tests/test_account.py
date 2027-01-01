@@ -482,3 +482,31 @@ def test_a_delete_without_a_recent_sign_in_can_wait_a_day_and_be_stopped(made):
     service.answers[("DELETE", "/v1/me")] = (200, {"deleted": True})
     assert acc.delete_account() == 0
     assert not acc.signed_in()
+
+
+def test_chat_names_go_only_while_a_phone_is_signed_in_and_only_on_a_change(made):
+    acc, service, keys, now, _ = made
+    _signed_in(keys)
+    now[0] = 1.8e9
+    got = []
+    service.answers[("PUT", "/v1/me/chat")] = lambda body, raw, headers: (got.append(body), (200, {"chat": body}))[1]
+    names = {"twitch": "sura", "kick": "sura-k", "youtube": "@Sura", "tiktok": "x"}
+    acc.account = {**ME, "devices": [{"id": "d1", "kind": "windows", "this": True}]}
+    acc.share_chat(names, live=True)
+    assert got == []  # no phone: nothing goes
+    acc.account = {**ME, "devices": [{"id": "d1", "kind": "windows"}, {"id": "d2", "kind": "iphone"}]}
+    acc.share_chat(names, live=True)
+    assert got == [{"twitch": "sura", "kick": "sura-k", "youtube": "@Sura", "live": True}]
+    acc.share_chat(names, live=True)
+    assert len(got) == 1  # nothing changed
+    now[0] += 10
+    acc.share_chat({**names, "kick": "other"}, live=True)
+    assert len(got) == 1  # a name change waits out the 30 s
+    acc.share_chat(names, live=False)
+    assert got[-1]["live"] is False  # the stream ending goes at once
+    now[0] += 86401
+    acc.share_chat(names, live=False)
+    assert len(got) == 3  # once a day, so the names stay fresh
+    acc.account = {**ME, "devices": [{"id": "d1", "kind": "windows"}]}
+    acc.share_chat(names, live=False)
+    assert got[-1] == {}  # the last phone went: removed

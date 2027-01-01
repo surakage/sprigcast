@@ -475,6 +475,9 @@ settings with you. You must be 13 or older to make an account (or older where yo
   iPhone) and the last day it was used. The device kind is encrypted. We never keep the device's model or name.
   Signing a device out, or Sign Out Everywhere, removes it from your list. A note with no details, saying only that it
   was signed out and when, is kept for up to 30 days so that device can clear its own sign-ins.</li>
+  <li>Your channel names, if you use SprigCast on your phone: your Twitch and Kick channel names and your YouTube
+  channel or @handle, whether you're live and when that was last updated, so the phone app can show your chat away
+  from home. They're encrypted, included in Download My Data, and deleted with your account.</li>
   <li>If you turn on two-step sign-in: the authenticator secret, and your recovery codes in a form that can't be
   turned back into the codes.</li>
 </ul>

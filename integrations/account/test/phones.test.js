@@ -4,8 +4,8 @@ import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
 import { test } from "node:test";
 
-import worker, { DELETE_WAIT, MAX_DEVICES, MAX_PHONE_BACKUP, PHONE_CODE_LIFE, RECENT_SIGN_IN, dropOldDevices,
-  finishDeletes } from "../worker.js";
+import worker, { CHAT_GAP, DELETE_WAIT, MAX_DEVICES, MAX_PHONE_BACKUP, PHONE_CODE_LIFE, RECENT_SIGN_IN, dropOldDevices,
+  finishDeletes, wipeStaleShown } from "../worker.js";
 import { makeIdentityPass } from "../../signin-helper/pass.js";
 import { codeAt } from "../totp.js";
 import { fakeD1 } from "./fake-d1.js";
@@ -327,3 +327,32 @@ test("the owner's delete for a request without the app: off unless set, needs th
     assert.equal(e.DB.raw.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n, 0, table);
   }
 });
+
+test("chat names: the PC's own channels, sealed, at most every 30 s unless live changes, gone after 30 days", withClock(async (clock) => {
+  const e = env();
+  const { session } = await pc(e);
+  const put = (body) => call(e, "PUT", "/v1/me/chat", { session, body });
+  const first = await put({ twitch: "Suraruisuh", kick: "sura-kick", youtube: "@Suraruisuh", live: false });
+  assert.equal(first.status, 200);
+  let me = await (await call(e, "GET", "/v1/me", { session })).json();
+  assert.deepEqual({ ...me.chat, at: 0 }, { twitch: "suraruisuh", kick: "sura-kick", youtube: "@Suraruisuh", live: false, at: 0 });
+  assert.equal((await put({ twitch: "other", live: false })).status, 429);
+  assert.equal((await put({ twitch: "suraruisuh", kick: "sura-kick", youtube: "@Suraruisuh", live: true })).status, 200);
+  // junk and tokens don't get in
+  clock.at += (CHAT_GAP + 1) * 1000;
+  await put({ twitch: "bad name!", kick: "sura-kick", youtube: "https://evil", token: "oauth:abc", live: true });
+  me = await (await call(e, "GET", "/v1/me", { session })).json();
+  assert.equal(me.chat.twitch, "");
+  assert.equal(me.chat.youtube, "");
+  assert.ok(!("token" in me.chat));
+  const blob = Buffer.from(e.DB.raw.prepare("SELECT data FROM chat_names").get().data).toString("latin1");
+  assert.ok(!blob.includes("sura-kick"));
+  const exported = await (await call(e, "GET", "/v1/me/export", { session })).json();
+  assert.equal(exported.chat.kick, "sura-kick");
+  await wipeStaleShown(e, Math.floor(clock.at / 1000) + 31 * 86400);
+  assert.equal(e.DB.raw.prepare("SELECT COUNT(*) AS n FROM chat_names").get().n, 0);
+  // an empty set removes it
+  clock.at += (CHAT_GAP + 1) * 1000;
+  await put({ twitch: "suraruisuh", live: true });
+  assert.deepEqual(await (await put({})).json(), { chat: null });
+}));

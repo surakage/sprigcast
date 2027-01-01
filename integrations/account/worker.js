@@ -40,6 +40,7 @@ export const MAX_PHONE_BACKUP = 64 * 1024; // the phone's own setup: places, Go 
 export const PHONE_CODE_LIFE = 5 * 60; // Sign In a Phone: a code works once, for 5 minutes
 export const DELETE_WAIT = 24 * 60 * 60; // a delete from a device without a recent sign-in runs a day later
 export const MAX_DEVICES = 20; // signed-in devices per account; the longest unused one is signed out past this
+export const CHAT_GAP = 30; // the PC sends its chat names at most every 30 s (a change of live always goes)
 export const DEVICE_KINDS = ["android", "iphone", "ipad", "windows", "mac", "linux"];
 const CODE_LETTERS = "23456789ABCDEFGHJKMNPQRSTVWXYZ"; // no 0/O, 1/I/L or U, so a typed code is hard to get wrong
 const SESSION_LIFE = 30 * 24 * 60 * 60;
@@ -171,6 +172,7 @@ async function view(env, account, links) {
     recovery_codes_left: Number(codes.left || 0),
     phone_backup: phone,
     devices: await devicesOf(env, account),
+    chat: await chatOf(env, account),
     deleting_at: Number(account.row.delete_at || 0),
     // when this session's real sign-in was (renewals keep it): careful actions need it under 15 minutes old
     signed_in_at: account.session ? account.session.at : now(),
@@ -772,6 +774,44 @@ async function waitPhone(env, fields) {
   return json({ state: "allowed", ...(await sessionFor(env, account)), account: await view(env, account, links) });
 }
 
+// ---- chat names (2027-01-01): the PC's own channels, so the phone can read that chat away from home ----
+
+function cleanChat(fields) {
+  const twitch = String(fields.twitch || "").toLowerCase();
+  const kick = String(fields.kick || "").toLowerCase();
+  const youtube = String(fields.youtube || "");
+  const out = {
+    twitch: /^[a-z0-9_]{1,25}$/.test(twitch) ? twitch : "",
+    kick: /^[a-z0-9_-]{1,40}$/.test(kick) ? kick : "",
+    youtube: /^(channel\/UC[A-Za-z0-9_-]{22}|@[A-Za-z0-9._-]{3,40})$/.test(youtube) ? youtube : "",
+    live: fields.live === true,
+  };
+  return out;
+}
+
+async function chatOf(env, account) {
+  const row = await env.DB.prepare("SELECT at, data FROM chat_names WHERE account = ?").bind(account.id).first();
+  if (!row || row.at < now() - SHOWN_LIFE) return null;
+  return { ...(await openJson(account.key, account.id, "chat", row.data)), at: row.at };
+}
+
+// PUT /v1/me/chat {twitch, kick, youtube, live}: names only, never a token. An empty set removes it.
+async function putChat(env, account, fields) {
+  const chat = cleanChat(fields);
+  if (!chat.twitch && !chat.kick && !chat.youtube) {
+    await env.DB.prepare("DELETE FROM chat_names WHERE account = ?").bind(account.id).run();
+    return json({ chat: null });
+  }
+  const old = await env.DB.prepare("SELECT at, data FROM chat_names WHERE account = ?").bind(account.id).first();
+  if (old && now() - old.at < CHAT_GAP) {
+    const was = await openJson(account.key, account.id, "chat", old.data);
+    if (was.live === chat.live) return fail("too_soon", 429, { next_at: old.at + CHAT_GAP });
+  }
+  await env.DB.prepare("INSERT OR REPLACE INTO chat_names (account, at, data) VALUES (?, ?, ?)")
+    .bind(account.id, now(), await sealJson(account.key, account.id, "chat", chat)).run();
+  return json({ chat: { ...chat, at: now() } });
+}
+
 // ---- the phone's own setup backup ----
 
 async function putPhoneBackup(env, account, request) {
@@ -880,6 +920,7 @@ export async function dropOldDevices(env, at = now()) {
 export async function wipeStaleShown(env, at = now()) {
   await env.DB.prepare("UPDATE links SET shown = NULL WHERE shown IS NOT NULL AND refreshed < ?")
     .bind(at - SHOWN_LIFE).run();
+  await env.DB.prepare("DELETE FROM chat_names WHERE at < ?").bind(at - SHOWN_LIFE).run();
 }
 
 // Daily: delete accounts nobody used for 2 years (a few at a time, to stay light).
@@ -890,7 +931,8 @@ export async function deleteUnused(env, at = now()) {
 }
 
 function removeStatements(env, id) {
-  return ["backups", "pictures", "links", "recovery", "sessions", "phone_codes", "phone_backups"].map((table) =>
+  return ["backups", "pictures", "links", "recovery", "sessions", "phone_codes", "phone_backups", "chat_names"]
+    .map((table) =>
     env.DB.prepare(`DELETE FROM ${table} WHERE account = ?`).bind(id))
     .concat([env.DB.prepare("DELETE FROM accounts WHERE id = ?").bind(id)]);
 }
@@ -959,6 +1001,7 @@ async function route(request, env) {
   if (path === "/v1/me/sign-out-everywhere" && method === "POST") return signOutEverywhere(env, account);
   if (path === "/v1/me/export" && method === "GET") return exportData(env, account);
   if (path === "/v1/me/keep" && method === "POST") return keepAccount(env, account);
+  if (path === "/v1/me/chat" && method === "PUT") return putChat(env, account, fields);
   const deviceMatch = path.match(/^\/v1\/me\/devices\/([A-Za-z0-9_-]{22})$/);
   if (deviceMatch && method === "DELETE") return signOutDevice(env, account, deviceMatch[1]);
   if (path === "/v1/me/phone-code" && method === "POST") return makePhoneCode(env, account, fields);

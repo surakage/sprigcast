@@ -88,3 +88,12 @@ CREATE TABLE IF NOT EXISTS phone_backups (
   label BLOB NOT NULL,             -- sealed {label}: the device kind the app sent
   data BLOB NOT NULL               -- sealed backup file
 );
+-- The streamer's own chat channel names, so the signed-in phone can show their chat away from home (2027-01-01).
+-- data = sealed {twitch, kick, youtube, live}; at = when the PC last sent it. The YouTube channel counts as YouTube
+-- data: the daily job drops rows not updated in 30 days (API policy III.E.4).
+CREATE TABLE IF NOT EXISTS chat_names (
+  account TEXT PRIMARY KEY,
+  at INTEGER NOT NULL,
+  data BLOB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS chat_names_at ON chat_names (at);
