@@ -519,10 +519,10 @@ String noAnswerWords(Why why) => switch (why) {
     'This phone looks to be on a different network than your PC. Join the same Wi-Fi (not a guest network), then scan the code again.',
   ),
   Why.refused => t(
-    "Your PC is there, but SprigCast isn't answering. Open Tools > Phone Companion again and scan the new code.",
+    "Your PC is there, but SprigCast isn't answering. Open Tools > Phone & Guests again and scan the new code.",
   ),
   _ => t(
-    "Your PC didn't answer. Pause any VPN on the phone and the PC, and look in Tools > Phone Companion: it says if Windows keeps phones out.",
+    "Your PC didn't answer. Pause any VPN on the phone and the PC, and look in Tools > Phone & Guests: it says if Windows keeps phones out.",
   ),
 };
 
