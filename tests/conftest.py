@@ -107,6 +107,16 @@ def _rewards_on_any_account(monkeypatch, request):
 
 
 @pytest.fixture(autouse=True)
+def _twitch_login_read_each_time(monkeypatch):
+    """The login is kept 30 s in the app (twitch_auth.kept_login); tests change it between calls, so it's read each
+    time here. tests/test_twitch_login_kept.py checks the keeping."""
+    from sprigcast.output import twitch_auth
+
+    monkeypatch.setattr(twitch_auth, "LOGIN_KEPT_S", 0.0)
+    monkeypatch.setattr(twitch_auth, "_login_kept", [None, -1e9])
+
+
+@pytest.fixture(autouse=True)
 def _keys_kept_in_memory(monkeypatch):
     """Stream keys and sign-ins saved by tests stay in memory, never in Windows Credential Manager (entries
     like "sprigcast/out-1@SprigCast" outlived a test run on the PC). A test can still patch keyring itself."""
