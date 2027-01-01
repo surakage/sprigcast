@@ -332,3 +332,7 @@ the phone asks it every 2 s: `hand-off: no answer from the PC while waiting for 
 "still live"). At start, `link: Control From Anywhere read back while off Wi-Fi, going through the room now` replaces
 the 20 s Needs Wi-Fi. The phone's own log file is written within a second and when the app goes out of sight, so
 closing the app no longer loses its last minutes.
+Move a private or unlisted YouTube stream (Dew, 2027-01-01: a bare key goes live on the channel's default stream, which
+may be public). Without the phone's YouTube sign-in nothing moves: `hand-off: the PC's YouTube is private and this phone
+has no YouTube sign-in, nothing moved`. Signed in, a failed set-up leaves YouTube off rather than go live blind:
+`go live: youtube left off, it is private and couldn't be set up`. The countdown names it "YouTube (private)".

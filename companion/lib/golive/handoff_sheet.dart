@@ -532,7 +532,18 @@ class _HandoffPageState extends State<HandoffPage> {
                           Center(
                             child: _Pill(
                               key: const Key('handoffWhere'),
-                              t('Going live on {0}', [namesList(h.places.map((p) => p.name).toList())]) +
+                              t('Going live on {0}', [
+                                    namesList([
+                                      for (final p in h.places)
+                                        p.id == 'youtube' && h.youtubePrivacy != null
+                                            ? t('{0} ({1})', [
+                                                p.name,
+                                                (h.youtubePrivacy == 'private' ? t('Private') : t('Unlisted'))
+                                                    .toLowerCase(),
+                                              ])
+                                            : p.name,
+                                    ]),
+                                  ]) +
                                   (h.setup.twitchTest && h.places.any((p) => p.id == 'twitch')
                                       ? t(' (Twitch test)')
                                       : ''),

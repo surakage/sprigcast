@@ -2072,6 +2072,7 @@ const es = <String, String>{
   'You, front or back camera': 'Tú, cámara frontal o trasera',
   'YouTube Didn\'t Answer: Check Studio If It Stays Off': 'YouTube no respondió: revisa Studio si sigue apagado',
   'YouTube Settings': 'Ajustes de YouTube',
+  'YouTube Stayed Off: It Couldn\'t Be Kept {0}': 'YouTube sigue apagado: no se pudo mantener {0}',
   'YouTube Stream Set Up': 'Directo de YouTube preparado',
   'YouTube Topic': 'Tema de YouTube',
   'YouTube asks this for every stream': 'YouTube lo pregunta en cada directo',
@@ -2133,6 +2134,8 @@ const es = <String, String>{
   'Your Upload Fits Now': 'Tu subida ya alcanza',
   'Your Wi-Fi signal is weak here. Move closer to the router for a smoother picture.':
       'Tu señal Wi-Fi es débil aquí. Acércate al router para una imagen más fluida.',
+  'Your YouTube stream is {0}. Sign in to YouTube on this phone to move it.':
+      'Tu directo de YouTube es {0}. Inicia sesión en YouTube en este teléfono para pasarlo.',
   'Your battery is low, so the stream is lighter to last longer.':
       'Te queda poca batería, así que el directo es más ligero para durar más.',
   'Your blooms show here when SprigCast is connected.': 'Tus blooms aparecen aquí cuando SprigCast está conectado.',
@@ -2226,6 +2229,7 @@ const es = <String, String>{
   'your Phone Camera sprig': 'tu sprig Cámara del teléfono',
   '{0}\nPhone sound didn\'t start (it needs Android 10 or later).':
       '{0}\nEl sonido del teléfono no se inició (necesita Android 10 o posterior).',
+  '{0} ({1})': '{0} ({1})',
   '{0} Banned': '{0} baneado',
   '{0} Blooms': '{0} blooms',
   '{0} Connecting…': '{0} conectando…',

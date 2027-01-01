@@ -71,6 +71,7 @@ GoSetup _setup({bool youtube = true}) {
   if (youtube) {
     s.saveKey('youtube', 'abcd-efgh', null);
     s.setOn('youtube', true);
+    s.youtubeSignIn = 'refresh'; // the PC's YouTube is unlisted: moving it needs the phone's own sign-in
   }
   return s;
 }
@@ -86,6 +87,14 @@ void main() {
 
   Handoff make(_Pc pc, GoSetup s, {Set<String> moving = const {'twitch', 'youtube'}}) =>
       Handoff(ask: pc.ask, pcLive: () => pc.live.value, pc: pc.live, setup: s, moving: moving);
+
+  testWidgets('an unlisted YouTube stream doesn\'t move without the phone\'s YouTube sign-in', (tester) async {
+    final pc = _Pc(), s = _setup()..youtubeSignIn = null, h = make(pc, s);
+    await h.start();
+    expect(h.step, HandoffStep.failed);
+    expect(pc.asked.map((a) => a.$1), ['handoff.start', 'handoff.cancel']);
+    expect(pc.live.value, isTrue, reason: 'the PC stays live');
+  });
 
   testWidgets('the phone starts only once the PC has ended, with YouTube\'s details kept', (tester) async {
     final pc = _Pc(), s = _setup(), h = make(pc, s);

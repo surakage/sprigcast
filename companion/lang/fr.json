@@ -2299,5 +2299,8 @@
  "Replace {0}'s Own Title?": "Remplacer le titre propre à {0} ?",
  "Every place gets this title.": "Toutes les plateformes auront ce titre.",
  "Reading only": "Lecture seule",
- "Your Stream May Be Off. This phone can't reach your PC to check.": "Votre stream est peut-être coupé. Ce téléphone ne joint pas votre PC pour vérifier."
+ "Your Stream May Be Off. This phone can't reach your PC to check.": "Votre stream est peut-être coupé. Ce téléphone ne joint pas votre PC pour vérifier.",
+ "Your YouTube stream is {0}. Sign in to YouTube on this phone to move it.": "Votre stream YouTube est {0}. Connectez-vous à YouTube sur ce téléphone pour le déplacer.",
+ "{0} ({1})": "{0} ({1})",
+ "YouTube Stayed Off: It Couldn't Be Kept {0}": "YouTube reste éteint : impossible de le garder {0}"
 }
