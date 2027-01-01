@@ -55,6 +55,11 @@ String onDevice(String phone, {required String ipad, required String tablet}) {
   return defaultTargetPlatform == TargetPlatform.iOS ? ipad : tablet;
 }
 
+/// Where a thing is on the PC ("Settings > Account > Sign In a Phone") with each step kept whole on one line, so a
+/// wrap only ever falls between steps.
+String pathWords(String path) =>
+    path.split(' > ').map((step) => step.replaceAll(' ', '\u00A0')).join('\u00A0> ').replaceFirst(':\u00A0', ': ');
+
 /// A device's kind as words: never a model or a name.
 String kindWords(String kind, {bool here = false}) {
   if (here) return thisDevice();
@@ -271,7 +276,7 @@ class AccountIntroPage extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            t('On your PC: Settings > Account > Sign In a Phone'),
+            pathWords(t('On your PC: Settings > Account > Sign In a Phone')),
             textAlign: TextAlign.center,
             style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w700, fontSize: 13.5),
           ),
@@ -514,7 +519,6 @@ class _SignInSheetState extends State<SignInSheet> {
     final code = readCode(_typed.text);
     return KitSheet(
       title: t('Scan the Code on Your PC'),
-      sub: t('On your PC: Settings > Account > Sign In a Phone'),
       bottom: BigButton(
         key: const Key('accountSignIn'),
         label: _busy ? t('Checking…') : t('Sign In'),
@@ -524,6 +528,12 @@ class _SignInSheetState extends State<SignInSheet> {
         onTap: code == null || _busy || (_note != null && code == _code) ? null : () => _try(code),
       ),
       children: [
+        // the path under the title and Cancel, over the whole width (beside Cancel it broke mid-step)
+        Text(
+          pathWords(t('On your PC: Settings > Account > Sign In a Phone')),
+          key: const Key('accountScanPath'),
+          style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w700, fontSize: 14),
+        ),
         if (widget.cameraStandIn != null)
           Center(
             child: SizedBox.square(dimension: small(context) ? 190 : 250, child: widget.cameraStandIn),
@@ -693,31 +703,34 @@ class _AccountPageState extends State<AccountPage> {
       }
       final b = a.phoneBackup;
       final newest = a.pcBackups.firstOrNull;
-      return KitPage(
-        title: t('Account'),
-        bottom: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            BigButton(
-              key: const Key('accountSignOut'),
-              label: t('Sign Out'),
-              icon: Icons.logout_rounded,
-              onTap: () => _signOut(context),
-            ),
-            if (a.deletingAt == 0)
-              Center(
-                child: TextButton(
-                  key: const Key('accountDelete'),
-                  onPressed: () => deleteAccount(context),
-                  child: Text(
-                    t('Delete Account'),
-                    style: TextStyle(color: Canopy.bad, fontWeight: FontWeight.w800, fontSize: 16),
-                  ),
+      // Sign Out and Delete Account: pinned in thumb reach, but on a short screen at the end of the list, so they
+      // never cover a row (spaceBetween still puts them at the foot when it all fits)
+      final foot = Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          BigButton(
+            key: const Key('accountSignOut'),
+            label: t('Sign Out'),
+            icon: Icons.logout_rounded,
+            onTap: () => _signOut(context),
+          ),
+          if (a.deletingAt == 0)
+            Center(
+              child: TextButton(
+                key: const Key('accountDelete'),
+                onPressed: () => deleteAccount(context),
+                child: Text(
+                  t('Delete Account'),
+                  style: TextStyle(color: Canopy.bad, fontWeight: FontWeight.w800, fontSize: 16),
                 ),
               ),
-          ],
-        ),
+            ),
+        ],
+      );
+      return KitPage(
+        title: t('Account'),
+        bottom: tight ? null : foot,
         child: EvenPage(
           children: [
             Column(
@@ -779,6 +792,7 @@ class _AccountPageState extends State<AccountPage> {
                 ),
               ],
             ),
+            if (tight) Padding(padding: const EdgeInsets.only(top: 4), child: foot),
           ],
         ),
       );
