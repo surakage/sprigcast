@@ -115,3 +115,9 @@ pop-up's scroll is read once, a turn later and only once it is on screen; `plugi
 lines then come at most once per change, never in a cascade.
 Build 17 last trial (Dew): a Hotkeys search on screen waits SEARCH_PAUSE_MS (220 ms) after the last letter; the
 `hotkeys: the search …` line now names the layout change correctly (the words are already new when it reads them).
+Discord plugin (Bluebell, 2027-01-01, new): `discord: settings saved (going live on|off|on, no channel, chat …, clips …,
+screenshots …)` (info, never the webhook); `discord: <what> sent` (info) per post; `discord: <what> refused (401|403|404):
+the webhook was deleted or its address is wrong` and `discord: <what> not sent (Discord answered N: …)` (warnings);
+`discord: <what> too big for the channel (name (N MB)); sending its name instead` (info); `discord: live for N min
+already: no going-live post` (info); `discord: the <step> webhook isn't a Discord webhook address` (warning);
+`discord: Connect came back without a webhook (the sign-in helper needs its update)` (warning).

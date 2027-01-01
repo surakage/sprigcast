@@ -2659,7 +2659,8 @@ class SettingsDialog(CardDialog):
         rows = []
         for key, (name, words, fn) in dict(getattr(self._cls, "row_buttons", None) or {}).items():
             button = QPushButton(tt(words))
-            button.setStyleSheet(theme.button_style(14, "6px 14px"))
+            # (user 2026-12-06 "connect should be green") a row's Connect too (Discord's channels)
+            button.setStyleSheet(theme.button_style(14, "6px 14px") + (theme.SAVE_COLORS if words in CONNECT_WORDS else ""))
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setFixedHeight(30)  # (after the style: 30 tall, so the 14 px radius stays round)
             button.setAutoDefault(False)  # Enter means Save
