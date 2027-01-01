@@ -30,6 +30,7 @@ import json
 import logging
 import os
 import re
+import sys
 import threading
 import time
 import urllib.error
@@ -107,10 +108,12 @@ class TooSoon(AccountError):
 
 
 class SignInAgain(AccountError):
-    """A careful action needs a sign-in in the last 15 minutes: sign in again, then repeat it."""
+    """A careful action needs a sign-in in the last 15 minutes: sign in again, then repeat it. can_wait: Delete
+    Account can instead start a delete that runs in 24 hours (delete_account(wait=True))."""
 
-    def __init__(self) -> None:
+    def __init__(self, can_wait: bool = False) -> None:
         super().__init__("Sign in again to do that.")
+        self.can_wait = can_wait
 
 
 class SignedOut(AccountError):
@@ -136,6 +139,11 @@ WORDS = {  # the service's error words, for the streamer
     "too_many_links": "That's as many sign-ins as an account can have.",
     "invalid_name": "That name can't be used.",
     "invalid_picture": "That picture can't be used.",
+    # Sign In a Phone (2027-01-01)
+    "ran_out": "That code ran out. Make a new one.",
+    "used": "That code was already used. Make a new one.",
+    "not_asking": "No phone is waiting for an answer.",
+    "not_found": "That isn't there any more.",
 }
 
 
@@ -240,7 +248,7 @@ def _refusal(status: int, answer: Any) -> AccountError:
     if error == "code_needed":
         return CodeNeeded()
     if error == "sign_in_again":
-        return SignInAgain()
+        return SignInAgain(bool(answer.get("can_wait")))
     if error == "no_account":
         return NoAccount()
     if status == 401:
@@ -303,6 +311,8 @@ class Account:
         session = self._session()
         if not session:
             raise SignedOut()
+        if method == "GET" and not path:  # a session from before the device list gets its row with this kind
+            kw["headers"] = {**kw.get("headers", {}), "x-device-kind": device_kind()}
         status, answer = self._call(method, "/v1/me" + path, body, session=session, **kw)
         if status == 401 and isinstance(answer, dict) and answer.get("error") not in ("code_needed", "sign_in_again",
                                                                                       "wrong_code"):
@@ -428,7 +438,7 @@ class Account:
     def sign_in(self, service: str, code: str = "", create: bool = False) -> dict:
         """Sign in with the kept sign-in of `service` (worker). Raises NeedsSignIn, NoAccount, CodeNeeded."""
         note = self._identity(service)
-        body: dict[str, Any] = {"identity": note["identity"]}
+        body: dict[str, Any] = {"identity": note["identity"], "device": device_kind()}
         if code:
             body["code"] = code.strip().replace(" ", "")
         if create:
@@ -447,7 +457,8 @@ class Account:
     def recover(self, code: str, service: str) -> dict:
         """Lost a sign-in or the authenticator: a recovery code with any sign-in links it and signs in."""
         note = self._identity(service)
-        status, answer = self._call("POST", "/v1/recover", {"identity": note["identity"], "code": code.strip()})
+        status, answer = self._call("POST", "/v1/recover", {"identity": note["identity"], "code": code.strip(),
+                                                           "device": device_kind()})
         if status >= 400:
             raise _refusal(status, answer)
         self._note = None
@@ -470,6 +481,43 @@ class Account:
     def sign_out_everywhere(self) -> None:
         self._me("POST", "/sign-out-everywhere", {})
         self.sign_out()
+
+    # Devices and Sign In a Phone (2027-01-01) ---------------------------------------------------------------
+
+    def devices(self) -> list[dict] | None:
+        """[{id, kind, last_used, this}] from the last account read; None when the service has no device list."""
+        view = self.account or {}
+        found = view.get("devices")
+        return [dict(one) for one in found if isinstance(one, dict)] if isinstance(found, list) else None
+
+    def sign_out_device(self, device_id: str) -> dict:
+        """Sign out one device (a lost phone). It clears its own sign-ins the next time it goes online."""
+        answer = self._me("DELETE", f"/devices/{_safe_id(device_id)}", {})
+        log.info("account: signed out a device")
+        if isinstance(answer, dict) and "links" not in answer:  # this device's own id
+            self.sign_out()
+        return answer
+
+    def phone_code(self, code: str = "") -> dict:
+        """A one-time code for the phone: {id, code, link, expires_at}. Show link as a QR and code as text. Raises
+        CodeNeeded when two-step asks for the six digits. Never log the code or the link."""
+        answer = self._me("POST", "/phone-code", {"code": code.strip().replace(" ", "")} if code else {})
+        log.info("account: phone code made")
+        return {key: answer.get(key) for key in ("id", "code", "link", "expires_at")}
+
+    def phone_code_state(self, code_id: str) -> dict:
+        """{state: waiting | asking | allowed | denied | ran_out | used, kind}. Ask every 2 s while on screen."""
+        answer = self._me("GET", f"/phone-code/{_safe_id(code_id)}")
+        return {"state": str(answer.get("state") or "used"), "kind": str(answer.get("kind") or "")}
+
+    def phone_allow(self, code_id: str) -> None:
+        self._me("POST", f"/phone-code/{_safe_id(code_id)}/allow", {})
+        log.info("account: phone allowed")
+        self._reread()
+
+    def phone_deny(self, code_id: str) -> None:
+        self._me("POST", f"/phone-code/{_safe_id(code_id)}/deny", {})
+        log.info("account: phone denied")
 
     # Profile and sign-ins -------------------------------------------------------------------------------
 
@@ -658,10 +706,27 @@ class Account:
         Path(path).write_text(json.dumps(answer, indent=2), encoding="utf-8")
         return Path(path)
 
-    def delete_account(self, code: str = "") -> None:
-        self._me("DELETE", "", {"code": code} if code else {})
+    def delete_account(self, code: str = "", wait: bool = False) -> float:
+        """Delete now (a code when two-step is on, or a sign-in under 15 minutes old). wait=True, after SignInAgain
+        with can_wait: start a delete that runs in 24 hours instead, and return when (epoch s); 0 = deleted now."""
+        body: dict[str, Any] = {"code": code} if code else {}
+        if wait:
+            body["confirm"] = "DELETE"
+        answer = self._me("DELETE", "", body)
+        when = float(answer.get("deleting_at") or 0) if isinstance(answer, dict) else 0.0
+        if when:
+            log.info("account: delete starts in 24 hours")
+            self._reread()
+            return when
         log.info("account: deleted")
         self.sign_out()
+        return 0.0
+
+    def keep_account(self) -> dict:
+        """Stop a delete that is waiting its 24 hours."""
+        answer = self._me("POST", "/keep", {})
+        log.info("account: delete stopped")
+        return answer
 
     def _config_dir(self) -> Path:
         if self._config is not None:
@@ -675,6 +740,13 @@ def _safe_id(value: str) -> str:
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", str(value)):
         raise AccountError("That isn't one of your account's.")
     return str(value)
+
+
+def device_kind() -> str:
+    """This computer's kind for the device list: windows, mac or linux (never its name or model)."""
+    if sys.platform.startswith("win"):
+        return "windows"
+    return "mac" if sys.platform == "darwin" else "linux"
 
 
 def _computer_name() -> str:

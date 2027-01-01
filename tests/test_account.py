@@ -391,3 +391,94 @@ def test_a_backup_within_ten_minutes_waits_and_is_no_trouble(made):
     service.answers[("PUT", "/v1/me/backups")] = (429, {"error": "too_soon"})  # the service knows a newer one
     acc.tick()
     assert acc.problem == "" and acc._backup_due > now[0]
+
+
+# Devices and Sign In a Phone (2027-01-01) ------------------------------------------------------------------
+
+def _signed_in(keys):
+    keys.set_key(account.SESSION_REF, json.dumps({"session": "s", "expires_at": 1e12}))
+
+
+def test_sign_in_and_reads_say_this_computers_kind_never_its_name(made):
+    acc, service, _, _, _ = made
+    service.answers[("POST", "/v1/session")] = (200, {"session": "s", "session_expires_in": 9999, "account": ME})
+    acc.sign_in("twitch")
+    sent = service.asked[-1][2]
+    assert sent["device"] == account.device_kind() and sent["device"] in ("windows", "mac", "linux")
+    service.answers[("GET", "/v1/me")] = (200, {**ME, "devices": [{"id": "d1", "kind": "windows", "this": True}]})
+    acc.refresh()
+    assert service.asked[-1][4] == {"x-device-kind": account.device_kind()}
+    assert acc.devices() == [{"id": "d1", "kind": "windows", "this": True}]
+
+
+def test_no_device_list_from_an_older_service_hides_the_card(made):
+    acc, service, keys, _, _ = made
+    _signed_in(keys)
+    service.answers[("GET", "/v1/me")] = (200, ME)
+    acc.refresh()
+    assert acc.devices() is None
+
+
+def test_phone_code_steps_and_the_answer(made):
+    acc, service, keys, _, _ = made
+    _signed_in(keys)
+    service.answers[("POST", "/v1/me/phone-code")] = lambda body, raw, headers: (
+        (201, {"id": "c" * 22, "code": "K7M4P2XD", "link": "https://account.slothbloom.com/p#K7M4P2XD",
+               "expires_at": 2000}) if body.get("code") == "123456" else (401, {"error": "code_needed"}))
+    with pytest.raises(account.CodeNeeded):
+        acc.phone_code()
+    made_code = acc.phone_code("123 456")
+    assert made_code["code"] == "K7M4P2XD" and made_code["link"].endswith("#K7M4P2XD")
+    service.answers[("GET", "/v1/me/phone-code/" + "c" * 22)] = (200, {"state": "asking", "kind": "iphone"})
+    assert acc.phone_code_state("c" * 22) == {"state": "asking", "kind": "iphone"}
+    service.answers[("POST", f"/v1/me/phone-code/{'c' * 22}/allow")] = (200, {"state": "allowed"})
+    service.answers[("GET", "/v1/me")] = (200, ME)
+    acc.phone_allow("c" * 22)
+    service.answers[("POST", f"/v1/me/phone-code/{'c' * 22}/deny")] = (200, {"state": "denied"})
+    acc.phone_deny("c" * 22)
+    with pytest.raises(account.AccountError):
+        acc.phone_code_state("../../me")
+
+
+def test_signing_out_another_device_keeps_this_one(made):
+    acc, service, keys, _, _ = made
+    _signed_in(keys)
+    service.answers[("DELETE", "/v1/me/devices/" + "d" * 22)] = (200, {**ME, "devices": []})
+    acc.sign_out_device("d" * 22)
+    assert acc.signed_in()
+    service.answers[("DELETE", "/v1/me/devices/" + "e" * 22)] = (200, {"ok": True})
+    acc.sign_out_device("e" * 22)  # this computer's own row
+    assert not acc.signed_in()
+
+
+def test_signed_out_from_another_device_signs_out_here(made):
+    acc, service, keys, _, _ = made
+    _signed_in(keys)
+    service.answers[("GET", "/v1/me")] = (401, {"error": "signed_out_elsewhere"})
+    with pytest.raises(account.SignedOut):
+        acc.refresh()
+    assert not acc.signed_in()
+
+
+def test_a_delete_without_a_recent_sign_in_can_wait_a_day_and_be_stopped(made):
+    acc, service, keys, _, _ = made
+    _signed_in(keys)
+
+    def delete(body, raw, headers):
+        if body.get("confirm") == "DELETE":
+            return 202, {"deleted": False, "deleting_at": 5000}
+        return 401, {"error": "sign_in_again", "can_wait": True}
+
+    service.answers[("DELETE", "/v1/me")] = delete
+    service.answers[("GET", "/v1/me")] = (200, {**ME, "deleting_at": 5000})
+    with pytest.raises(account.SignInAgain) as asked:
+        acc.delete_account()
+    assert asked.value.can_wait
+    assert acc.signed_in()
+    assert acc.delete_account(wait=True) == 5000
+    assert acc.signed_in() and acc.account["deleting_at"] == 5000
+    service.answers[("POST", "/v1/me/keep")] = (200, {**ME, "deleting_at": 0})
+    assert acc.keep_account()["deleting_at"] == 0
+    service.answers[("DELETE", "/v1/me")] = (200, {"deleted": True})
+    assert acc.delete_account() == 0
+    assert not acc.signed_in()
