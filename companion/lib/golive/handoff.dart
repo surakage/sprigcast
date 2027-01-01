@@ -114,6 +114,13 @@ class Handoff extends ChangeNotifier {
         for (final id in said) '$id'.toLowerCase(),
     };
     PhoneLog.add('hand-off: the PC says it is live on ${_pcLive!.isEmpty ? 'nothing it named' : _pcLive!.join(', ')}');
+    // the PC says whether its Twitch is Test Only (hidden): this phone follows it, so a hidden stream never moves
+    // here in public (Dew, 2027-01-01); an older PC doesn't say, and the phone's own switch stands
+    final test = got['twitchTest'];
+    if (test is bool && _pcLive!.contains('twitch') && test != setup.twitchTest) {
+      PhoneLog.add('hand-off: the PC\'s Twitch is ${test ? 'Test Only' : 'public'}, this phone follows it');
+      setup.setTwitchTest(test);
+    }
     if (places.isEmpty) {
       PhoneLog.add('hand-off: none of those is on this phone, nothing will start here; staying on the PC');
       _fail(t('Nothing moved. Try again.'));

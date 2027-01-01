@@ -222,6 +222,23 @@ void main() {
     h.dispose();
   });
 
+  testWidgets('the PC on Twitch Test Only: the phone follows it, whatever its own switch says', (tester) async {
+    // Dew, 2027-01-01: a hidden PC stream must never move here in public
+    for (final pcTest in [true, false]) {
+      final pc = _Pc()..answer['twitchTest'] = pcTest;
+      final s = _setup()..setTwitchTest(!pcTest), h = make(pc, s);
+      await h.start();
+      expect(s.twitchTest, pcTest);
+      expect(s.keyToSend('twitch').contains('bandwidthtest'), pcTest);
+      h.dispose();
+    }
+    // an older PC doesn't say: the phone's own switch stands
+    final pc = _Pc(), s = _setup()..setTwitchTest(true), h = make(pc, s);
+    await h.start();
+    expect(s.twitchTest, isTrue);
+    h.dispose();
+  });
+
   testWidgets('the PC live nowhere the phone has a key: nothing is asked', (tester) async {
     final pc = _Pc(), h = make(pc, _setup(), moving: {'kick'});
     await h.start();

@@ -312,3 +312,10 @@ which opens once after pairing: `link: Get Ready shown after pairing`. Keys them
 the ask and the answer. A PC place turned on from the phone now asks first (Go Live On …?), so the PC's
 `place.set … on` lines should only follow a yes. Stream From's This Phone Only, while the PC is live, opens Move to
 This Phone instead of being locked. Get Ready's Turn On: `link: asked the PC to turn on Control From Anywhere`.
+
+The phone app review, all 16 (Briar, 2027-01-01, Petal's review, user "All 16" and "looks good"). New lines: a title
+saved from the one editor logs `titles: saved from the all places tab` or `titles: saved from the <place> tab`, after
+its `titles: saved on <place> (…)` lines, so a title that changed on more places than the tab names is a fault. A ban
+from the phone logs `chat: banned on <platform>, undo offered` (only when the PC lists chat.unban) and `chat: ban undone
+on <platform>`; never the chatter's name or id. Home with the PC not answering still logs only the link's own lines;
+Go Live there is dim, so a `go live:` line while the link is down means the phone streamed by itself.

@@ -14,7 +14,7 @@ let sealed: [(String, String, (String, String)?)] = [
   ("platform", "ttfB3Vc4VTfmxPH-I-I7lN5LgmK20hGtnvIJrtfDGxcGp9xZ0-OoTnrOGXr-WW2oj6Ton3AgERUV334ti08xMOPnlJ_TTT6vYyRg8-wQngKYA4y9_6QpRmaHh0kHow",
    ("Twitch Disconnected", "")),
   ("platform", "t2cJ3Aq2U72_vbHt4LBadex6h7m0jwulLHbAZF0FX8B8yOdxwcJbShsTmt6jS186F-NCvFAKRqB4b1fjz0wriDu35hWexQX3BIJRIg",
-   ("Platform Disconnected", "")),
+   ("Place Disconnected", "")),
   ("recording", "Fn1kL_Ncq0NQdeTokmlqZp2i30BDbKjUZHEIKUkgjQCCoxiB3KYshH5TCCMqpPh41hgwgaLN0TMaNtA4de6oGagVsPAGdVeBL0hTiTnVglc",
    ("Recording Stopped", "The drive is almost full.")),
   ("mic_away", "DDM45YsU8_lNNN0r2ej60ijJMw55JG18RYapzCyeDQtf8OxRm5AB2POVAYYQ1dBdxSDZJ8Xg_72RQG-UG-U3bPbLsIVXW0AvNPnQE6kRig",
