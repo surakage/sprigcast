@@ -379,3 +379,6 @@ Going live, `go live: youtube carries on in the PC's broadcast (live, private)`,
 is complete, making a new one` then `go live: youtube made a new broadcast (private)`. 30 s later `go live: youtube
 auto-stop back on (200)`; a move that doesn't happen puts it back too. A `made a new broadcast` after a move is this
 fault again.
+Build 18, the user's ask (a red dot on the taskbar icon while live, and while recording): app/task_dot.py draws it on
+the app icon (Windows taskbar, Mac Dock, Linux docks that show a window's icon), changed only when it comes or goes:
+`taskbar: the red dot is on (live and recording)` / `taskbar: the red dot is off`.
