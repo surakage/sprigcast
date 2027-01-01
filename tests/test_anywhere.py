@@ -72,8 +72,10 @@ def test_the_allow_list():
     assert aw.rule("break.pause") == aw.ALLOWED
     assert aw.rule("away.start") == aw.ALLOWED
     assert aw.rule("stream.stop") == aw.NEEDS_HOLD
+    assert aw.rule("chat.send") == aw.rule("chat.timeout") == aw.ALLOWED
+    assert aw.rule("chat.ban") == aw.rule("chat.clear") == aw.NEEDS_HOLD
     for never in ("screenshot.take", "phone.streamKeys", "source.set", "automod.set", "places.list2",
-                  "chat.send", "leaf.record", "clip.save", "made.up", "", None):
+                  "chat.announce", "chat.moderate", "leaf.record", "clip.save", "made.up", "", None):
         assert aw.rule(never) == aw.HOME_ONLY
 
 

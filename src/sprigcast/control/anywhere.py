@@ -18,7 +18,7 @@ uses CryptoKit's ChaChaPoly or package:cryptography). A standard cipher, so no e
     hello  "SCA2" "H" dir | nonce (12 random) | sealed 16 random bytes        key: the seal key
     data   "SCA2" "D" dir | counter (8, big end) | sealed text               key: the session key
            session key = HKDF(seal key, "session" | the PC's random | the phone's random), nonce = dir x4 | counter
-    alert  base64url(nonce (12 random) | sealed {"k", "w", "at"})            key: HKDF(secret, "alert")
+    alert  base64url(nonce (12 random) | sealed {"k", "d", "at"})            key: HKDF(secret, "alert")
 
 Each connection starts with both sides' hellos, so each has its own key and counts from 1 safely. The opener
 refuses a counter it has seen (a window of the last 64) and anything older, so a frame can't be played again.
@@ -62,9 +62,15 @@ _ALLOWED = frozenset({
     "reward.pause", "reward.resume", "reward.toggle", "rewards.list",
     "sprouts.run", "sprouts.list", "sprouts.stop",
     "plugins.enabled", "plugins.list", "viewers.counts", "details.get", "details.categories",
+    # Phase 2, full chat through the PC (the phone never holds platform sign-ins; YouTube sends use the shared allowance)
+    "chat.send", "chat.recent", "chat.status", "chat.parts", "chat.delete", "chat.timeout", "chat.pin",
+    "chat.unpin", "chat.polls",
+    # Phase 2, approvals (Needs You) and what plays
+    "memes.show", "memes.skip", "tts.skip", "tts.pause", "tts.resume", "bingo.get", "bingo.mark",
+    "needs.list", "needs.allow", "needs.skip", "peek.get",
 })
 _NEEDS_HOLD = frozenset({"stream.start", "stream.stop", "stream.toggle", "record.stop", "record.toggle",
-                         "place.bandwidth_test"})
+                         "place.bandwidth_test", "chat.ban", "chat.clear", "handoff.start"})
 # Never away, even when a list above would match (files or pictures leaving the PC, secrets, setup)
 _NEVER_PREFIXES = ("screenshot.", "away.settings", "phone.streamKeys", "phone.cameraKey", "phone.link", "phone.away",
                    "phone.anywhere", "automod.", "chatbot.", "places.", "place.set", "app.broadcast",
