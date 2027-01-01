@@ -179,3 +179,10 @@ Build 18, Lichen's Linux build 17 notes on Random Clip Player: added from Tools 
 Sprig didn't list it and its search didn't find it; a loose one is filed at the next start). Its sprig (the player
 and its frame, which has no settings of its own) is one row with a gear and "Plugin Sprig" on its card, never
 "Group · 2 sprigs".
+Phone and PC live try (Briar, 2027-01-01, before build 18: the phone's own link code against a real SprigCast): after a
+garden switch the phone reloaded only its blooms, so its sounds, media, Phone leaves and commands were the old
+garden's. It now listens for garden.changed: `link: the PC switched gardens, loading its lists again` (phone log). A chat
+line from the phone with no chat connected on the PC answered sent on all three, cleared the box and went nowhere:
+chat.send now sends only where a chat is connected and says `control: a chat line wasn't sent: no chat connected for
+kick` (PC, never the words) when none is, and the phone keeps the line and shows "Not sent: SprigCast isn't connected to
+that chat."

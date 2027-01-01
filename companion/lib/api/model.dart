@@ -344,6 +344,7 @@ class CompanionModel extends ChangeNotifier {
     'phone.away',
     'crittercatch.changed',
     'plugins.changed',
+    'garden.changed',
   ];
 
   Link link = Link.connecting;
@@ -1059,6 +1060,12 @@ class CompanionModel extends ChangeNotifier {
         if (e.data['state'] != null) known.state = '${e.data['state']}';
       case 'bloom.shown' || 'blooms.changed':
         loadBlooms().catchError((_) {});
+        return;
+      case 'garden.changed':
+        // another garden on the PC: its sounds, media, Phone leaves and commands are other ones, not only its blooms
+        // (live try against the PC 2027-01-01: after a switch only the blooms came back)
+        PhoneLog.add('link: the PC switched gardens, loading its lists again');
+        _loadAll().catchError((_) {});
         return;
       case 'crittercatch.changed':
         critters.changed(e.data['what']);
