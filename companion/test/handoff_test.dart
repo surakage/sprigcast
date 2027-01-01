@@ -456,6 +456,17 @@ void main() {
       await tester.tap(find.byKey(const Key('handoffClose')));
       await settle(tester);
 
+      // the PC's YouTube is unlisted and this phone isn't signed in to YouTube: nothing moves, and it says why
+      s.youtubeSignIn = null;
+      await page();
+      expect(find.text(t('Nothing Moved')), findsOneWidget);
+      expect(find.textContaining(t('Unlisted').replaceAll(' ', '\u00a0')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await shot(tester, 'youtube-unlisted-$name');
+      await tester.tap(find.byKey(const Key('handoffClose')));
+      await settle(tester);
+      s.youtubeSignIn = 'refresh';
+
       // a test run, done
       await page(practice: true);
       await tester.pump(const Duration(seconds: 5));

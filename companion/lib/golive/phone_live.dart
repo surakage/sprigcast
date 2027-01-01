@@ -924,7 +924,10 @@ class PhoneLive extends ChangeNotifier {
       if (hidden) {
         _ytHidden = true;
         return t('YouTube Stayed Off: It Couldn\'t Be Kept {0}', [
-          setup.ytPrivacy == 'private' ? t('Private') : t('Unlisted'),
+          (setup.ytPrivacy == 'private' ? t('Private') : t('Unlisted')).replaceAll(
+            ' ',
+            '\u00a0',
+          ), // the setting's name stays on one line
         ]);
       }
       if (e is SignInRanOut && setup.youtubeSignIn == signIn) setup.setRanOut('youtube');
