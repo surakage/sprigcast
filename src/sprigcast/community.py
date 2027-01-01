@@ -19,6 +19,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from sprigcast.core import showing
+
 log = logging.getLogger(__name__)
 
 TRY_AGAIN_S = 120.0
@@ -1138,11 +1140,15 @@ def take_turn(who: str, seconds: float, settings: dict[str, Any] | None = None,
     starts TURN_GAP_S after whatever is on screen or booked there ends (another plugin's, or this one's own last
     card), and after a reward SprigCast didn't make has had its Wait for Other Apps' Rewards; the queue is then held
     until it ends. None, or a queue that isn't Blocking: now. The claim itself (points, chat, board) happens at once;
-    only the card waits. simulated: a Simulate press (Trial), booked like a real one so streamers can watch the queue
+    only the card waits. Hide, Chat Only has no card: no turn, and nobody waits for it. simulated: a Simulate press (Trial), booked like a real one so streamers can watch the queue
     work (Dew, 0.6 build 3: Roll Call and Fan Crown simulated together overlapped), but not counted as shown."""
     name = queue_of(settings) if settings is not None else MAIN_QUEUE
     now = time.monotonic() if now is None else now
     seconds = max(0.0, float(seconds))
+    if settings is not None and showing.chat_only(settings):
+        # (user's live 2026-12-31) a chat-only Roll Call held the line 20 s for a card nobody saw
+        log.info("%s in chat only: %s, no turn on screen", "simulated redemption" if simulated else "redemption", who)
+        return now, now
     if not name:
         return now, now + seconds
     q = _QUEUES[name]
