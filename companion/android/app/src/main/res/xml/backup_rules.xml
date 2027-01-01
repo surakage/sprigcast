@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older: Google's own backup leaves out what the app keeps in the Keystore (the Keystore key never
+     leaves the phone, so a copy could not be read on a new one) and the account's installed mark. The SprigCast
+     account's phone backup brings back the setup instead, without any sign-in or key. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="FlutterSecureStorage.xml" />
+    <exclude domain="sharedpref" path="FlutterSecureKeyStorage.xml" />
+    <exclude domain="sharedpref" path="FlutterSecureStorageConfiguration.xml" />
+    <exclude domain="file" path="account.installed" />
+</full-backup-content>

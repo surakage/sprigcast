@@ -32,6 +32,8 @@ import 'phone_unlocked.dart';
 import 'update_check.dart';
 import 'whats_new.dart' show buildLabel, readAppVersion;
 import 'i18n.dart';
+import 'account/account.dart' show startAccount;
+import 'account/account_pages.dart' show showDeletedNotice;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -50,6 +52,7 @@ Future<void> main() async {
       .timeout(const Duration(seconds: 1))
       .then((_) {}, onError: (_) {});
   Future.wait([loadLanguage(), feel.load(), loadDevice(), opening]).whenComplete(() {
+    startAccount(); // (after loadDevice: an iPad says so to the account's device list)
     liveCard.look(); // from the start: this phone may go live with no PC paired
     runApp(CompanionApp());
   });
@@ -288,6 +291,11 @@ class _RootState extends State<Root> {
       phoneOnly = GoSetup.supported && goSetup.mode == 'phone' && goSetup.picked.isNotEmpty;
       if (saved != null) _start(saved.host, saved.port, key: saved.key, pcId: saved.pcId);
       setState(() => loading = false);
+      // "Your Account Was Deleted", once, at the first open after it
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final c = appNavigator.currentContext;
+        if (c != null && c.mounted) showDeletedNotice(c);
+      });
     });
   }
 
