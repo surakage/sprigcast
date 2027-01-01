@@ -74,6 +74,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Critter Faces](#critter-faces)**: [`faces.off`](#facesoff), [`faces.wear`](#faceswear)
   - **[Critter Memes](#critter-memes)**: [`memes.show`](#memesshow), [`memes.skip`](#memesskip)
   - **[Death Count](#death-count)**: [`deaths.add`](#deathsadd), [`deaths.get`](#deathsget), [`deaths.remove`](#deathsremove), [`deaths.reset`](#deathsreset), [`deaths.set`](#deathsset), [`deaths.show`](#deathsshow)
+  - **[Discord](#discord)**: [`discord.get`](#discordget), [`discord.post`](#discordpost)
   - **[Doodle Patch](#doodle-patch)**: [`doodles.take_down`](#doodlestake_down)
   - **[Emote Wall](#emote-wall)**: [`emotes.burst`](#emotesburst), [`emotes.clear`](#emotesclear)
   - **[Fan Crown](#fan-crown)**: [`fancrown.get`](#fancrownget), [`fancrown.reset`](#fancrownreset), [`fancrown.resetMonth`](#fancrownresetmonth)
@@ -4486,6 +4487,28 @@ Pop the gravestone up with the count as it is.
 
 ```json
 {"id": "1", "do": "deaths.show"}
+```
+
+### Discord
+
+#### `discord.get`
+
+What the Discord plugin sends: on, and each of live, chat, clips, screenshots, alerts, recap and mod_log (switched on and linked to a channel). *(looks only)*
+
+```json
+{"id": "1", "do": "discord.get"}
+```
+
+#### `discord.post`
+
+Post a message in the Discord plugin's Going Live channel.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `text` | yes | string | the message |
+
+```json
+{"id": "1", "do": "discord.post", "text": "Name"}
 ```
 
 ### Doodle Patch

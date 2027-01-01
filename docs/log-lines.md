@@ -59,6 +59,9 @@ issues in the future so that it can be as accurate as possible".
 | 3165 | `community: a plugin reward picked` 114 times named nothing | **Changed:** `community: <plugin key>'s reward picked` (the key, never the reward's title or id) |
 | 3165 | `housekeeping: tidy took N ms` 918 times a day at 16 ms | **Changed:** said only from 50 ms (three frames), once a minute at most |
 | 3185 | Switching to a big garden made everything wait 470 to 750 ms, and no line could name what held it | `everything waited N ms` now goes on: **new** `only Python waited: in its last M ms <thread> used X ms of CPU (Y in the system itself), now at ...`, or `... no Python thread worked ...: one held Python's lock while it waited for something else`, or `the whole of SprigCast was kept from running for N ms of it` (the PC, not Python) |
+| 3188 | A screen that looked still was still drawn again 3 to 9 times a second on Linux: a text cursor blinked, unasked, in the bloom's name on Build and the capture filmed it | `capture: <id>: the last N min, X new pictures a second ...`; **new** at its end: `N of M new ones looked at changed in one small spot only (the last WxH at X,Y)` (screens Python reads; one picture looked at every 10 s) |
+| 3177 | An app's source.set over the Control API in a switch to Main packed the whole garden for Undo at once and held the window 396 ms, and the log couldn't say which app it was | **New:** `control: <app> asked <requests> and held the window N ms` (from 150 ms, once a minute per app; the app's paired name or its own word, never its key). A change from inside SprigCast through the API (a plugin) is said as `control: plugin <name> (<function>) changed <what> through the API and held the window N ms`. The Undo step of either now waits for the switch to settle, and `undo: a step for a change from ...` still names who made it |
+| 3177 | `nothing shows or sends the horizontal canvas; its sources rest after 10 s` read as if they had already rested | **Changed:** `nothing shows or sends the <canvas> canvas now; its sources rest in 10 s if that lasts` |
 
 Looks only, nothing for the log to say: 3098 and 3113 (Tier Board), 3105 (status pill), 3106 (Garden Check
 words), 3120 and 3121 (plugin settings, open).
@@ -70,6 +73,10 @@ was made in N ms (...)`).
 Build 17 check (Dew, the switch to Main): `video requests: the player has this run's page address (<id>), with no Undo
 step` once a run; seeing it at every switch means the page's port changes again. Alert sounds are read from 2 s after a
 garden loads, so `alert-sounds` in an `everything waited` line in the first 2 s would be an alert's own sound.
+
+Build 17 (the user: Settings on Video Requests opened nothing): `settings: <id> is a group of things, so it opens in
+place, with no pop-up` when Settings is pressed on a sprig that holds several things. For a plugin's own sprig it should
+never show: the plugin's pop-up opens, also from a sprig that holds just that sprig.
 
 Still open when this was written: 3117 adds a pop-up's title to `pop-up <name> took N ms to come up` and timing lines
 for Sound strips. 3119's hold showed in the stall watch.
@@ -146,7 +153,28 @@ itself])`, `account: phone backup refused (<status> <error>)`, `account: phone b
 Each says only what happened, once; no names, codes or sessions.
 Phone Go Live effects kept (Briar, 2027-01-01): `go live: last effects back (voice <id|off>, face <id|off>)` (info) once
 when the kept picks come back at the live screen; `go live: last effects not read (...)` (warning).
+Discord plugin (Bluebell, 2027-01-01, new): `discord: settings saved (going live on|off|on, no channel, chat …, clips …,
+screenshots …)` (info, never the webhook); `discord: <what> sent` (info) per post; `discord: <what> refused (401|403|404):
+the webhook was deleted or its address is wrong` and `discord: <what> not sent (Discord answered N: …)` (warnings);
+`discord: <what> too big for the channel (name (N MB)); sending its name instead` (info); `discord: live for N min
+already: no going-live post` (info); `discord: the <step> webhook isn't a Discord webhook address` (warning);
+`discord: Connect came back without a webhook (the sign-in helper needs its update)` (warning).
+Discord plugin, round 2 (2027-01-01): `discord: the going-live post's new title sent` (info) when Update the Post
+edits it; `discord: the stream's title couldn't be read (<error kind>)` (info, the post goes without it);
+`discord: a Twitch clip sent` / `discord: a Twitch clip by a bot left out` (info); `discord: Twitch's clips couldn't
+be read (<error kind>)` (info, tried again a minute later).
+- `discord: the alerts or mod log check failed` (warning, with the error): the Discord plugin's Alerts or Mod Log batch broke; its posts stop until the next check.
+- `discord: no moderation log to follow` (debug): an older SprigCast without `mod_log.listen`; the Discord Mod Log step posts nothing.
+- `moderation log: a listener failed` (warning, with the error): a plugin that follows the moderation log (the Discord Mod Log) broke on one row; the row is still kept in the app's own log.
+- `discord: a test post sent` / `discord: a test post refused (404)…` (info / warning): a Discord step's Test button; a refusal means the webhook was deleted or mistyped.
+- `discord: the going-live post's picture sent` (info): Twitch's stream preview added to the going-live post five minutes in.
+- `discord: no VOD for the recap (…)` (info): the recap went without a VOD link (VODs off, or Twitch not signed in).
 Build 18, the third Main switch pause (Dew, build 17 PC, 340 ms with 156-299 ms between strips' turns): while strips
 are made a turn at a time the row's layout rests and is laid out once with the last; `sound: N strips shown together
 in N ms (the row rested N ms while they were made)` shows it, and `sound: N ms between two strips' turns` should
 now stay under 100 ms.
+Build 18, Lichen's Linux build 17 notes on Random Clip Player: added from Tools > Plugins into a bloom,
+`plugin sprig: clip_player put its own sprig in '<bloom>', filed in Plugins (N made)` (it wasn't filed, so Add a
+Sprig didn't list it and its search didn't find it; a loose one is filed at the next start). Its sprig (the player
+and its frame, which has no settings of its own) is one row with a gear and "Plugin Sprig" on its card, never
+"Group · 2 sprigs".

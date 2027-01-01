@@ -63,6 +63,10 @@
   74,
   "6d68bfa5fa06b5ca46e169738731a1797f6918d073b5ede6677760cc78cf6e1e"
  ],
+ "discord_hooks": [
+  1,
+  "e453a9a9fb7e28ae9e001023698b136571593d9cf2bc3ab8fc172287cc05a77a"
+ ],
  "doodle_patch": [
   6,
   "67eb7f3b834dc8de2d966ab57c66061c93e2c45cfa2961302f30ff0f16cdb74b"
