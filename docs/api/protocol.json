@@ -4857,7 +4857,7 @@
         {
           "name": "canTags",
           "type": "boolean",
-          "about": "tags can be set here (Twitch, YouTube; Kick has none)"
+          "about": "tags can be set here (Twitch, YouTube and Kick)"
         },
         {
           "name": "limits",
@@ -4933,7 +4933,7 @@
         {
           "name": "tags",
           "required": false,
-          "about": "Twitch (up to 10, 25 letters each), YouTube (500 letters in all); Kick has none",
+          "about": "Twitch (up to 10, 25 letters each), YouTube (500 letters in all), Kick (up to 10)",
           "type": "array",
           "items": "string"
         },

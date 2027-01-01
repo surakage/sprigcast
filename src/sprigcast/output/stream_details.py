@@ -61,6 +61,7 @@ YOUTUBE_CATEGORIES = {"1": "Film & Animation", "2": "Autos & Vehicles", "10": "M
                       "27": "Education", "28": "Science & Technology", "29": "Nonprofits & Activism"}
 THUMB_MAX_BYTES = 2 * 1024 * 1024  # YouTube's limit for a custom thumbnail
 TWITCH_TAGS_MAX, TWITCH_TAG_LEN = 10, 25
+KICK_TAGS_MAX = 10  # as Kick's own stream settings take them (not written in Kick's API docs: read back after a save)
 
 TWITCH_SCOPE = "channel:manage:broadcast"
 YOUTUBE_API = "https://www.googleapis.com/youtube/v3"
@@ -107,6 +108,7 @@ class Details:
     vertical_key_name: str = ""  # YouTube Dual stream: what the vertical key is called in YouTube Studio
     video_category: str = ""  # YouTube: the category id (YOUTUBE_CATEGORIES); "" = leave it as it is
     unread: bool = False  # Kick sent nothing back, so what's typed is all there is (tags are always sent)
+    keep_tags: bool = False  # Kick: leave the channel's tags as they are (an app changed only the title or category)
     language: str = ""  # Twitch: its code (TWITCH_LANGUAGES)
     old_language: str = ""  # as read, so a language nobody touched is never sent
     note: str = ""  # what didn't go through although the rest did (the thumbnail), or where these came from
@@ -532,6 +534,10 @@ def split_tags(text: str | list[str]) -> list[str]:
 def youtube_tag_problem(tags: list[str]) -> str | None:
     size = sum(len(t) + (2 if " " in t else 0) for t in tags) + max(0, len(tags) - 1)
     return f"YouTube takes {YOUTUBE_TAGS_MAX} letters of tags at most." if size > YOUTUBE_TAGS_MAX else None
+
+
+def kick_tag_problem(tags: list[str]) -> str | None:
+    return f"Kick takes at most {KICK_TAGS_MAX} tags." if len(tags) > KICK_TAGS_MAX else None
 
 
 def tag_problem(tags: list[str]) -> str | None:
@@ -996,7 +1002,9 @@ def _kick_save(details: Details) -> None:
     if details.category_id:
         body["category_id"] = int(details.category_id)
     tags = split_tags(details.tags)
-    if tags or details.old_tags or details.unread:  # never sent when there were none and none were typed
+    # never sent when there were none and none were typed, nor when an app changed only the title or category
+    # (Alder 01-01: an unread answer sent [] and would have cleared tags set on Kick's own site)
+    if not details.keep_tags and (tags or details.old_tags or details.unread):
         body["custom_tags"] = tags
 
     def call(token):

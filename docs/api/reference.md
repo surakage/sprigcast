@@ -1105,7 +1105,7 @@ Your stream's title, category and tags on Twitch, YouTube or Kick, as the Stream
 | `category` | object | {id, name}, or null when none (Twitch, Kick) |
 | `tags` | array | the tags (Twitch, YouTube) |
 | `canCategory` | boolean | details.categories works here (Twitch, Kick) |
-| `canTags` | boolean | tags can be set here (Twitch, YouTube; Kick has none) |
+| `canTags` | boolean | tags can be set here (Twitch, YouTube and Kick) |
 | `limits` | object | {title, tags, tagLength, tagLetters}: most letters in a title, most tags and letters per tag (Twitch), letters of all tags together (YouTube); null where none |
 | `description` | string | YouTube |
 | `privacy` | string | YouTube: public, unlisted, private |
@@ -1129,7 +1129,7 @@ Change your stream's details on Twitch, YouTube or Kick, as the Stream Details c
 | `platform` | yes | string | twitch, youtube or kick |
 | `title` | no | string | the title (not empty) |
 | `categoryId` | no | string | Twitch, Kick: the category's id (details.categories), "" for none |
-| `tags` | no | array | Twitch (up to 10, 25 letters each), YouTube (500 letters in all); Kick has none |
+| `tags` | no | array | Twitch (up to 10, 25 letters each), YouTube (500 letters in all), Kick (up to 10) |
 | `description` | no | string | YouTube |
 | `privacy` | no | `public` \| `unlisted` \| `private` | YouTube: public, unlisted or private |
 | `latency` | no | `normal` \| `low` \| `ultraLow` | YouTube: normal, low or ultraLow (set before the stream starts) |

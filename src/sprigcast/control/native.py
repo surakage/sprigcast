@@ -3619,9 +3619,9 @@ class NativeApi:
         out: dict[str, Any] = {
             "platform": platform, "title": d.title, "tags": list(d.tags),
             "category": {"id": d.category_id, "name": d.category} if d.category_id or d.category else None,
-            "canCategory": platform in ("twitch", "kick"), "canTags": platform in ("twitch", "youtube"),
+            "canCategory": platform in ("twitch", "kick"), "canTags": True,
             "limits": {"title": sd.TITLE_MAX[platform],
-                       "tags": sd.TWITCH_TAGS_MAX if platform == "twitch" else None,
+                       "tags": {"twitch": sd.TWITCH_TAGS_MAX, "kick": sd.KICK_TAGS_MAX}.get(platform),
                        "tagLength": sd.TWITCH_TAG_LEN if platform == "twitch" else None,
                        "tagLetters": sd.YOUTUBE_TAGS_MAX if platform == "youtube" else None}}
         if platform == "youtube":
@@ -3649,7 +3649,7 @@ class NativeApi:
             "Save does. Only the fields sent change. Answers the details as saved.",
             platform="twitch, youtube or kick", title="?the title (not empty)",
             categoryId="?Twitch, Kick: the category's id (details.categories), \"\" for none",
-            tags="?Twitch (up to 10, 25 letters each), YouTube (500 letters in all); Kick has none",
+            tags="?Twitch (up to 10, 25 letters each), YouTube (500 letters in all), Kick (up to 10)",
             description="?YouTube", privacy="?YouTube: public, unlisted or private",
             latency="?YouTube: normal, low or ultraLow (set before the stream starts)",
             videoCategoryId="?YouTube: one of details.get's videoCategories")
@@ -3672,12 +3672,10 @@ class NativeApi:
             raise _bad("Kick's category ids are numbers (details.categories).", field="categoryId")
         tags = _get(data, "tags", list, optional=True)
         if tags is not None:
-            if platform == "kick":
-                raise _bad("Kick has no tags.", field="tags")
             if not all(isinstance(t, str) for t in tags):
                 raise _bad("tags must be text.", field="tags")
             tags = sd.clean_tags(tags) if platform == "twitch" else sd.split_tags(tags)
-            problem = sd.tag_problem(tags) if platform == "twitch" else sd.youtube_tag_problem(tags)
+            problem = {"twitch": sd.tag_problem, "kick": sd.kick_tag_problem}.get(platform, sd.youtube_tag_problem)(tags)
             if problem:
                 raise _bad(problem, field="tags", reason="out_of_range")
         youtube_only = {k: _get(data, k, str, optional=True)
@@ -3702,6 +3700,8 @@ class NativeApi:
                 details.category = details.category if category_id else ""
             if tags is not None:
                 details.tags = tags
+            elif platform == "kick":
+                details.keep_tags = True  # only what was sent changes: the channel's tags stay
             if youtube_only["description"] is not None:
                 details.description = youtube_only["description"]
             if youtube_only["privacy"] is not None:
@@ -3714,6 +3714,12 @@ class NativeApi:
                 raise sd.DetailsError("Add a title.")
             saved = sd.save(platform, details, "", keys[0])
             # a new category: read back, so the answer names it (the platform knows its name, not the id sent)
+            if tags is not None and platform == "kick":
+                # Kick's tag rules aren't in its API docs: read back what it kept and say so when it differs
+                kept = sd.load(platform, *keys)
+                if [t.lower() for t in kept.tags] != [t.lower() for t in tags] and not kept.unread:
+                    log.info("details: Kick kept %d of the %d tags sent", len(kept.tags), len(tags))
+                return kept
             return sd.load(platform, *keys) if category_id and platform != "youtube" else saved
 
         return self._details_later(job, lambda d: self._details_out(platform, d))
