@@ -1087,8 +1087,12 @@ const es = <String, String>{
   'PC Backups': 'Copias del PC',
   'PC Pairing': 'Emparejamiento del PC',
   'PC Went Offline': 'PC sin conexión',
+  'PC link needs Wi-Fi. It reconnects when this iPad is back on the same Wi-Fi as SprigCast.':
+      'La conexión con el PC necesita Wi-Fi. Se reconecta cuando este iPad vuelve al mismo Wi-Fi que SprigCast.',
   'PC link needs Wi-Fi. It reconnects when this phone is back on the same Wi-Fi as SprigCast.':
       'La conexión con el PC necesita Wi-Fi. Se reconecta cuando este teléfono vuelve al mismo Wi-Fi que SprigCast.',
+  'PC link needs Wi-Fi. It reconnects when this tablet is back on the same Wi-Fi as SprigCast.':
+      'La conexión con el PC necesita Wi-Fi. Se reconecta cuando esta tableta vuelve al mismo Wi-Fi que SprigCast.',
   'PLEASE': 'POR FAVOR',
   'PLEASE STAND BY': 'POR FAVOR, ESPERA',
   'PRIVACY BREAK': 'PAUSA DE PRIVACIDAD',

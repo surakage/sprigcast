@@ -646,7 +646,11 @@ class _LinkBar extends StatelessWidget {
       Link.connecting => t('Connecting to SprigCast…'),
       Link.reconnecting => _cantReach(model),
       Link.needsWifi when model.anywhereOn => t('Connecting to SprigCast…'),
-      Link.needsWifi => t('PC link needs Wi-Fi. It reconnects when this phone is back on the same Wi-Fi as SprigCast.'),
+      Link.needsWifi => onDevice(
+        t('PC link needs Wi-Fi. It reconnects when this phone is back on the same Wi-Fi as SprigCast.'),
+        ipad: t('PC link needs Wi-Fi. It reconnects when this iPad is back on the same Wi-Fi as SprigCast.'),
+        tablet: t('PC link needs Wi-Fi. It reconnects when this tablet is back on the same Wi-Fi as SprigCast.'),
+      ),
       _ => t('Not paired'),
     };
     // off Wi-Fi nothing is wrong, so the line is calm: quieter words, a Wi-Fi icon, no bright warning text

@@ -2302,5 +2302,7 @@
  "Your Stream May Be Off. This phone can't reach your PC to check.": "Votre direct est peut-être arrêté. Ce téléphone n'arrive pas à joindre votre PC pour vérifier.",
  "Your YouTube stream is {0}. Sign in to YouTube on this phone to move it.": "Votre stream YouTube est en « {0} ». Connectez-vous à YouTube sur ce téléphone pour le passer ici.",
  "{0} ({1})": "{0} ({1})",
- "YouTube Stayed Off: It Couldn't Be Kept {0}": "YouTube n'a pas démarré : impossible de le laisser en « {0} »"
+ "YouTube Stayed Off: It Couldn't Be Kept {0}": "YouTube n'a pas démarré : impossible de le laisser en « {0} »",
+ "PC link needs Wi-Fi. It reconnects when this iPad is back on the same Wi-Fi as SprigCast.": "Le lien avec le PC a besoin du Wi-Fi. Il se reconnecte quand cet iPad revient sur le même Wi-Fi que SprigCast.",
+ "PC link needs Wi-Fi. It reconnects when this tablet is back on the same Wi-Fi as SprigCast.": "Le lien avec le PC a besoin du Wi-Fi. Il se reconnecte quand cette tablette revient sur le même Wi-Fi que SprigCast."
 }
