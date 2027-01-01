@@ -19,7 +19,7 @@ chat goes out at most once every 2 seconds, and a clip too big for the channel i
 Nothing is sent while you're live only to Twitch's Test Only (no viewers see it).
 
 From an app, a hotkey or the Stream Deck:
-    {"do": "discord.get"}                      {"on", "live", "chat", "clips", "screenshots"}: what's linked and on
+    {"do": "discord.get"}                      {"on", "live", "chat", "clips", ..., "mod_log"}: what's linked and on
     {"do": "discord.post", "text": "Hello"}    a message in the Going Live channel
 
 A SprigCast store plugin: add it from Tools → Plugin store.
@@ -1170,7 +1170,7 @@ def _post(_api, args: dict) -> dict:
     return {"queued": True}
 
 
-register_action("discord.get", "What the Discord plugin sends: on, and each of live, chat, clips and screenshots "
-                "(switched on and linked to a channel).", {}, _get)
+register_action("discord.get", "What the Discord plugin sends: on, and each of live, chat, clips, screenshots, "
+                "alerts, recap and mod_log (switched on and linked to a channel).", {}, _get)
 register_action("discord.post", "Post a message in the Discord plugin's Going Live channel.",
                 {"text": "the message"}, _post)

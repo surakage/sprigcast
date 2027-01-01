@@ -4959,6 +4959,31 @@
       "oneStep": false
     },
     {
+      "name": "discord.get",
+      "group": "discord",
+      "about": "What the Discord plugin sends: on, and each of live, chat, clips, screenshots, alerts, recap and mod_log (switched on and linked to a channel).",
+      "fields": [],
+      "looksOnly": true,
+      "oneStep": false,
+      "plugin": "Discord"
+    },
+    {
+      "name": "discord.post",
+      "group": "discord",
+      "about": "Post a message in the Discord plugin's Going Live channel.",
+      "fields": [
+        {
+          "name": "text",
+          "required": true,
+          "about": "the message",
+          "type": "string"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "plugin": "Discord"
+    },
+    {
       "name": "doodles.take_down",
       "group": "doodle",
       "about": "Take the viewer's drawing on screen off now (Doodle Patch).",
