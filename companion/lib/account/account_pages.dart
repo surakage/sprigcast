@@ -1189,11 +1189,11 @@ Future<bool?> _confirm(BuildContext context, {required String title, required St
     showKitSheet<bool>(
       context,
       (c) => KitSheet(
-        title: title,
-        sub: sub,
+        title: t(title), // (read again when drawn: the words follow a language change)
+        sub: t(sub),
         bottom: BigButton(
           key: const Key('confirmYes'),
-          label: label,
+          label: t(label),
           icon: Icons.logout_rounded,
           job: Canopy.remove,
           onTap: () => Navigator.pop(c, true),
