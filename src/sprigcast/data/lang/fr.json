@@ -11750,7 +11750,7 @@
  "Last seen {time}": "Vu à {time}",
  "Frames Dropping": "Perte d'images",
  "Viewers may see stutters.": "Le direct peut saccader.",
- "Platform Disconnected": "Plateforme déconnectée",
+ "Place Disconnected": "Plateforme déconnectée",
  "{place} Disconnected": "{place} : déconnexion",
  "Still live on {places}.": "Toujours en direct sur {places}.",
  "Recording Stopped": "Enregistrement arrêté",
@@ -11806,6 +11806,5 @@
  "Only when it stopped by itself": "Seulement s'il s'est arrêté tout seul",
  "Control From Anywhere?": "Contrôle à distance ?",
  "{device} asks to control SprigCast when it's away from your home network. Turn it on only for your own phone.": "{device} demande à contrôler SprigCast quand il est hors de votre réseau domestique. Ne l'activez que pour votre propre téléphone.",
- "Closes by itself in {n} s": "Se ferme tout seul dans {n} s",
- "Place Disconnected": "Destination déconnectée"
+ "Closes by itself in {n} s": "Se ferme tout seul dans {n} s"
 }
