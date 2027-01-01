@@ -81,6 +81,7 @@ const es = <String, String>{
   'All Lights': 'Todas las luces',
   'All Places, From SprigCast': 'Todos los sitios, desde SprigCast',
   'All paused right now.': 'Todo en pausa ahora mismo.',
+  'Allow': 'Permitir',
   'Allow "Display over other apps" for SprigCast Companion to show it.':
       'Permite "Mostrar sobre otras apps" para SprigCast Companion para verlo.',
   'Allow "Display over other apps" so your face bubble floats over your games, then tap Go Live again.':
@@ -165,6 +166,7 @@ const es = <String, String>{
   'Both': 'Ambas',
   'Both Cameras': 'Ambas cámaras',
   'Bravenut': 'Nuez valiente',
+  'Break & End Guard is running.': 'Guardián de pausa y final está en marcha.',
   'Brighten': 'Iluminar',
   'Brighter': 'Más brillo',
   'Bring Back': 'Recuperar',
@@ -379,6 +381,7 @@ const es = <String, String>{
       'Arrastra la burbuja de tu cara a donde quieras · Usa Inicio para salir',
   'Drag, or double tap to reset': 'Arrastra, o toca dos veces para restablecer',
   'Dragon': 'Dragón',
+  'Drawing': 'Dibujo',
   'Driving through a no-bars zone. Hang tight.': 'Pasando por una zona sin cobertura. Aguanta.',
   'Dropped Frames': 'Fotogramas perdidos',
   'Drowsy': 'Somnoliento',
@@ -460,6 +463,7 @@ const es = <String, String>{
   'Forget every unfollow?': '¿Olvidar todos los unfollows?',
   'Fox': 'Zorro',
   'Frames Dropped': 'Fotogramas perdidos',
+  'Frames Dropping': 'Se pierden fotogramas',
   'Frog Croak': 'Croar de rana',
   'From Start': 'Desde el inicio',
   'Front Camera': 'Cámara frontal',
@@ -771,6 +775,7 @@ const es = <String, String>{
   'Me': 'Yo',
   'Meadow Balm': 'Bálsamo del prado',
   'Megaphone': 'Megáfono',
+  'Meme': 'Meme',
   'Menu': 'Menú',
   'Mermaid': 'Sirena',
   'Messages and pop-ups': 'Mensajes y notificaciones',
@@ -838,6 +843,7 @@ const es = <String, String>{
   'Name it Phone Screen.': 'Ponle el nombre Phone Screen.',
   'Need Me Again?': '¿Me necesitas otra vez?',
   'Needs Wi-Fi': 'Necesita Wi-Fi',
+  'Needs You': 'Te necesita',
   'Network Better · Back Up To {0}': 'La red mejora · Sube de nuevo a {0}',
   'Network Slow · {0} Until It Recovers': 'Red lenta · {0} hasta que se recupere',
   'Never Grows': 'Nunca crece',
@@ -1097,6 +1103,7 @@ const es = <String, String>{
   'Places': 'Sitios',
   'Places And Title': 'Sitios y título',
   'Places, cards, titles and effects come back': 'Vuelven los sitios, las tarjetas, los títulos y los efectos',
+  'Platform Disconnected': 'Plataforma desconectada',
   'Play / Pause': 'Play / Pausa',
   'Play Videos': 'Reanudar vídeos',
   'Play a File': 'Reproducir archivo',
@@ -1167,6 +1174,7 @@ const es = <String, String>{
   'Record Off': 'Sin grabar',
   'Record On': 'Grabar activado',
   'Recording': 'Grabando',
+  'Recording Stopped': 'La grabación se detuvo',
   'Record|disc': 'Grabar',
   'Recovery Codes': 'Códigos de recuperación',
   'Red': 'Rojo',
@@ -1486,6 +1494,7 @@ const es = <String, String>{
   'Step {0} of 4': 'Paso {0} de 4',
   'Sticky: 1.5 times the catch chance.': 'Pegajosa: 1,5 veces más posibilidades de atrapar.',
   'Still Paused': 'Aún en pausa',
+  'Still live on {0}.': 'Sigues en directo en {0}.',
   'Still talking, just not showing. Trust us.': 'Seguimos hablando, solo que sin imagen. Confía.',
   'Stop': 'Detener',
   'Stop All': 'Parar todo',
@@ -1504,6 +1513,9 @@ const es = <String, String>{
   'Stream Delay': 'Retardo del directo',
   'Stream Details': 'Detalles del directo',
   'Stream Ended': 'Directo terminado',
+  'Stream Ends Soon': 'El directo acaba pronto',
+  'Stream Ends in 1 Minute': 'El directo acaba en 1 min',
+  'Stream Ends in {0} Minutes': 'El directo acaba en {0} min',
   'Stream From': 'Emitir desde',
   'Stream Is Fine · Back Soon': 'El directo va bien · Vuelvo pronto',
   'Stream Key': 'Clave de directo',
@@ -1635,6 +1647,7 @@ const es = <String, String>{
   'The code from your sign-in app': 'El código de tu app de autenticación',
   'The code is 6 digits.': 'El código tiene 6 dígitos.',
   'The connection dropped. Try again.': 'Se cortó la conexión. Prueba otra vez.',
+  'The drive is almost full.': 'El disco está casi lleno.',
   'The file is saved and closed.': 'El archivo está guardado y cerrado.',
   'The garden open in SprigCast has no Phone Camera sprig.':
       'El garden abierto en SprigCast no tiene un sprig Cámara del teléfono.',
@@ -1828,6 +1841,7 @@ const es = <String, String>{
   'Version {0} · Build {1} ({2})': 'Versión {0} · Build {1} ({2})',
   'Vertical': 'Vertical',
   'Videos & Sound Files': 'Videos y sonidos',
+  'Viewer Request': 'Petición del público',
   'Viewers': 'Espectadores',
   'Viewers Can\'t See Or Hear You': 'Los espectadores no te ven ni te oyen',
   'Viewers See Your Privacy Break Card': 'Los espectadores ven tu tarjeta de pausa de privacidad',
@@ -1835,6 +1849,7 @@ const es = <String, String>{
   'Viewers Who Have It: {0}': 'Espectadores que lo tienen: {0}',
   'Viewers hear this voice. You hear your own.': 'El público oye esta voz. Tú oyes la tuya.',
   'Viewers may see stutters unless you pick a fix.': 'Tu público puede ver cortes si no eliges un arreglo.',
+  'Viewers may see stutters.': 'Puede verse a tirones.',
   'Viewers pay with Chat Bot Points': 'Los espectadores pagan con puntos del Bot de chat',
   'Viewers see everything on your screen.': 'Tu público ve todo lo que hay en tu pantalla.',
   'Viewers see this during Privacy Lock and when you leave the app.':
@@ -1918,6 +1933,7 @@ const es = <String, String>{
   'You can switch to any critter you catch later.': 'Luego puedes cambiar a cualquier critter que atrapes.',
   'You carry nothing that heals yet.': 'Aún no llevas nada que cure.',
   'You caught every one of them!': '¡Los has atrapado a todos!',
+  'You didn\'t stop it.': 'No la paraste tú.',
   'You have no Baskets left. Free ones come with your first chat message each day.':
       'No te quedan Cestas. Recibes algunas gratis con tu primer mensaje del día en el chat.',
   'You have {0}': 'Tienes {0}',
@@ -1931,6 +1947,7 @@ const es = <String, String>{
   'You saw nothing. Good job.': 'No viste nada. Buen trabajo.',
   'You set your title first. While live, Mute, Stand By, Privacy and Effects, with face looks, voices and sounds, are one tap away.':
       'Primero pones tu título. En directo, Silenciar, En Espera, Privacidad y Efectos, con filtros de cara, voces y sonidos, están a un toque.',
+  'You were live.': 'Estabas en directo.',
   'You will need its code to pair again. Your places and cards stay on this phone.':
       'Necesitarás su código para emparejar otra vez. Tus sitios y tarjetas se quedan en este teléfono.',
   'You\'re Live': 'Estás en directo',
@@ -1943,6 +1960,7 @@ const es = <String, String>{
   'You\'re not live yet. That\'s one more button, when you want it.':
       'Aún no estás en directo. Es un botón más, cuando quieras.',
   'You\'re on. The streamer can see and hear you.': 'Estás dentro. El streamer te ve y te oye.',
+  'You\'re still Away.': 'Ausente sigue activado.',
   'You, front or back camera': 'Tú, cámara frontal o trasera',
   'YouTube Didn\'t Answer: Check Studio If It Stays Off': 'YouTube no respondió: revisa Studio si sigue apagado',
   'YouTube Settings': 'Ajustes de YouTube',
@@ -1968,10 +1986,12 @@ const es = <String, String>{
   'Your Critters': 'Tus critters',
   'Your Deck': 'Tu Deck',
   'Your Devices': 'Tus dispositivos',
+  'Your Mic Is On': 'Tu micro está activado',
   'Your Name': 'Tu nombre',
   'Your PC Didn\'t Answer': 'Tu PC no respondió',
   'Your PC Didn\'t Answer. Check SprigCast Is Open.': 'Tu PC no respondió. Comprueba que SprigCast está abierto.',
   'Your PC Said No': 'Tu PC dijo que no',
+  'Your PC Went Offline': 'Tu PC se desconectó',
   'Your PC didn\'t answer. Pause any VPN on the phone and the PC, and look in Tools > Phone Companion: it says if Windows keeps phones out.':
       'Tu PC no respondió. Pausa cualquier VPN en el teléfono y en el PC, y mira en Herramientas > Phone Companion: dice si Windows no deja entrar a los teléfonos.',
   'Your PC is there, but SprigCast isn\'t answering. Open Tools > Phone Companion again and scan the new code.':
@@ -2047,6 +2067,7 @@ const es = <String, String>{
       'Tus sitios, las sesiones de canales y tu PC se quedan en este teléfono.',
   'Your places, channel sign-ins and PC stay on this tablet.':
       'Tus sitios, las sesiones de canales y tu PC se quedan en esta tableta.',
+  'Your recording is losing frames.': 'Tu grabación pierde fotogramas.',
   'Your screen is going to SprigCast': 'Tu pantalla va a SprigCast',
   'Your screen share sends at the size you pick (720p or 1080p).':
       'Tu pantalla compartida se envía al tamaño que elijas (720p o 1080p).',
@@ -2085,6 +2106,7 @@ const es = <String, String>{
   '{0} Blooms': '{0} blooms',
   '{0} Connecting…': '{0} conectando…',
   '{0} Dead Zones · Longest {1} · At {2}': '{0} zonas sin señal · La más larga {1} · A las {2}',
+  '{0} Disconnected': '{0} se desconectó',
   '{0} GB': '{0} GB',
   '{0} Is On': '{0} está activado',
   '{0} Key': 'Clave de {0}',

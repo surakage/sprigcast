@@ -7,19 +7,22 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		F5C0A11E00000000000000B1 /* PhoneFx.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5C0A11E00000000000000A1 /* PhoneFx.swift */; };
-		F5C0A11E00000000000000B2 /* VoiceFx.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F5C0A11E00000000000000A2 /* VoiceFx.cpp */; settings = {COMPILER_FLAGS = "-std=gnu++17 -O2"; }; };
 		04ACE8CB5FAAFC60BD0DC616 /* LiveCardShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = DABB22D96B84E6DCA1E498F7 /* LiveCardShared.swift */; };
 		06B899703085FC30586980D5 /* VideoEncoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7707CB4E69C2D5E1EF61DDD0 /* VideoEncoder.swift */; };
 		0C6985E792D89734A62FC044 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 68978579B782E72AAC325221 /* PrivacyInfo.xcprivacy */; };
+		0C9CF9BD4BD5A7FB77B5A6E9 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 078AC8A7F07C93A6D0EE1FD3 /* NotificationService.swift */; };
+		0FE6959AEDCEAEC426F99864 /* PhoneLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B0CEB5D16381146D5859674 /* PhoneLog.swift */; };
 		12D5CEABD9FFEB301E9DDCFD /* DirectCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83ACFA5EC37DDE53E7032BCB /* DirectCamera.swift */; };
+		12E1916DDECD982C9F4A6572 /* Alerts.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 85BAD3F83814336BEEFAB9F0 /* Alerts.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = 1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */; };
 		21631A3ECDF85F8788484D8B /* PhoneLiveChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F974E87C4109999C127332F /* PhoneLiveChannel.swift */; };
+		277FA97BAA644507684620C5 /* AlertNote.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28CA0DF39AC6B943A472251C /* AlertNote.swift */; };
 		2F3B0C20D7AEBE970E3E63B7 /* PhoneLiveStream.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2E57CAFFB44DA0E593A6028 /* PhoneLiveStream.swift */; };
 		2F8F2B17C7C3F081C922A9D7 /* AudioEncoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C7343658ADE621143073410 /* AudioEncoder.swift */; };
 		331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331C807B294A618700263BE5 /* RunnerTests.swift */; };
 		3933B515E128D9E96FDCB5C7 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 3100347EF9348EEFC64AD4A5 /* Assets.xcassets */; };
 		3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */ = {isa = PBXBuildFile; fileRef = 3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */; };
+		4DE227234405DC5AF8D2E8A1 /* PhoneLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B0CEB5D16381146D5859674 /* PhoneLog.swift */; };
 		5A82853DF72682A8D20CAFD9 /* LiveCard.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = EC322521FB1FEFFAB37A6114 /* LiveCard.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		64E612A87BC0396101097E89 /* Nunito-ExtraBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 689F5BFFA2E5CA2EA3752320 /* Nunito-ExtraBold.ttf */; };
 		6B15C3F02B4131BD11DF2AD3 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 7B8B0FD15A548C93C48E7614 /* PrivacyInfo.xcprivacy */; };
@@ -38,7 +41,9 @@
 		9E2F4698E0F64A867309E324 /* LiveCardChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26274A4A70F7769FCCB1DC84 /* LiveCardChannel.swift */; };
 		AFD291294B62C6E42C2CA648 /* TSMuxer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A69710752A526E76B49EF26 /* TSMuxer.swift */; };
 		B00C733D603609D040B524DB /* RTMPPublisher.swift in Sources */ = {isa = PBXBuildFile; fileRef = B396CA88C2FDCC0F06EE7669 /* RTMPPublisher.swift */; };
+		B7F6026AE0FC2E567ABC94A5 /* AlertsChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C7D66D932976DBFE6DFA3D9 /* AlertsChannel.swift */; };
 		B7F7DD53C94C6BFB72896031 /* DirectStream.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B9A42045DDD81388685BF7C /* DirectStream.swift */; };
+		C4122F5DCFFEB2A2A4504C3C /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 3427CD2FE61D56B04C6EA467 /* PrivacyInfo.xcprivacy */; };
 		C5598F6CA9FA95767D3D773E /* RTMPPublisher.swift in Sources */ = {isa = PBXBuildFile; fileRef = B396CA88C2FDCC0F06EE7669 /* RTMPPublisher.swift */; };
 		C7CB2180193910BA037E07BD /* LiveCardShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = DABB22D96B84E6DCA1E498F7 /* LiveCardShared.swift */; };
 		DE9EE7912AD6AFBD5F2094FC /* DeviceChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC0917FD1B7DAEC585FA1773 /* DeviceChannel.swift */; };
@@ -48,14 +53,24 @@
 		E9ACE70AAB0C888129A7F013 /* StreamUploader.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2F80705882D5B9A8BFE7E50 /* StreamUploader.swift */; };
 		EB207B5F0C5A173A0A88E566 /* FindChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C000ADF63A675AD638F35AF /* FindChannel.swift */; };
 		F4A1033705A5333B8EF009F3 /* VideoEncoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7707CB4E69C2D5E1EF61DDD0 /* VideoEncoder.swift */; };
-		FC64E2D8CC797CB16B38462D /* PhoneLiveStream.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2E57CAFFB44DA0E593A6028 /* PhoneLiveStream.swift */; };
+		F5C0A11E00000000000000B1 /* PhoneFx.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5C0A11E00000000000000A1 /* PhoneFx.swift */; };
+		F5C0A11E00000000000000B2 /* VoiceFx.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F5C0A11E00000000000000A2 /* VoiceFx.cpp */; settings = {COMPILER_FLAGS = "-std=gnu++17 -O2"; }; };
 		F5C0A11E00000000000000B4 /* PhoneFaces.mm in Sources */ = {isa = PBXBuildFile; fileRef = F5C0A11E00000000000000A4 /* PhoneFaces.mm */; settings = {COMPILER_FLAGS = "-std=gnu++17 -O2 -DGLES_SILENCE_DEPRECATION -iquote \"$(SRCROOT)/../android/app/src/main/cpp\""; }; };
 		F5C0A11E00000000000000B6 /* facefx.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F5C0A11E00000000000000A6 /* facefx.cpp */; settings = {COMPILER_FLAGS = "-std=gnu++17 -O2 -DGLES_SILENCE_DEPRECATION -iquote \"$(SRCROOT)/../../native/core/src\" -iquote \"$(SRCROOT)/../../native/core/include\""; }; };
 		F5C0A11E00000000000000B7 /* face_finder.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F5C0A11E00000000000000A7 /* face_finder.cpp */; settings = {COMPILER_FLAGS = "-std=gnu++17 -O2 -DGLES_SILENCE_DEPRECATION -iquote \"$(SRCROOT)/../../native/core/src\" -iquote \"$(SRCROOT)/../../native/core/include\" -iquote \"$(DERIVED_FILE_DIR)\""; }; };
 		F5C0A11E00000000000000B8 /* OpenGLES.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F5C0A11E00000000000000A8 /* OpenGLES.framework */; };
+		FC64E2D8CC797CB16B38462D /* PhoneLiveStream.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2E57CAFFB44DA0E593A6028 /* PhoneLiveStream.swift */; };
+		FCD88DB0C7C8ED1E4EE0F5B7 /* AlertNote.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28CA0DF39AC6B943A472251C /* AlertNote.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		034615BEB401F206BF4B9A30 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 97C146E61CF9000F007C117D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 67E1DE02D0A12B6BA8BD1CCB;
+			remoteInfo = Alerts;
+		};
 		1252F4239AD112732D95EF36 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 97C146E61CF9000F007C117D /* Project object */;
@@ -98,6 +113,7 @@
 			files = (
 				DECA53A12B18DB2745096E1C /* ScreenShare.appex in Embed Foundation Extensions */,
 				5A82853DF72682A8D20CAFD9 /* LiveCard.appex in Embed Foundation Extensions */,
+				12E1916DDECD982C9F4A6572 /* Alerts.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -105,28 +121,31 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		F5C0A11E00000000000000A1 /* PhoneFx.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneFx.swift; sourceTree = "<group>"; };
-		F5C0A11E00000000000000A2 /* VoiceFx.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = VoiceFx.cpp; sourceTree = "<group>"; };
-		F5C0A11E00000000000000A3 /* VoiceFx.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = VoiceFx.h; sourceTree = "<group>"; };
 		04DBE6500929F123928CB51C /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		078AC8A7F07C93A6D0EE1FD3 /* NotificationService.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NotificationService.swift; sourceTree = "<group>"; };
 		13F2FE16E9B91F954CB65282 /* ScreenShare.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = ScreenShare.entitlements; sourceTree = "<group>"; };
 		1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GeneratedPluginRegistrant.h; sourceTree = "<group>"; };
 		1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = GeneratedPluginRegistrant.m; sourceTree = "<group>"; };
 		1C7343658ADE621143073410 /* AudioEncoder.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AudioEncoder.swift; sourceTree = "<group>"; };
 		26274A4A70F7769FCCB1DC84 /* LiveCardChannel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LiveCardChannel.swift; sourceTree = "<group>"; };
+		28CA0DF39AC6B943A472251C /* AlertNote.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AlertNote.swift; sourceTree = "<group>"; };
 		2C000ADF63A675AD638F35AF /* FindChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FindChannel.swift; sourceTree = "<group>"; };
 		3100347EF9348EEFC64AD4A5 /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		331C807B294A618700263BE5 /* RunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunnerTests.swift; sourceTree = "<group>"; };
 		331C8081294A63A400263BE5 /* RunnerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RunnerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		3427CD2FE61D56B04C6EA467 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; includeInIndex = 1; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		379C4D12267AB4D91FEC9FE0 /* Runner.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = Runner.entitlements; sourceTree = "<group>"; };
 		3A69710752A526E76B49EF26 /* TSMuxer.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TSMuxer.swift; sourceTree = "<group>"; };
 		3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = AppFrameworkInfo.plist; path = Flutter/AppFrameworkInfo.plist; sourceTree = "<group>"; };
 		3DC80C5F78E2B2F38E1ACCF3 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		4B9A42045DDD81388685BF7C /* DirectStream.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DirectStream.swift; sourceTree = "<group>"; };
 		4F974E87C4109999C127332F /* PhoneLiveChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneLiveChannel.swift; sourceTree = "<group>"; };
+		566A04CE39D2F4FC27898086 /* Alerts.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = Alerts.entitlements; sourceTree = "<group>"; };
+		5DA7A89F3B75C5CC37FB107D /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		5E2B2759DA4339DB289163E7 /* SampleHandler.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SampleHandler.swift; sourceTree = "<group>"; };
 		68978579B782E72AAC325221 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		689F5BFFA2E5CA2EA3752320 /* Nunito-ExtraBold.ttf */ = {isa = PBXFileReference; includeInIndex = 1; name = "Nunito-ExtraBold.ttf"; path = "../../assets/fonts/Nunito-ExtraBold.ttf"; sourceTree = "<group>"; };
+		6B0CEB5D16381146D5859674 /* PhoneLog.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PhoneLog.swift; sourceTree = "<group>"; };
 		6BA5AD84C36A3A7AC22FC645 /* LiveCardWidget.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LiveCardWidget.swift; sourceTree = "<group>"; };
 		74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Runner-Bridging-Header.h"; sourceTree = "<group>"; };
 		74858FAE1ED2DC5600515810 /* AppDelegate.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
@@ -136,6 +155,7 @@
 		7AFA3C8E1D35360C0083082E /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Release.xcconfig; path = Flutter/Release.xcconfig; sourceTree = "<group>"; };
 		7B8B0FD15A548C93C48E7614 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; includeInIndex = 1; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		83ACFA5EC37DDE53E7032BCB /* DirectCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectCamera.swift; sourceTree = "<group>"; };
+		85BAD3F83814336BEEFAB9F0 /* Alerts.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = Alerts.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		9740EEB21CF90195004384FC /* Debug.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; name = Debug.xcconfig; path = Flutter/Debug.xcconfig; sourceTree = "<group>"; };
 		9740EEB31CF90195004384FC /* Generated.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; name = Generated.xcconfig; path = Flutter/Generated.xcconfig; sourceTree = "<group>"; };
 		97C146EE1CF9000F007C117D /* Runner.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Runner.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -143,6 +163,7 @@
 		97C146FD1CF9000F007C117D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		97C147001CF9000F007C117D /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		9C7D66D932976DBFE6DFA3D9 /* AlertsChannel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AlertsChannel.swift; sourceTree = "<group>"; };
 		AC0917FD1B7DAEC585FA1773 /* DeviceChannel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DeviceChannel.swift; sourceTree = "<group>"; };
 		B2E57CAFFB44DA0E593A6028 /* PhoneLiveStream.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PhoneLiveStream.swift; sourceTree = "<group>"; };
 		B396CA88C2FDCC0F06EE7669 /* RTMPPublisher.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RTMPPublisher.swift; sourceTree = "<group>"; };
@@ -152,6 +173,9 @@
 		DABB22D96B84E6DCA1E498F7 /* LiveCardShared.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LiveCardShared.swift; sourceTree = "<group>"; };
 		E7835CCDF212F580CC75EF9D /* Nunito-Bold.ttf */ = {isa = PBXFileReference; includeInIndex = 1; name = "Nunito-Bold.ttf"; path = "../../assets/fonts/Nunito-Bold.ttf"; sourceTree = "<group>"; };
 		EC322521FB1FEFFAB37A6114 /* LiveCard.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = LiveCard.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		F5C0A11E00000000000000A1 /* PhoneFx.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneFx.swift; sourceTree = "<group>"; };
+		F5C0A11E00000000000000A2 /* VoiceFx.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = VoiceFx.cpp; sourceTree = "<group>"; };
+		F5C0A11E00000000000000A3 /* VoiceFx.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = VoiceFx.h; sourceTree = "<group>"; };
 		F5C0A11E00000000000000A4 /* PhoneFaces.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = PhoneFaces.mm; sourceTree = "<group>"; };
 		F5C0A11E00000000000000A5 /* PhoneFaces.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PhoneFaces.h; sourceTree = "<group>"; };
 		F5C0A11E00000000000000A6 /* facefx.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = facefx.cpp; path = ../android/app/src/main/cpp/facefx.cpp; sourceTree = SOURCE_ROOT; };
@@ -177,6 +201,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		BFCA24AB5E8B645D2EC4822F /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		CFD45648E5D10E6F64E5D795 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -252,6 +283,7 @@
 				0C0064E765822C82271152DE /* ScreenShare */,
 				1B6C8DAAFCF4E3DE589EDD73 /* Frameworks */,
 				6BF2DE7740A66BD2E3851F6E /* LiveCard */,
+				D24F6D33AC3CD856F5F84AA7 /* Alerts */,
 			);
 			sourceTree = "<group>";
 		};
@@ -262,6 +294,7 @@
 				331C8081294A63A400263BE5 /* RunnerTests.xctest */,
 				D724CF811F9BF9D1C9084CF6 /* ScreenShare.appex */,
 				EC322521FB1FEFFAB37A6114 /* LiveCard.appex */,
+				85BAD3F83814336BEEFAB9F0 /* Alerts.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -286,6 +319,8 @@
 				26274A4A70F7769FCCB1DC84 /* LiveCardChannel.swift */,
 				AC0917FD1B7DAEC585FA1773 /* DeviceChannel.swift */,
 				F5C0A11E00000000000000C1 /* Fx */,
+				6B0CEB5D16381146D5859674 /* PhoneLog.swift */,
+				9C7D66D932976DBFE6DFA3D9 /* AlertsChannel.swift */,
 			);
 			path = Runner;
 			sourceTree = "<group>";
@@ -295,6 +330,19 @@
 			children = (
 			);
 			name = iOS;
+			sourceTree = "<group>";
+		};
+		D24F6D33AC3CD856F5F84AA7 /* Alerts */ = {
+			isa = PBXGroup;
+			children = (
+				078AC8A7F07C93A6D0EE1FD3 /* NotificationService.swift */,
+				28CA0DF39AC6B943A472251C /* AlertNote.swift */,
+				5DA7A89F3B75C5CC37FB107D /* Info.plist */,
+				566A04CE39D2F4FC27898086 /* Alerts.entitlements */,
+				3427CD2FE61D56B04C6EA467 /* PrivacyInfo.xcprivacy */,
+			);
+			name = Alerts;
+			path = Alerts;
 			sourceTree = "<group>";
 		};
 		D5DC8087E69D4095E3ABBA10 /* Direct */ = {
@@ -364,6 +412,23 @@
 			productReference = 331C8081294A63A400263BE5 /* RunnerTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		67E1DE02D0A12B6BA8BD1CCB /* Alerts */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0251C3A64007FBA2F15897E2 /* Build configuration list for PBXNativeTarget "Alerts" */;
+			buildPhases = (
+				D9DE19964DA10A33406E19A7 /* Sources */,
+				CFD45648E5D10E6F64E5D795 /* Frameworks */,
+				AE679D540E70D2A3DB942E45 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Alerts;
+			productName = Alerts;
+			productReference = 85BAD3F83814336BEEFAB9F0 /* Alerts.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		97C146ED1CF9000F007C117D /* Runner */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 97C147051CF9000F007C117D /* Build configuration list for PBXNativeTarget "Runner" */;
@@ -382,6 +447,7 @@
 			dependencies = (
 				F3D2713D2A76D0C3DDC26F38 /* PBXTargetDependency */,
 				340CE989F6559B336A93625C /* PBXTargetDependency */,
+				141FBDBBB6B34FD3B75F9A6A /* PBXTargetDependency */,
 			);
 			name = Runner;
 			packageProductDependencies = (
@@ -438,7 +504,7 @@
 			);
 			mainGroup = 97C146E51CF9000F007C117D;
 			packageReferences = (
-				781AD8BC2B33823900A9FFBB /* XCLocalSwiftPackageReference "Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage" */,
+				781AD8BC2B33823900A9FFBB /* XCLocalSwiftPackageReference "FlutterGeneratedPluginSwiftPackage" */,
 			);
 			productRefGroup = 97C146EF1CF9000F007C117D /* Products */;
 			projectDirPath = "";
@@ -448,6 +514,7 @@
 				331C8080294A63A400263BE5 /* RunnerTests */,
 				0353869DDC571ACDE80E938A /* ScreenShare */,
 				A138F0DD639918362B85754F /* LiveCard */,
+				67E1DE02D0A12B6BA8BD1CCB /* Alerts */,
 			);
 		};
 /* End PBXProject section */
@@ -488,6 +555,14 @@
 				3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */,
 				97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */,
 				97C146FC1CF9000F007C117D /* Main.storyboard in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AE679D540E70D2A3DB942E45 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C4122F5DCFFEB2A2A4504C3C /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -603,12 +678,31 @@
 				F5C0A11E00000000000000B4 /* PhoneFaces.mm in Sources */,
 				F5C0A11E00000000000000B6 /* facefx.cpp in Sources */,
 				F5C0A11E00000000000000B7 /* face_finder.cpp in Sources */,
+				FCD88DB0C7C8ED1E4EE0F5B7 /* AlertNote.swift in Sources */,
+				0FE6959AEDCEAEC426F99864 /* PhoneLog.swift in Sources */,
+				B7F6026AE0FC2E567ABC94A5 /* AlertsChannel.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D9DE19964DA10A33406E19A7 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0C9CF9BD4BD5A7FB77B5A6E9 /* NotificationService.swift in Sources */,
+				277FA97BAA644507684620C5 /* AlertNote.swift in Sources */,
+				4DE227234405DC5AF8D2E8A1 /* PhoneLog.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		141FBDBBB6B34FD3B75F9A6A /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = Alerts;
+			target = 67E1DE02D0A12B6BA8BD1CCB /* Alerts */;
+			targetProxy = 034615BEB401F206BF4B9A30 /* PBXContainerItemProxy */;
+		};
 		331C8086294A63A400263BE5 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = 97C146ED1CF9000F007C117D /* Runner */;
@@ -1059,6 +1153,33 @@
 			};
 			name = Release;
 		};
+		AE4ED6078A0822F217BC8C9F /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7AFA3C8E1D35360C0083082E /* Release.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = Alerts/Alerts.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				INFOPLIST_FILE = Alerts/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.slothbloom.sprigcastCompanion.Alerts;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
 		C9565AE7A7A61E12D51D472E /* Profile */ = {
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 7AFA3C8E1D35360C0083082E /* Release.xcconfig */;
@@ -1085,9 +1206,72 @@
 			};
 			name = Profile;
 		};
+		F5BD6DCFFC1FC48F82B34ED7 /* Profile */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7AFA3C8E1D35360C0083082E /* Release.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = Alerts/Alerts.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				INFOPLIST_FILE = Alerts/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.slothbloom.sprigcastCompanion.Alerts;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Profile;
+		};
+		F7F07F710CFE8E8A977033E4 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 9740EEB21CF90195004384FC /* Debug.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = Alerts/Alerts.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				INFOPLIST_FILE = Alerts/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.slothbloom.sprigcastCompanion.Alerts;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		0251C3A64007FBA2F15897E2 /* Build configuration list for PBXNativeTarget "Alerts" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AE4ED6078A0822F217BC8C9F /* Release */,
+				F7F07F710CFE8E8A977033E4 /* Debug */,
+				F5BD6DCFFC1FC48F82B34ED7 /* Profile */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		331C8087294A63A400263BE5 /* Build configuration list for PBXNativeTarget "RunnerTests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
@@ -1141,7 +1325,7 @@
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
-		781AD8BC2B33823900A9FFBB /* XCLocalSwiftPackageReference "Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage" */ = {
+		781AD8BC2B33823900A9FFBB /* XCLocalSwiftPackageReference "FlutterGeneratedPluginSwiftPackage" */ = {
 			isa = XCLocalSwiftPackageReference;
 			relativePath = Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage;
 		};
