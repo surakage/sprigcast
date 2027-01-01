@@ -319,3 +319,24 @@ its `titles: saved on <place> (…)` lines, so a title that changed on more plac
 from the phone logs `chat: banned on <platform>, undo offered` (only when the PC lists chat.unban) and `chat: ban undone
 on <platform>`; never the chatter's name or id. Home with the PC not answering still logs only the link's own lines;
 Go Live there is dim, so a `go live:` line while the link is down means the phone streamed by itself.
+Face filters turned the phone's camera black (user, S26 trial 2666, 2027-01-01: "it goes black", also after flipping
+the camera). The face drawing left its vertex buffer bound, and LiveGl's vertices come from the app's memory, so every
+later picture was drawn from the wrong place, even with the filter off. Both sides now put the buffer back. If drawing
+the face leaves a GL error, the phone logs `face: drawing left GL error 0x… (WxH)`, at most every 3 s. A Stream From
+change logs `stream from: this phone only` or `stream from: my pc` (Dew).
+Move to This Phone on mobile data (Dew's run C, 2027-01-01: the PC ended, the phone never heard it and said Nothing
+Moved, then kept showing the PC live; the app first said it needed Wi-Fi for 20 s). From anywhere, a quiet link is
+checked end to end: `link: no answer from the PC through the room in 8 s, linking again`. Waiting for the PC to end,
+the phone asks it every 2 s: `hand-off: no answer from the PC while waiting for it to end`, and at the give-up
+`hand-off: the PC couldn't be reached in time, nothing started here; its stream may be off` (the screen says so, never
+"still live"). At start, `link: Control From Anywhere read back while off Wi-Fi, going through the room now` replaces
+the 20 s Needs Wi-Fi. The phone's own log file is written within a second and when the app goes out of sight, so
+closing the app no longer loses its last minutes.
+Move a private or unlisted YouTube stream (Dew, 2027-01-01: a bare key goes live on the channel's default stream, which
+may be public). Without the phone's YouTube sign-in nothing moves: `hand-off: the PC's YouTube is private and this phone
+has no YouTube sign-in, nothing moved`. Signed in, a failed set-up leaves YouTube off rather than go live blind:
+`go live: youtube left off, it is private and couldn't be set up`. The countdown names it "YouTube (private)".
+Build 18, the 24/7's Kick tags (Root's PR 3231): Stream Details' Kick page has the tag box (10 tags; a tag too long for its
+chip is shortened, whole in its tooltip: `tags: a N-letter tag is shown shortened`). When Kick read
+nothing back and the box was left empty and untouched, the save keeps Kick's own tags:
+`details: Kick's tags left as they are (none read back, the box untouched)`.

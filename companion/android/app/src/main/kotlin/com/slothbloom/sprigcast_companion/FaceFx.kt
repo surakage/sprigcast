@@ -181,6 +181,17 @@ class FaceFx {
     private var blit = 0
     private var drawnSaid = -1
     private var lastSaidMs = 0L
+    private var lastErrorMs = 0L
+
+    /** Back to the plain state LiveGl draws in: no vertex buffer or array, no program, the first texture unit. */
+    private fun rest() {
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+        GLES30.glBindVertexArray(0)
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0)
+        GLES20.glUseProgram(0)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glDisable(GLES20.GL_BLEND)
+    }
 
     /** The size of the upright camera picture drawn into (its long side at most [longest]). */
     fun sizeFor(uprightW: Int, uprightH: Int, longest: Int): Pair<Int, Int> {
@@ -222,6 +233,11 @@ class FaceFx {
             handle, camTex, w, h, smooth, eyes, under, glow, makeup.tex, makeupOpacity, filter.tex, paintOpacity, light,
         )
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+        // the face drawing leaves its vertex buffer bound: LiveGl's (and copy's) vertices come from the app's memory,
+        // and with a buffer bound they'd be read from it instead, so every later picture came out black, even with
+        // the filter off or the other camera (user, S26 2027-01-01: "it goes black")
+        rest()
+        val glError = GLES20.glGetError()
         val nowMs = System.currentTimeMillis()
         if (drawn > 0) {
             lostSinceMs = 0L
@@ -234,6 +250,10 @@ class FaceFx {
             drawnSaid = drawn
             lastSaidMs = System.currentTimeMillis()
             AppLog.i(TAG, if (drawn > 0) "face: on the face (look took %.0f ms)".format(nativeLookMs(handle)) else "face: no face seen")
+        }
+        if (glError != GLES20.GL_NO_ERROR && nowMs - lastErrorMs > 3000) {
+            lastErrorMs = nowMs
+            AppLog.w(TAG, "face: drawing left GL error 0x${Integer.toHexString(glError)} (${w}x$h)")
         }
         return outTex
     }
@@ -310,6 +330,7 @@ class FaceFx {
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex)
         GLES30.glBindVertexArray(0)
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0) // (its vertices are in the app's memory)
         val pos = GLES20.glGetAttribLocation(blit, "aPos")
         val uv = GLES20.glGetAttribLocation(blit, "aUv")
         GLES20.glEnableVertexAttribArray(pos)

@@ -232,6 +232,8 @@ class Pane(QWidget):
         self.title.setMaxLength(sd.TITLE_MAX[service])
         form.addLayout(_row(tr("Title"), tr(self.title)))
         self.category = self.tags = self.description = self.privacy = self.latency = self.language = None
+        self._said_keep = False
+        self._tags_edited = False  # (Kick: an untouched empty box leaves Kick's tags as they are)
         self.waiting_note = None
         if service in ("twitch", "kick"):
             self.category = self._edit("Search")
@@ -254,15 +256,18 @@ class Pane(QWidget):
             self._search_timer.setInterval(SEARCH_WAIT_MS)
             self._search_timer.timeout.connect(self._search)
             form.addLayout(_row(tr("Category"), self.category))
-        if service == "twitch":  # YouTube's go under its description; Kick has none (user 2026-12-02)
-            self.language = QComboBox()
-            for key, name in sd.TWITCH_LANGUAGES.items():
-                self.language.addItem(tr(name) if key == "other" else name, key)
-            self.language.setStyleSheet(_combo_style())
-            cards.snug_combo(self.language, 120)
-            self.tags = TagBox("twitch")
+        if service in ("twitch", "kick"):  # YouTube's go under its description; Kick's since Root's PR 3231 (24/7)
+            if service == "twitch":
+                self.language = QComboBox()
+                for key, name in sd.TWITCH_LANGUAGES.items():
+                    self.language.addItem(tr(name) if key == "other" else name, key)
+                self.language.setStyleSheet(_combo_style())
+                cards.snug_combo(self.language, 120)
+            self.tags = TagBox(service)
+            self.tags.edited.connect(self._tags_touched)
             if wide:
-                form.addLayout(_row(tr("Language"), self.language, hug=True))
+                if self.language is not None:
+                    form.addLayout(_row(tr("Language"), self.language, hug=True))
                 form.addStretch(1)
                 tags, tag_box = cards.section("Tags", spacing=10)
                 tag_box.addWidget(self.tags)
@@ -270,7 +275,8 @@ class Pane(QWidget):
                 side.addWidget(tags, 1)
             else:
                 form.addLayout(_row(tr("Tags"), self.tags))
-                form.addLayout(_row(tr("Language"), self.language, hug=True))
+                if self.language is not None:
+                    form.addLayout(_row(tr("Language"), self.language, hug=True))
         if service == "youtube":
             self.description = QPlainTextEdit()
             self.description.setStyleSheet(BOX_STYLE)
@@ -487,6 +493,9 @@ class Pane(QWidget):
 
     # Save -----------------------------------------------------------------------------------------------
 
+    def _tags_touched(self) -> None:
+        self._tags_edited = True
+
     def changed(self) -> bool:
         """Something here differs from what the platform has."""
         return self.loaded and (bool(self.thumb_path) or self.gather() != self.read)
@@ -510,6 +519,15 @@ class Pane(QWidget):
             if self.service == "twitch":
                 details.tags = sd.clean_tags(self.tags.text())
                 problem = sd.tag_problem(details.tags)
+            elif self.service == "kick":
+                details.tags = sd.split_tags(self.tags.text())
+                problem = sd.kick_tag_problem(details.tags)
+                # Kick read nothing back (offline): an empty box nobody touched would send [] and clear the tags
+                # set on Kick's own site (Alder 01-01), so they're left as they are
+                details.keep_tags = details.unread and not self._tags_edited and not details.tags
+                if details.keep_tags and not self._said_keep:  # (gather runs for every change check: once)
+                    self._said_keep = True
+                    log.info("details: Kick's tags left as they are (none read back, the box untouched)")
             else:
                 details.tags = sd.split_tags(self.tags.text())
                 problem = sd.youtube_tag_problem(details.tags) if self.service == "youtube" else None

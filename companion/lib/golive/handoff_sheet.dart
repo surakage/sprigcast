@@ -158,7 +158,21 @@ class _HandoffSheetState extends State<HandoffSheet> {
       PhoneLog.add('hand-off: the PC isn\'t live on a place this phone has a key for, nothing asked');
       return setState(() => problem = t('Nothing moved. Try again.'));
     }
-    final h = Handoff(ask: m.client.ask, pcLive: () => m.live, pc: m, setup: setup, moving: moving);
+    final h = Handoff(
+      ask: m.client.ask,
+      pcLive: () => m.live,
+      pc: m,
+      setup: setup,
+      moving: moving,
+      check: () async {
+        try {
+          await m.loadStreamNow().timeout(const Duration(seconds: 4));
+          return m.live;
+        } catch (_) {
+          return null;
+        }
+      },
+    );
     nav.pop();
     nav.push(
       MaterialPageRoute<void>(
@@ -518,7 +532,18 @@ class _HandoffPageState extends State<HandoffPage> {
                           Center(
                             child: _Pill(
                               key: const Key('handoffWhere'),
-                              t('Going live on {0}', [namesList(h.places.map((p) => p.name).toList())]) +
+                              t('Going live on {0}', [
+                                    namesList([
+                                      for (final p in h.places)
+                                        p.id == 'youtube' && h.youtubePrivacy != null
+                                            ? t('{0} ({1})', [
+                                                p.name,
+                                                (h.youtubePrivacy == 'private' ? t('Private') : t('Unlisted'))
+                                                    .toLowerCase(),
+                                              ])
+                                            : p.name,
+                                    ]),
+                                  ]) +
                                   (h.setup.twitchTest && h.places.any((p) => p.id == 'twitch')
                                       ? t(' (Twitch test)')
                                       : ''),

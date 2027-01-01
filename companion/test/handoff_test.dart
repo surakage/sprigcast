@@ -71,6 +71,7 @@ GoSetup _setup({bool youtube = true}) {
   if (youtube) {
     s.saveKey('youtube', 'abcd-efgh', null);
     s.setOn('youtube', true);
+    s.youtubeSignIn = 'refresh'; // the PC's YouTube is unlisted: moving it needs the phone's own sign-in
   }
   return s;
 }
@@ -86,6 +87,14 @@ void main() {
 
   Handoff make(_Pc pc, GoSetup s, {Set<String> moving = const {'twitch', 'youtube'}}) =>
       Handoff(ask: pc.ask, pcLive: () => pc.live.value, pc: pc.live, setup: s, moving: moving);
+
+  testWidgets('an unlisted YouTube stream doesn\'t move without the phone\'s YouTube sign-in', (tester) async {
+    final pc = _Pc(), s = _setup()..youtubeSignIn = null, h = make(pc, s);
+    await h.start();
+    expect(h.step, HandoffStep.failed);
+    expect(pc.asked.map((a) => a.$1), ['handoff.start', 'handoff.cancel']);
+    expect(pc.live.value, isTrue, reason: 'the PC stays live');
+  });
 
   testWidgets('the phone starts only once the PC has ended, with YouTube\'s details kept', (tester) async {
     final pc = _Pc(), s = _setup(), h = make(pc, s);
@@ -222,14 +231,14 @@ void main() {
     h.dispose();
   });
 
-  testWidgets('the PC on Twitch Test Only: the phone follows it, whatever its own switch says', (tester) async {
-    // Dew, 2027-01-01: a hidden PC stream must never move here in public
-    for (final pcTest in [true, false]) {
+  testWidgets('the PC on Twitch Test Only: the phone goes Test Only too, and never turns its own off', (tester) async {
+    // Dew, 2027-01-01: a hidden PC stream must never move here in public; going public needs the user
+    for (final (pcTest, phoneTest, after) in [(true, false, true), (false, true, true), (false, false, false)]) {
       final pc = _Pc()..answer['twitchTest'] = pcTest;
-      final s = _setup()..setTwitchTest(!pcTest), h = make(pc, s);
+      final s = _setup()..setTwitchTest(phoneTest), h = make(pc, s);
       await h.start();
-      expect(s.twitchTest, pcTest);
-      expect(s.keyToSend('twitch').contains('bandwidthtest'), pcTest);
+      expect(s.twitchTest, after, reason: 'PC $pcTest, phone $phoneTest');
+      expect(s.keyToSend('twitch').contains('bandwidthtest'), after);
       h.dispose();
     }
     // an older PC doesn't say: the phone's own switch stands
@@ -237,6 +246,29 @@ void main() {
     await h.start();
     expect(s.twitchTest, isTrue);
     h.dispose();
+  });
+
+  testWidgets('waiting: the phone asks the PC, so a link that died quietly still starts or says why', (tester) async {
+    // Dew's run C, 2027-01-01: the PC ended, the phone never heard and said Nothing Moved
+    for (final (answer, step) in [(false, HandoffStep.goLive), (null, HandoffStep.failed)]) {
+      final pc = _Pc(), s = _setup();
+      final h = Handoff(
+        ask: pc.ask,
+        pcLive: () => pc.live.value,
+        pc: pc.live,
+        setup: s,
+        moving: {'twitch', 'youtube'},
+        check: () async => answer,
+      );
+      await h.start();
+      await tester.pump(const Duration(seconds: 6)); // the countdown, then waiting
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(seconds: 2));
+      }
+      expect(h.step, step, reason: 'the PC answers $answer');
+      if (answer == null) expect(h.problem, contains('May Be Off'));
+      h.dispose();
+    }
   });
 
   testWidgets('the PC live nowhere the phone has a key: nothing is asked', (tester) async {
@@ -383,8 +415,8 @@ void main() {
       nav.pop();
       await settle(tester);
 
-      Future<Handoff> page({bool practice = false, PhoneLive? live}) async {
-        final h = make(pc, s);
+      Future<Handoff> page({bool practice = false, PhoneLive? live, Set<String>? moving}) async {
+        final h = moving == null ? make(pc, s) : make(pc, s, moving: moving);
         nav.push(
           MaterialPageRoute<void>(
             builder: (_) => HandoffPage(
@@ -423,6 +455,36 @@ void main() {
       await shot(tester, 'failed-$name');
       await tester.tap(find.byKey(const Key('handoffClose')));
       await settle(tester);
+
+      // the PC's YouTube is unlisted and this phone isn't signed in to YouTube: nothing moves, and it says why
+      s.youtubeSignIn = null;
+      await page();
+      expect(find.text(t('Nothing Moved')), findsOneWidget);
+      expect(find.textContaining(t('Unlisted').replaceAll(' ', '\u00a0')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await shot(tester, 'youtube-unlisted-$name');
+      await tester.tap(find.byKey(const Key('handoffClose')));
+      await settle(tester);
+      s.youtubeSignIn = 'refresh';
+
+      // the longest countdown line: three places, YouTube unlisted
+      s.saveKey('kick', 'sk_1', null);
+      s.setOn('kick', true);
+      pc.answer = {...pc.answer, 'live': ['twitch', 'youtube', 'kick']};
+      await page(moving: {'twitch', 'youtube', 'kick'});
+      expect(find.byKey(const Key('handoffWhere')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await shot(tester, 'countdown-three-$name');
+      await nav.maybePop();
+      await tester.pump(const Duration(seconds: 30));
+      await settle(tester);
+      if (find.byKey(const Key('handoffClose')).evaluate().isNotEmpty) {
+        await tester.tap(find.byKey(const Key('handoffClose')));
+        await settle(tester);
+      }
+      pc.answer = {...pc.answer, 'live': ['twitch', 'youtube']};
+      s.saveKey('kick', '', null);
+      s.setOn('kick', false);
 
       // a test run, done
       await page(practice: true);

@@ -274,3 +274,22 @@ def test_one_look_at_the_adapters_answers_for_a_few_seconds(monkeypatch):
     monkeypatch.setattr(phone_server, "NETWORK_FOR_S", 0.0)  # a new home network shows on the next look
     phone_server.lan_address()
     assert len(looks) == 2
+
+
+def test_a_phone_linked_from_anywhere_is_kept_past_many_looks(monkeypatch):
+    """Dew 01-01 run C: every link from anywhere was let go ~100 s in (its Peer's pong reached nobody), and a
+    hand-off then ended the stream unheard. The Peer answers its own pings; the room checks the phone."""
+    _qt()
+    from sprigcast.app import anywhere_link, control_server as cs
+
+    link = SimpleNamespace(send_text=lambda text: None, peer_closed=lambda peer: None)
+    peer = anywhere_link.Peer(link)
+    monkeypatch.setattr(anywhere_link, "make_session", lambda *a: SimpleNamespace(hello=lambda: "{}"))
+    server = SimpleNamespace(password="x", sessions={}, _unheard={}, _labels={}, ready=False, native=None,
+                             pairing=None, watch=SimpleNamespace(start=lambda: None),
+                             on_clients_changed=lambda n: None, _arrived=lambda s, t: None, _gone=lambda s: None,
+                             _advertise=lambda on: None, _who=lambda s: "the phone")
+    cs.ControlServer.adopt_anywhere(server, peer, SimpleNamespace(name="Pixel"))
+    for _ in range(cs.PINGS_MISSED * 3):
+        cs.ControlServer._look_home(server)
+    assert not peer.closed

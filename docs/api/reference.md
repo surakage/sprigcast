@@ -19,7 +19,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **blockedWord**: [`blockedWords.sync`](#blockedwordssync)
   - **bloom**: [`bloom.current`](#bloomcurrent), [`bloom.new`](#bloomnew), [`bloom.quickLayout`](#bloomquicklayout), [`bloom.remove`](#bloomremove), [`bloom.rename`](#bloomrename), [`bloom.show`](#bloomshow), [`bloom.startFromCanvas`](#bloomstartfromcanvas), [`blooms.list`](#bloomslist)
   - **camera**: [`camera.set`](#cameraset), [`camera.status`](#camerastatus), [`camera.toggle`](#cameratoggle)
-  - **chat**: [`chat.announce`](#chatannounce), [`chat.ban`](#chatban), [`chat.checkNow`](#chatchecknow), [`chat.clear`](#chatclear), [`chat.delete`](#chatdelete), [`chat.modes.get`](#chatmodesget), [`chat.modes.set`](#chatmodesset), [`chat.pin`](#chatpin), [`chat.recent`](#chatrecent), [`chat.send`](#chatsend), [`chat.status`](#chatstatus), [`chat.timeout`](#chattimeout), [`chat.unpin`](#chatunpin)
+  - **chat**: [`chat.announce`](#chatannounce), [`chat.ban`](#chatban), [`chat.checkNow`](#chatchecknow), [`chat.clear`](#chatclear), [`chat.delete`](#chatdelete), [`chat.modes.get`](#chatmodesget), [`chat.modes.set`](#chatmodesset), [`chat.pin`](#chatpin), [`chat.recent`](#chatrecent), [`chat.send`](#chatsend), [`chat.status`](#chatstatus), [`chat.timeout`](#chattimeout), [`chat.unban`](#chatunban), [`chat.unpin`](#chatunpin)
   - **chatbot**: [`chatbot.games`](#chatbotgames), [`chatbot.list`](#chatbotlist), [`chatbot.quotes`](#chatbotquotes), [`chatbot.raffle`](#chatbotraffle), [`chatbot.run`](#chatbotrun), [`chatbot.sap`](#chatbotsap), [`chatbot.saps`](#chatbotsaps), [`chatbot.stats`](#chatbotstats), [`chatbot.timers`](#chatbottimers), [`chatbot.try`](#chatbottry), [`chatbot.unfollows`](#chatbotunfollows)
   - **clip**: [`clip.save`](#clipsave), [`clips.set`](#clipsset), [`clips.status`](#clipsstatus)
   - **detail**: [`details.categories`](#detailscategories), [`details.get`](#detailsget), [`details.set`](#detailsset)
@@ -669,6 +669,7 @@ Ban a chatter (Twitch, YouTube, Kick), as the Chat panel does.
 | Answer | Type | About |
 | --- | --- | --- |
 | `done` | string | ban: the place did it |
+| `banId` | string | YouTube only: the ban's id, for chat.unban |
 | `queued` | string | ban: sent on (in a batch, where the answer can't wait) |
 
 ```json
@@ -827,6 +828,25 @@ Time a chatter out (Twitch, YouTube, Kick), as the Chat panel does.
 
 ```json
 {"id": "1", "do": "chat.timeout", "platform": "Name", "userId": "Name", "seconds": 1.0}
+```
+
+#### `chat.unban`
+
+Undo a chat.ban (the phone's Undo after "{name} Banned"). YouTube needs the banId that chat.ban answered.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `platform` | yes | string | twitch, youtube or kick |
+| `userId` | yes | string | the chatter's id |
+| `banId` | no | string | YouTube: chat.ban's banId (chat.ban's banId (YouTube)) |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `undone` | boolean | the place lifted the ban |
+| `queued` | boolean | sent on (in a batch, where the answer can't wait) |
+
+```json
+{"id": "1", "do": "chat.unban", "platform": "Name", "userId": "Name"}
 ```
 
 #### `chat.unpin`

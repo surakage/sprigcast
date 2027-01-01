@@ -508,7 +508,7 @@ const fr = <String, String>{
   'Games': 'Jeux',
   'Gaming': 'Jeux vidéo',
   'Gardens': 'Gardens',
-  'Get Again': 'Récupérer à nouveau',
+  'Get Again': 'Actualiser',
   'Get Baskets In The Shop': 'Des Paniers à la boutique',
   'Get Items In The Shop': 'Des objets à la boutique',
   'Get Keys From My PC': 'Récupérer les clés de mon PC',
@@ -544,7 +544,7 @@ const fr = <String, String>{
   'Goes To': 'Va vers',
   'Goes to SprigCast': 'Va vers SprigCast',
   'Goes to {0}': 'Va vers {0}',
-  'Going live on {0}': 'Diffusion sur {0}',
+  'Going live on {0}': 'Passage en direct sur {0}',
   'Good': 'Bon',
   'Good. Chat Will Sound Like That': 'Parfait. Le chat sonnera comme ça',
   'Good|signal': 'Bon',
@@ -973,7 +973,7 @@ const fr = <String, String>{
   'Nobody has chatted yet.': 'Personne n\'a encore écrit.',
   'Nobody has unfollowed since tracking started.': 'Personne n\'a unfollow depuis le début du suivi.',
   'None': 'Aucun',
-  'None on this phone yet': 'Aucune sur ce téléphone pour l’instant',
+  'None on this phone yet': 'Aucune sur ce téléphone pour l\'instant',
   'None set': 'Aucun défini',
   'None yet': 'Aucune pour l\'instant',
   'None yet. Catch one on stream.': 'Aucun pour l\'instant. Attrapez-en un pendant un stream.',
@@ -1009,7 +1009,7 @@ const fr = <String, String>{
   'Nothing called that.': 'Rien ne s\'appelle ainsi.',
   'Nothing in that bloom.': 'Rien dans ce bloom.',
   'Nothing is deleted before then.': 'Rien n\'est supprimé avant.',
-  'Nothing moved. Try again.': 'Rien n’a été déplacé. Réessayez.',
+  'Nothing moved. Try again.': 'Rien n\'a changé. Réessayez.',
   'Nothing to bring back yet': 'Rien à récupérer pour l\'instant',
   'Nothing to see here, and we worked hard on that.': 'Rien à voir ici, et on y a mis du cœur.',
   'Nothing to see here. Literally.': 'Rien à voir ici. Littéralement.',
@@ -1174,7 +1174,7 @@ const fr = <String, String>{
       'Pip vous fait visiter. À revoir quand vous voulez dans Aide et journaux.',
   'Pipe Clang': 'Tuyau',
   'Pixie': 'Lutin',
-  'Place Disconnected': 'Destination déconnectée',
+  'Place Disconnected': 'Plateforme déconnectée',
   'Place Names': 'Noms de plateformes',
   'Places': 'Plateformes',
   'Places And Title': 'Plateformes et titre',
@@ -1690,7 +1690,7 @@ const fr = <String, String>{
   'Tell viewers about the stream': 'Présentez le stream aux spectateurs',
   'Test Again': 'Tester à nouveau',
   'Test Battle': 'Combat d\'essai',
-  'Test Options': 'Options de test',
+  'Test Options': 'Options d\'essai',
   'Test Run': 'Essai',
   'Test Run Done': 'Essai terminé',
   'Test Voice': 'Tester la voix',
@@ -2085,6 +2085,7 @@ const fr = <String, String>{
   'YouTube Didn\'t Answer: Check Studio If It Stays Off':
       'YouTube n\'a pas répondu : vérifiez Studio s\'il reste éteint',
   'YouTube Settings': 'Réglages YouTube',
+  'YouTube Stayed Off: It Couldn\'t Be Kept {0}': 'YouTube n\'a pas démarré : impossible de le laisser en « {0} »',
   'YouTube Stream Set Up': 'Stream YouTube prêt',
   'YouTube Topic': 'Sujet YouTube',
   'YouTube asks this for every stream': 'YouTube le demande pour chaque stream',
@@ -2118,7 +2119,7 @@ const fr = <String, String>{
   'Your PC didn\'t answer. Pause any VPN on the phone and the PC, and look in Tools > Phone Companion: it says if Windows keeps phones out.':
       'Votre PC n\'a pas répondu. Mettez en pause tout VPN sur le téléphone et le PC, et regardez dans Outils > Companion mobile : on y voit si Windows bloque les téléphones.',
   'Your PC didn\'t get that. Answer it in SprigCast.': 'Votre PC ne l\'a pas reçu. Répondez dans SprigCast.',
-  'Your PC is live: this moves the stream here.': 'Votre PC est en direct : ceci déplace le stream ici.',
+  'Your PC is live: this moves the stream here.': 'Votre PC est en direct : le stream passera ici.',
   'Your PC is still live, so this iPad didn\'t start.':
       'Votre PC est toujours en direct, donc cet iPad n\'a pas démarré.',
   'Your PC is still live, so this phone didn\'t start.':
@@ -2140,11 +2141,15 @@ const fr = <String, String>{
   'Your Setup': 'Votre configuration',
   'Your Stand By pictures and words': 'Vos photos et mots d\'En Attente',
   'Your Stream Is Off': 'Votre direct est arrêté',
+  'Your Stream May Be Off. This phone can\'t reach your PC to check.':
+      'Votre direct est peut-être arrêté. Ce téléphone n\'arrive pas à joindre votre PC pour vérifier.',
   'Your Tablet Is Hot': 'Votre tablette est très chaude',
   'Your Tablet Is Warm': 'Votre tablette chauffe',
   'Your Upload Fits Now': 'Votre envoi suffit maintenant',
   'Your Wi-Fi signal is weak here. Move closer to the router for a smoother picture.':
       'Votre signal Wi-Fi est faible ici. Rapprochez-vous de la box pour une image plus fluide.',
+  'Your YouTube stream is {0}. Sign in to YouTube on this phone to move it.':
+      'Votre stream YouTube est en « {0} ». Connectez-vous à YouTube sur ce téléphone pour le passer ici.',
   'Your battery is low, so the stream is lighter to last longer.':
       'Votre batterie est faible, le stream est donc allégé pour durer plus longtemps.',
   'Your blooms show here when SprigCast is connected.': 'Vos blooms s\'affichent ici quand SprigCast est connecté.',
@@ -2238,6 +2243,7 @@ const fr = <String, String>{
   'your Phone Camera sprig': 'votre sprig Caméra du téléphone',
   '{0}\nPhone sound didn\'t start (it needs Android 10 or later).':
       '{0}\nLe son du téléphone n\'a pas démarré (Android 10 ou plus requis).',
+  '{0} ({1})': '{0} ({1})',
   '{0} Banned': '{0} banni',
   '{0} Blooms': '{0} blooms',
   '{0} Connecting…': '{0} connexion…',

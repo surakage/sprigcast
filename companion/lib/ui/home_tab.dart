@@ -753,8 +753,9 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
   /// SprigCast, or join its Wi-Fi when this phone is off Wi-Fi and can't reach it from anywhere. While it
   /// connects, and on the away pages, Pip and the link words stay.
   Widget? _pcOff() {
-    final wifi = m.link == Link.needsWifi && !m.anywhereOn;
-    if (!wifi && (m.link != Link.reconnecting || m.pcOffline || m.anywhereSwitchedOff && m.awayFromPc)) return null;
+    final off = pcOffSays(m);
+    if (off == null) return null;
+    final wifi = off == PcOff.joinWifi;
     return FittedBox(
       fit: BoxFit.scaleDown,
       child: Padding(
@@ -767,7 +768,8 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
             const SizedBox(height: 8),
             Text(
               wifi ? t("Join Your PC's Wi-Fi") : t('Open SprigCast On Your PC'),
-              style: TextStyle(color: Canopy.text, fontWeight: FontWeight.w900, fontSize: 17),
+              // the picture area is dark in either look (Petal)
+              style: const TextStyle(color: Color(0xFFE9F2EC), fontWeight: FontWeight.w900, fontSize: 17),
             ),
             const SizedBox(height: 4),
             Text(
@@ -776,7 +778,7 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
                 ipad: t('This iPad connects by itself.'),
                 tablet: t('This tablet connects by itself.'),
               ),
-              style: TextStyle(color: Canopy.muted, fontSize: 13),
+              style: const TextStyle(color: Color(0xFFB4C7BC), fontSize: 13),
             ),
             if (GoSetup.supported) ...[
               const SizedBox(height: 12),
@@ -2186,4 +2188,16 @@ class _PhoneHomeState extends State<PhoneHome> with WidgetsBindingObserver {
       ),
     );
   }
+}
+
+enum PcOff { openSprigCast, joinWifi }
+
+/// What Home's picture area says while the PC doesn't answer (Petal's review 2), or null (connecting, or an away
+/// page says it): join the PC's Wi-Fi when this phone is off it (or on another network) and can't reach it from
+/// anywhere, else open SprigCast. Home then shows no link line over it, which would say the same.
+PcOff? pcOffSays(CompanionModel m) {
+  if (m.link == Link.needsWifi && !m.anywhereOn) return PcOff.joinWifi;
+  if (m.link != Link.reconnecting || m.pcOffline || m.anywhereSwitchedOff && m.awayFromPc) return null;
+  if (m.client.why == Why.elsewhere && !m.client.tryingAnywhere) return PcOff.joinWifi;
+  return PcOff.openSprigCast;
 }
