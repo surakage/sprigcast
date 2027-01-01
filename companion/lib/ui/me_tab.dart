@@ -204,6 +204,7 @@ class PhoneStreamPage extends StatelessWidget {
       builder: (context, _) {
         final tile = small(context) ? 30.0 : 36.0;
         return EvenPage(
+          spread: MainAxisAlignment.start, // the list starts under the title, as drawn (Petal)
           children: [
             ListCard(
               children: [
@@ -260,6 +261,7 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
         final m = widget.model;
         final tile = small(context) ? 30.0 : 36.0;
         return EvenPage(
+          spread: MainAxisAlignment.start, // the list starts under the title, as drawn (Petal)
           children: [
             ListCard(
               children: [
