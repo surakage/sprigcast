@@ -3,7 +3,7 @@
 // from a thread that needs no lock: how long it was itself kept from running (then the whole of SprigCast was, by the
 // PC), and how much CPU each of Python's threads used (the one that held the lock and worked). It reads the system's
 // own counters, never a Python frame: reading those without the lock crashed SprigCast three times (2026-11).
-#include "../include/sprigcore.h"
+#include "base.h"
 
 #include <algorithm>
 #include <chrono>
