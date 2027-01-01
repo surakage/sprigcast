@@ -190,6 +190,18 @@ def clock(at) -> str:
     return when.strftime("%I:%M %p").lstrip("0")
 
 
+def day_words(at, year: bool = False) -> str:
+    """A day the way the chosen language writes it: "Dec 12", es "12 dic", fr "12 déc."; with the year, "Dec 12, 2026",
+    es "12 dic 2026". at: seconds since 1970, a date or a datetime. (Never strftime("%-d"): Windows has no such code.)"""
+    import datetime
+
+    day = at if isinstance(at, datetime.date) else datetime.datetime.fromtimestamp(at)
+    month = tt(day.strftime("%b"))
+    if year:
+        return tt("{month} {day}, {year}||date", month=month, day=day.day, year=day.year)
+    return tt("{month} {day}||date", month=month, day=day.day)
+
+
 def title_case(text: str) -> str:
     """'Text and shape' -> 'Text and Shape'; 'Fade · 300 ms' keeps its unit. Words already capitalized are kept."""
     words = text.split(" ")

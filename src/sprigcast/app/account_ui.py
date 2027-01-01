@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (QAbstractButton, QApplication, QButtonGroup, QFra
 from sprigcast.app import account_link as account
 from sprigcast.app import icons, platform_logos, theme
 from sprigcast.app.card import CardDialog
-from sprigcast.core.lang import clock, tr, tt
+from sprigcast.core.lang import clock, day_words, tr, tt
 
 log = logging.getLogger(__name__)
 
@@ -110,7 +110,7 @@ def when_words(at: float, clock_only_today: bool = False) -> str:
         return clock(at) if clock_only_today else tt("Today, {time}", time=clock(at))
     if day == today - datetime.timedelta(days=1):
         return tt("Yesterday, {time}", time=clock(at))
-    date = tt("{month} {day}||date", month=tt(day.strftime("%b")), day=day.day)  # (Poppy) "27 dic" in es/fr
+    date = day_words(day)  # (Poppy) "27 dic" in es/fr
     return f"{date}, {clock(at)}"
 
 
