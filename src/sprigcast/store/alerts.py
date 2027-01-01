@@ -63,12 +63,12 @@ from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent,
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 91, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 92, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions; "
                         "TikTok follows, subs, gifts, shares and likes through TikFinity",
           "about": "A card and a sound on stream for each follow, sub, gift, cheer, raid and redemption, and alerts of your own.",
-          "new": "Preview and Test show an alert's Effect and play its sound. Before: Effects: any alert or version can set off a celebration over the whole screen (Fireworks, Confetti Pop, Sparkle Burst, Gem Shower, Balloon Lift, Coin Rain, Heart Rain), with its own sound. Add Alert Effects from Plugins once to show them. Before: A redeem whose points go back, such as a second Roll Call in one day, no longer shows its Points alert. Before: Kick has a Points alert too, off until you switch it on. Before: New settings: every alert is a card, with versions of its own (1,000 Bits, Tier 3, a reward) and alerts you make yourself. Before: A Hype Train alert (off until you switch it on). Before: Test plays the alert in the Preview, moving and with its sound. An alert stays up until its sound has played all the way through. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Simpler settings: a step for each place with its alerts in one list (on, Big Message, sound); the arrow opens one."}
+          "new": "Sounds get ready a moment after you switch gardens, so the switch has less to do. Before: Preview and Test show an alert's Effect and play its sound. Before: Effects: any alert or version can set off a celebration over the whole screen (Fireworks, Confetti Pop, Sparkle Burst, Gem Shower, Balloon Lift, Coin Rain, Heart Rain), with its own sound. Add Alert Effects from Plugins once to show them. Before: A redeem whose points go back, such as a second Roll Call in one day, no longer shows its Points alert. Before: Kick has a Points alert too, off until you switch it on. Before: New settings: every alert is a card, with versions of its own (1,000 Bits, Tier 3, a reward) and alerts you make yourself. Before: A Hype Train alert (off until you switch it on). Before: Test plays the alert in the Preview, moving and with its sound. An alert stays up until its sound has played all the way through. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Simpler settings: a step for each place with its alerts in one list (on, Big Message, sound); the arrow opens one."}
 
 KIND = "alerts"
 EVENT_READERS.add(KIND)  # a bloom with Alerts keeps your Twitch events read
@@ -89,6 +89,8 @@ SOUND_RATE = 48000
 SOUND_MOST_S = 180.0  # (user 2026-12-29 "so it plays all the way through") the alert stays up as long as it plays
 SOUNDS_KEPT = 8
 SOUND_BYTES = 64 * 2**20  # all kept sounds together (~3 minutes); the newest is always kept
+PRELOAD_AFTER_S = 2.0  # a garden just loaded: its own start comes first (Dew, build 17: seven sounds were read in the
+                       # middle of the first switch to Main). An alert that comes meanwhile reads its own at once
 PRELOAD_GAP_S = 0.25  # between sounds read ahead (preload): a first load of Main read eight back to back while every
                       # thread waited 865 ms (Dew, build 16 trial 3); one an alert needs now goes first, no gap
 PICTURE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".apng", ".bmp"}
@@ -276,21 +278,23 @@ class _Sounds:
             _sound_lane().submit(self._read_ahead, wanted)
 
     def _read_ahead(self, paths: list[str]) -> None:
+        pause = threading.Event()  # never set: its wait() is known to the stall watch as waiting, not work
+        pause.wait(PRELOAD_AFTER_S)
         began, read = time.monotonic(), 0
         for path in paths:
             with self._lock:
                 if path not in self._queued:
                     continue  # an alert asked for it, and it was read then
             if read:
-                time.sleep(PRELOAD_GAP_S)
+                pause.wait(PRELOAD_GAP_S)
             with self._lock:
                 if path not in self._queued:
                     continue
                 self._queued.discard(path)
             self._read(path)
             read += 1
-        log.info("alert sounds: %d read ahead in %.1f s, one at a time (%d asked for by an alert first)",
-                 read, time.monotonic() - began, len(paths) - read)
+        log.info("alert sounds: %d read ahead in %.1f s, one at a time, from %.0f s after the garden loaded (%d asked for "
+                 "by an alert first)", read, time.monotonic() - began, PRELOAD_AFTER_S, len(paths) - read)
 
     def _read(self, path: str) -> None:
         samples = None
