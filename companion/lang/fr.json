@@ -2302,10 +2302,5 @@
  "Your Stream May Be Off. This phone can't reach your PC to check.": "Votre direct est peut-être arrêté. Ce téléphone n'arrive pas à joindre votre PC pour vérifier.",
  "Your YouTube stream is {0}. Sign in to YouTube on this phone to move it.": "Votre stream YouTube est en « {0} ». Connectez-vous à YouTube sur ce téléphone pour le passer ici.",
  "{0} ({1})": "{0} ({1})",
- "YouTube Stayed Off: It Couldn't Be Kept {0}": "YouTube n'a pas démarré : impossible de le laisser en « {0} »",
- "Turn on From Anywhere in My PC to control SprigCast when you're out, and send your camera too.": "Activez « À distance » dans Mon PC pour contrôler SprigCast quand vous êtes dehors, et envoyer aussi votre caméra.",
- "Your places, your picture and cards, Critter Catch, and friends to stream with.": "Vos plateformes, votre image et vos cartes, Critter Catch, et des amis avec qui streamer.",
- "Your places, your picture and cards, and friends to stream with.": "Vos plateformes, votre image et vos cartes, et des amis avec qui streamer.",
- "Replay the tour any time from Me > App Settings > Help And Logs. My Critters As A Viewer is there too, for when you watch.": "Relancez la visite quand vous voulez depuis Moi > Réglages de l'appli > Aide et journaux. Mes critters de spectateur s'y trouve aussi, pour quand vous regardez.",
- "Your picture and cards, streaming with friends, and App Settings, with My Critters As A Viewer and Help And Logs to replay this tour.": "Votre image et vos cartes, streamer avec des amis, et Réglages de l'appli, avec Mes critters de spectateur et Aide et journaux pour relancer cette visite."
+ "YouTube Stayed Off: It Couldn't Be Kept {0}": "YouTube n'a pas démarré : impossible de le laisser en « {0} »"
 }
