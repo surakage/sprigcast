@@ -186,3 +186,8 @@ line from the phone with no chat connected on the PC answered sent on all three,
 chat.send now sends only where a chat is connected and says `control: a chat line wasn't sent: no chat connected for
 kick` (PC, never the words) when none is, and the phone keeps the line and shows "Not sent: SprigCast isn't connected to
 that chat."
+Phone chat away from home (Briar, 2027-01-01, user: chat on mobile data while the PC is live): `chat: channels for
+away from home kept (twitch, kick)` (info) once when chat.status names new channels (places only, never names);
+`chat: away from the PC, reading twitch, kick here` and `chat: away reading stopped (the PC answers again | chat
+closed)`. YouTube on the phone (Cedar 2027-01-01, YouTube policy III.D.7/III.E.6): the youtubei reader is gone;
+`own chat: YouTube left to the PC (official API only)` says a phone stream or away reading skipped it.

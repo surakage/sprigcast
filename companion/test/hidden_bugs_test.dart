@@ -345,25 +345,6 @@ void main() {
     expect(chat.lines.map((l) => l.id), ['2']);
     expect(chat.total, 3);
     chat.stop();
-
-    final (ids, users) = youtubeRemoved(
-      jsonEncode({
-        'continuationContents': {
-          'liveChatContinuation': {
-            'actions': [
-              {
-                'markChatItemAsDeletedAction': {'targetItemId': 'y1'},
-              },
-              {
-                'markChatItemsByAuthorAsDeletedAction': {'externalChannelId': 'UCbad'},
-              },
-            ],
-          },
-        },
-      }),
-    );
-    expect((ids.single, users.single), ('y1', 'UCbad'));
-    expect(youtubeRemoved('not json').$1, isEmpty);
   });
 
   testWidgets('muting while away: viewers get the card that says so', (tester) async {
