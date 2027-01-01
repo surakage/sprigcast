@@ -142,6 +142,25 @@ void main() {
     await close(tester, model);
   });
 
+  testWidgets('live, then no answer for 10 s: the LIVE pill and On Air go, a short gap keeps them', (tester) async {
+    final model = await open(tester, wifi: true);
+    expect(model.link, Link.reconnecting);
+    model.liveSince = DateTime.now().subtract(const Duration(minutes: 62));
+    model.notifyListeners();
+    await tester.pump(const Duration(seconds: 2));
+    expect(model.pcUnsure, isFalse, reason: 'a short gap changes nothing');
+    expect(find.byType(OnAirPill), findsWidgets);
+    await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 10)));
+    await tester.pump(const Duration(seconds: 9));
+    await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 10)));
+    await tester.pump();
+    expect(model.pcUnsure, isTrue);
+    expect(find.byType(OnAirPill), findsNothing, reason: 'the phone no longer knows it is live');
+    expect(find.text('Muted'), findsNothing);
+    await shot(tester, 'pc-gone-was-live');
+    await close(tester, model);
+  });
+
   testWidgets("on the PC's own Wi-Fi with SprigCast closed the line says to open it", (tester) async {
     final model = await open(tester, wifi: true, near: true);
     await onDeck(tester, find.text('Reconnecting to SprigCast…')); // a restart or a short drop: nothing to do yet

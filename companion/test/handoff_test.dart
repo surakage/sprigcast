@@ -470,7 +470,10 @@ void main() {
       // the longest countdown line: three places, YouTube unlisted
       s.saveKey('kick', 'sk_1', null);
       s.setOn('kick', true);
-      pc.answer = {...pc.answer, 'live': ['twitch', 'youtube', 'kick']};
+      pc.answer = {
+        ...pc.answer,
+        'live': ['twitch', 'youtube', 'kick'],
+      };
       await page(moving: {'twitch', 'youtube', 'kick'});
       expect(find.byKey(const Key('handoffWhere')), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -482,7 +485,10 @@ void main() {
         await tester.tap(find.byKey(const Key('handoffClose')));
         await settle(tester);
       }
-      pc.answer = {...pc.answer, 'live': ['twitch', 'youtube']};
+      pc.answer = {
+        ...pc.answer,
+        'live': ['twitch', 'youtube'],
+      };
       s.saveKey('kick', '', null);
       s.setOn('kick', false);
 

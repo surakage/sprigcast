@@ -184,7 +184,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 
   /// The clock at the top, drawn again each second by itself (not the whole page with it).
   // (PC Offline: the last live time isn't live any more, so no counting pill)
-  Widget _pill(CompanionModel m, {bool brief = false}) => (m.live || m.recording) && !AnywhereStatePage.showsFor(m)
+  Widget _pill(CompanionModel m, {bool brief = false}) =>
+      (m.live || m.recording) && !m.pcUnsure && !AnywhereStatePage.showsFor(m)
       ? Ticking(build: () => _clock(m, brief))
       : const SizedBox.shrink();
 

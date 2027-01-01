@@ -350,3 +350,6 @@ Face filter ears and head pieces floated off the head (user 2027-01-01, S26 tria
 props was steadied by half each look and waited for the next look, so a turning head left them behind; it now follows
 the led mesh's roll between looks and is steadied less, and the ears' swing is halved. A pose fault shows as the
 existing `face:` lines; none is logged per frame (too many).
+Home kept counting LIVE 1:02:08, On Air and Mic Muted with the PC unreachable (Petal, 2027-01-01: the phone can't know
+that). After 10 s without the PC the LIVE pill, On Air and On/Muted go; shorter gaps change nothing. It logs
+`link: no answer for 10 s, live and sound states no longer shown` (only when it was live or recording).

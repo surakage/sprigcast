@@ -297,7 +297,7 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
                   ? t('Showing Now')
                   : t('Ready To Go'),
               big: bloom?.name ?? t('My PC'),
-              children: [if (m.live || m.recording) _air(), if (connected) _places()],
+              children: [if ((m.live || m.recording) && !m.pcUnsure) _air(), if (connected) _places()],
             ),
           );
           final all = [
@@ -714,6 +714,7 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
               // On and Muted on every upright phone, never colour alone (Petal's review 9); only a phone held sideways
               // or a flip's cover screen has no height for them
               words: !tight || MediaQuery.sizeOf(context).height >= 500,
+              known: !m.pcUnsure,
               onTap: connected
                   ? () {
                       Buzz.lightImpact(); // a mute is felt, not just seen
@@ -1299,12 +1300,16 @@ class MuteDisc extends StatefulWidget {
     required this.sound,
     required this.size,
     this.words = true,
+    this.known = true,
     required this.onTap,
     required this.onHold,
   });
   final Sound sound;
   final double size;
   final bool words;
+
+  /// False once the PC hasn't answered for a while: On / Muted would be a guess, so the line stays empty.
+  final bool known;
   final VoidCallback? onTap, onHold;
 
   static const heard = Color(0xFF1E9B58), silent = Color(0xFFD23A33);
@@ -1367,7 +1372,7 @@ class _MuteDiscState extends State<MuteDisc> {
             ),
             if (widget.words)
               Text(
-                widget.sound.muted ? t('Muted') : t('On'),
+                !widget.known ? ' ' : (widget.sound.muted ? t('Muted') : t('On')),
                 style: TextStyle(
                   fontWeight: FontWeight.w800,
                   fontSize: 13,
