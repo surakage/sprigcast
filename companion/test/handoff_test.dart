@@ -20,7 +20,10 @@ import 'package:sprigcast_companion/ui/details_sheet.dart' show StreamDetails;
 import 'package:sprigcast_companion/ui/home_tab.dart' show showOnAir;
 import 'package:sprigcast_companion/i18n.dart';
 import 'package:sprigcast_companion/main.dart' show look;
+import 'package:sprigcast_companion/golive/places_page.dart' show PlacesPage;
+import 'package:sprigcast_companion/ui/get_ready.dart';
 import 'package:sprigcast_companion/ui/home.dart';
+import 'package:sprigcast_companion/ui/me_tab.dart' show showStreamFrom;
 import 'package:sprigcast_companion/ui/theme.dart';
 import 'package:sprigcast_companion/whats_new.dart';
 
@@ -236,6 +239,8 @@ void main() {
     }
   }
 
+  late FakeSprigCast lastPc;
+
   Future<CompanionModel> open(
     WidgetTester tester, {
     required Size size,
@@ -260,7 +265,7 @@ void main() {
     goSetup.setMode('pc');
     final pc = FakeSprigCast()
       ..answers['app.info'] = {
-        'features': ['phone.handoff'],
+        'features': ['phone.handoff', 'phone.streamKeys'],
       }
       ..answers['stream.status'] = {
         'on': true,
@@ -273,6 +278,7 @@ void main() {
           {'place': 'out-4', 'name': 'YouTube', 'service': 'youtube', 'state': 'stopped', 'on': false},
         ],
       };
+    lastPc = pc;
     final model = CompanionModel(
       SprigCastClient(host: 'pc', port: 4455, key: 'k', events: CompanionModel.wanted, socket: pc.connect),
     );
@@ -342,6 +348,8 @@ void main() {
       expect(find.text(big ? t('Can\'t move to a tablet yet') : t('Can\'t move to a phone yet')), findsOneWidget);
       expect(find.byKey(const Key('handoffPlace-youtube')), findsNothing, reason: 'not live on the PC: no new stream');
       expect(find.byKey(const Key('handoffEnding')), findsOneWidget);
+      // Kick has no key here: the PC can send it right from this sheet (home link only)
+      expect(find.byKey(const Key('handoffKeys')), findsOneWidget);
       expect(tester.takeException(), isNull);
       await shot(tester, 'ready-$name');
       nav.pop();
@@ -353,6 +361,7 @@ void main() {
       expect(find.byKey(const Key('handoffHold')), findsNothing);
       expect(find.text(t('Send Your Keys First')), findsOneWidget);
       expect(find.byKey(const Key('handoffPlace-twitch')), findsNothing);
+      expect(find.byKey(const Key('handoffKeys')), findsOneWidget);
       await shot(tester, 'no-keys-$name');
       nav.pop();
       await settle(tester);
@@ -425,6 +434,94 @@ void main() {
       await settle(tester);
       pc.live.value = true;
       goSetup.setMode('pc');
+
+      model.client.close();
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 20));
+    });
+  }
+
+  // Getting the keys from the PC, made easier after the hand-off test (user 2027-01-01): Get Ready after pairing,
+  // My PC always reachable while the PC is live, the button in My PC mode, and a PC place turned on only on a yes.
+  for (final (name, size, lang, dark) in [
+    ('412-dark-en', const Size(412, 892), 'en', true),
+    ('412-light-en', const Size(412, 892), 'en', false),
+    ('320-dark-fr', const Size(320, 640), 'fr', true),
+    ('375-dark-es', const Size(375, 667), 'es', true),
+    ('tablet-dark-en', const Size(800, 1280), 'en', true),
+  ]) {
+    testWidgets('easier keys from the PC ($name)', (tester) async {
+      final model = await open(tester, size: size, lang: lang, dark: dark);
+      final pc = lastPc
+        ..answers['phone.streamKeys'] = {
+          'places': [
+            {'service': 'twitch', 'key': 'live_abc123'},
+            {'service': 'kick', 'key': 'sk_abc123'},
+          ],
+        };
+      final ctx = tester.element(find.byType(Home));
+      final nav = Navigator.of(ctx);
+      for (final p in ['twitch', 'youtube', 'kick']) {
+        goSetup.saveKey(p, '', null);
+      }
+
+      // This Phone Only while the PC is live: My PC can still be picked (only a live phone holds it)
+      goSetup.setMode('phone');
+      await settle(tester);
+      showStreamFrom(ctx, model);
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('from-pc')));
+      await settle(tester);
+      expect(goSetup.mode, 'pc');
+      nav.pop();
+      await settle(tester);
+
+      // Get Ready: Control From Anywhere's state and where it's switched on, and the keys in one tap
+      nav.push(MaterialPageRoute<void>(builder: (_) => GetReadyPage(model: model)));
+      await settle(tester);
+      expect(getReadyHelps(model), isTrue);
+      expect(find.byKey(const Key('readyAnywhere')), findsOneWidget);
+      expect(find.byKey(const Key('readyKeysFromPc')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await shot(tester, 'get-ready-$name');
+      await tester.tap(find.byKey(const Key('readyKeysFromPc')));
+      await settle(tester);
+      expect(pc.got.where((a) => a['do'] == 'phone.streamKeys'), isNotEmpty);
+      expect(goSetup.keys.keys, containsAll(['twitch', 'kick']));
+      expect(find.text('Twitch, Kick'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await shot(tester, 'get-ready-keys-$name');
+      await tester.tap(find.byKey(const Key('getReadyDone')));
+      await settle(tester);
+      for (final p in ['twitch', 'kick']) {
+        goSetup.saveKey(p, '', null);
+      }
+
+      // Places in My PC mode offers the keys too; turning a place on asks first (not while live)
+      pc.answers['places.list'] = {
+        'places': [
+          {'id': 'p1', 'service': 'twitch', 'name': 'Twitch', 'on': true},
+          {'id': 'p2', 'service': 'youtube', 'name': 'YouTube', 'on': false},
+        ],
+      };
+      pc.answers['stream.status'] = {'on': false, 'places': const []};
+      pc.event('stream.changed', const {});
+      await settle(tester);
+      expect(model.live, isFalse);
+      nav.push(MaterialPageRoute<void>(builder: (_) => PlacesPage(model: model)));
+      await settle(tester);
+      expect(find.byKey(const Key('keysFromPc')), findsOneWidget);
+      await tester.tap(
+        find.descendant(of: find.byKey(const Key('place-p2')), matching: find.byType(GestureDetector)).last,
+      );
+      await settle(tester);
+      expect(find.byKey(const Key('placeOnYes')), findsOneWidget);
+      expect(pc.got.where((a) => a['do'] == 'place.set'), isEmpty, reason: 'nothing turned on before the yes');
+      expect(tester.takeException(), isNull);
+      await shot(tester, 'place-on-ask-$name');
+      await tester.tap(find.byKey(const Key('placeOnYes')));
+      await settle(tester);
+      expect(pc.got.where((a) => a['do'] == 'place.set'), isNotEmpty);
 
       model.client.close();
       await tester.pumpWidget(const SizedBox());

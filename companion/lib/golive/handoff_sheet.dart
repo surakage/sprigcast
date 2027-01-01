@@ -20,6 +20,7 @@ import '../ui/theme.dart';
 import 'go_sheet.dart';
 import 'handoff.dart';
 import 'phone_live.dart';
+import 'setup.dart' show KeysFromPc, offerKeysFromPc;
 import 'places_page.dart' show pcPlaces, titlePlaces, titlesFor;
 import 'titles.dart';
 
@@ -251,6 +252,9 @@ class _HandoffSheetState extends State<HandoffSheet> {
                 ),
             ],
           ),
+        // a place with no key here: the PC can send it now (home only), instead of a trip to Places (user 2027-01-01)
+        if ((!moves || places.any((p) => p.why != null && p.id != 'tiktok')) && offerKeysFromPc(m, setup))
+          KeysFromPc(key: const Key('handoffKeys'), setup: setup, ask: () => m.client.ask('phone.streamKeys')),
         if (problem != null)
           Padding(
             padding: const EdgeInsets.only(top: 8),

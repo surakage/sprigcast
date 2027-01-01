@@ -2254,5 +2254,12 @@
  "Your PC isn't connected, so these can't change now.": "Votre PC n'est pas connecté : impossible de changer ces réglages pour l'instant.",
  "Nothing moved. Try again.": "Rien n’a été déplacé. Réessayez.",
  "Going live on {0}": "Diffusion sur {0}",
- " (Twitch test)": " (test Twitch)"
+ " (Twitch test)": " (test Twitch)",
+ "Go Live On {0}?": "Diffuser sur {0} ?",
+ "Turn On {0}": "Activer {0}",
+ "SprigCast on your PC goes live there too, next time you go live.": "SprigCast sur votre PC y diffusera aussi la prochaine fois que vous passerez en direct.",
+ "Get Ready": "Préparez-vous",
+ "None on this phone yet": "Aucune sur ce téléphone pour l’instant",
+ "Turn it on in SprigCast: Tools › Phone & Guests": "Activez-le dans SprigCast : Outils › Téléphone et invités",
+ "Your PC is live: this moves the stream here.": "Votre PC est en direct : ceci déplace le stream ici."
 }

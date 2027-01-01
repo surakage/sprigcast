@@ -9,7 +9,8 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../feel.dart';
-import '../api/client.dart' show ApiError;
+import '../api/client.dart' show ApiError, Link;
+import '../api/model.dart' show CompanionModel;
 import '../log.dart';
 import '../ui/kit.dart';
 import '../ui/scanner_error.dart';
@@ -78,6 +79,16 @@ class GoPick extends StatelessWidget {
     );
   }
 }
+
+/// Whether to offer Get Keys From My PC: on the home link (the PC never sends keys through the room), the PC can send
+/// them, this phone can go live by itself, and it lacks a Twitch, YouTube or Kick key.
+bool offerKeysFromPc(CompanionModel? m, [GoSetup? setup]) =>
+    m != null &&
+    GoSetup.supported &&
+    m.link == Link.connected &&
+    !m.viaAnywhere &&
+    m.features.contains('phone.streamKeys') &&
+    goPlaces.any((p) => !(setup ?? goSetup).keys.containsKey(p.id));
 
 /// Get Keys From My PC: the PC shows "Send your stream keys?" and answers with the keys of its places.
 class KeysFromPc extends StatefulWidget {

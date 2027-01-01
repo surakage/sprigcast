@@ -1,6 +1,6 @@
 // SprigCast Companion: the streamer's phone app for SprigCast. Pair once on the home Wi-Fi, then Live (stream,
 // record, blooms), Chat, Camera and Screen. No accounts and no outside servers: it only talks to your own PC.
-import 'dart:async' show scheduleMicrotask;
+import 'dart:async' show Timer, scheduleMicrotask;
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -21,6 +21,7 @@ import 'ui/form.dart';
 import 'ui/guest_screen.dart';
 import 'ui/home.dart';
 import 'ui/me_tab.dart' show openCrittersSide, pairAnotherPc;
+import 'ui/get_ready.dart';
 import 'ui/pair_screen.dart';
 import 'ui/panes.dart' show PaneSplit;
 import 'ui/splash.dart';
@@ -397,13 +398,27 @@ class _RootState extends State<Root> {
     next.addListener(_watch);
     model = next;
     if (code != null) goSetup.setMode('pc'); // just linked: the PC runs the stream (Change says otherwise)
+    _getReady = code != null;
     code == null ? client.start() : client.connect();
   }
+
+  /// Just paired: Get Ready opens once the PC has said what it can do.
+  bool _getReady = false;
 
   void _watch() {
     final m = model;
     if (m == null) return;
     if (m.link == Link.connected) _before = null;
+    if (_getReady && m.link == Link.connected && m.features.isNotEmpty) {
+      _getReady = false;
+      // a moment for the PC's Control From Anywhere answer, which comes after app.info
+      Timer(const Duration(seconds: 2), () {
+        final top = appNavigator.currentState;
+        if (!mounted || model != m || m.link != Link.connected || top == null || !getReadyHelps(m)) return;
+        PhoneLog.add('link: Get Ready shown after pairing');
+        top.push(MaterialPageRoute<void>(builder: (_) => GetReadyPage(model: m)));
+      });
+    }
     if (m.link == Link.unpaired || m.link == Link.codeExpired || m.link == Link.noAnswer) {
       problem = switch (m.link) {
         Link.codeExpired => t('That code was wrong or ran out. Press Pair A Device again for a new one.'),

@@ -13,7 +13,7 @@ import 'phone_details.dart';
 import 'phone_live.dart';
 import 'picture.dart' show netWords;
 import 'place_sheets.dart';
-import 'setup.dart' show KeysFromPc, showKeySheet;
+import 'setup.dart' show KeysFromPc, offerKeysFromPc, showKeySheet;
 import 'titles.dart';
 
 /// The PC runs the stream (the phone is its remote).
@@ -157,6 +157,28 @@ class _PlacesPageState extends State<PlacesPage> {
   }
 
   Future<void> _flip(PcPlace p, bool on) async {
+    // turning a place on goes live there next time: one tap by mistake shouldn't do that (user's test 2027-01-01)
+    if (on) {
+      final yes = await showKitSheet<bool>(
+        context,
+        (context) => KitSheet(
+          title: t('Go Live On {0}?', [p.name]),
+          bottom: BigButton(
+            key: const Key('placeOnYes'),
+            label: t('Turn On {0}', [p.name]),
+            job: Canopy.save,
+            onTap: () => Navigator.pop(context, true),
+          ),
+          children: [
+            Text(
+              t('SprigCast on your PC goes live there too, next time you go live.'),
+              style: TextStyle(color: Canopy.text, fontSize: 15.5, fontWeight: FontWeight.w600, height: 1.35),
+            ),
+          ],
+        ),
+      );
+      if (yes != true || !mounted) return;
+    }
     try {
       await pcPlaces.set(m!, p.id, on);
     } catch (e) {
@@ -412,8 +434,9 @@ class _PlacesPageState extends State<PlacesPage> {
                   ],
                 ),
               ),
-            // a linked PC can send the keys it has (it asks there first)
-            if (!pc && m?.link == Link.connected && m!.features.contains('phone.streamKeys') && goSetup.keys.length < 3)
+            // a linked PC can send the keys it has (it asks there first), in either mode: they're for going live from
+            // this phone, and for moving a stream here (user 2027-01-01: "make it easier")
+            if (offerKeysFromPc(m))
               KeysFromPc(key: const Key('keysFromPc'), setup: goSetup, ask: () => m!.client.ask('phone.streamKeys')),
             Text(
               pc

@@ -13,6 +13,7 @@ import '../account/account_pages.dart' show AccountIntroPage, AccountPage, Accou
 import '../api/model.dart';
 import '../feel.dart';
 import '../golive/cards_page.dart';
+import '../golive/handoff_sheet.dart' show canHandOff, showHandoff;
 import '../golive/phone_live.dart';
 import '../golive/picture.dart';
 import '../golive/places_page.dart';
@@ -464,9 +465,12 @@ Future<void> showStreamFrom(BuildContext context, CompanionModel? m) => showKitS
   (context) => ListenableBuilder(
     listenable: Listenable.merge([?m, goSetup, phoneLive]),
     builder: (context, _) {
-      final busy = phoneLive.live || phoneLive.starting || (m?.live ?? false);
+      // only a live phone holds My PC: a live PC can always be taken back to (Dew's hand-off test 2027-01-01)
+      final phoneBusy = phoneLive.live || phoneLive.starting;
+      final busy = phoneBusy || (m?.live ?? false);
       final (words, color) = linkWords(m);
       final phone = m == null || goSetup.mode == 'phone';
+      final moveHere = m != null && !phone && !phoneBusy && canHandOff(m);
       void pick(String mode) {
         Buzz.selectionClick();
         goSetup.setMode(mode);
@@ -486,7 +490,7 @@ Future<void> showStreamFrom(BuildContext context, CompanionModel? m) => showKitS
             picked: !phone,
             onTap: m == null
                 ? (pairAnotherPc == null ? null : () => pairAnotherPc!(context))
-                : busy
+                : phoneBusy
                 ? null
                 : () => pick('pc'),
           ),
@@ -500,8 +504,19 @@ Future<void> showStreamFrom(BuildContext context, CompanionModel? m) => showKitS
               ),
               title: thisDeviceOnly(),
               text: t('It streams by itself with its camera or screen. No PC needed.'),
+              // the PC is live: this moves its stream here (Move to This Phone) instead of being locked
+              note: moveHere ? t('Your PC is live: this moves the stream here.') : null,
+              noteColor: Canopy.accent,
               picked: phone,
-              onTap: busy ? null : () => pick('phone'),
+              onTap: moveHere
+                  ? () {
+                      final nav = Navigator.of(context);
+                      nav.pop();
+                      showHandoff(nav.context, m);
+                    }
+                  : busy
+                  ? null
+                  : () => pick('phone'),
             ),
           if (m != null && pairAnotherPc != null)
             ListCard(
@@ -514,11 +529,14 @@ Future<void> showStreamFrom(BuildContext context, CompanionModel? m) => showKitS
                 ),
               ],
             ),
-          Text(
-            busy ? t("You're live now. End the stream to switch.") : t("You can switch any time you're not live."),
-            textAlign: TextAlign.center,
-            style: TextStyle(color: Canopy.muted, fontSize: 14, fontWeight: FontWeight.w700),
-          ),
+          if (!moveHere)
+            Text(
+              phoneBusy || busy && !phone
+                  ? t("You're live now. End the stream to switch.")
+                  : t("You can switch any time you're not live."),
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Canopy.muted, fontSize: 14, fontWeight: FontWeight.w700),
+            ),
         ],
       );
     },

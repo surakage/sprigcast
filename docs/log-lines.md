@@ -304,3 +304,11 @@ handoff.start's "live" names (none named, as on an older PC: nothing starts, han
 `hand-off: the PC ended its stream N ms after the ask, starting here on twitch, twitch test on`; a `go live: … places`
 line naming more than that is this fault again. Refusals: `hand-off: the PC isn't live on a place this phone has a
 key for, nothing asked`, `hand-off: none of those is on this phone, nothing will start here`.
+
+Phone keys from the PC, made easier (Briar, 2027-01-01, the hand-off test on the S26: the user had to switch Stream
+From to This Phone Only for Get Keys From My PC, and then couldn't switch back while the PC was live). Stream From's
+My PC is held only by a live phone now; Get Keys From My PC shows in My PC mode, on Move to This Phone and on Get Ready,
+which opens once after pairing: `link: Get Ready shown after pairing`. Keys themselves are never logged; the PC logs
+the ask and the answer. A PC place turned on from the phone now asks first (Go Live On …?), so the PC's
+`place.set … on` lines should only follow a yes. Stream From's This Phone Only, while the PC is live, opens Move to
+This Phone instead of being locked. Get Ready's Turn On: `link: asked the PC to turn on Control From Anywhere`.

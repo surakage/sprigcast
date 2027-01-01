@@ -1313,6 +1313,24 @@ class CompanionModel extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// Get Ready's Turn On (home link only): the PC asks "Control From Anywhere?" and answers waiting until the
+  /// streamer picks (Honeysuckle's PR 3228: ask again every 2 s; Not Now or 60 s = declined). True once it's on.
+  Future<bool> askAnywhereOn() async {
+    PhoneLog.add('link: asked the PC to turn on Control From Anywhere');
+    var a = await client.ask('phone.anywhere', {'on': true});
+    final until = DateTime.now().add(const Duration(seconds: 75));
+    while (a['waiting'] == true && !_gone) {
+      if (DateTime.now().isAfter(until)) throw ApiError('declined', t('Not Sent'));
+      await Future<void>.delayed(const Duration(seconds: 2));
+      a = await client.ask('phone.anywhere', {'on': true});
+    }
+    if (_gone) return false;
+    await _anywhereTake(a);
+    // an older PC just says off: the same as Not Now
+    if (!anywhereOn) throw ApiError('declined', t('Not Sent'));
+    return true;
+  }
+
   Future<void> _anywhereTake(Map<String, dynamic> a) async {
     {
       final secret = a['on'] == true && a['secret'] is String ? AwayNames.secretFrom('${a['secret']}') : null;
