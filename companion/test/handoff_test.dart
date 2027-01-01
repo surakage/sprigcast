@@ -461,6 +461,7 @@ void main() {
       await page();
       expect(find.text(t('Nothing Moved')), findsOneWidget);
       expect(find.textContaining(t('Unlisted').replaceAll(' ', '\u00a0')), findsOneWidget);
+      expect(find.byKey(const Key('handoffYoutubeSignIn')), findsOneWidget, reason: 'the same sign-in as Places');
       expect(tester.takeException(), isNull);
       await shot(tester, 'youtube-unlisted-$name');
       await tester.tap(find.byKey(const Key('handoffClose')));

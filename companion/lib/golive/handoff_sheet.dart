@@ -21,7 +21,7 @@ import 'go_sheet.dart';
 import 'handoff.dart';
 import 'live_screens.dart' show saverName;
 import 'phone_live.dart';
-import 'setup.dart' show KeysFromPc, offerKeysFromPc;
+import 'setup.dart' show KeysFromPc, offerKeysFromPc, showKeySheet;
 import 'places_page.dart' show pcPlaces, titlePlaces, titlesFor;
 import 'titles.dart';
 
@@ -592,6 +592,16 @@ class _HandoffPageState extends State<HandoffPage> {
                               setState(() => off = null);
                               _goLive();
                             },
+                          ),
+                          const SizedBox(height: 10),
+                        ],
+                        // the PC's YouTube is private or unlisted: the same YouTube sign-in as in Places, then move again
+                        if (ended && h.needsYoutubeSignIn) ...[
+                          BigButton(
+                            key: const Key('handoffYoutubeSignIn'),
+                            label: t('Sign In'),
+                            job: Canopy.save,
+                            onTap: () => showKeySheet(context, widget.setup, 'youtube'),
                           ),
                           const SizedBox(height: 10),
                         ],

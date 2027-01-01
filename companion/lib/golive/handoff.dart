@@ -53,6 +53,9 @@ class Handoff extends ChangeNotifier {
   /// The PC's YouTube stream is private or unlisted (kept on the phone's through its sign-in), for the countdown.
   String? youtubePrivacy;
 
+  /// Nothing moved because the PC's YouTube is private or unlisted and this phone isn't signed in to YouTube.
+  bool needsYoutubeSignIn = false;
+
   /// The last check had no answer: the PC may have ended without this phone hearing it.
   bool _unreached = false;
 
@@ -156,6 +159,7 @@ class Handoff extends ChangeNotifier {
     final hidden = yt?['privacy'] is String && yt!['privacy'] != 'public' ? '${yt['privacy']}' : null;
     if (hidden != null && places.any((p) => p.id == 'youtube') && setup.youtubeSignIn == null) {
       PhoneLog.add('hand-off: the PC\'s YouTube is $hidden and this phone has no YouTube sign-in, nothing moved');
+      needsYoutubeSignIn = true;
       _fail(
         t('Your PC is still live. Your YouTube stream is {0}. Sign in to YouTube on this phone to move it.', [
           (hidden == 'private' ? t('Private') : t('Unlisted')).replaceAll(
