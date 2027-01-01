@@ -6073,6 +6073,32 @@ class MainWindow(QMainWindow):
         finally:
             note_poll(began)  # (a menu coming up runs this in its own loop)
 
+    def _engine_events(self):
+        """The engine's news since the last poll. (Dew, build 17 live: a right-click menu held the window 355 and
+        686 ms while the poll worked out every sprig's box and crop from a SourceInfo) while a menu or other pop-up
+        is up, the newest SourceInfo waits until it has gone; frames, sound levels and the rest go on as ever."""
+        from PySide6.QtWidgets import QApplication
+
+        up = QApplication.activePopupWidget() is not None
+        held = getattr(self, "_info_held", None)
+        if held is not None and not up:
+            self._info_held = None
+            waited = 1000 * (time.monotonic() - self._info_held_at)
+            if waited >= 500:
+                log.info("preview: sprig sizes read %.0f ms late, after a menu closed", waited)
+            yield held
+        while True:
+            try:
+                event = self.engine.events.get_nowait()
+            except queue.Empty:
+                return
+            if up and isinstance(event, SourceInfo):
+                if getattr(self, "_info_held", None) is None:
+                    self._info_held_at = time.monotonic()
+                self._info_held = event  # (only the newest counts: each one is the whole picture)
+                continue
+            yield event
+
     def _poll_engine_now(self) -> None:
         tray = getattr(self, "tray", None)
         if tray is not None and tray.icon is not None:
@@ -6133,11 +6159,7 @@ class MainWindow(QMainWindow):
         elif part_frame is not None and self.in_place is not None and part_frame.canvas_id == f"part:{self.in_place[3]}":
             self.previews[self.in_place[0]].set_inner_frame(part_frame.data, part_frame.width, part_frame.height)
         levels: dict = {}  # the loudest of each sound since the last poll: the meters move once, however many came
-        while True:
-            try:
-                event = self.engine.events.get_nowait()
-            except queue.Empty:
-                break
+        for event in self._engine_events():
             if isinstance(event, Stats):
                 self._last_stats = event
                 self.stats_panel.remember(frame_ms=event.render_ms)
@@ -8316,7 +8338,14 @@ class MainWindow(QMainWindow):
 
         panel = self.prop_scroll.widget() if getattr(self, "prop_scroll", None) is not None else None
         if panel is not None:
-            QApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)
+            # (Dew, build 17 live: a canvas tab change held 306 ms here) only the inspector's own layouts, never
+            # every waiting layout in the app (None laid out the whole window, the Live page's too)
+            began = time.perf_counter()
+            for widget in [*reversed(panel.findChildren(QWidget)), panel]:  # inner ones first, as Qt would
+                QApplication.sendPostedEvents(widget, QEvent.Type.LayoutRequest)
+            took = 1000 * (time.perf_counter() - began)
+            if took >= 50:
+                log.info("inspector: its rows settled in %.0f ms", took)
 
     PICK_LABELS = {"camera": "Device", "capture_card": "Device", "game_capture": "Game", "display_capture": "Screen",
                    "window_capture": "Window", "phone": "Phone", "android_screen": "Phone", "text": "Text",

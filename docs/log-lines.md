@@ -196,6 +196,11 @@ Build 18, Lichen's Linux build 17 notes on Random Clip Player: added from Tools 
 Sprig didn't list it and its search didn't find it; a loose one is filed at the next start). Its sprig (the player
 and its frame, which has no settings of its own) is one row with a gear and "Plugin Sprig" on its card, never
 "Group · 2 sprigs".
+Build 18, Dew's build 17 live pauses (New Year's stream): `preview: sprig sizes read N ms late, after a menu closed`
+(while a right-click menu or other pop-up is up, the once-a-second sprig sizes wait; they held menus 355 and 686 ms);
+`stream: a quick pick's look took N ms to set (N choices)` (a pick no longer sets the same look again: 1,148 ms
+while the Stream window loaded); `inspector: its rows settled in N ms` (only the inspector's own layouts, not the
+whole window's, on a canvas tab change: 306 ms). A sprig's shapes are looked up rather than searched for.
 Phone and PC live try (Briar, 2027-01-01, before build 18: the phone's own link code against a real SprigCast): after a
 garden switch the phone reloaded only its blooms, so its sounds, media, Phone leaves and commands were the old
 garden's. It now listens for garden.changed: `link: the PC switched gardens, loading its lists again` (phone log). A chat
