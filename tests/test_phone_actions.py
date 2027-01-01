@@ -60,6 +60,10 @@ def test_needs_changed_is_one_event_for_a_burst(requests, monkeypatch):  # noqa:
     class Server:
         native = type("Native", (), {"plugin_event": staticmethod(lambda name, data: sent.append((name, data)))})()
 
+    clock = QElapsedTimer()
+    clock.start()
+    while clock.elapsed() < 300:  # a needs.changed an earlier test (a real window) still has on its way goes first
+        QCoreApplication.processEvents()
     monkeypatch.setattr(phone_actions, "_state", {"server": None, "soon": False, "timer": None, "handoff": None})
     from sprigcast import needs_you
 
@@ -69,9 +73,8 @@ def test_needs_changed_is_one_event_for_a_burst(requests, monkeypatch):  # noqa:
     vr = requests[0]
     vr.ask("request", "twitch:1", "Fern", "Hydrate!", 0)
     vr.ask("request", "twitch:1", "Fern", "Say hi", 0)
-    clock = QElapsedTimer()
-    clock.start()
-    while not sent and clock.elapsed() < 2000:
+    clock.restart()
+    while clock.elapsed() < 600:
         QCoreApplication.processEvents()
     assert sent == [("needs.changed", {"count": 2, "waiting": 2})]
 

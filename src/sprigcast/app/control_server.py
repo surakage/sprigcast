@@ -1272,7 +1272,7 @@ class ControlServer(QObject):
         the away allow-list and its own paired key as the only way in."""
         from sprigcast.app.anywhere_link import make_session
 
-        session = make_session(self.native, self.pairing, device)
+        session = make_session(self.native, self.pairing, device, peer)
         self.sessions[peer] = session
         peer.textMessageReceived.connect(lambda text, s=peer: self._arrived(s, text))
         peer.disconnected.connect(lambda s=peer: self._gone(s))

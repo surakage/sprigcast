@@ -304,8 +304,11 @@ class Link(QObject):
                 self._hello_out()
 
     def _hello_out(self) -> None:
-        if not self._mine and self.socket is not None:
-            self._mine = os.urandom(16)
+        """The PC's hello, sent on every phone hello too, with the same random until the room has no phone (Briar:
+        on a reconnect the old phone socket can still count, so the count doesn't go up and no hello went out). The
+        session key still changes, since the phone's random is new; the phone ignores a repeat of the same random."""
+        if self.socket is not None:
+            self._mine = self._mine or os.urandom(16)
             self.socket.sendBinaryMessage(anywhere.hello_frame(self.names.seal_key, anywhere.FROM_PC, self._mine))
 
     def alert_rules(self) -> None:
@@ -458,7 +461,39 @@ class Links(QObject):
         self.links.clear()
 
 
-def make_session(native, pairing, device):
+CHAT_EVERY_S = 1.5  # away from home chat goes out at most this often (the relay's free plan: 1 to 2 s, Cypress)
+CHAT_MOST = 40  # chat lines in one frame; a flood's older ones are counted (skipped), not sent
+NOT_AWAY = frozenset({"meters"})  # about 15 frames a second: home network only
+
+
+class ChatBatch:
+    """The chat events for one away phone, gathered into one frame (chat.batch): the first line after a quiet spell
+    goes at once, the next ones together every CHAT_EVERY_S, in the order they came."""
+
+    def __init__(self, send: Callable[[list[dict], int], None], parent: QObject | None = None):
+        self._send = send
+        self._held: list[dict] = []
+        self._skipped = 0
+        self._timer = QTimer(parent, singleShot=True, interval=round(CHAT_EVERY_S * 1000))
+        self._timer.timeout.connect(self.flush)
+
+    def add(self, event: dict) -> None:
+        self._held.append(event)
+        if event.get("event") == "chat.received" and sum(e["event"] == "chat.received" for e in self._held) > CHAT_MOST:
+            self._held.remove(next(e for e in self._held if e["event"] == "chat.received"))
+            self._skipped += 1
+        if not self._timer.isActive():
+            self.flush()
+
+    def flush(self) -> None:
+        if not self._held:
+            return
+        held, self._held, skipped, self._skipped = self._held, [], self._skipped, 0
+        self._timer.start()
+        self._send(held, skipped)
+
+
+def make_session(native, pairing, device, peer=None):
     """The control session for a phone linked from anywhere: it must sign in with its own paired key (inside the
     sealed stream, as at home), and every action it asks goes through the allow-list first."""
     import secrets
@@ -467,6 +502,28 @@ def make_session(native, pairing, device):
 
     class AnywhereSession(NativeSession):
         anywhere = True
+        chat: ChatBatch | None = None  # with a link to send on (peer): chat goes out in batches
+
+        def event(self, name: str, data: dict[str, Any]) -> str | None:
+            from sprigcast.control.native import event_group
+
+            text = super().event(name, data)
+            if text is None or self.chat is None or event_group(name) != "chat":
+                return text
+            self.chat.add(json.loads(text))
+            return None
+
+        def send_chat(self, events: list[dict], skipped: int) -> None:
+            data = {"events": events, "skipped": skipped}
+            text = super().event("chat.batch", data) if self.wants("chat") else json.dumps(
+                {"event": "chat.batch", **({"group": "chat", "data": data} if self.api_version >= 1 else data)})
+            peer.sendTextMessage(text)
+
+        def _set_events(self, wanted: Any) -> None:
+            super()._set_events(wanted)
+            self.unknown_events += sorted(self.events & NOT_AWAY)
+            self.events -= NOT_AWAY
+            self.event_names -= NOT_AWAY
 
         def wants(self, group: str) -> bool:
             # Meters come ~15 a second: over the relay they'd crowd out replies (Cypress). Peek's peek.get carries
@@ -493,7 +550,10 @@ def make_session(native, pairing, device):
             yield from super().receive(text)
 
     # A password nobody knows: the paired key is then the only way in (no password set at home lets any app in).
-    return AnywhereSession(api=native, password=secrets.token_urlsafe(24), keys=[device.key], pairing=None)
+    session = AnywhereSession(api=native, password=secrets.token_urlsafe(24), keys=[device.key], pairing=None)
+    if peer is not None:
+        session.chat = ChatBatch(session.send_chat, peer)
+    return session
 
 
 def register_actions(links: Links) -> None:

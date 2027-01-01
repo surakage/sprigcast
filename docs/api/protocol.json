@@ -672,6 +672,19 @@
       }
     },
     {
+      "name": "chat.batch",
+      "group": "chat",
+      "about": "A phone linked from away from home gets every chat event in these, never one by one: events is the events in order, each just as it would have come alone; skipped is how many older lines a flood left out. At most one about every 1.5 seconds.",
+      "fields": [
+        "events",
+        "skipped"
+      ],
+      "fieldTypes": {
+        "events": "array",
+        "skipped": "integer"
+      }
+    },
+    {
       "name": "chat.cleared",
       "group": "chat",
       "about": "A chatter's lines were removed (a timeout or ban), or the whole chat when userId is empty.",
@@ -1795,6 +1808,7 @@
     "app.optimize",
     "app.checkUpdates",
     "sound.ducking",
+    "chat.batch",
     "chat.parts",
     "chat.moderate",
     "chat.pin",
