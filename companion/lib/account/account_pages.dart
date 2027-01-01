@@ -1165,6 +1165,7 @@ class DevicesPage extends StatelessWidget {
         'It can’t open your account anymore. Its channel sign-ins and PC link are cleared the next time it goes online.',
       ),
       label: t('Sign It Out'),
+      device: d,
     );
     if (yes == true && !await account.signOutDevice('${d['id']}') && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t("Couldn't sign it out. Try again soon."))));
@@ -1185,22 +1186,51 @@ class DevicesPage extends StatelessWidget {
   }
 }
 
-Future<bool?> _confirm(BuildContext context, {required String title, required String sub, required String label}) =>
-    showKitSheet<bool>(
-      context,
-      (c) => KitSheet(
-        title: t(title), // (read again when drawn: the words follow a language change)
-        sub: t(sub),
-        bottom: BigButton(
-          key: const Key('confirmYes'),
-          label: t(label),
-          icon: Icons.logout_rounded,
-          job: Canopy.remove,
-          onTap: () => Navigator.pop(c, true),
+Future<bool?> _confirm(
+  BuildContext context, {
+  required String title,
+  required String sub,
+  required String label,
+  Map<String, dynamic>? device,
+}) => showKitSheet<bool>(
+  context,
+  (c) => KitSheet(
+    title: t(title), // (read again when drawn: the words follow a language change)
+    sub: t(sub),
+    head: const SizedBox.shrink(),
+    bottom: Row(
+      children: [
+        Expanded(
+          child: BigButton(label: t('Cancel'), twoLines: true, onTap: () => Navigator.pop(c, false)),
         ),
-        children: const [],
-      ),
-    );
+        const SizedBox(width: 10),
+        Expanded(
+          child: BigButton(
+            key: const Key('confirmYes'),
+            label: t(label),
+            twoLines: true,
+            job: Canopy.remove,
+            onTap: () => Navigator.pop(c, true),
+          ),
+        ),
+      ],
+    ),
+    children: [
+      // which one: with two phones of the same kind, the day tells them apart
+      if (device != null)
+        ListCard(
+          children: [
+            KitRow(
+              leading: _line(kindIcon('${device['kind']}')),
+              title: kindWords('${device['kind']}'),
+              sub: device['last_used'] is num ? usedWords(c, (device['last_used'] as num).toInt()) : null,
+              keepSub: true,
+            ),
+          ],
+        ),
+    ],
+  ),
+);
 
 // Privacy and My Data -------------------------------------------------------------------------------------------
 
