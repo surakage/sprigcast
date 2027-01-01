@@ -250,6 +250,7 @@ class Link(QObject):
         self._wait = FIRST_WAIT_S
         self.state = "ready"
         self._ping.start()
+        self.alert_rules()
         log.info("anywhere: %s's link is ready", self.device.name)
 
     def _down(self) -> None:
@@ -300,15 +301,21 @@ class Link(QObject):
             self._mine = os.urandom(16)
             self.socket.sendBinaryMessage(anywhere.hello_frame(self.names.seal_key, anywhere.FROM_PC, self._mine))
 
+    def alert_rules(self) -> None:
+        if self.socket is not None and self.state == "ready":
+            from sprigcast import anywhere_alerts
+
+            self.socket.sendTextMessage(json.dumps({"t": "alerts", **anywhere_alerts.relay_rules()}))
+
     def live(self, on: bool) -> None:
         if self.socket is not None and self.state == "ready":
             self.socket.sendTextMessage(json.dumps({"t": "live", "on": bool(on)}))
 
-    def alert(self, kind: str, words: str) -> None:
-        """A notification for the phone (the room sends it only when no phone is open, at most one a kind per 5 min)."""
+    def alert(self, kind: str, details: dict) -> None:
+        """A notification for the phone (the room sends it only when no phone is open)."""
         if kind not in ALERT_KINDS or self.socket is None or self.state != "ready":
             return
-        note = anywhere.seal_alert(self.secret, kind, words, int(time.time()))
+        note = anywhere.seal_alert(self.secret, kind, details, int(time.time()))
         self.socket.sendTextMessage(json.dumps({"t": "alert", "kind": kind, "note": note}))
         log.info("anywhere: %s alert for %s", kind, self.device.name)
 
@@ -414,9 +421,14 @@ class Links(QObject):
             return "off"
         return "in use" if link.phones else link.state
 
-    def alert(self, kind: str, words: str) -> None:
+    def alert(self, kind: str, details: dict) -> None:
         for link in self.links.values():
-            link.alert(kind, words)
+            link.alert(kind, details)
+
+    def alert_rules(self) -> None:
+        """Phone Alerts settings the relay keeps: whether it sends PC Offline, and how soon the same kind again."""
+        for link in self.links.values():
+            link.alert_rules()
 
     def live(self, on: bool) -> None:
         for link in self.links.values():

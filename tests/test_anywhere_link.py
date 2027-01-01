@@ -89,6 +89,10 @@ def setup(qapp, monkeypatch, tmp_path):
             pass
 
     monkeypatch.setattr(al, "_settings", lambda: Settings())
+    from sprigcast import anywhere_alerts, community
+
+    monkeypatch.setattr(community, "data_file", lambda name: tmp_path / name)
+    anywhere_alerts.forget()
     calls = []
     monkeypatch.setattr(al, "_call", lambda method, path, token, body=None: calls.append((method, path)) or 201)
 
@@ -172,11 +176,12 @@ def test_alerts_and_switching_off(setup):
     links, server, device, sockets, calls, store = setup
     links.set_on(device.id, True)
     secret = al.load_secret(device.id)
-    links.alert("frames", "Your stream is dropping frames")
+    links.alert("frames", {"what": "stream"})
     sent = json.loads(sockets[0].texts[-1])
     assert sent["t"] == "alert" and sent["kind"] == "frames"
-    assert aw.open_alert(secret, sent["note"])["w"] == "Your stream is dropping frames"
-    links.alert("made_up", "x")
+    assert aw.open_alert(secret, sent["note"])["d"] == {"what": "stream"}
+    assert {"t": "alerts", "pc_offline": True, "again_s": 300} in [json.loads(t) for t in sockets[0].texts]
+    links.alert("made_up", {})
     assert json.loads(sockets[0].texts[-1])["kind"] == "frames"
     links.set_on(device.id, False)
     assert calls[-1][0] == "DELETE" and al.load_secret(device.id) is None and not links.links

@@ -85,3 +85,10 @@ def test_a_guard_already_paused_is_left_paused(fresh):
     away_mode.start(api)
     away_mode.back(api)
     assert api.paused
+
+
+def test_toggle_goes_away_then_back(fresh):
+    api = FakeApi()
+    away_mode.set_settings({"mute": ["Mic"], "guard": False})
+    assert away_mode.toggle(api)["away"] is True
+    assert away_mode.toggle(api)["away"] is False

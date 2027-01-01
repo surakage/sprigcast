@@ -245,15 +245,16 @@ class Opener:
         return text
 
 
-def seal_alert(secret: bytes, kind: str, words: str, at: int) -> str:
-    """An alert's words for the notification (base64url): its own key (HKDF info "alert") and a random nonce each,
-    because alerts arrive late, out of order and one by one in the phone's notification code."""
+def seal_alert(secret: bytes, kind: str, details: dict, at: int) -> str:
+    """An alert for the notification (base64url): its kind and details only, never words, so the phone writes them
+    in its own language (Poppy). Its own key (HKDF info "alert") and a random nonce each, because alerts arrive
+    late, out of order and one by one in the phone's notification code."""
     import base64
     import json
     import os
 
     nonce = os.urandom(12)
-    plain = json.dumps({"k": kind, "w": words, "at": int(at)}, separators=(",", ":")).encode("utf-8")
+    plain = json.dumps({"k": kind, "d": dict(details or {}), "at": int(at)}, separators=(",", ":")).encode("utf-8")
     raw = nonce + aead_seal(hkdf(secret, b"alert"), nonce, plain, b"SCA2alert")
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
 

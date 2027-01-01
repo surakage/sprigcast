@@ -191,6 +191,11 @@ def back(api) -> dict[str, Any]:
     return status()
 
 
+def toggle(api) -> dict[str, Any]:
+    """The Away and Back hotkey: Back while away, else Away."""
+    return back(api) if is_away() else start(api)
+
+
 def register_actions() -> None:
     from sprigcast.control.native import register_action
 
@@ -198,6 +203,8 @@ def register_actions() -> None:
                     {}, lambda api, data: start(api))
     register_action("away.back", "Back from Away mode: put back exactly what it changed.", {},
                     lambda api, data: back(api))
+    register_action("away.toggle", "Away mode on or off (the Away and Back hotkey).", {},
+                    lambda api, data: toggle(api))
     register_action("away.status", "Whether Away mode is on, since when, and what it changed (counts).", {},
                     lambda api, data: status())
     register_action("away.settings", "What Away mode does; with set: {hide, mute, guard, bloom} changes it.",

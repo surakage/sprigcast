@@ -61,9 +61,9 @@ def test_long_and_non_ascii_text_round_trips_quickly():
 
 
 def test_alert_notes_open_alone_and_only_with_the_secret():
-    note = aw.seal_alert(KEY, "frames", "Twitch is dropping frames", 1798779600)
+    note = aw.seal_alert(KEY, "frames", {"what": "stream"}, 1798779600)
     assert "Twitch" not in note and len(note) < 2048
-    assert aw.open_alert(KEY, note) == {"k": "frames", "w": "Twitch is dropping frames", "at": 1798779600}
+    assert aw.open_alert(KEY, note) == {"k": "frames", "d": {"what": "stream"}, "at": 1798779600}
     assert aw.open_alert(os.urandom(32), note) is None
 
 
