@@ -3,7 +3,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -14,7 +13,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../i18n.dart';
 import '../feel.dart';
 import '../log.dart';
-import '../ui/form.dart' show tabletScreen, thisDevice;
+import '../ui/form.dart' show onDevice, thisDevice;
 import '../ui/kit.dart';
 import '../ui/pair_screen.dart' show ScanFrame;
 import '../ui/theme.dart';
@@ -47,12 +46,6 @@ String usedWords(BuildContext context, int epoch, {DateTime? now}) {
   if (days <= 0) return t('Used today');
   if (days == 1) return t('Used yesterday');
   return t('Used {0}', [MaterialLocalizations.of(context).formatShortMonthDay(d)]);
-}
-
-/// The same words for what the app runs on: a phone, an iPad or an Android tablet.
-String onDevice(String phone, {required String ipad, required String tablet}) {
-  if (!tabletScreen()) return phone;
-  return defaultTargetPlatform == TargetPlatform.iOS ? ipad : tablet;
 }
 
 /// Where a thing is on the PC ("Settings > Account > Sign In a Phone") with each step kept whole on one line, so a

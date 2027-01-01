@@ -5,6 +5,7 @@
 // screen takes its place; if the phone can't start then, the page says the stream is off and offers Try Again.
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -12,6 +13,7 @@ import '../api/client.dart' show Link;
 import '../api/model.dart';
 import '../i18n.dart';
 import '../ui/anywhere_ui.dart' show EvenText;
+import '../ui/form.dart' show onDevice;
 import '../ui/kit.dart';
 import '../ui/theme.dart';
 import 'go_sheet.dart';
@@ -52,7 +54,17 @@ List<MovingPlace> movingPlaces(CompanionModel m, GoSetup setup) {
       out.add((
         id: id,
         name: name,
-        why: id == 'tiktok' ? t('Can\'t move to a phone yet') : t('No stream key on this phone'),
+        why: id == 'tiktok'
+            ? onDevice(
+                t('Can\'t move to a phone yet'),
+                ipad: t('Can\'t move to an iPad yet'),
+                tablet: t('Can\'t move to a tablet yet'),
+              )
+            : onDevice(
+                t('No stream key on this phone'),
+                ipad: t('No stream key on this iPad'),
+                tablet: t('No stream key on this tablet'),
+              ),
         via: null,
       ));
     }
@@ -146,7 +158,9 @@ class _HandoffSheetState extends State<HandoffSheet> {
     final twitch = movingIds(places).contains('twitch');
     return KitSheet(
       key: const Key('handoffReady'),
-      title: moves ? t('Move to This Phone?') : t('Send Your Keys First'),
+      title: moves
+          ? onDevice(t('Move to This Phone?'), ipad: t('Move to This iPad?'), tablet: t('Move to This Tablet?'))
+          : t('Send Your Keys First'),
       bottom: !moves
           ? null
           : Column(
@@ -182,7 +196,13 @@ class _HandoffSheetState extends State<HandoffSheet> {
         if (!moves)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Words(t('No stream keys on this phone yet. Send them from your PC while you are home.')),
+            child: Words(
+              onDevice(
+                t('No stream keys on this phone yet. Send them from your PC while you are home.'),
+                ipad: t('No stream keys on this iPad yet. Send them from your PC while you are home.'),
+                tablet: t('No stream keys on this tablet yet. Send them from your PC while you are home.'),
+              ),
+            ),
           ),
         if (moves && title.isNotEmpty)
           ListCard(
@@ -347,7 +367,15 @@ class _HandoffPageState extends State<HandoffPage> {
     final why = await goLiveOnPhone(context, setup: widget.setup, live: live, model: widget.model);
     h.started(why);
     _starting = false;
-    if (why != null && mounted) setState(() => off = why.isEmpty ? t('This phone didn\'t start.') : why);
+    if (why == null || !mounted) return;
+    final said = why.isEmpty
+        ? onDevice(
+            t('This phone didn\'t start.'),
+            ipad: t('This iPad didn\'t start.'),
+            tablet: t('This tablet didn\'t start.'),
+          )
+        : why;
+    setState(() => off = said);
   }
 
   void _close() => Navigator.of(context).maybePop();
@@ -357,19 +385,28 @@ class _HandoffPageState extends State<HandoffPage> {
     final step = h.step;
     final moving = h.running;
     final tight = small(context);
+    final movingWords = onDevice(
+      t('Moving to This Phone'),
+      ipad: t('Moving to This iPad'),
+      tablet: t('Moving to This Tablet'),
+    );
     final (String title, String? words) = off != null
         ? (t('Your Stream Is Off'), off)
         : switch (step) {
             HandoffStep.practiceDone => (t('Test Run Done'), t('Your PC stayed live, and its bloom is back.')),
             HandoffStep.failed => (t('Nothing Moved'), h.problem),
             HandoffStep.cancelled => (t('Nothing Moved'), null),
-            HandoffStep.asking => (t('Moving to This Phone'), t('Asking your PC…')),
-            HandoffStep.waiting => (t('Moving to This Phone'), t('Waiting for your PC to end its stream…')),
-            HandoffStep.goLive => (t('Moving to This Phone'), t('Starting on this phone…')),
-            _ => (
-              t('Moving to This Phone'),
-              h.practice ? t('Be Right Back is on. Test run: your PC stays live.') : null,
+            HandoffStep.asking => (movingWords, t('Asking your PC…')),
+            HandoffStep.waiting => (movingWords, t('Waiting for your PC to end its stream…')),
+            HandoffStep.goLive => (
+              movingWords,
+              onDevice(
+                t('Starting on this phone…'),
+                ipad: t('Starting on this iPad…'),
+                tablet: t('Starting on this tablet…'),
+              ),
             ),
+            _ => (movingWords, h.practice ? t('Be Right Back is on. Test run: your PC stays live.') : null),
           };
     final counting = step == HandoffStep.countdown && off == null;
     final ended = off == null && !moving && step != HandoffStep.goLive;
@@ -388,7 +425,11 @@ class _HandoffPageState extends State<HandoffPage> {
             else
               Center(
                 child: Icon(
-                  camera ? Icons.videocam_rounded : Icons.phone_android_rounded,
+                  camera
+                      ? Icons.videocam_rounded
+                      : defaultTargetPlatform == TargetPlatform.iOS
+                      ? Icons.phone_iphone_rounded
+                      : Icons.phone_android_rounded,
                   size: 64,
                   color: Canopy.muted,
                 ),

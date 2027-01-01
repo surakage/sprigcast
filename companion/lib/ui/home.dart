@@ -323,8 +323,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          // linked from outside the home: the globe "Anywhere" above the Deck's title, as on Home
-                          if (at == 4 && m.viaAnywhere)
+                          // linked from outside the home: the globe "Anywhere" above the Deck's and Chat's title, as on Home
+                          // (Chat beside a page leaves it to that page)
+                          if ((at == 4 || (at == 1 && !beside)) && m.viaAnywhere)
                             Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               mainAxisSize: MainAxisSize.min,
