@@ -176,6 +176,18 @@ def _places(api) -> list[str]:
     return out
 
 
+def _live_places(api) -> list[str]:
+    """The platforms this PC's stream is sent to right now (Twitch, YouTube, Kick, TikTok...), by the outputs the live
+    session really streams to. The phone goes live on these only (Dew 01-01: the PC live on hidden Twitch only, the
+    phone went live on YouTube and Kick too, from switched-off places)."""
+    ids = set((getattr(api.host, "stream_places", lambda: {})() or {}).keys())
+    out: list[str] = []
+    for output in api.col.outputs:
+        if output.id in ids and output.service and output.service not in out:
+            out.append(output.service)
+    return out
+
+
 def handoff_start(api, data: dict[str, Any]) -> Any:
     from PySide6.QtCore import QTimer
 
@@ -208,11 +220,13 @@ def handoff_start(api, data: dict[str, Any]) -> Any:
                          "at": time.monotonic()}
     timer.timeout.connect(_end)
     timer.start(ENDS_IN_S * 1000)
-    places = _places(api)
+    live = _live_places(api)
+    places = [p for p in _places(api) if p in live]
     log.info("hand-off: %s in %d s (Be Right Back %s, details of %d places asked)",
              "dry run, the stream stays live; the bloom comes back" if dry else "the stream ends", ENDS_IN_S,
              "on air" if shown else "not set", len(places) if api.later_ok else 0)
-    answer = {"endsIn": ENDS_IN_S, "bloom": bloom if shown else None, "details": None, "dry": dry}
+    log.info("hand-off: the PC is live on %s", ", ".join(live) or "no known platform")
+    answer = {"endsIn": ENDS_IN_S, "bloom": bloom if shown else None, "details": None, "dry": dry, "live": live}
     if not api.later_ok or not places:
         if api.later_ok:
             answer["details"] = []

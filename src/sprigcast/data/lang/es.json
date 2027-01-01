@@ -11814,5 +11814,8 @@
  "While you're away, viewers see this bloom": "En tu ausencia, el público ve este bloom",
  "Something waits for you to allow or skip it, from the phone": "Algo espera que lo permitas o lo saltes desde el teléfono",
  "Only when the stream or recording really loses frames over several seconds": "Solo si el directo o la grabación pierde fotogramas de verdad durante varios segundos",
- "Only when it stopped by itself": "Solo si se detuvo sola"
+ "Only when it stopped by itself": "Solo si se detuvo sola",
+ "Control From Anywhere?": "¿Control a distancia?",
+ "{device} asks to control SprigCast when it's away from your home network. Turn it on only for your own phone.": "{device} pide controlar SprigCast cuando está fuera de tu red de casa. Actívalo solo para tu propio teléfono.",
+ "Closes by itself in {n} s": "Se cierra solo en {n} s"
 }
