@@ -15,6 +15,7 @@ import '../golive/own_chat.dart' show OwnChat, ownChat, pcOnly;
 import 'chat_look.dart';
 import 'event_look.dart';
 import 'bot_tab.dart' show botColor, modesOn, sendBotCommand;
+import 'kit.dart' show SmallButton;
 import 'raised.dart';
 import 'anywhere_ui.dart';
 import 'theme.dart';
@@ -368,7 +369,9 @@ class _ChatTabState extends State<ChatTab> {
       case 'timeout':
         await _timeout(line);
       case 'ban':
-        if (await _confirmBan(line) && mounted) await banWithUndo(context, m, line.platform, line.userId, line.user);
+        if (await _confirmBan(line) && mounted) {
+          await banWithUndo(context, m, line.platform, line.userId, line.user, inChat: true);
+        }
     }
   }
 
@@ -693,6 +696,31 @@ class _ChatTabState extends State<ChatTab> {
                       ],
                     ),
                   ),
+                ValueListenableBuilder<BanNote?>(
+                  valueListenable: banNote,
+                  builder: (context, note, _) => note == null
+                      ? const SizedBox.shrink()
+                      : Container(
+                          key: const Key('banNote'),
+                          padding: const EdgeInsets.fromLTRB(14, 6, 10, 6),
+                          decoration: BoxDecoration(
+                            color: Canopy.panel,
+                            border: Border(top: BorderSide(color: Canopy.edge)),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  note.words,
+                                  style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w700, fontSize: 14),
+                                ),
+                              ),
+                              if (note.undo case final undo?)
+                                SmallButton(key: const Key('banUndo'), label: t('Undo'), onTap: () => undo()),
+                            ],
+                          ),
+                        ),
+                ),
                 if ((look.quick.isNotEmpty || botQuick.isNotEmpty) && connected && !short)
                   SizedBox(
                     height: 44,
@@ -1450,18 +1478,48 @@ class _Faded extends StatelessWidget {
 
 /// Bans, then says so with an Undo for 8 seconds where the PC can undo it (features list chat.unban, PR 3233;
 /// Petal's review 16). YouTube's undo needs the ban's id, which the ban's answer gives.
-Future<void> banWithUndo(BuildContext context, CompanionModel m, String platform, String userId, String name) async {
+/// The last ban from Chat, on its own row between the chat and the quick replies for its 8 seconds (Petal: a
+/// floating message covered the quick replies, and on a tablet Home's sound words).
+class BanNote {
+  BanNote(this.words, {this.undo});
+  final String words;
+  final Future<void> Function()? undo;
+}
+
+final banNote = ValueNotifier<BanNote?>(null);
+Timer? _banGone;
+
+Future<void> banWithUndo(
+  BuildContext context,
+  CompanionModel m,
+  String platform,
+  String userId,
+  String name, {
+  bool inChat = false,
+}) async {
   final say = ScaffoldMessenger.of(context);
-  void show(String words, {SnackBarAction? action}) => say
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        content: Text(words, style: TextStyle(color: Canopy.bright)),
-        backgroundColor: Canopy.panel,
-        duration: action == null ? const Duration(seconds: 4) : const Duration(seconds: 8),
-        action: action,
-      ),
-    );
+  void show(String words, {SnackBarAction? action}) {
+    if (inChat) {
+      _banGone?.cancel();
+      banNote.value = BanNote(words, undo: action == null ? null : () async => action.onPressed());
+      _banGone = Timer(
+        action == null ? const Duration(seconds: 4) : const Duration(seconds: 8),
+        () => banNote.value = null,
+      );
+      return;
+    }
+    say
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(words, style: TextStyle(color: Canopy.bright)),
+          backgroundColor: Canopy.panel,
+          duration: action == null ? const Duration(seconds: 4) : const Duration(seconds: 8),
+          action: action,
+        ),
+      );
+  }
+
   Map<String, dynamic> got;
   try {
     got = await m.client.ask('chat.ban', {'platform': platform, 'userId': userId});

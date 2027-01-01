@@ -280,6 +280,7 @@ class CompanionModel extends ChangeNotifier {
     client.blocked = (host, port) => finder.blocked(host, port);
     client.onAnywhereOff = _anywhereTurnedOff;
     client.onPcHere = (_) => _gone ? null : notifyListeners();
+    client.awayReading = true; // (Needs Wi-Fi waits for this, so it isn't said for the moment it takes)
     unawaited(_anywhereFromStore());
     // a PC id kept from before: the PC can be found again even if its address changed while the app was closed
     if (pcId.isNotEmpty) {
@@ -381,6 +382,13 @@ class CompanionModel extends ChangeNotifier {
   Timer? _healthTimer;
 
   bool get live => liveSince != null;
+
+  /// The PC hasn't answered for [unsureAfter]: the phone no longer knows whether it's live, recording or muted, so
+  /// screens drop the LIVE pill, On Air and On/Muted (Petal 2027-01-01: "no timer keeps counting"). Shorter gaps
+  /// (an app switch) change nothing, so nothing flickers. [live] itself stays as last heard, for the hand-off.
+  bool pcUnsure = false;
+  static const unsureAfter = Duration(seconds: 10);
+  Timer? _unsureTimer;
   bool get recording => recordSince != null;
 
   void _onLink(Link next) {
@@ -389,6 +397,20 @@ class CompanionModel extends ChangeNotifier {
     }
     if (link == Link.connected && next != Link.connected && live) lastLiveAt = DateTime.now();
     if (next == Link.connected) lastLiveAt = null;
+    if (next == Link.connected) {
+      _unsureTimer?.cancel();
+      _unsureTimer = null;
+      pcUnsure = false;
+    } else if (link == Link.connected || (_unsureTimer == null && !pcUnsure)) {
+      _unsureTimer?.cancel();
+      _unsureTimer = Timer(unsureAfter, () {
+        _unsureTimer = null;
+        if (_gone || link == Link.connected) return;
+        pcUnsure = true;
+        if (live || recording) PhoneLog.add('link: no answer for 10 s, live and sound states no longer shown');
+        notifyListeners();
+      });
+    }
     link = next;
     if (next == Link.connected || next == Link.needsWifi) notHome = false;
     if (next == Link.unpaired) {
@@ -1296,12 +1318,12 @@ class CompanionModel extends ChangeNotifier {
       viaAnywhere ? awayRule(action, hotkey: hotkey) : AwayRule.allowed;
 
   Future<void> _anywhereFromStore() async {
-    final kept = await anywhereKeeper.read();
-    if (kept == null || client.closed || _gone) return;
+    final kept = await anywhereKeeper.read().catchError((_) => null);
+    if (kept == null || client.closed || _gone) return client.awayRead();
     client.away = AwayNames(kept.secret);
     client.awayServer = kept.server;
     alertsKeep?.call(kept.secret);
-    client.awayReady();
+    client.awayRead();
     notifyListeners();
   }
 
@@ -1434,6 +1456,7 @@ class CompanionModel extends ChangeNotifier {
     PcFinder.unwatch(this);
     _restTimer?.cancel();
     _healthTimer?.cancel();
+    _unsureTimer?.cancel();
     _batteryLater?.cancel();
     _watchBattery(false); // the phone stops telling a model that's gone
     _pinTimer?.cancel();

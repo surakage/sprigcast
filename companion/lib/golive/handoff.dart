@@ -43,15 +43,26 @@ class Handoff extends ChangeNotifier {
     required Set<String> moving,
     this.waitMore = 20,
     this.check,
+    this.youtubeHold,
+    this.youtubeRelease,
   }) : moving = Set.unmodifiable(moving);
 
   /// Reads the PC's stream again while waiting (true: still live, false: ended, null: no answer). Over a link that
   /// died quietly no news ever comes, so the wait asks instead of trusting the last word (Dew's run C, 2027-01-01).
   final Future<bool?> Function()? check;
+
+  /// YouTube moving with the phone's own sign-in: keeps the PC's broadcast open for the phone (answers its id).
+  final Future<String?> Function(String? known)? youtubeHold;
+
+  /// A move that didn't happen: the PC's broadcast gets its auto-stop back.
+  final Future<void> Function(String id)? youtubeRelease;
   Timer? _poll;
 
   /// The PC's YouTube stream is private or unlisted (kept on the phone's through its sign-in), for the countdown.
   String? youtubePrivacy;
+
+  /// Nothing moved because the PC's YouTube is private or unlisted and this phone isn't signed in to YouTube.
+  bool needsYoutubeSignIn = false;
 
   /// The last check had no answer: the PC may have ended without this phone hearing it.
   bool _unreached = false;
@@ -156,8 +167,9 @@ class Handoff extends ChangeNotifier {
     final hidden = yt?['privacy'] is String && yt!['privacy'] != 'public' ? '${yt['privacy']}' : null;
     if (hidden != null && places.any((p) => p.id == 'youtube') && setup.youtubeSignIn == null) {
       PhoneLog.add('hand-off: the PC\'s YouTube is $hidden and this phone has no YouTube sign-in, nothing moved');
+      needsYoutubeSignIn = true;
       _fail(
-        t('Your YouTube stream is {0}. Sign in to YouTube on this phone to move it.', [
+        t('Your PC is still live. Your YouTube stream is {0}. Sign in to YouTube on this phone to move it.', [
           (hidden == 'private' ? t('Private') : t('Unlisted')).replaceAll(
             ' ',
             '\u00a0',
@@ -170,6 +182,19 @@ class Handoff extends ChangeNotifier {
       return;
     }
     youtubePrivacy = hidden;
+    // while the PC is still live: find its YouTube broadcast and keep it open, so viewers stay in the same one
+    if (places.any((p) => p.id == 'youtube') && setup.youtubeSignIn != null && youtubeHold != null) {
+      unawaited(
+        youtubeHold!(
+          got['youtube'] is Map && (got['youtube'] as Map)['broadcastId'] is String
+              ? '${(got['youtube'] as Map)['broadcastId']}'
+              : null,
+        ).then((id) => setup.youtubeJoin = id).catchError((Object e) {
+          PhoneLog.add('hand-off: youtube broadcast not looked up: $e');
+          return null;
+        }),
+      );
+    }
     left = got['endsIn'] is num ? (got['endsIn'] as num).toInt() : 5;
     _set(HandoffStep.countdown);
     pc.addListener(_pcChanged);
@@ -258,6 +283,15 @@ class Handoff extends ChangeNotifier {
   }
 
   void _done(HandoffStep s) {
+    final held = setup.youtubeJoin;
+    if (s != HandoffStep.goLive && held != null) {
+      setup.youtubeJoin = null;
+      unawaited(
+        youtubeRelease
+            ?.call(held)
+            .catchError((Object e) => PhoneLog.add('hand-off: youtube auto-stop not put back: $e')),
+      );
+    }
     _poll?.cancel();
     _tick?.cancel();
     _giveUp?.cancel();
