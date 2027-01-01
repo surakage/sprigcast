@@ -157,7 +157,7 @@ class Handoff extends ChangeNotifier {
     if (hidden != null && places.any((p) => p.id == 'youtube') && setup.youtubeSignIn == null) {
       PhoneLog.add('hand-off: the PC\'s YouTube is $hidden and this phone has no YouTube sign-in, nothing moved');
       _fail(
-        t('Your YouTube stream is {0}. Sign in to YouTube on this phone to move it.', [
+        t('Your PC is still live. Your YouTube stream is {0}. Sign in to YouTube on this phone to move it.', [
           (hidden == 'private' ? t('Private') : t('Unlisted')).replaceAll(
             ' ',
             '\u00a0',

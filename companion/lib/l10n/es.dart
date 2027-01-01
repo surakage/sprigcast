@@ -2116,6 +2116,8 @@ const es = <String, String>{
       'Tu PC sigue en directo, así que este teléfono no ha iniciado.',
   'Your PC is still live, so this tablet didn\'t start.':
       'Tu PC sigue en directo, así que esta tableta no ha iniciado.',
+  'Your PC is still live. Your YouTube stream is {0}. Sign in to YouTube on this phone to move it.':
+      'Tu PC sigue en directo. Tu directo de YouTube está en «{0}». Inicia sesión en YouTube en este teléfono para pasarlo.',
   'Your PC is there, but SprigCast isn\'t answering. Open Tools > Phone Companion again and scan the new code.':
       'Tu PC está ahí, pero SprigCast no responde. Vuelve a abrir Herramientas > Phone Companion y escanea el código nuevo.',
   'Your PC isn\'t connected, so these can\'t change now.':
@@ -2138,8 +2140,6 @@ const es = <String, String>{
   'Your Upload Fits Now': 'Tu subida ya alcanza',
   'Your Wi-Fi signal is weak here. Move closer to the router for a smoother picture.':
       'Tu señal Wi-Fi es débil aquí. Acércate al router para una imagen más fluida.',
-  'Your YouTube stream is {0}. Sign in to YouTube on this phone to move it.':
-      'Tu directo de YouTube está en «{0}». Inicia sesión en YouTube en este teléfono para pasarlo.',
   'Your battery is low, so the stream is lighter to last longer.':
       'Te queda poca batería, así que el directo es más ligero para durar más.',
   'Your blooms show here when SprigCast is connected.': 'Tus blooms aparecen aquí cuando SprigCast está conectado.',
