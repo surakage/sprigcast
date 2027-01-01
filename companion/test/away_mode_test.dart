@@ -45,6 +45,7 @@ void main() {
     required bool dark,
     List<String> features = const ['away.mode'],
     bool micBackOn = false,
+    bool longNames = false,
   }) async {
     FlutterSecureStorage.setMockInitialValues({
       'whatsNewSeen': whatsNew.first.id,
@@ -108,6 +109,23 @@ void main() {
         ],
       }
       ..replies['away.status'] = ((_) => status());
+    if (longNames) {
+      pc.answers['blooms.list'] = {
+        'blooms': [
+          for (final (i, n) in const [
+            'Starting Soon',
+            'Gaming With Friends Tonight',
+            'Just Chatting With Chat',
+          ].indexed)
+            {
+              'id': 'b$i',
+              'name': n,
+              'shapes': {'horizontal': 'b$i'},
+              'onAir': i == 1 ? ['horizontal'] : [],
+            },
+        ],
+      };
+    }
     pc.replies['away.start'] = (_) {
       away = true;
       // a true picture: the mic Away mutes is muted (unless the test turns it back on)
@@ -183,6 +201,50 @@ void main() {
     expect(find.byKey(const Key('awayBar')), findsNothing);
     await close(tester, model);
   });
+
+  for (final (name, size, lang, dark) in [
+    ('412-dark-en', const Size(412, 892), 'en', true),
+    ('320-dark-fr', const Size(320, 640), 'fr', true),
+    ('375-dark-fr', const Size(375, 667), 'fr', true),
+  ]) {
+    for (final away in [false, true]) {
+      testWidgets('long bloom names are never cut, away $away ($name)', (tester) async {
+        final (model, _) = await open(tester, size: size, lang: lang, dark: dark, longNames: true);
+        if (away) {
+          await tester.tap(find.byKey(const Key('homeAway')));
+          await settle(tester);
+        }
+        expect(tester.takeException(), isNull);
+        for (final w in tester.widgetList<Text>(find.byType(Text))) {
+          if (!'${w.data}'.contains('With')) continue;
+          expect(w.overflow, isNot(TextOverflow.ellipsis), reason: w.data);
+          expect(w.softWrap, isNot(false), reason: w.data);
+        }
+        expect(find.textContaining('With'), findsWidgets);
+        // pictures level in a row, whichever names wrap (Petal)
+        final pics = [
+          for (var i = 0; i < 3; i++)
+            tester.getRect(find.descendant(of: find.byKey(Key('tile-b$i')), matching: find.byType(Stack)).first),
+        ];
+        for (final r in pics) {
+          expect(r.height, moreOrLessEquals(pics.first.height, epsilon: 0.5));
+          expect(r.top, moreOrLessEquals(pics.first.top, epsilon: 0.5));
+        }
+        // Clip, Mark and Away: one text size (Petal)
+        if (!away) {
+          final tall = [
+            for (final k in const ['homeClip', 'homeMark', 'homeAway'])
+              tester.getRect(find.descendant(of: find.byKey(Key(k)), matching: find.byType(RichText)).first).height,
+          ];
+          for (final h in tall) {
+            expect(h, moreOrLessEquals(tall.first, epsilon: 0.5), reason: '$tall');
+          }
+        }
+        await shot(tester, 'long-names-${away ? 'away-' : ''}$name');
+        await close(tester, model);
+      });
+    }
+  }
 
   for (final (name, size, lang, dark) in [
     ('412-dark-en', const Size(412, 892), 'en', true),

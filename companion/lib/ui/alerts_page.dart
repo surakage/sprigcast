@@ -135,8 +135,10 @@ class _AlertsPageState extends State<AlertsPage> with WidgetsBindingObserver {
           final linked = widget.model.link == Link.connected;
           // the switches are the PC's: with no PC they can't change, and the page says so (Petal)
           final canSet = loaded && linked && !off;
-          return ListView(
-            padding: EdgeInsets.symmetric(vertical: tight ? 8 : 12),
+          // the same side margins and width as My PC (Petal: a tablet's rows don't run edge to edge)
+          return EvenPage(
+            spread: MainAxisAlignment.start,
+            gap: 0,
             children: [
               if (off) ...[
                 ListCard(
@@ -160,7 +162,7 @@ class _AlertsPageState extends State<AlertsPage> with WidgetsBindingObserver {
               ] else if (!linked) ...[
                 Padding(
                   key: const Key('alertsNoPc'),
-                  padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
+                  padding: const EdgeInsets.only(bottom: 10),
                   child: Text(
                     t("Your PC isn't connected, so these can't change now."),
                     style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: Canopy.muted),
