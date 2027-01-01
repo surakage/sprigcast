@@ -4125,8 +4125,15 @@ class MainWindow(QMainWindow):
         self.prop_name.setToolTip(named.name)
         n = len(scene.items)
         count = tr("{n} sprigs", n=n) if n != 1 else tr("1 sprig")
-        self.prop_head.show_icon("bloom" if bloom else "layers")
-        self.prop_head.show_kind(f"{tt('Bloom') if bloom else tt('Group')} · {count}", True)
+        inner = [c for i in scene.items for c in self.collection.sources if c.id == i.source]
+        own = [c for c in inner if not _settings_elsewhere(c)]
+        if not bloom and n >= 2 and len(inner) == n and len(own) == 1 and own[0].kind != PART_KIND:
+            # (Lichen, Linux build 17: "Group · 2 sprigs") a plugin's own sprig and its frame: the plugin's sprig
+            self.prop_head.show_icon(self._tree_icon(own[0], scene.canvas))
+            self.prop_head.show_kind(tt("Plugin Sprig"), True)
+        else:
+            self.prop_head.show_icon("bloom" if bloom else "layers")
+            self.prop_head.show_kind(f"{tt('Bloom') if bloom else tt('Group')} · {count}", True)
         card = self.bloom_card
         card.show_row(self.bloom_live_row, bloom)
         card.show_row(self.bloom_overlay_row, bloom and bool(self.collection.overlay) and self.collection.overlay != scene.id)
@@ -9189,7 +9196,13 @@ class MainWindow(QMainWindow):
         if part is None:
             return None
         layout = self.collection.shape_for(part, canvas_id)
-        return layout if len(layout.items) >= 2 else None
+        if layout is None or len(layout.items) < 2:
+            return None
+        if self._sprig_settings_leaf(config, canvas_id) is not None:
+            # (Lichen, Linux build 17) a plugin's own sprig (Random Clip Player and its frame) is one thing with a
+            # gear, not "Group · 2 sprigs": its frame has no settings of its own
+            return None
+        return layout
 
     def _fill_bloom_kids(self, bloom_row: QTreeWidgetItem, bloom: Scene) -> None:
         """The bloom's sprigs, front at the top: a one-thing sprig shows as that thing, a group opens to its things,
@@ -9218,7 +9231,8 @@ class MainWindow(QMainWindow):
             if config.kind == PART_KIND and group is None:  # one thing: its own icon
                 part = self.collection.part_of(config)
                 layout = self.collection.shape_for(part, bloom.canvas) if part is not None else None
-                only = sources.get(layout.items[0].source) if layout is not None and layout.items else None
+                only = self._sprig_settings_leaf(config, bloom.canvas) or (
+                    sources.get(layout.items[0].source) if layout is not None and layout.items else None)
                 icon = self._tree_icon(only, bloom.canvas) if only is not None else "layers"
             else:
                 icon = "layers" if group is not None else self._tree_icon(config, bloom.canvas)
@@ -11441,10 +11455,7 @@ class MainWindow(QMainWindow):
         scene = self._scene()
         place_new = getattr(cls, "place_new", None)  # a plugin that sets itself up (the clip player and its frame)
         if callable(place_new):
-            self.collection.sources.append(config)
-            place_new(self.collection, scene, config)
-            self._changed()
-            self._refresh_all()
+            self._place_itself(cls, config, scene)
             return
         size = getattr(cls, "own_sprig", None)  # overlays like Snap: a sprig of their own, filling the canvas
         if size:  # a sprig of its own, placed like a sprig: on the bloom, filed in the Plugins folder
@@ -11489,6 +11500,20 @@ class MainWindow(QMainWindow):
         item.x, item.y = round((x - vx) / k, 2), round((y - vy) / k, 2)
         self._changed()
         self._refresh_properties()
+
+    def _place_itself(self, cls, config: SourceConfig, scene) -> None:
+        """A plugin that sets itself up (the clip player and its frame) in the bloom you're on."""
+        self.collection.sources.append(config)
+        before = {s.id for s in self.collection.scenes}
+        cls.place_new(self.collection, scene, config)
+        made = [s for s in self.collection.scenes if s.id not in before and s.kind == "part"]
+        folder = self._plugins_folder()
+        for part in made:  # (Lichen, Linux build 17: added from Tools > Plugins, it wasn't under Plugins in Add a
+            part.folder = folder.id  # Sprig, so a search there didn't find it) filed as the Sprigs side files it
+        log.info("plugin sprig: %s put its own sprig in %s, filed in Plugins (%d made)", config.kind,
+                 repr(scene.name) if scene is not None else "no bloom", len(made))
+        self._changed()
+        self._refresh_all()
 
     def _new_plugin_sprig(self, cls, config: SourceConfig) -> bool:
         """A plugin added from the Sprigs side: its own sprig in the Plugins folder, placed in no bloom, opened
