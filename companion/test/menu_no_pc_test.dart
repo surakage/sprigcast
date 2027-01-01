@@ -70,7 +70,7 @@ void main() {
   );
 
   void noPcRows() {
-    for (final k in ['meFriend', 'meLook', 'meUpdates', 'meHelp']) {
+    for (final k in ['meFriend', 'meApp']) {
       expect(find.byKey(Key(k)), findsOneWidget, reason: k);
     }
     expect(find.byKey(const Key('meBot')), findsNothing);
@@ -78,6 +78,10 @@ void main() {
   }
 
   Future<void> openHelp(WidgetTester tester) async {
+    await tester.ensureVisible(find.byKey(const Key('meApp')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('meApp')));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const Key('meHelp')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('meHelp')));

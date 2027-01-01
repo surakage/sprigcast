@@ -24,7 +24,7 @@ import '../main.dart' show look;
 import 'bot_tab.dart';
 import 'camera_tab.dart' show awayWords;
 import 'critters_page.dart';
-import 'form.dart' show tabletScreen, thisDeviceOnly;
+import 'form.dart' show onDevice, tabletScreen, thisDeviceOnly;
 import 'guest_screen.dart';
 import 'help_page.dart';
 import 'kit.dart';
@@ -79,16 +79,6 @@ class MeTab extends StatefulWidget {
 }
 
 class _MeTabState extends State<MeTab> {
-  bool _tip = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    tipAllowed(Theme.of(context).platform).then((yes) {
-      if (mounted && yes != _tip) setState(() => _tip = yes);
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
     final m = widget.model;
@@ -101,12 +91,9 @@ class _MeTabState extends State<MeTab> {
         return EvenPage(
           // every row in sight on a small phone
           rows: small(context)
-              ? (m != null && m.critters.here ? 36 : 40)
+              ? 40
               : MediaQuery.sizeOf(context).height >= upright
               ? roomyRows(context)
-              // one row more, still all in sight
-              : m != null && m.critters.here
-              ? 49
               : null,
           children: [
             ListCard(
@@ -139,29 +126,26 @@ class _MeTabState extends State<MeTab> {
                       sub: placesWords(m),
                       onTap: () => openPage(context, PlacesPage(model: m)),
                     ),
-                  if (phone) ...[
+                  // the phone's own picture and cards, one row (Petal's review 4)
+                  if (phone)
                     KitRow(
-                      key: const Key('meCards'),
-                      picked: OtherSide.shows(context, CardsPage),
-                      leading: KitTile(Icons.image_rounded, Canopy.standBy, size: tile),
-                      title: t('My Cards'),
-                      sub: t('Stand By, Privacy and more'),
-                      onTap: () => openPage(context, const CardsPage()),
+                      key: const Key('meThisStream'),
+                      picked: OtherSide.shows(context, PhoneStreamPage),
+                      leading: KitTile(Icons.smartphone_rounded, Canopy.standBy, size: tile),
+                      title: onDevice(
+                        t("This Phone's Stream"),
+                        ipad: t("This iPad's Stream"),
+                        tablet: t("This Tablet's Stream"),
+                      ),
+                      sub: t('Picture and cards'),
+                      onTap: () => openPage(context, const PhoneStreamPage()),
                     ),
-                    KitRow(
-                      key: const Key('mePicture'),
-                      leading: KitTile(Icons.high_quality_rounded, Canopy.menu, size: tile),
-                      title: t('Picture'),
-                      sub: pictureWords(goSetup.quality),
-                      onTap: () => showPictureSheet(context),
-                    ),
-                  ],
                   // small phones have it one tap away in Chat's header, which leaves room here for every row
-                  if (m?.chatBot != null && !(small(context) && MediaQuery.sizeOf(context).width < 600))
+                  if (m?.chatBot != null)
                     KitRow(
                       key: const Key('meBot'),
                       leading: KitTile(Icons.smart_toy_rounded, Canopy.logs, size: tile),
-                      title: 'Chat Bot',
+                      title: t('Chat Bot'),
                       onTap: () => openBot(context, m!),
                     ),
                   if (m != null && m.critters.here)
@@ -185,49 +169,17 @@ class _MeTabState extends State<MeTab> {
                 ],
               ),
             ),
-            Group(
-              label: t('This App'),
-              child: ListCard(
-                children: [
-                  KitRow(
-                    key: const Key('meLook'),
-                    picked: OtherSide.shows(context, LookPage),
-                    leading: KitTile(Icons.palette_rounded, Canopy.menu, size: tile),
-                    title: t('Look'),
-                    value: small(context) ? null : lookName(look.value),
-                    onTap: () => openPage(context, const LookPage()),
-                  ),
-                  // (not while this phone streams by itself: its Stop and Mute would be out of reach)
-                  if (openCrittersSide case final go? when !phoneLive.live && !phoneLive.starting)
-                    KitRow(
-                      key: const Key('meWatch'),
-                      leading: KitTile(Icons.pets_rounded, Canopy.add, size: tile),
-                      title: t('My Critters As A Viewer'),
-                      onTap: go,
-                    ),
-                  KitRow(
-                    key: const Key('meUpdates'),
-                    picked: OtherSide.shows(context, UpdatesPage),
-                    leading: KitTile(Icons.system_update_rounded, Canopy.apply.edge, size: tile),
-                    title: t('Updates'),
-                    onTap: () => openPage(context, UpdatesPage(model: m)),
-                  ),
-                  KitRow(
-                    key: const Key('meHelp'),
-                    picked: OtherSide.shows(context, HelpPage),
-                    leading: KitTile(Icons.help_rounded, Canopy.details, size: tile),
-                    title: t('Help And Logs'),
-                    onTap: () => openPage(context, HelpPage(model: m)),
-                  ),
-                  if (_tip)
-                    KitRow(
-                      key: const Key('meTip'),
-                      leading: KitTile(Icons.favorite_rounded, Canopy.tip.$1, size: tile),
-                      title: t('Tip SlothBloom'),
-                      onTap: () => launchUrl(tipUrl, mode: LaunchMode.externalApplication),
-                    ),
-                ],
-              ),
+            ListCard(
+              children: [
+                KitRow(
+                  key: const Key('meApp'),
+                  picked: OtherSide.shows(context, AppSettingsPage),
+                  leading: KitTile(Icons.settings_rounded, Canopy.standBy, size: tile),
+                  title: t('App Settings'),
+                  sub: t('Look, updates and help'),
+                  onTap: () => openPage(context, AppSettingsPage(model: m)),
+                ),
+              ],
             ),
           ],
         );
@@ -236,11 +188,128 @@ class _MeTabState extends State<MeTab> {
   }
 }
 
+/// Me > This Phone's Stream: the picture it sends and its cards (Petal's review 4).
+class PhoneStreamPage extends StatelessWidget {
+  const PhoneStreamPage({super.key});
+
+  @override
+  Widget build(BuildContext context) => KitPage(
+    title: onDevice(t("This Phone's Stream"), ipad: t("This iPad's Stream"), tablet: t("This Tablet's Stream")),
+    child: ListenableBuilder(
+      listenable: goSetup,
+      builder: (context, _) {
+        final tile = small(context) ? 30.0 : 36.0;
+        return EvenPage(
+          children: [
+            ListCard(
+              children: [
+                KitRow(
+                  key: const Key('mePicture'),
+                  leading: KitTile(Icons.high_quality_rounded, Canopy.menu, size: tile),
+                  title: t('Picture'),
+                  sub: pictureWords(goSetup.quality),
+                  onTap: () => showPictureSheet(context),
+                ),
+                KitRow(
+                  key: const Key('meCards'),
+                  picked: OtherSide.shows(context, CardsPage),
+                  leading: KitTile(Icons.image_rounded, Canopy.standBy, size: tile),
+                  title: t('My Cards'),
+                  sub: t('Stand By, Privacy and more'),
+                  onTap: () => openPage(context, const CardsPage()),
+                ),
+              ],
+            ),
+          ],
+        );
+      },
+    ),
+  );
+}
+
+/// Me > App Settings: the app's own rows, and your critters as a viewer (Petal's review 4).
+class AppSettingsPage extends StatefulWidget {
+  const AppSettingsPage({super.key, this.model});
+  final CompanionModel? model;
+
+  @override
+  State<AppSettingsPage> createState() => _AppSettingsPageState();
+}
+
+class _AppSettingsPageState extends State<AppSettingsPage> {
+  bool _tip = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    tipAllowed(Theme.of(context).platform).then((yes) {
+      if (mounted && yes != _tip) setState(() => _tip = yes);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => KitPage(
+    title: t('App Settings'),
+    child: ListenableBuilder(
+      listenable: Listenable.merge([look, phoneLive]),
+      builder: (context, _) {
+        final m = widget.model;
+        final tile = small(context) ? 30.0 : 36.0;
+        return EvenPage(
+          children: [
+            ListCard(
+              children: [
+                KitRow(
+                  key: const Key('meLook'),
+                  picked: OtherSide.shows(context, LookPage),
+                  leading: KitTile(Icons.palette_rounded, Canopy.menu, size: tile),
+                  title: t('Look'),
+                  sub: lookName(look.value),
+                  onTap: () => openPage(context, const LookPage()),
+                ),
+                // (not while this phone streams by itself: its Stop and Mute would be out of reach)
+                if (openCrittersSide case final go? when !phoneLive.live && !phoneLive.starting)
+                  KitRow(
+                    key: const Key('meWatch'),
+                    leading: KitTile(Icons.pets_rounded, Canopy.add, size: tile),
+                    title: t('My Critters As A Viewer'),
+                    onTap: go,
+                  ),
+                KitRow(
+                  key: const Key('meUpdates'),
+                  picked: OtherSide.shows(context, UpdatesPage),
+                  leading: KitTile(Icons.system_update_rounded, Canopy.apply.edge, size: tile),
+                  title: t('Updates'),
+                  onTap: () => openPage(context, UpdatesPage(model: m)),
+                ),
+                KitRow(
+                  key: const Key('meHelp'),
+                  picked: OtherSide.shows(context, HelpPage),
+                  leading: KitTile(Icons.help_rounded, Canopy.details, size: tile),
+                  title: t('Help And Logs'),
+                  onTap: () => openPage(context, HelpPage(model: m)),
+                ),
+                if (_tip)
+                  KitRow(
+                    key: const Key('meTip'),
+                    leading: KitTile(Icons.favorite_rounded, Canopy.tip.$1, size: tile),
+                    title: t('Tip SlothBloom'),
+                    onTap: () => launchUrl(tipUrl, mode: LaunchMode.externalApplication),
+                  ),
+              ],
+            ),
+          ],
+        );
+      },
+    ),
+  );
+}
+
 /// The Chat Bot's page (it used to be a tab).
 Future<void> openBot(BuildContext context, CompanionModel model) => openPage(
   context,
   KitPage(
-    title: 'Chat Bot',
+    title: t('Chat Bot'),
     child: BotTab(model: model),
   ),
 );
