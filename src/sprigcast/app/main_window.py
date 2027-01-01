@@ -4889,6 +4889,13 @@ class MainWindow(QMainWindow):
         account_slot.setVisible(account.available())
         self._account_slot = account_slot
         self._account_stop = account.listen(lambda: QTimer.singleShot(0, self, self.account_button.show_state))
+        # (Petal part 3b) a delete started on a phone shows here in time: the account read again every 6 hours and
+        # when SprigCast comes back to the front, at most once every 15 minutes (account_link.reread_if_due)
+        self._account_reread = QTimer(self, interval=int(account.REREAD_EVERY_S * 1000))
+        self._account_reread.timeout.connect(lambda: account.reread_if_due("every 6 hours", least=0))
+        self._account_reread.start()
+        QApplication.instance().applicationStateChanged.connect(
+            lambda st: account.reread_if_due("back to the front") if st == Qt.ApplicationState.ApplicationActive else None)
         if account.available():
             self._account_watch = QTimer(self)
             self._account_watch.setInterval(60_000)
