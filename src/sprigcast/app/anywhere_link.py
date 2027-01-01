@@ -300,10 +300,11 @@ class Link(QObject):
             if n == 0:
                 self._end_peer()
                 self._mine = b""
-            elif went_up:
-                self._end_peer()  # a phone (re)joined: a fresh connection, hellos first
-                self._mine = b""
+            elif went_up and self.peer is None:
+                self._mine = b""  # a phone (re)joined: a fresh connection, hellos first
                 self._hello_out()
+            # (went up with a session already made: the phone's hello beat the room's count. Ending it here made a
+            # new random, so the phone linked twice in 0.6 s (Dew 01-01); its next hello replaces it anyway.)
 
     def _hello_out(self) -> None:
         """The PC's hello, sent on every phone hello too, with the same random until the room has no phone (Briar:
@@ -344,6 +345,7 @@ class Link(QObject):
             if theirs is None:
                 return
             self._end_peer()  # the phone started over: so does this side's session
+            self.phones = max(self.phones, 1)  # its hello says a phone is there, even before the room's count
             self._hello_out()
             self._session = anywhere.session_key(self.names.seal_key, self._mine, theirs)
             self._opener = anywhere.Opener(self._session, anywhere.FROM_PHONE)

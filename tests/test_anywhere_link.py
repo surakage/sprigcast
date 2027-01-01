@@ -333,3 +333,18 @@ def test_a_session_the_pc_lets_go_asks_the_phone_to_link_again(setup):
     sent = len(socket.frames)
     server.adopted[-1][0].abort()  # let go again at once (a refused sign-in): no second hello, so no loop
     assert len(socket.frames) == sent
+
+
+def test_a_hello_before_the_rooms_count_links_once(setup):
+    """Dew 01-01: each link from anywhere was adopted twice in 0.6 s. When the phone's hello came before the room's
+    phone count, the count ended that session and sent a new random."""
+    links, server, device, sockets, calls, store = setup
+    links.set_on(device.id, True)
+    socket = sockets[0]
+    names = aw.names(al.load_secret(device.id))
+    socket.binaryMessageReceived.emit(aw.hello_frame(names.seal_key, aw.FROM_PHONE, os.urandom(16)))
+    assert len(server.adopted) == 1
+    hello = socket.frames[-1]
+    socket.textMessageReceived.emit(json.dumps({"t": "phones", "n": 1}))
+    assert len(server.adopted) == 1 and not server.adopted[0][0].closed and socket.frames[-1] == hello
+    assert links.links[device.id].phones == 1  # the PC's sealed hello to it went out (not dropped for no phone)
