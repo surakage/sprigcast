@@ -977,7 +977,7 @@ class _Key extends StatelessWidget {
         : k.kind == KeyKind.record && m.recording && (k.title == t('Record') || k.title == 'Record')
         ? t('Recording|deck key')
         // Away and Back names what a tap does (Petal): Away, then Back while away
-        : k.kind == KeyKind.job && k.id == 'away' && k.label.isEmpty
+        : k.kind == KeyKind.job && k.id == 'away' && k.label.isEmpty && !small
         ? (m.awayMode ? t('Back|away') : t('Away|mode'))
         : k.title;
     if (sending) under = t('Sending…');
