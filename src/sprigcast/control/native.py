@@ -53,6 +53,7 @@ FEATURES = (
     "youtube.viewers",     # youtube.viewers: how many watch on YouTube while live there
     "viewers.counts",      # viewers.counts: how many watch on YouTube, Twitch and Kick while live there
     "screenshot.source",   # screenshot.take with source or bloom
+    "away.mode",           # away.start, away.back, away.toggle, away.set, away.status; away.changed events
     "phone.anywhere",      # Control From Anywhere: phone.anywhere gives a paired phone its secret (home network only)
     "phone.needs",         # Needs You from a phone: needs.list, needs.allow, needs.skip and the needs.changed event
     "phone.handoff",       # move the stream to the phone: handoff.start (held; dry: true tests it) and handoff.cancel

@@ -167,10 +167,11 @@ def event(name: str, data: dict[str, Any]) -> None:
                 _state["up"][place] = str(data.get("name") or "")
             else:
                 _state["up"].pop(place, None)
-    elif name == "sound.changed" and data.get("muted") is False:
+    elif name == "sound.changed" and isinstance(data.get("muted"), bool):
         from sprigcast import away_mode
 
-        if away_mode.is_away() and data.get("name") in away_mode.muted_by_away():
+        away_mode.note_sound(str(data.get("name") or ""), data["muted"])
+        if data["muted"] is False and away_mode.is_away() and data.get("name") in away_mode.muted_by_away():
             _send("mic_away", {"name": str(data.get("name") or "")})
 
 
