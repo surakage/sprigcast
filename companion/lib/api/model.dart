@@ -1207,7 +1207,9 @@ class CompanionModel extends ChangeNotifier {
         if (anywhereOn) PhoneLog.add('link: Control From Anywhere is off on the PC');
         return await _anywhereForget();
       }
-      final server = a['server'] is String && '${a['server']}'.startsWith('https://')
+      final server =
+          a['server'] is String &&
+              ('${a['server']}'.startsWith('https://') || '${a['server']}'.startsWith('http://127.0.0.1:'))
           ? '${a['server']}'
           : 'https://away.slothbloom.com';
       anywhereSwitchedOff = false;

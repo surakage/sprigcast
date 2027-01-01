@@ -1,7 +1,6 @@
 // The sealed link through a stand-in room, with a stand-in PC that acts as the PC's AnywhereLink does
 // (src/sprigcast/app/anywhere_link.py): it sends its hello when the phone count goes up, and makes its session on the
 // phone's hello. The PC joining late, leaving and coming back.
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';

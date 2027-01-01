@@ -204,6 +204,7 @@ class AwayChannel with StreamChannelMixin<dynamic> implements WebSocketChannel {
   final _in = StreamController<dynamic>();
   final _mine = randomBytes(16);
   Uint8List? _session;
+  List<int>? _theirs;
   FrameOpener? _opener;
   int _sent = 0;
   final List<String> _waiting = []; // what the client sent before the hellos crossed
@@ -251,7 +252,13 @@ class AwayChannel with StreamChannelMixin<dynamic> implements WebSocketChannel {
     if (frame.length > 4 && frame[4] == _hello) {
       final theirs = await openHello(names.sealKey, fromPc, frame);
       if (theirs == null) return;
-      if (_session != null) return _end(4405, 'pc started over');
+      if (_session != null) {
+        // the PC answers each phone hello with its hello again (the room's phone count may not go up on a
+        // reconnect): the same random is the same connection; another random means the PC started over
+        if (_listEq(theirs, _theirs)) return;
+        return _end(4405, 'pc started over');
+      }
+      _theirs = theirs;
       _session = sessionKey(names.sealKey, theirs, _mine);
       _opener = FrameOpener(_session!, fromPc);
       return _flush();
@@ -315,4 +322,12 @@ class _AwaySink implements WebSocketSink {
   Future close([int? closeCode, String? closeReason]) async => _c._end(closeCode ?? 1000, closeReason);
   @override
   Future get done => _c._in.done;
+}
+
+bool _listEq(List<int>? a, List<int>? b) {
+  if (a == null || b == null || a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
 }
