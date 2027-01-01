@@ -3233,6 +3233,47 @@ def test_layered_paints_and_places_like_a_painter():
     assert np.abs(np.asarray(painted.Frame()(whole)).astype(int) - got).max() <= 4
 
 
+def test_a_moving_pond_reuses_its_pictures(monkeypatch):
+    """Maple, build 17 on the 24/7 Mac (2027-01-01): every frame of a pond made 1 to 2.5 MB of new pictures and new
+    textures (5,000 to 11,000 page faults a second). What moves is painted on two papers in turn: the same few
+    pictures and names come back, and the list on screen is never painted on."""
+    from sprigcast.core import drawn
+    from sprigcast.store import pond_cast as pc
+
+    monkeypatch.setattr(drawn, "ENGINE", True)
+    parts, film = drawn.Parts(), pc.Film("catch", pc.PondCastSource.defaults)
+    film._rest["weather"] = "rain"
+    settings, keys, pictures, last = pc.PondCastSource.defaults, set(), {}, None
+    for i in range(20):
+        now = pc.listed(parts, film.view(1.0 + i / 30), settings)
+        pieces = [p for p in now.places if p.key.startswith("piece")]
+        assert pieces
+        assert len({p.key for p in now.places if p.key[:5] == "piece"}) == len(pieces)
+        if last is not None:
+            assert not {p.key for p in pieces} & {p.key for p in last[0]}
+            assert [p.image.cacheKey() for p in last[0]] == last[1]  # still as it was handed over
+        last = pieces, [p.image.cacheKey() for p in pieces]
+        keys |= {p.key for p in pieces}
+        pictures.update((id(p.image), p.image) for p in pieces)
+    assert len(keys) <= 8 and len(pictures) <= 12
+
+
+def test_a_card_that_starts_over_never_paints_on_a_name_on_screen():
+    from sprigcast.core import drawn
+
+    def key(parts) -> str:
+        d = drawn.Drawn(40, 20)
+        parts.put(d, "words", None, (0, 0, 40, 20), 1.0, lambda p: None)
+        parts.done()
+        return d.places[0].key
+
+    parts = drawn.Parts()
+    first, second, third = key(parts), key(parts), key(parts)
+    assert first == third != second
+    parts.clear()
+    assert len({first, second, key(parts), key(drawn.Parts())}) == 4
+
+
 def test_tier_vote_tiles_are_never_windows_of_their_own():
     """Bramble 2026-12-31 (build 14, the user saw windows blink as they open): a new tier tile was shown before it
     had a place in the editor, so Windows flashed it as a small window. Every tile belongs to the editor first."""
