@@ -25,29 +25,7 @@ class GetReadyPage extends StatefulWidget {
 
 class _GetReadyPageState extends State<GetReadyPage> {
   CompanionModel get model => widget.model;
-  bool asking = false;
-
-  Future<void> _turnOn() async {
-    setState(() => asking = true);
-    String? said;
-    try {
-      await model.askAnywhereOn();
-    } on ApiError catch (e) {
-      said = e.code == 'declined' ? t('Not Sent') : e.message;
-    } catch (e) {
-      said = '$e';
-    }
-    if (!mounted) return;
-    setState(() => asking = false);
-    if (said != null) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(said)));
-  }
-
-  /// At home with a PC that can ask (PR 3228 rides on phone.anywhere): Turn On; otherwise where it is on the PC.
-  bool get _canAsk =>
-      !model.anywhereOn &&
-      model.link == Link.connected &&
-      !model.viaAnywhere &&
-      model.features.contains('phone.anywhere');
+  bool get _canAsk => canAskAnywhere(model);
 
   /// The PC can send keys here (home link), whether or not some are in already.
   bool get _keysHere =>
@@ -83,21 +61,7 @@ class _GetReadyPageState extends State<GetReadyPage> {
                   title: t('Control From Anywhere'),
                   sub: model.anywhereOn || _canAsk ? null : t('Turn it on in SprigCast: Tools > Phone & Guests'),
                   keepSub: true,
-                  trailing: _canAsk
-                      ? SmallButton(
-                          key: const Key('readyAnywhereOn'),
-                          label: asking ? t('Answer on Your PC') : t('Turn On'),
-                          job: Canopy.save,
-                          onTap: asking ? null : _turnOn,
-                        )
-                      : Text(
-                          model.anywhereOn ? t('On') : t('Off'),
-                          style: TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: 14.5,
-                            color: model.anywhereOn ? anywhereBlue : Canopy.muted,
-                          ),
-                        ),
+                  trailing: AnywhereState(model: model, buttonKey: const Key('readyAnywhereOn')),
                 ),
                 if (GoSetup.supported)
                   KitRow(
@@ -131,4 +95,55 @@ class _GetReadyPageState extends State<GetReadyPage> {
       },
     ),
   );
+}
+
+/// At home with a PC that can ask (PR 3228 rides on phone.anywhere): Turn On; otherwise where it is on the PC.
+bool canAskAnywhere(CompanionModel m) =>
+    !m.anywhereOn && m.link == Link.connected && !m.viaAnywhere && m.features.contains('phone.anywhere');
+
+/// Control From Anywhere's state at a row's end: a Turn On that asks the PC (it shows its own Allow), or a plain
+/// On / Off the PC sets.
+class AnywhereState extends StatefulWidget {
+  const AnywhereState({super.key, required this.model, this.buttonKey});
+  final CompanionModel model;
+  final Key? buttonKey;
+
+  @override
+  State<AnywhereState> createState() => _AnywhereStateState();
+}
+
+class _AnywhereStateState extends State<AnywhereState> {
+  bool asking = false;
+
+  Future<void> _turnOn() async {
+    setState(() => asking = true);
+    String? said;
+    try {
+      await widget.model.askAnywhereOn();
+    } on ApiError catch (e) {
+      said = e.code == 'declined' ? t('Not Sent') : e.message;
+    } catch (e) {
+      said = '$e';
+    }
+    if (!mounted) return;
+    setState(() => asking = false);
+    if (said != null) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(said)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final m = widget.model;
+    if (canAskAnywhere(m)) {
+      return SmallButton(
+        key: widget.buttonKey,
+        label: asking ? t('Answer on Your PC') : t('Turn On'),
+        job: Canopy.save,
+        onTap: asking ? null : _turnOn,
+      );
+    }
+    return Text(
+      m.anywhereOn ? t('On') : t('Off'),
+      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: m.anywhereOn ? anywhereBlue : Canopy.muted),
+    );
+  }
 }

@@ -27,6 +27,7 @@ import 'critters_page.dart';
 import 'form.dart' show onDevice, tabletScreen, thisDeviceOnly;
 import 'guest_screen.dart';
 import 'help_page.dart';
+import 'get_ready.dart' show AnywhereState, canAskAnywhere;
 import 'kit.dart';
 import 'panes.dart';
 import 'alerts_page.dart';
@@ -305,6 +306,77 @@ class _AppSettingsPageState extends State<AppSettingsPage> {
   );
 }
 
+/// Me > My PC > From Anywhere: Control (Turn On asks the PC, which shows its own Allow) and this phone's camera.
+class FromAnywherePage extends StatelessWidget {
+  const FromAnywherePage({super.key, required this.model, required this.code});
+  final CompanionModel model;
+  final String code;
+
+  @override
+  Widget build(BuildContext context) => KitPage(
+    title: t('From Anywhere'),
+    child: ListenableBuilder(
+      listenable: model,
+      builder: (context, _) {
+        final m = model, tight = small(context);
+        final away = m.away[code];
+        return EvenPage(
+          spread: MainAxisAlignment.start,
+          children: [
+            Column(
+              children: [
+                Icon(Icons.public_rounded, size: tight ? 44 : 56, color: anywhereBlue),
+                SizedBox(height: tight ? 6 : 10),
+                Text(
+                  t('Off your home Wi-Fi, on mobile data too.'),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Canopy.muted, fontSize: 14.5, fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+            ListCard(
+              children: [
+                KitRow(
+                  key: const Key('anywhereControl'),
+                  leading: Icon(Icons.tune_rounded, color: Canopy.text),
+                  title: t('Control'),
+                  sub: t('Blooms, sound, chat and the Deck'),
+                  keepSub: true,
+                  trailing: AnywhereState(model: m, buttonKey: const Key('anywhereTurnOn')),
+                ),
+                if (m.canAway && code.isNotEmpty)
+                  SwitchRow(
+                    key: const Key('pcAway'),
+                    leading: Icon(Icons.videocam_outlined, color: Canopy.text),
+                    title: t('Camera'),
+                    sub: away?.on == true
+                        ? awayWords(away!.state)
+                        : onDevice(
+                            t("Send this phone's camera to SprigCast"),
+                            ipad: t("Send this iPad's camera to SprigCast"),
+                            tablet: t("Send this tablet's camera to SprigCast"),
+                          ),
+                    keepSub: true,
+                    value: away?.on == true,
+                    onChanged: m.link == Link.connected ? (v) => m.setAway(code, v).catchError((_) {}) : null,
+                  ),
+              ],
+            ),
+            if (!m.anywhereOn)
+              Text(
+                canAskAnywhere(m)
+                    ? t('Your PC asks you to allow Control.')
+                    : t('Turn it on in SprigCast: Tools > Phone & Guests'),
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Canopy.muted, fontSize: 13.5),
+              ),
+          ],
+        );
+      },
+    ),
+  );
+}
+
 /// The Chat Bot's page (it used to be a tab).
 Future<void> openBot(BuildContext context, CompanionModel model) => openPage(
   context,
@@ -431,21 +503,17 @@ class _MyPcPageState extends State<MyPcPage> {
                     value: goSetup.mode == 'phone' ? t('This Phone Only') : t('My PC'),
                     onTap: () => showStreamFrom(context, m),
                   ),
-                // set only on the PC, per phone (Petal): the phone shows its state
+                // one row for both: on if either is, and which in the second line (Petal's review 5)
                 KitRow(
                   key: const Key('pcAnywhere'),
                   leading: Icon(Icons.public_rounded, color: anywhereBlue),
-                  title: t('Control From Anywhere'),
-                  sub: t('Change this on your PC'),
+                  title: t('From Anywhere'),
+                  sub: m.anywhereOn || away?.on == true
+                      ? [if (m.anywhereOn) t('Control'), if (away?.on == true) t('Camera')].join(' · ')
+                      : t("Control this PC when you're out"),
                   keepSub: true,
-                  trailing: Text(
-                    m.anywhereOn ? t('On') : t('Off'),
-                    style: TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 14.5,
-                      color: m.anywhereOn ? anywhereBlue : Canopy.muted,
-                    ),
-                  ),
+                  value: m.anywhereOn || away?.on == true ? t('On') : t('Off'),
+                  onTap: () => openPage(context, FromAnywherePage(model: m, code: _code)),
                 ),
                 if (m.anywhereOn)
                   KitRow(
@@ -453,14 +521,6 @@ class _MyPcPageState extends State<MyPcPage> {
                     leading: Icon(Icons.notifications_none_rounded, color: Canopy.text),
                     title: t('Alerts||phone'),
                     onTap: () => openPage(context, AlertsPage(model: m)),
-                  ),
-                if (m.canAway && _code.isNotEmpty)
-                  SwitchRow(
-                    key: const Key('pcAway'),
-                    title: t('Camera From Anywhere'),
-                    sub: away?.on == true ? awayWords(away!.state) : t('Sends your camera when you are away from home'),
-                    value: away?.on == true,
-                    onChanged: on ? (v) => m.setAway(_code, v).catchError((_) {}) : null,
                   ),
                 SwitchRow(
                   key: const Key('pcLogs'),
