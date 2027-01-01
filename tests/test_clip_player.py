@@ -494,3 +494,58 @@ def test_a_double_click_on_the_canvas_opens_its_settings_not_the_group(cp):
     window._sprig_settings_leaf = lambda c, canvas: MainWindow._sprig_settings_leaf(window, c, canvas)
     MainWindow._on_preview_opened(window, "horizontal", len(col.scenes[0].items) - 1)
     assert did == [("settings", "clips-1")]
+
+
+def test_added_to_a_bloom_it_is_one_sprig_with_a_gear_filed_in_plugins(cp):
+    """(Lichen, Linux build 17) added from Tools > Plugins into a bloom, the clip player's sprig showed as "Group · 2
+    sprigs" with no gear (its frame counted as a second thing), and it wasn't filed in Plugins, so Add a Sprig didn't
+    list it and its search didn't find it."""
+    from sprigcast.app import main_window as mw
+    from sprigcast.app.main_window import MainWindow
+    from sprigcast.core.scene import PART_KIND, Canvas, Scene, SceneCollection, SourceConfig
+
+    col = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)],
+                          scenes=[Scene(id="b", name="Break", canvas="horizontal")])
+    config = SourceConfig(id="clips-1", kind="clip_player", name="Random Clip Player", settings={})
+    col.sources.append(config)
+    before = {s.id for s in col.scenes}
+    type(create_source("clip_player", "x", {})).place_new(col, col.scenes[0], config)
+    placed = next(c for c in col.sources if c.kind == PART_KIND)
+    window = SimpleNamespace(collection=col)
+    window._sprig_settings_leaf = lambda c, canvas: MainWindow._sprig_settings_leaf(window, c, canvas)
+    assert MainWindow._group_inside(window, placed, "horizontal") is None  # one thing, not a group
+    assert window._sprig_settings_leaf(placed, "horizontal") is config  # its row's gear opens the player's settings
+    made = [s for s in col.scenes if s.id not in before and s.kind == "part"]
+    assert made and all(mw._settings_elsewhere(col.source(i.source)) for i in made[0].items
+                        if col.source(i.source).kind != "clip_player")
+    # a real group of two things stays a group
+    two = Scene(id="g", name="Two", canvas="horizontal", kind="part")
+    col.scenes.append(two)
+    for sid in ("t1", "t2"):
+        col.sources.append(SourceConfig(id=sid, kind="text", name=sid, settings={}))
+        two.items.append(type(col.scenes[0].items[0])(source=sid))
+    group = SourceConfig(id="pg", kind=PART_KIND, name="Two", settings={"scene": "g"})
+    col.sources.append(group)
+    assert MainWindow._group_inside(window, group, "horizontal") is not None
+
+
+def test_the_bloom_path_files_the_new_sprig_in_plugins(cp, caplog):
+    """(Lichen, Linux build 17) the same sprig, added to the bloom you're on (Tools > Plugins > Add), is filed in Plugins."""
+    import logging
+
+    from sprigcast.app.main_window import MainWindow
+    from sprigcast.core.scene import Canvas, Scene, SceneCollection, SourceConfig
+
+    col = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)],
+                          scenes=[Scene(id="b", name="Break", canvas="horizontal")])
+    folder = col.plugins_folder("horizontal")
+    config = SourceConfig(id="clips-1", kind="clip_player", name="Random Clip Player", settings={})
+    cls = type(create_source("clip_player", "x", {}))
+    before = {s.id for s in col.scenes}
+    window = SimpleNamespace(collection=col, _plugins_folder=lambda: folder, _changed=lambda: None,
+                             _refresh_all=lambda: None)
+    caplog.set_level(logging.INFO)
+    MainWindow._place_itself(window, cls, config, col.scenes[0])
+    made = [s for s in col.scenes if s.id not in before and s.kind == "part"]
+    assert made and all(s.folder == folder.id for s in made)
+    assert "filed in Plugins" in caplog.text

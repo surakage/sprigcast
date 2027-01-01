@@ -142,3 +142,8 @@ Build 18, the third Main switch pause (Dew, build 17 PC, 340 ms with 156-299 ms 
 are made a turn at a time the row's layout rests and is laid out once with the last; `sound: N strips shown together
 in N ms (the row rested N ms while they were made)` shows it, and `sound: N ms between two strips' turns` should
 now stay under 100 ms.
+Build 18, Lichen's Linux build 17 notes on Random Clip Player: added from Tools > Plugins into a bloom,
+`plugin sprig: clip_player put its own sprig in '<bloom>', filed in Plugins (N made)` (it wasn't filed, so Add a
+Sprig didn't list it and its search didn't find it; a loose one is filed at the next start). Its sprig (the player
+and its frame, which has no settings of its own) is one row with a gear and "Plugin Sprig" on its card, never
+"Group · 2 sprigs".

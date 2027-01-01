@@ -308,3 +308,29 @@ def test_the_open_blooms_old_rows_are_let_go(window):
     for _ in range(5):
         w._refresh_kids()
     assert before > 0 and rows() == before
+
+
+def test_a_plugins_own_sprig_is_one_row_with_a_gear_and_a_plugin_sprig_when_opened(window):
+    """(Lichen, Linux build 17) Random Clip Player's sprig (the player and its frame) showed as "Group · 2 sprigs" in
+    the list and on its card, with no gear."""
+    from sprigcast.app.library import ROLE_COUNT, ROLE_GROUP, ROLE_ID
+    from sprigcast.core.source import create_source
+
+    pytest.importorskip("sprigcast.store.clip_player")
+    col, w, app = window
+    config = SourceConfig(id="clips-1", kind="clip_player", name="Random Clip Player", settings={})
+    cls = type(create_source("clip_player", "x", {}))
+    w._place_itself(cls, config, col.scene("b2"))
+    app.processEvents()
+    w._refresh_kids()
+    _row, kids = _kids(w)
+    placed = next(c for c in col.sources if c.kind == "scene" and c.settings.get("scene") not in ("pcam", "pframe"))
+    row = next(k for k in kids if k.data(0, ROLE_ID) == placed.id)
+    assert not row.data(0, ROLE_GROUP) and row.data(0, ROLE_COUNT) is None  # one thing, not "2"
+    frame_row = next(k for k in kids if k.data(0, ROLE_ID) == "s_frame")
+    assert frame_row.data(0, ROLE_GROUP) and frame_row.data(0, ROLE_COUNT) == 2  # a real group still is one
+    part = col.scene(placed.settings["scene"])
+    assert part.folder == col.plugins_folder().id
+    w.selected_scene_id = part.id
+    w._fill_bloom_card()
+    assert w.prop_head.kind.text() == "Plugin Sprig"
