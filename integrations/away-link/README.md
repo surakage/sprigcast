@@ -4,7 +4,7 @@ The paired phone reaches its PC from anywhere (mobile data, any Wi-Fi), user 202
 "Link your phone and PC from anywhere". Both sides connect out to one sleeping room per paired phone, so nothing on
 the router changes. At home the phone keeps using the direct link.
 
-The room only forwards. Every relayed frame is sealed end to end (AES-GCM, with a key only the phone and PC hold,
+The room only forwards. Every relayed frame is sealed end to end (SCA1, with a key only the phone and PC hold,
 numbered against replay), so the room can't read it and never keeps it. No account is needed: a paired phone is
 enough.
 
@@ -17,7 +17,7 @@ The PC and the phone derive everything from their pairing secret (HKDF-SHA256, s
 | `room` | 32 bytes, lowercase hex (64 letters) | the room's name in the URL |
 | `pc` | 32 bytes, base64url | the PC's room token |
 | `phone` | 32 bytes, base64url | the phone's room token |
-| `seal` | 32 bytes | the AES-GCM key for relayed frames (never sent) |
+| `seal` | 32 bytes | the SCA1 sealing key for relayed frames and alert notes (never sent); SCA1 is specified in `src/sprigcast/control/anywhere.py` |
 
 Tokens go only in `Authorization: Bearer <token>`, never in a URL. The room keeps only their SHA-256. Pairing again
 makes a new secret, so a new room. The old one ends by itself after 14 days (or the PC drops it).
