@@ -7,12 +7,14 @@ import 'dart:io';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:sprigcast_companion/account/account.dart';
 import 'package:sprigcast_companion/account/account_pages.dart';
 import 'package:sprigcast_companion/golive/phone_live.dart';
 import 'package:sprigcast_companion/i18n.dart';
 import 'package:sprigcast_companion/ui/kit.dart' show showKitSheet;
 import 'package:sprigcast_companion/ui/me_tab.dart';
+import 'package:sprigcast_companion/ui/scanner_error.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
 
 import 'fit_test.dart' show loadFonts;
@@ -65,8 +67,16 @@ Map<String, dynamic> _view({String name = 'Suraruisuh', int deleting = 0, bool t
     {'id': 'l2', 'place': 'youtube', 'name': name, 'linked': _now - 86400},
   ],
   'backups': [
-    {'id': 'b1', 'made': _now - 600, 'size': 41000, 'label': 'SURA-PC', 'blooms': 83, 'plugins': 12},
-    {'id': 'b2', 'made': _now - 90000, 'size': 40000, 'label': 'SURA-PC', 'blooms': 80, 'plugins': 12},
+    {'id': 'b1', 'made': _now - 600, 'size': 41000, 'label': 'Garden: Main', 'blooms': 83, 'plugins': 12},
+    {
+      'id': 'b2',
+      'made': _now - 90000,
+      'size': 40000,
+      'label': 'Garden: Saturday Cozy Games With Friends',
+      'blooms': 41,
+      'plugins': 12,
+    },
+    {'id': 'b3', 'made': _now - 86400 * 4, 'size': 39000, 'label': 'MY-PC', 'blooms': 120, 'plugins': 9},
   ],
   'two_step': two,
   'recovery_codes_left': 8,
@@ -357,7 +367,15 @@ void main() {
         Navigator.pop(tester.element(find.byType(SignInSheet)));
         await tester.pumpAndSettle();
         // the camera (in a test it can't open: this is the refused look)
-        showKitSheet<void>(tester.element(find.byType(SizedBox).last), (_) => const SignInSheet());
+        showKitSheet<void>(
+          tester.element(find.byType(SizedBox).last),
+          (c) => SignInSheet(
+            cameraStandIn: ClipRRect(
+              borderRadius: BorderRadius.circular(26),
+              child: scannerError(c, const MobileScannerException(errorCode: MobileScannerErrorCode.permissionDenied)),
+            ),
+          ),
+        );
         await tester.pumpAndSettle();
         await shot('account-code-camera-refused');
         Navigator.pop(tester.element(find.byType(SignInSheet)));

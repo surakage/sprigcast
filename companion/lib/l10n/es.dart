@@ -1216,6 +1216,7 @@ const es = <String, String>{
   'Save to {0}': 'Guardar en {0}',
   'Saved on your PC': 'Guardado en tu PC',
   'Saved on {0}': 'Guardado en {0}',
+  'Saved {0}': 'Guardada: {0}',
   'Saved. It joins you when {0} is live next.': 'Guardado. Se une a ti en el próximo directo de {0}.',
   'Saver': 'Ahorro',
   'Saves battery, tap to wake': 'Ahorra batería, toca para despertar',
@@ -1477,7 +1478,7 @@ const es = <String, String>{
   'Stay Live': 'Seguir en directo',
   'Stay Paused': 'Seguir en pausa',
   'Stays on This Phone': 'Se queda en el teléfono',
-  'Stays on This Tablet': 'Se queda en la tableta',
+  'Stays on This Tablet': 'Se queda en esta tableta',
   'Stays on This iPad': 'Se queda en este iPad',
   'Step Down Sooner': 'Bajar antes',
   'Step {0} of 4': 'Paso {0} de 4',
@@ -1870,9 +1871,9 @@ const es = <String, String>{
   'What happened, and what were you doing?': '¿Qué pasó y qué estabas haciendo?',
   'What viewers see now': 'Lo que tu público ve ahora',
   'What\'s New': 'Novedades',
-  'What’s on this iPad and your PC is still here.': 'Lo del iPad y el PC sigue aquí.',
+  'What’s on this iPad and your PC is still here.': 'Lo que hay en el iPad y el PC sigue aquí.',
   'What’s on this phone and your PC is still here.': 'Lo que hay en el teléfono y el PC sigue aquí.',
-  'What’s on this tablet and your PC is still here.': 'Lo de la tableta y el PC sigue aquí.',
+  'What’s on this tablet and your PC is still here.': 'Lo que hay en la tableta y el PC sigue aquí.',
   'When a critter shows up on stream, send your partner in, then throw a Basket.':
       'Cuando aparezca un critter en el directo, envía a tu compañero y luego lanza una Cesta.',
   'When your phone is warm or Battery Saver is on, sharing gets lighter by itself.':
@@ -2005,10 +2006,18 @@ const es = <String, String>{
       'El sonido del iPhone también va. ¿Lo oyes dos veces? Desactiva Monitor para este sprig en SprigCast. Apple Music no se puede compartir.',
   'Your line, like "Back in a leaf"': 'Tu frase, como "Vuelvo en una hoja"',
   'Your logs arrived. An answer shows here.': 'Tus registros llegaron. La respuesta aparecerá aquí.',
+  'Your name, picture, linked sign-ins and every backup are deleted in 24 hours. Until then, any signed-in device can cancel. What’s on this iPad and your PC stays.':
+      'Tu nombre, tu imagen, tus cuentas vinculadas y todas las copias se borran en 24 horas. Hasta entonces puedes cancelarlo desde cualquier dispositivo con sesión. Lo que hay en el iPad y el PC se queda.',
   'Your name, picture, linked sign-ins and every backup are deleted in 24 hours. Until then, any signed-in device can cancel. What’s on this phone and your PC stays.':
       'Tu nombre, tu imagen, tus cuentas vinculadas y todas las copias se borran en 24 horas. Hasta entonces puedes cancelarlo desde cualquier dispositivo con sesión. Lo que hay en el teléfono y el PC se queda.',
+  'Your name, picture, linked sign-ins and every backup are deleted in 24 hours. Until then, any signed-in device can cancel. What’s on this tablet and your PC stays.':
+      'Tu nombre, tu imagen, tus cuentas vinculadas y todas las copias se borran en 24 horas. Hasta entonces puedes cancelarlo desde cualquier dispositivo con sesión. Lo que hay en la tableta y el PC se queda.',
+  'Your name, picture, linked sign-ins and every backup are deleted now. What’s on this iPad and your PC stays.':
+      'Tu nombre, tu imagen, tus cuentas vinculadas y todas las copias se borran ahora. Lo que hay en el iPad y el PC se queda.',
   'Your name, picture, linked sign-ins and every backup are deleted now. What’s on this phone and your PC stays.':
       'Tu nombre, tu imagen, tus cuentas vinculadas y todas las copias se borran ahora. Lo que hay en el teléfono y el PC se queda.',
+  'Your name, picture, linked sign-ins and every backup are deleted now. What’s on this tablet and your PC stays.':
+      'Tu nombre, tu imagen, tus cuentas vinculadas y todas las copias se borran ahora. Lo que hay en la tableta y el PC se queda.',
   'Your own Stand By and Privacy cards, picture quality, Critter Catch, and friends to stream with.':
       'Tus propias tarjetas de En Espera y Privacidad, la calidad de imagen, Critter Catch y amigos con quienes transmitir.',
   'Your own Stand By and Privacy cards, picture quality, and friends to stream with.':
@@ -2028,11 +2037,11 @@ const es = <String, String>{
   'Your phone shows up as a sprig in this bloom.': 'Tu teléfono aparece como un sprig en este bloom.',
   'Your places show here when SprigCast is open.': 'Tus sitios aparecen aquí cuando SprigCast está abierto.',
   'Your places, channel sign-ins and PC stay on this iPad.':
-      'Tus sitios, accesos a canales y tu PC se quedan en este iPad.',
+      'Tus sitios, las sesiones de canales y tu PC se quedan en este iPad.',
   'Your places, channel sign-ins and PC stay on this phone.':
       'Tus sitios, las sesiones de canales y tu PC se quedan en este teléfono.',
   'Your places, channel sign-ins and PC stay on this tablet.':
-      'Tus sitios, accesos a canales y tu PC se quedan en esta tableta.',
+      'Tus sitios, las sesiones de canales y tu PC se quedan en esta tableta.',
   'Your screen is going to SprigCast': 'Tu pantalla va a SprigCast',
   'Your screen share sends at the size you pick (720p or 1080p).':
       'Tu pantalla compartida se envía al tamaño que elijas (720p o 1080p).',

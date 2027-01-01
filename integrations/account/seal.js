@@ -101,7 +101,8 @@ export async function recoveryHash(env, code) {
   return toBase64Url(await hmac(env.LOOKUP_KEY, `recovery:${code}`));
 }
 
-// The account session the app keeps in the system keychain: "sba1.<payload>.<signature>", payload {acc, g, at, exp}.
+// The account session the app keeps in the system keychain: "sba1.<payload>.<signature>", payload {acc, g, at, exp,
+// sid}. sid names the device's row in the sessions table (the device list); sessions made before it have none.
 // g is the account's sign-in generation: Sign Out Everywhere and 2FA changes raise it, which ends every session.
 // at is when the person really signed in (renewals keep it), so careful actions can ask for a recent sign-in and a
 // session can't be renewed forever.
@@ -113,8 +114,9 @@ async function sessionKey(env) {
     ["sign", "verify"]);
 }
 
-export async function makeSession(env, acc, g, at, exp) {
-  const body = `${SESSION_PREFIX}.${toBase64Url(encoder.encode(JSON.stringify({ acc, g, at, exp })))}`;
+export async function makeSession(env, acc, g, at, exp, sid = "") {
+  const note = sid ? { acc, g, at, exp, sid } : { acc, g, at, exp };
+  const body = `${SESSION_PREFIX}.${toBase64Url(encoder.encode(JSON.stringify(note)))}`;
   const signature = await crypto.subtle.sign("HMAC", await sessionKey(env), encoder.encode(body));
   return `${body}.${toBase64Url(new Uint8Array(signature))}`;
 }
@@ -129,7 +131,7 @@ export async function readSession(env, token, now = Math.floor(Date.now() / 1000
     if (!good) return null;
     const note = JSON.parse(decoder.decode(fromBase64Url(parts[1])));
     if (typeof note.acc !== "string" || typeof note.g !== "number" || typeof note.exp !== "number" ||
-      typeof note.at !== "number") return null;
+      typeof note.at !== "number" || (note.sid !== undefined && typeof note.sid !== "string")) return null;
     return note.exp > now ? note : null;
   } catch {
     return null;

@@ -284,10 +284,13 @@ class AccountIntroPage extends StatelessWidget {
             children: [
               AccountPicture(size: tight ? 76 : 108),
               SizedBox(height: tight ? 8 : 14),
-              Text(
-                t('One Account, Phone and PC'),
-                textAlign: TextAlign.center,
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: tight ? 20 : 24, color: Canopy.bright),
+              // one line: on a small iPhone "PC" was left alone on a second one
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  t('One Account, Phone and PC'),
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: tight ? 20 : 24, color: Canopy.bright),
+                ),
               ),
               const SizedBox(height: 4),
               Text(
@@ -341,7 +344,7 @@ Future<void> signInPhone(BuildContext context) async {
 enum _Step { code, waiting, denied }
 
 class SignInSheet extends StatefulWidget {
-  const SignInSheet({super.key, this.camera = true, this.showStep});
+  const SignInSheet({super.key, this.camera = true, this.showStep, this.cameraStandIn});
 
   /// Tests have no camera.
   final bool camera;
@@ -349,6 +352,10 @@ class SignInSheet extends StatefulWidget {
   /// For pictures: opens on waiting, denied or ranOut.
   @visibleForTesting
   final String? showStep;
+
+  /// For pictures: in the camera's place (a test has no camera).
+  @visibleForTesting
+  final Widget? cameraStandIn;
 
   @override
   State<SignInSheet> createState() => _SignInSheetState();
@@ -370,8 +377,9 @@ class _SignInSheetState extends State<SignInSheet> {
       case 'denied':
         _step = _Step.denied;
       case 'ranOut':
-        _note = t('That code ran out. Get a new one on your PC.');
+        _note = 'That code ran out. Get a new one on your PC.'; // (read in the language when drawn)
         _typed.text = 'K7PM4RTW';
+        _code = 'K7PM4RTW';
     }
   }
 
@@ -512,10 +520,16 @@ class _SignInSheetState extends State<SignInSheet> {
         label: _busy ? t('Checking…') : t('Sign In'),
         icon: Icons.login_rounded,
         job: Canopy.save,
-        onTap: code == null || _busy ? null : () => _try(code),
+        // a code that just failed stays grey until it's changed
+        onTap: code == null || _busy || (_note != null && code == _code) ? null : () => _try(code),
       ),
       children: [
-        if (widget.camera) ScanFrame(onDetect: _scanned),
+        if (widget.cameraStandIn != null)
+          Center(
+            child: SizedBox.square(dimension: small(context) ? 190 : 250, child: widget.cameraStandIn),
+          )
+        else if (widget.camera)
+          ScanFrame(onDetect: _scanned),
         Text(
           t('Or type it'),
           style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800, fontSize: 15),
@@ -533,7 +547,7 @@ class _SignInSheetState extends State<SignInSheet> {
         ),
         if (_note != null)
           Text(
-            _note!,
+            t(_note!),
             key: const Key('accountNote'),
             style: TextStyle(color: Canopy.warn, fontWeight: FontWeight.w800, fontSize: 14.5),
           ),
@@ -921,7 +935,11 @@ Future<void> bringBackSetup(BuildContext context) async {
     context,
     (s) => KitSheet(
       title: t('Bring Back Your Phone Setup?'),
-      sub: t('Sign in to each place again to go live.'),
+      sub: [
+        if (account.phoneBackup?['made'] is num)
+          t('Saved {0}', [whenWords(context, (account.phoneBackup!['made'] as num).toInt())]),
+        t('Sign in to each place again to go live.'),
+      ].join('\n'),
       head: const SizedBox.shrink(),
       bottom: Row(
         children: [
@@ -1150,6 +1168,7 @@ class DevicesPage extends StatelessWidget {
         'It can’t open your account anymore. Its channel sign-ins and PC link are cleared the next time it goes online.',
       ),
       label: t('Sign It Out'),
+      device: d,
     );
     if (yes == true && !await account.signOutDevice('${d['id']}') && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t("Couldn't sign it out. Try again soon."))));
@@ -1170,22 +1189,51 @@ class DevicesPage extends StatelessWidget {
   }
 }
 
-Future<bool?> _confirm(BuildContext context, {required String title, required String sub, required String label}) =>
-    showKitSheet<bool>(
-      context,
-      (c) => KitSheet(
-        title: title,
-        sub: sub,
-        bottom: BigButton(
-          key: const Key('confirmYes'),
-          label: label,
-          icon: Icons.logout_rounded,
-          job: Canopy.remove,
-          onTap: () => Navigator.pop(c, true),
+Future<bool?> _confirm(
+  BuildContext context, {
+  required String title,
+  required String sub,
+  required String label,
+  Map<String, dynamic>? device,
+}) => showKitSheet<bool>(
+  context,
+  (c) => KitSheet(
+    title: t(title), // (read again when drawn: the words follow a language change)
+    sub: t(sub),
+    head: const SizedBox.shrink(),
+    bottom: Row(
+      children: [
+        Expanded(
+          child: BigButton(label: t('Cancel'), twoLines: true, onTap: () => Navigator.pop(c, false)),
         ),
-        children: const [],
-      ),
-    );
+        const SizedBox(width: 10),
+        Expanded(
+          child: BigButton(
+            key: const Key('confirmYes'),
+            label: t(label),
+            twoLines: true,
+            job: Canopy.remove,
+            onTap: () => Navigator.pop(c, true),
+          ),
+        ),
+      ],
+    ),
+    children: [
+      // which one: with two phones of the same kind, the day tells them apart
+      if (device != null)
+        ListCard(
+          children: [
+            KitRow(
+              leading: _line(kindIcon('${device['kind']}')),
+              title: kindWords('${device['kind']}'),
+              sub: device['last_used'] is num ? usedWords(c, (device['last_used'] as num).toInt()) : null,
+              keepSub: true,
+            ),
+          ],
+        ),
+    ],
+  ),
+);
 
 // Privacy and My Data -------------------------------------------------------------------------------------------
 
@@ -1328,11 +1376,27 @@ class _DeleteSheetState extends State<DeleteSheet> {
       title: t('Delete Your Account?'),
       head: const SizedBox.shrink(),
       sub: two
-          ? t(
-              'Your name, picture, linked sign-ins and every backup are deleted now. What’s on this phone and your PC stays.',
+          ? onDevice(
+              t(
+                'Your name, picture, linked sign-ins and every backup are deleted now. What’s on this phone and your PC stays.',
+              ),
+              ipad: t(
+                'Your name, picture, linked sign-ins and every backup are deleted now. What’s on this iPad and your PC stays.',
+              ),
+              tablet: t(
+                'Your name, picture, linked sign-ins and every backup are deleted now. What’s on this tablet and your PC stays.',
+              ),
             )
-          : t(
-              'Your name, picture, linked sign-ins and every backup are deleted in 24 hours. Until then, any signed-in device can cancel. What’s on this phone and your PC stays.',
+          : onDevice(
+              t(
+                'Your name, picture, linked sign-ins and every backup are deleted in 24 hours. Until then, any signed-in device can cancel. What’s on this phone and your PC stays.',
+              ),
+              ipad: t(
+                'Your name, picture, linked sign-ins and every backup are deleted in 24 hours. Until then, any signed-in device can cancel. What’s on this iPad and your PC stays.',
+              ),
+              tablet: t(
+                'Your name, picture, linked sign-ins and every backup are deleted in 24 hours. Until then, any signed-in device can cancel. What’s on this tablet and your PC stays.',
+              ),
             ),
       bottom: Row(
         children: [
@@ -1466,7 +1530,7 @@ class _DeletingState extends State<_Deleting> {
 
 /// At the next open after a delete: once, then Me goes back to Optional.
 Future<void> showDeletedNotice(BuildContext context) async {
-  await account.ready.timeout(const Duration(seconds: 5), onTimeout: () {});
+  if (!account.loaded) await account.ready;
   if (!account.deletedNotice || !context.mounted) return;
   await showKitSheet<void>(
     context,

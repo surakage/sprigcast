@@ -4,25 +4,19 @@ OUT=$1; mkdir -p "$OUT"; ID=com.slothbloom.sprigcastCompanion
 RT=$(xcrun simctl list runtimes -j | python3 -c "import json,sys;print([r['identifier'] for r in json.load(sys.stdin)['runtimes'] if r['platform']=='iOS' and r['isAvailable']][-1])")
 page() { echo "$2" > "$(xcrun simctl get_app_container "$1" $ID data)/tmp/page"; xcrun simctl launch --terminate-running-process "$1" $ID >/dev/null; }
 one() {
-  KIND=$1; DARK=$2; LIGHT=$3; shift 3; D=
+  local KIND=$1 DARK=$2 LIGHT=$3 D=; shift 3
   for w in "$@"; do
     T=$(xcrun simctl list devicetypes | grep -oE "com[^)]*\.$w" | head -1)
     [ -n "$T" ] && D=$(xcrun simctl create "$KIND" "$T" "$RT") && echo "$T on $RT" && break
   done
   [ -n "$D" ] || { echo "no $KIND"; return 1; }
   xcrun simctl boot "$D"; xcrun simctl bootstatus "$D" -b | tail -1
-  xcrun simctl install "$D" /tmp/Acc.app; xcrun simctl launch "$D" $ID >/dev/null; sleep 25
-  if [ $KIND = big ]; then
-    page "$D" "en keep-write"; sleep 10; echo "-- Keychain"; cat "$(xcrun simctl get_app_container "$D" $ID data)/tmp/said"
-    xcrun simctl terminate "$D" $ID; xcrun simctl uninstall "$D" $ID; xcrun simctl install "$D" /tmp/Acc.app
-    xcrun simctl launch "$D" $ID >/dev/null; sleep 6
-    page "$D" "en keep-read"; sleep 10; echo "-- after deleting the app and putting it back"; cat "$(xcrun simctl get_app_container "$D" $ID data)/tmp/said"
-  fi
+  xcrun simctl install "$D" /tmp/Acc.app; xcrun simctl privacy "$D" grant camera $ID; xcrun simctl launch "$D" $ID >/dev/null; sleep 25
   for look in dark light; do
     xcrun simctl ui "$D" appearance $look
     [ $look = dark ] && P=$DARK || P=$LIGHT
     for p in $P; do
-      page "$D" "${p%%:*} ${p#*:}"; sleep 12
+      page "$D" "${p%%:*} ${p#*:}"; sleep 9
       xcrun simctl io "$D" screenshot /tmp/s.png >/dev/null 2>&1
       sips -s format jpeg -s formatOptions 85 /tmp/s.png --out "$OUT/$KIND-$look-${p/:/-}.jpg" >/dev/null
     done

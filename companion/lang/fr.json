@@ -2104,7 +2104,11 @@
  "Your Devices": "Vos appareils",
  "Your PC Said No": "Votre PC a refusé",
  "Your name, picture, linked sign-ins and every backup are deleted in 24 hours. Until then, any signed-in device can cancel. What’s on this phone and your PC stays.": "Votre nom, votre image, vos comptes liés et toutes les sauvegardes seront supprimés dans 24 heures. D'ici là, tout appareil connecté peut annuler. Le contenu du téléphone et du PC reste.",
+ "Your name, picture, linked sign-ins and every backup are deleted in 24 hours. Until then, any signed-in device can cancel. What’s on this iPad and your PC stays.": "Votre nom, votre image, vos comptes liés et toutes les sauvegardes seront supprimés dans 24 heures. D'ici là, tout appareil connecté peut annuler. Le contenu de l'iPad et du PC reste.",
+ "Your name, picture, linked sign-ins and every backup are deleted in 24 hours. Until then, any signed-in device can cancel. What’s on this tablet and your PC stays.": "Votre nom, votre image, vos comptes liés et toutes les sauvegardes seront supprimés dans 24 heures. D'ici là, tout appareil connecté peut annuler. Le contenu de la tablette et du PC reste.",
  "Your name, picture, linked sign-ins and every backup are deleted now. What’s on this phone and your PC stays.": "Votre nom, votre image, vos comptes liés et toutes les sauvegardes sont supprimés maintenant. Le contenu du téléphone et du PC reste.",
+ "Your name, picture, linked sign-ins and every backup are deleted now. What’s on this iPad and your PC stays.": "Votre nom, votre image, vos comptes liés et toutes les sauvegardes sont supprimés maintenant. Le contenu de l'iPad et du PC reste.",
+ "Your name, picture, linked sign-ins and every backup are deleted now. What’s on this tablet and your PC stays.": "Votre nom, votre image, vos comptes liés et toutes les sauvegardes sont supprimés maintenant. Le contenu de la tablette et du PC reste.",
  "Your phone setup is back.": "La configuration de votre téléphone est revenue.",
  "Your places, channel sign-ins and PC stay on this phone.": "Vos plateformes, vos connexions aux chaînes et votre PC restent sur ce téléphone.",
  "iPad": "iPad",
@@ -2118,8 +2122,9 @@
  "Places, cards, titles and effects come back": "Plateformes, cartes, titres et effets reviennent",
  "Stays on This Tablet": "Reste sur cette tablette",
  "Stays on This iPad": "Reste sur cet iPad",
- "What’s on this iPad and your PC is still here.": "Le contenu de l’iPad et du PC est toujours là.",
+ "What’s on this iPad and your PC is still here.": "Le contenu de l'iPad et du PC est toujours là.",
  "What’s on this tablet and your PC is still here.": "Le contenu de la tablette et du PC est toujours là.",
- "Your places, channel sign-ins and PC stay on this iPad.": "Vos lieux, connexions aux chaînes et votre PC restent sur cet iPad.",
- "Your places, channel sign-ins and PC stay on this tablet.": "Vos lieux, connexions aux chaînes et votre PC restent sur cette tablette."
+ "Your places, channel sign-ins and PC stay on this iPad.": "Vos plateformes, vos connexions aux chaînes et votre PC restent sur cet iPad.",
+ "Your places, channel sign-ins and PC stay on this tablet.": "Vos plateformes, vos connexions aux chaînes et votre PC restent sur cette tablette.",
+ "Saved {0}": "Enregistrée : {0}"
 }

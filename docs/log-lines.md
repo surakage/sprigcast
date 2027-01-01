@@ -115,6 +115,9 @@ pop-up's scroll is read once, a turn later and only once it is on screen; `plugi
 lines then come at most once per change, never in a cascade.
 Build 17 last trial (Dew): a Hotkeys search on screen waits SEARCH_PAUSE_MS (220 ms) after the last letter; the
 `hotkeys: the search …` line now names the layout change correctly (the words are already new when it reads them).
+Build 18 first openings (Dew, build 17 last trial): `settings: putting the <page> page in its place took N ms` (50 ms
+or more) shows a page moved into Settings slowly (its own page now, no holder: one move, not two); the Plugins
+window reads the store on a worker after a save (`background job plugin store failed` if that read fails).
 
 Phone account (Briar, 2027-01-01, new): `account: code claimed, waiting for the PC` (never the code), `account: code
 refused (<status> <error>)`, `account: waiting for the PC got <status> <error>` for an answer it doesn't know,
