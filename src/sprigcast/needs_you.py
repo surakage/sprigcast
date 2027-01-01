@@ -32,6 +32,7 @@ _LOCK = threading.Lock()
 _LISTS: dict[str, tuple[str, Callable[[], int], Callable[[], None] | None]] = {}  # key -> (title, count, open)
 _PINGS: deque = deque(maxlen=KEPT)  # (n, kind, who, words, at), newest last
 VERSION = [0]  # goes up with each ping
+_HEARD: list[Callable[[], None]] = []  # told after each ping (phone_actions: needs.changed for the apps)
 
 
 def add_list(key: str, title: str, count: Callable[[], int], open_it: Callable[[], None] | None = None,
@@ -56,6 +57,16 @@ def ping(kind: str, who: str = "") -> None:
         _PINGS.append((VERSION[0], kind, " ".join(str(who or "").split())[:40], WORDS.get(kind, "something"),
                        time.time()))
     log.info("needs you: %s waits for the streamer", kind)
+    for fn in list(_HEARD):
+        try:
+            fn()
+        except Exception:  # noqa: BLE001 - a listener never stops the alert
+            log.exception("needs you: a listener failed")
+
+
+def on_ping(fn: Callable[[], None]) -> None:
+    if fn not in _HEARD:
+        _HEARD.append(fn)
 
 
 def since(n: int) -> list[tuple[int, str, str, str, float]]:

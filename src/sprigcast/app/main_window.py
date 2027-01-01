@@ -1348,6 +1348,10 @@ class MainWindow(QMainWindow):
             self.control.start_anywhere()  # Control From Anywhere: nothing runs while every phone's switch is off
             anywhere_alerts.attach(self.control)  # stream health alerts to those phones
             anywhere_alerts.register_actions()
+            from sprigcast import phone_actions
+
+            phone_actions.register_actions()  # needs.list/allow/skip, handoff.start/cancel (phone_actions.py)
+            phone_actions.attach(self.control)
         except Exception:  # noqa: BLE001 - the link never stops the window opening
             log.exception("anywhere: couldn't start")
         self._chat_to_apps()  # (the chat panel was built before the server)

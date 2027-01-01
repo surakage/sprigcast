@@ -67,7 +67,7 @@ _ALLOWED = frozenset({
     "chat.unpin", "chat.polls",
     # Phase 2, approvals (Needs You) and what plays
     "memes.show", "memes.skip", "tts.skip", "tts.pause", "tts.resume", "bingo.get", "bingo.mark",
-    "needs.list", "needs.allow", "needs.skip", "peek.get",
+    "needs.list", "needs.allow", "needs.skip", "peek.get", "handoff.cancel",
 })
 _NEEDS_HOLD = frozenset({"stream.start", "stream.stop", "stream.toggle", "record.stop", "record.toggle",
                          "place.bandwidth_test", "chat.ban", "chat.clear", "handoff.start"})

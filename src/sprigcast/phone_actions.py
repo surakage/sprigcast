@@ -1,0 +1,250 @@
+"""Approve from the phone and hand the stream to the phone (user 2027-01-01, Honeysuckle's thread: "All of the
+suggestions", phases 2 and 3 "All of it"). Both are SprigCast API actions, so a phone linked at home or from
+anywhere (control/anywhere.py's allow-list) asks for them like any app.
+
+Needs You from the phone:
+    {"do": "needs.list"}            -> {"count", "items": [{id, kind, name, what, cost, at}], "lists": [...]}
+    {"do": "needs.allow", "id": 7}  -> the same as Allow in SprigCast's Waiting for You list (viewer_requests.approve)
+    {"do": "needs.skip", "id": 7}   -> the same as Skip there (viewer_requests.decline: the points go back)
+    event "needs.changed"           -> {"count", "waiting"} each time something comes in or is answered
+
+"items" is the shared waiting list (requests, memes, webcam snaps, drawings, Bingo squares), oldest first; a viewer
+who sent theirs anonymously has name "". "lists" are plugins' own waiting lists (Tier Vote ideas...), counts only:
+those are answered in SprigCast. Only what the phone shows goes out, never a file's path.
+
+Hand-off, the stream moves to the phone:
+    {"do": "handoff.start", "held": true}  -> {"endsIn": 5, "bloom", "details": [...]}
+    {"do": "handoff.cancel"}               -> {"cancelled"}: stay live on the PC (only before the end)
+
+handoff.start puts Be Right Back on air (Away mode's bloom when one is set, else a bloom named "Be Right Back" or
+"BRB"; none: what's on air stays) and ends the stream ENDS_IN_S later, so viewers see Be Right Back while the phone
+starts. "details" are the title, category and tags of each signed-in platform SprigCast streams to (details.get's
+shape), for the phone to go live with the same ones; null when asked from a step list or a hotkey (they wait for the
+platforms' answers). The phone needs its one-second hold for it (control/anywhere.py NEEDS_HOLD).
+
+The log says counts and kinds only, never a viewer's name, a title or a key.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+from typing import Any
+
+log = logging.getLogger(__name__)
+
+ENDS_IN_S = 5
+BRB_NAMES = ("be right back", "brb")
+_state: dict[str, Any] = {"server": None, "soon": False, "timer": None, "handoff": None}
+_LOCK = threading.Lock()
+
+
+# Needs You -------------------------------------------------------------------------------------------------
+
+
+def _item(row: dict[str, Any]) -> dict[str, Any]:
+    return {"id": int(row["n"]), "kind": str(row.get("kind", "")), "name": "" if row.get("anon") else
+            str(row.get("name", "")), "what": str(row.get("what", "")), "cost": int(row.get("cost") or 0),
+            "at": float(row.get("at") or 0)}
+
+
+def needs_list() -> dict[str, Any]:
+    from sprigcast import needs_you, viewer_requests
+
+    items = [_item(row) for row in viewer_requests.waiting()]
+    lists = [{"key": key, "title": title, "count": many} for key, title, many, _open in needs_you.lists()
+             if key != "waiting"]
+    return {"count": len(items) + sum(entry["count"] for entry in lists), "items": items, "lists": lists}
+
+
+def _number(data: dict[str, Any]) -> int:
+    from sprigcast.control.native import ApiError
+
+    value = data.get("id")
+    if isinstance(value, bool) or not isinstance(value, (int, str)) or not str(value).isdigit():
+        raise ApiError("bad_request", "id is the number needs.list gave.", field="id", reason="missing")
+    return int(value)
+
+
+def _answer(data: dict[str, Any], yes: bool) -> dict[str, Any]:
+    from sprigcast import viewer_requests
+    from sprigcast.control.native import ApiError
+
+    n = _number(data)
+    row = next((w for w in viewer_requests.waiting() if int(w["n"]) == n), None)
+    done = (viewer_requests.approve if yes else viewer_requests.decline)(n)
+    if not done:
+        # Answered already (in SprigCast, or by a second phone), or it timed out: the phone's list was old
+        raise ApiError("not_found", "That one was already answered.", reason="answered")
+    log.info("needs you: a %s %s from an app", row.get("kind", "request") if row else "request",
+             "allowed" if yes else "skipped")
+    return needs_list()
+
+
+def changed() -> None:
+    """Something came in or was answered (any thread): one needs.changed for a burst of them."""
+    server = _state["server"]
+    if server is None:
+        return
+    with _LOCK:
+        if _state["soon"]:
+            return
+        _state["soon"] = True
+    from PySide6.QtCore import QCoreApplication, QTimer
+
+    app = QCoreApplication.instance()
+    if app is None:
+        _state["soon"] = False
+        return
+    QTimer.singleShot(0, app, _tell)  # (to the window's thread: the timer and sockets live there)
+
+
+def _tell() -> None:
+    from PySide6.QtCore import QTimer
+
+    QTimer.singleShot(200, _send)  # a burst (Skip All, a raid of memes) is one event
+
+
+def _send() -> None:
+    from sprigcast.control.native import send_event
+
+    with _LOCK:
+        _state["soon"] = False
+    server = _state["server"]
+    if server is None or getattr(server, "native", None) is None:
+        return
+    now = needs_list()
+    try:
+        send_event(server.native, "needs.changed", {"count": now["count"], "waiting": len(now["items"])})
+    except Exception:  # noqa: BLE001 - a phone not told never stops the list itself
+        log.exception("needs you: couldn't tell the apps")
+
+
+# Hand-off ---------------------------------------------------------------------------------------------------
+
+
+def _brb_bloom(api) -> str:
+    from sprigcast import away_mode
+
+    chosen = str(away_mode.settings().get("bloom") or "")
+    if chosen:
+        return chosen
+    try:
+        blooms = api.run("blooms.list", {}).get("blooms") or []
+    except Exception:  # noqa: BLE001
+        return ""
+    for bloom in blooms:
+        name = str(bloom.get("name") or "")
+        if name.strip().lower() in BRB_NAMES:
+            return name
+    return ""
+
+
+def _places(api) -> list[str]:
+    """The signed-in platforms SprigCast streams to (Twitch, YouTube, Kick), as Stream Details edits them."""
+    from sprigcast.app.stream_details_dialog import places_for
+    from sprigcast.output import stream_details as sd
+
+    out = []
+    for place in places_for(api.col.outputs):
+        if place.service in sd.SERVICES and sd.account(place.service) and place.service not in out:
+            out.append(place.service)
+    return out
+
+
+def handoff_start(api, data: dict[str, Any]) -> Any:
+    from PySide6.QtCore import QTimer
+
+    from sprigcast.control.native import ApiError, Later
+
+    if api.host.stream_status() is None:
+        raise ApiError("not_allowed", "Not live.")
+    if _state["handoff"] is not None:
+        raise ApiError("not_allowed", "The stream is already moving to the phone.", reason="busy")
+    bloom = _brb_bloom(api)
+    shown = False
+    if bloom:
+        try:
+            api.run("bloom.show", {"bloom": bloom})
+            shown = True
+        except ApiError as exc:
+            log.info("hand-off: Be Right Back didn't go on air (%s)", exc.code)
+    timer = QTimer()
+    timer.setSingleShot(True)
+    _state["handoff"] = {"api": api, "timer": timer}
+    timer.timeout.connect(_end)
+    timer.start(ENDS_IN_S * 1000)
+    places = _places(api)
+    log.info("hand-off: the stream ends in %d s (Be Right Back %s, details of %d places asked)", ENDS_IN_S,
+             "on air" if shown else "not set", len(places) if api.later_ok else 0)
+    answer = {"endsIn": ENDS_IN_S, "bloom": bloom if shown else None, "details": None}
+    if not api.later_ok or not places:
+        if api.later_ok:
+            answer["details"] = []
+        return answer
+    keys = {platform: api._details_keys(platform) for platform in places}
+
+    def job():
+        from sprigcast.output import stream_details as sd
+
+        got = []
+        for platform in places:
+            try:
+                got.append((platform, sd.load(platform, *keys[platform])))
+            except Exception as exc:  # noqa: BLE001 - one platform not answering leaves the others
+                log.info("hand-off: %s's details didn't come (%s)", platform, type(exc).__name__)
+        return got
+
+    def then(future):
+        return {**answer, "details": [api._details_out(platform, d) for platform, d in future.result()]}
+
+    return Later(job, then)
+
+
+def _end() -> None:
+    run = _state["handoff"]
+    _state["handoff"] = None
+    if run is None:
+        return
+    api = run["api"]
+    if api.host.stream_status() is None:
+        log.info("hand-off: the stream had already ended")
+        return
+    api.host.stop_stream()
+    log.info("hand-off: ended the stream on the PC")
+
+
+def handoff_cancel(api, data: dict[str, Any]) -> dict[str, Any]:
+    run = _state["handoff"]
+    _state["handoff"] = None
+    if run is None:
+        return {"cancelled": False}
+    run["timer"].stop()
+    log.info("hand-off: cancelled, the stream stays live on the PC")
+    return {"cancelled": True}
+
+
+def register_actions() -> None:
+    from sprigcast.control.native import register_action
+
+    register_action("needs.list", "Everything waiting for your yes or no (Needs You): the shared list's items with "
+                    "their id, and plugins' own lists as counts.", {}, lambda api, data: needs_list())
+    register_action("needs.allow", "Allow one thing from needs.list, as Allow in SprigCast does.",
+                    {"id": "its id from needs.list"}, lambda api, data: _answer(data, True))
+    register_action("needs.skip", "Skip one thing from needs.list, as Skip in SprigCast does (its points go back).",
+                    {"id": "its id from needs.list"}, lambda api, data: _answer(data, False))
+    register_action("handoff.start", f"Move the stream to the phone: Be Right Back goes on air and the stream ends "
+                    f"{ENDS_IN_S} s later; answers each platform's title, category and tags.", {}, handoff_start)
+    register_action("handoff.cancel", "Stay live on the PC: stops a hand-off before the stream ends.", {},
+                    handoff_cancel)
+
+
+def attach(server) -> None:
+    """The window's control server: needs.changed goes to its apps."""
+    from sprigcast import needs_you, viewer_requests
+
+    first = _state["server"] is None
+    _state["server"] = server
+    if first:
+        viewer_requests.on_changed(changed)
+        needs_you.on_ping(changed)

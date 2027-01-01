@@ -1,0 +1,178 @@
+"""Approve from the phone and hand-off (phone_actions.py): needs.list/allow/skip answer the same list SprigCast's
+Waiting for You shows, needs.changed tells the apps, and handoff.start shows Be Right Back, then ends the stream."""
+
+import logging
+
+import pytest
+
+pytest.importorskip("PySide6.QtWidgets")
+
+from test_extension_plugins import requests  # noqa: E402,F401 (shared fixture)
+
+from sprigcast import phone_actions  # noqa: E402
+from sprigcast.control import anywhere  # noqa: E402
+from sprigcast.control.native import ApiError, Later  # noqa: E402
+
+
+def _app():
+    from PySide6.QtWidgets import QApplication
+
+    return QApplication.instance() or QApplication([])
+
+
+def test_the_phone_sees_allows_and_skips_what_waits_without_any_path(requests, caplog):  # noqa: F811
+    vr, wallet, _said = requests
+    assert vr.ask("meme", "twitch:1", "Fern", "a meme", 10, anon=True, picture="C:/Users/x/meme.png")[0]
+    assert vr.ask("request", "twitch:1", "Moss", "Sing a song", 100)[0]
+    out = phone_actions.needs_list()
+    assert out["count"] == 2
+    meme, song = out["items"]
+    assert meme["name"] == "" and meme["kind"] == "meme" and "picture" not in meme
+    assert song["name"] == "Moss" and song["what"] == "Sing a song" and song["cost"] == 100
+    caplog.set_level(logging.INFO, logger="sprigcast.phone_actions")
+    left = phone_actions._answer({"id": song["id"]}, False)
+    assert [i["id"] for i in left["items"]] == [meme["id"]]
+    assert wallet["twitch:1"] == 1000 - 10  # the skipped request's points came back
+    assert "needs you: a request skipped from an app" in caplog.text
+    assert "Moss" not in caplog.text and "Sing" not in caplog.text
+    assert phone_actions._answer({"id": str(meme["id"])}, True)["count"] == 0
+    with pytest.raises(ApiError) as twice:
+        phone_actions._answer({"id": meme["id"]}, True)  # a second phone, or an old list
+    assert twice.value.code == "not_found"
+    with pytest.raises(ApiError):
+        phone_actions._answer({"id": True}, True)
+
+
+def test_plugins_own_lists_are_counts(requests, monkeypatch):  # noqa: F811
+    from sprigcast import needs_you
+
+    monkeypatch.setattr(needs_you, "_LISTS", {"tier_vote": ("Tier Vote ideas", lambda: 2, None)})
+    out = phone_actions.needs_list()
+    assert out == {"count": 2, "items": [], "lists": [{"key": "tier_vote", "title": "Tier Vote ideas", "count": 2}]}
+
+
+def test_needs_changed_is_one_event_for_a_burst(requests, monkeypatch):  # noqa: F811
+    from PySide6.QtCore import QCoreApplication, QElapsedTimer
+
+    _app()
+    sent = []
+
+    class Server:
+        native = type("Native", (), {"plugin_event": staticmethod(lambda name, data: sent.append((name, data)))})()
+
+    monkeypatch.setattr(phone_actions, "_state", {"server": None, "soon": False, "timer": None, "handoff": None})
+    from sprigcast import needs_you
+
+    monkeypatch.setattr(needs_you, "_HEARD", [])
+    monkeypatch.setattr(requests[0], "_CHANGED", [])
+    phone_actions.attach(Server())
+    vr = requests[0]
+    vr.ask("request", "twitch:1", "Fern", "Hydrate!", 0)
+    vr.ask("request", "twitch:1", "Fern", "Say hi", 0)
+    clock = QElapsedTimer()
+    clock.start()
+    while not sent and clock.elapsed() < 2000:
+        QCoreApplication.processEvents()
+    assert sent == [("needs.changed", {"count": 2, "waiting": 2})]
+
+
+def test_the_away_phone_may_answer_and_needs_the_hold_to_hand_off():
+    assert anywhere.rule("needs.allow") == anywhere.ALLOWED
+    assert anywhere.rule("handoff.cancel") == anywhere.ALLOWED
+    assert anywhere.refusal({"id": 1, "do": "handoff.start"})["error"]["code"] == "needs_hold"
+    assert anywhere.refusal({"id": 1, "do": "handoff.start", "held": True}) is None
+
+
+class Host:
+    def __init__(self):
+        self.live, self.stopped = True, 0
+
+    def stream_status(self):
+        return {"on": True} if self.live else None
+
+    def stop_stream(self):
+        self.stopped += 1
+        self.live = False
+
+
+class HandApi:
+    def __init__(self, blooms=("Main", "BRB")):
+        self.host, self.shown, self.later_ok = Host(), [], False
+        self.blooms = blooms
+        self.col = type("Col", (), {"outputs": []})()
+
+    def run(self, name, data):
+        if name == "blooms.list":
+            return {"blooms": [{"name": b} for b in self.blooms]}
+        if name == "bloom.show":
+            self.shown.append(data["bloom"])
+            return {}
+        raise AssertionError(name)
+
+
+@pytest.fixture
+def hand(monkeypatch, tmp_path):
+    from sprigcast import away_mode, community
+
+    _app()
+    monkeypatch.setattr(community, "data_file", lambda name: tmp_path / name)
+    away_mode.forget()
+    monkeypatch.setattr(phone_actions, "ENDS_IN_S", 0)
+    yield
+    phone_actions._state["handoff"] = None
+    away_mode.forget()
+
+
+def _wait(until):
+    from PySide6.QtCore import QCoreApplication, QElapsedTimer
+
+    clock = QElapsedTimer()
+    clock.start()
+    while not until() and clock.elapsed() < 2000:
+        QCoreApplication.processEvents()
+
+
+def test_hand_off_shows_be_right_back_then_ends(hand, caplog):
+    caplog.set_level(logging.INFO, logger="sprigcast.phone_actions")
+    api = HandApi()
+    out = phone_actions.handoff_start(api, {})
+    assert out == {"endsIn": 0, "bloom": "BRB", "details": None} and api.shown == ["BRB"]
+    with pytest.raises(ApiError):
+        phone_actions.handoff_start(api, {})  # one at a time
+    _wait(lambda: api.host.stopped)
+    assert api.host.stopped == 1
+    assert "hand-off: the stream ends in 0 s (Be Right Back on air" in caplog.text
+    assert "hand-off: ended the stream on the PC" in caplog.text
+
+
+def test_cancel_keeps_the_pc_live_and_not_live_is_refused(hand, caplog):
+    caplog.set_level(logging.INFO, logger="sprigcast.phone_actions")
+    api = HandApi(blooms=("Main",))
+    assert phone_actions.handoff_start(api, {})["bloom"] is None  # no Be Right Back: what's on air stays
+    assert phone_actions.handoff_cancel(api, {}) == {"cancelled": True}
+    _wait(lambda: False)
+    assert api.host.stopped == 0
+    assert "hand-off: cancelled" in caplog.text
+    api.host.live = False
+    with pytest.raises(ApiError):
+        phone_actions.handoff_start(api, {})
+
+
+def test_hand_off_answers_each_platforms_details(hand, monkeypatch):
+    from types import SimpleNamespace
+
+    from sprigcast.output import stream_details as sd
+
+    api = HandApi()
+    api.later_ok = True
+    monkeypatch.setattr(phone_actions, "_places", lambda api: ["twitch"])
+    api._details_keys = lambda platform: (None, None)
+    api._details_out = lambda platform, d: {"platform": platform, "title": d.title, "tags": d.tags}
+    monkeypatch.setattr(sd, "load", lambda platform, *keys: SimpleNamespace(title="Cozy", tags=["chill"]))
+    later = phone_actions.handoff_start(api, {})
+    assert isinstance(later, Later)
+    from concurrent.futures import Future
+
+    future = Future()
+    future.set_result(later.job())
+    assert later.then(future)["details"] == [{"platform": "twitch", "title": "Cozy", "tags": ["chill"]}]
