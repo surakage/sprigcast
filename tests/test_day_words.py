@@ -44,6 +44,15 @@ def test_every_place_that_names_a_day_says_it_in_the_language():
     assert account_phone.month_day(DAY.date()) == "2 dic"
 
 
+def test_spanish_one_oclock_is_singular():
+    lang.use("es")
+    line = "The next backup can be made at {time}."
+    line = "Already backed up {n} min ago. " + line
+    assert lang.tr(line, n=5, time=lang.clock(datetime(2026, 12, 2, 1, 5))).endswith("a la 1:05.")
+    assert lang.tr(line, n=5, time=lang.clock(datetime(2026, 12, 2, 11, 5))).endswith("a las 11:05.")
+    assert lang.tr(line, n=5, time="1:05:10").endswith("a las 1:05:10.")
+
+
 def test_no_date_code_that_windows_lacks():
     bad = [p.name for p in Path(sprigcast.__file__).parent.rglob("*.py")
            if re.search(r"strftime\([^)]*%-", p.read_text(encoding="utf-8"))
