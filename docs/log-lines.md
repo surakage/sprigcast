@@ -66,6 +66,10 @@ From the build 14 logs, already logged: 3076 (`writer: N% of its sound ... was e
 dark for a moment as it started; it stays open`), 3088 (`blink: a stray window shows: ...`), 3089 (`start: the window
 was made in N ms (...)`).
 
+Build 17 check (Dew, the switch to Main): `video requests: the player has this run's page address (<id>), with no Undo
+step` once a run; seeing it at every switch means the page's port changes again. Alert sounds are read from 2 s after a
+garden loads, so `alert-sounds` in an `everything waited` line in the first 2 s would be an alert's own sound.
+
 Still open when this was written: 3117 adds a pop-up's title to `pop-up <name> took N ms to come up` and timing lines
 for Sound strips. 3119's hold showed in the stall watch.
 
@@ -115,7 +119,6 @@ pop-up's scroll is read once, a turn later and only once it is on screen; `plugi
 lines then come at most once per change, never in a cascade.
 Build 17 last trial (Dew): a Hotkeys search on screen waits SEARCH_PAUSE_MS (220 ms) after the last letter; the
 `hotkeys: the search …` line now names the layout change correctly (the words are already new when it reads them).
-
-Build 17 check (Dew, the switch to Main): `video requests: the player has this run's page address (<id>), with no Undo
-step` once a run; seeing it at every switch means the page's port changes again. Alert sounds are read from 2 s after a
-garden loads, so `alert-sounds` in an `everything waited` line in the first 2 s would be an alert's own sound.
+Build 18 first openings (Dew, build 17 last trial): `settings: putting the <page> page in its place took N ms` (50 ms
+or more) shows a page moved into Settings slowly (its own page now, no holder: one move, not two); the Plugins
+window reads the store on a worker after a save (`background job plugin store failed` if that read fails).
