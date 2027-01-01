@@ -238,7 +238,7 @@ def busy_message(apps: list[str], cpu: float | None, gpu: float | None, own: flo
     apps = [a for a in apps if a in ADVICE or not system_part(a)]
     cpu_busy = cpu is not None and cpu >= BUSY_PCT
     if cpu_busy and own is not None and own >= cpu / 2:
-        return (f"Your {MACHINE} is busy (CPU {cpu:.0f}%), and SprigCast is {own:.0f}% of that. Optimize can pick "
+        return (f"Your {MACHINE} is busy (CPU {cpu:.0f}%), and SprigCast is {100 * own / cpu:.0f}% of that. Optimize can pick "
                 f"lighter settings for this {MACHINE}.")
     parts = []
     if cpu is not None and cpu >= BUSY_PCT:
@@ -268,7 +268,7 @@ def busy_message(apps: list[str], cpu: float | None, gpu: float | None, own: flo
 def spike_line(apps: list[tuple[str, float]], cpu: float | None) -> str:
     """The log line for a pinned CPU: who had it."""
     who = ", ".join(f"{name} {pct:.0f}%" for name, pct in apps) or "no single app stood out"
-    return f"{MACHINE[:1].upper()}{MACHINE[1:]} CPU {cpu or 0:.0f}% for {SPIKE_FOR_S:.0f} s or more (SprigCast not counted); heaviest: {who}"
+    return f"{MACHINE[:1].upper()}{MACHINE[1:]} CPU {cpu or 0:.0f}% for {SPIKE_FOR_S:.0f} s or more; heaviest beside SprigCast: {who}"
 
 
 # Another app using the graphics card in bursts while SprigCast misses frames. On the user's PC (2026-12-05, build

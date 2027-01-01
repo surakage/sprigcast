@@ -386,3 +386,8 @@ brightness. The phone's own screen timeout never applies while live (Keep Screen
 Build 18, the user's ask (a red dot on the taskbar icon while live, and while recording): app/task_dot.py draws it on
 the app icon (Windows taskbar, Mac Dock, Linux docks that show a window's icon), changed only when it comes or goes:
 `taskbar: the red dot is on (live and recording)` / `taskbar: the red dot is off`.
+The window paused for about half a second some 100 times in 82 minutes (Mikedog151's E2-7110, build 17, SC-TTFPXD; the PC
+was at 90 to 100% CPU). While live the render thread asked every sound and every placed sprig for a picture, and the
+same lookups ran thousands of times a minute. What shows it again: `CPU by thread: ...` (every 6 minutes live;
+`sprigcast-render` was 25% of a core there, 17% a day earlier) next to `the window didn't answer for ...`. The busy PC's
+line read as if SprigCast weren't in its number; it is: `PC CPU N% for 5 s or more; heaviest beside SprigCast: ...`.
