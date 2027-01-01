@@ -267,6 +267,15 @@ iPhone alerts with the app closed (Hawthorn, 2027-01-01; iPhone's phone log, kin
 `alerts: this phone's key and address are gone`; then for each alert `alert: <kind> came (opened | kind only: no key on
 this phone (<status>) | kind only: the note didn't open)` and `alert: <kind> pressed (open|allow|skip)`. An alert the PC
 says it sent with no `came` line on the phone was lost at the relay or at Apple.
+Android alerts with the app closed (Briar, 2027-01-01; Alerts.kt through Firebase, kinds only, never names, text or
+the address): `alerts: Firebase gave this phone an address` or `alerts: Firebase gave no address (<error>)`,
+`alerts: Firebase didn't start (<error>)`; `alerts: notifications are off for SprigCast`; `alerts: key kept`, `alerts:
+key not kept` or `alerts: no key to keep`; `alerts: this phone's key and address are gone`; then for each alert
+`alert: <kind> came (shown)` or `alert: <kind> came, but this phone has no key | its note didn't open | a kind this app
+doesn't know (not shown)` or `... but notifications are off`, and `alert: <kind> pressed (open|allow|skip)`. Both phones
+(lib/phone_alerts.dart): `alerts: on|off on this phone[, no address yet]`, `alerts: the room knows where to reach this
+phone` (once per address) or `alerts: the room wasn't reached; tried again at the next start`; after Allow or Skip
+`alert: needs allow|skip answered`, `alert: needs was already answered` or `alert: needs <action> not answered (<error>)`.
 YouTube chat on a phone-only stream again (Briar, 2027-01-01, user "Yes get it started"; Cedar: same sign-in and
 verified scope, no new review): official API only, with the phone's Go Live YouTube sign-in. `own chat: youtube
 reading its live chat (official API)` once live; `own chat: youtube used about N units of the daily limit` when the

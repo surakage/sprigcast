@@ -28,6 +28,7 @@ import 'guest_screen.dart';
 import 'help_page.dart';
 import 'kit.dart';
 import 'panes.dart';
+import 'alerts_page.dart';
 import 'anywhere_ui.dart';
 import 'theme.dart';
 import 'tour.dart' show tourKeys;
@@ -376,6 +377,13 @@ class _MyPcPageState extends State<MyPcPage> {
                     ),
                   ),
                 ),
+                if (m.anywhereOn)
+                  KitRow(
+                    key: const Key('pcAlerts'),
+                    leading: Icon(Icons.notifications_none_rounded, color: Canopy.text),
+                    title: t('Alerts||phone'),
+                    onTap: () => openPage(context, AlertsPage(model: m)),
+                  ),
                 if (m.canAway && _code.isNotEmpty)
                   SwitchRow(
                     key: const Key('pcAway'),

@@ -16,6 +16,7 @@ import 'golive/net_check.dart' show connectionKind;
 import 'golive/phone_live.dart';
 import 'live_card.dart';
 import 'log.dart';
+import 'ui/alerts_page.dart' show openAlert;
 import 'ui/form.dart';
 import 'ui/guest_screen.dart';
 import 'ui/home.dart';
@@ -28,6 +29,7 @@ import 'ui/viewer_home.dart';
 import 'ui/viewer_start.dart';
 import 'viewer/guide.dart' show critterGuide;
 import 'viewer/viewer.dart';
+import 'phone_alerts.dart';
 import 'phone_unlocked.dart';
 import 'update_check.dart';
 import 'whats_new.dart' show buildLabel, readAppVersion;
@@ -267,6 +269,16 @@ class _RootState extends State<Root> {
     super.initState();
     phoneLive.addListener(_phoneLive);
     _phoneLive();
+    // the PC's alerts with the app closed: a press on one (also the one that opened the app) comes here
+    phoneAlerts.onAnswer = (said) {
+      final top = appNavigator.currentContext;
+      if (top != null) ScaffoldMessenger.of(top).showSnackBar(SnackBar(content: Text(said)));
+    };
+    phoneAlerts.onOpen = (m, kind) {
+      final top = appNavigator.currentContext;
+      if (top != null && model == m) openAlert(top, m, kind);
+    };
+    phoneAlerts.start();
     // once each time the app opens, behind the opening logos: a newer copy in Google Play / the App Store is their
     // third page, or a pop-up when they're gone
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -375,6 +387,7 @@ class _RootState extends State<Root> {
             return kind != 'mobile' && kind != 'none';
           };
     next = CompanionModel(client, pcId: pcId);
+    phoneAlerts.attach(next); // before the model reads its Control From Anywhere secret back
     next.onPcId = (_) => keep();
     final moved = client.onMoved;
     client.onMoved = (h, p, phone) {

@@ -70,6 +70,8 @@ _ALLOWED = frozenset({
     "needs.list", "needs.allow", "needs.skip", "peek.get", "handoff.cancel",
     # Key lights (Petal Phone's approved README: "Lights works from anywhere")
     "lights.list", "lights.set", "lights.color",
+    # Phone Alerts' switches (turning a noisy alert off while away is when it's wanted, Briar)
+    "alerts.settings",
 })
 _NEEDS_HOLD = frozenset({"stream.start", "stream.stop", "stream.toggle", "record.stop", "record.toggle",
                          "place.bandwidth_test", "chat.ban", "chat.clear", "handoff.start"})

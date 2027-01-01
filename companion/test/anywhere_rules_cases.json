@@ -1,6 +1,7 @@
 {
  "rules": {
   "": "home only",
+  "alerts.settings": "allowed",
   "app.actions": "allowed",
   "app.info": "allowed",
   "app.protocol": "allowed",
@@ -32,6 +33,7 @@
   "garden.new": "home only",
   "group.state": "allowed",
   "groups.list": "allowed",
+  "handoff.cancel": "allowed",
   "handoff.start": "hold",
   "hotkey.list": "allowed",
   "item.hide": "allowed",
