@@ -1413,7 +1413,7 @@ const es = <String, String>{
   'Skip Speech': 'Saltar voz',
   'Skip Video': 'Saltar vídeo',
   'Skip {0} This Time': 'Omitir {0} esta vez',
-  'Skipped.': 'Omitido.',
+  'Skipped.': 'Saltado.',
   'Sleepy Sloth': 'Perezoso dormilón',
   'Slide Whistle': 'Silbato',
   'Sloth Face': 'Cara de perezoso',
@@ -1929,7 +1929,7 @@ const es = <String, String>{
   'When a critter shows up on stream, send your partner in, then throw a Basket.':
       'Cuando aparezca un critter en el directo, envía a tu compañero y luego lanza una Cesta.',
   'When something needs you while you\'re away from SprigCast.':
-      'Cuando algo te necesita mientras estás lejos de SprigCast.',
+      'Cuando algo necesita tu atención y no estás en SprigCast.',
   'When your phone is warm or Battery Saver is on, sharing gets lighter by itself.':
       'Cuando el teléfono está caliente o el ahorro de batería está activado, compartir se aligera solo.',
   'Where Do You Stream?': '¿Dónde haces directos?',
