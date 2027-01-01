@@ -26,6 +26,7 @@
   "chat.send": "allowed",
   "chat.status": "allowed",
   "chat.timeout": "allowed",
+  "chat.unban": "allowed",
   "chat.unpin": "allowed",
   "clip.save": "home only",
   "details.categories": "allowed",

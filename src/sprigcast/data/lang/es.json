@@ -8606,7 +8606,6 @@
  "A tree": "Un árbol",
  "A warm old radio show, squashed and a little fuzzy.": "Un viejo programa de radio, cálido, aplastado y algo borroso.",
  "Add Lights": "Añadir luces",
- "Add up to 10 tags. Each tag can be 25 characters long with no spaces or special characters.": "Añade hasta 10 etiquetas. Cada una puede tener 25 caracteres, sin espacios ni caracteres especiales.",
  "Address": "Dirección",
  "After the Alert": "Tras la alerta",
  "Alien": "Alienígena",
@@ -11822,5 +11821,6 @@
  "Only when it stopped by itself": "Solo si se detuvo sola",
  "Control From Anywhere?": "¿Control a distancia?",
  "{device} asks to control SprigCast when it's away from your home network. Turn it on only for your own phone.": "{device} pide controlar SprigCast cuando está fuera de tu red de casa. Actívalo solo para tu propio teléfono.",
- "Closes by itself in {n} s": "Se cierra solo en {n} s"
+ "Closes by itself in {n} s": "Se cierra solo en {n} s",
+ "Place Disconnected": "Destino desconectado"
 }
