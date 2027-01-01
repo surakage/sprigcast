@@ -13,7 +13,10 @@ log = logging.getLogger(__name__)
 RED = "#ef3340"  # a plain red: it's the dot people know from a recording light, at 16 px too
 RING = "#ffffff"  # a thin light ring keeps it apart from the S and a dark taskbar
 SIZES = (16, 20, 24, 32, 40, 48, 64, 128, 256)  # each drawn whole: Windows picks one, a scaled-down dot goes muddy
-DOT = 0.44  # of the icon's side: big enough to read on a 16 px taskbar button
+def dot_share(side: int) -> float:
+    """(Petal) of the icon's side: 44% where it must be that big to be seen (16, 24 px); smaller above, so the S
+    keeps reading as SprigCast."""
+    return 0.44 if side <= 24 else 0.38 if side <= 32 else 0.34
 
 
 def dotted(base: QIcon) -> QIcon:
@@ -27,7 +30,7 @@ def dotted(base: QIcon) -> QIcon:
         side = picture.width()  # (an icon made from a small picture gives it at its own size)
         painter = QPainter(picture)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        size = side * DOT
+        size = side * dot_share(side)
         ring = max(1.0, side / 20)
         spot = QRectF(side - size - ring / 2, side - size - ring / 2, size, size)
         painter.setPen(QPen(QColor(RING), ring))
