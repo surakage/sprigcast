@@ -964,7 +964,7 @@ class _Key extends StatelessWidget {
     final name = k.kind == KeyKind.live && m.live && (k.title == t('Go Live') || k.title == 'Go Live')
         ? t('End Stream')
         : k.kind == KeyKind.record && m.recording && (k.title == t('Record') || k.title == 'Record')
-        ? t('Recording')
+        ? t('Recording|deck key')
         : k.title;
     if (sending) under = t('Sending…');
     if (small) under = null;
@@ -1630,10 +1630,14 @@ class _HoldCardState extends State<_HoldCard> with SingleTickerProviderStateMixi
   Widget build(BuildContext context) {
     // a narrow phone (320 wide, long French words): the disc above the words, so no word breaks (Petal)
     final narrow = MediaQuery.sizeOf(context).width < 380;
+    // the raised pop-up colour and a thin edge, so it never melts into the keys behind (Petal)
     return Dialog(
-      backgroundColor: Canopy.panel,
+      backgroundColor: Canopy.card,
       insetPadding: narrow ? const EdgeInsets.symmetric(horizontal: 20, vertical: 24) : null,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(24),
+        side: BorderSide(color: Canopy.sectionEdge),
+      ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 18, 24, 18),
         child: Flex(
@@ -1707,7 +1711,11 @@ class _HoldCardState extends State<_HoldCard> with SingleTickerProviderStateMixi
                   ],
                   TextButton(
                     onPressed: () => Navigator.pop(context, false),
-                    style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                    style: TextButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      minimumSize: const Size(0, 40),
+                      alignment: narrow ? Alignment.center : Alignment.centerLeft,
+                    ),
                     child: Text(
                       t('Cancel'),
                       style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w800),

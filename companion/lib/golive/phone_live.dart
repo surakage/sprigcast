@@ -461,7 +461,26 @@ class GoSetup extends ChangeNotifier {
   }
 
   String serverFor(String place) => servers[place] ?? goPlace(place).server;
+
+  /// Twitch's own test mode (?bandwidthtest=true on the key): Twitch takes the stream but shows it to nobody. Like
+  /// the PC's hidden "Test Only" place; offered in trial builds only (the hand-off test, 2027-01-01). Never kept.
+  bool twitchTest = false;
+  void setTwitchTest(bool on) {
+    twitchTest = on;
+    notifyListeners();
+  }
+
+  /// The key a place is sent, with Twitch's test mark when [twitchTest] is on.
+  String keyToSend(String place) {
+    final key = keys[place]!;
+    if (place != 'twitch' || !twitchTest || key.contains('bandwidthtest')) return key;
+    return '$key${key.contains('?') ? '&' : '?'}bandwidthtest=true';
+  }
 }
+
+/// A trial build (flutter build ... --dart-define=SPRIGCAST_TRIAL=true): shows the hand-off's test run and Twitch's
+/// test mode, for Dew's private tests.
+const trialBuild = bool.fromEnvironment('SPRIGCAST_TRIAL');
 
 /// One place while live: its state from the phone's sender.
 class PlaceNow {
@@ -799,7 +818,7 @@ class PhoneLive extends ChangeNotifier {
         'keepDeadZones': setup.keepDeadZones,
         'line': t('Live on {0}', [setup.picked.map((p) => p.name).join(', ')]),
         'places': [
-          for (final p in setup.picked) {'name': p.name, 'server': setup.serverFor(p.id), 'key': setup.keys[p.id]!},
+          for (final p in setup.picked) {'name': p.name, 'server': setup.serverFor(p.id), 'key': setup.keyToSend(p.id)},
         ],
       });
       textureId = (r?['textureId'] as num?)?.toInt() ?? -1;

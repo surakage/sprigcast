@@ -8,6 +8,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/client.dart';
+import '../api/anywhere_rules.dart';
 import '../api/model.dart';
 import '../feel.dart';
 import '../golive/go_sheet.dart';
@@ -695,15 +696,18 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
     key: tourKeys['go'],
     children: [
       if (m.live) ...[
-        Expanded(
-          child: BigButton(
-            key: const Key('homeClip'),
-            icon: Icons.content_cut_rounded,
-            label: t('Clip'),
-            onTap: connected ? _clip : null,
+        // Clip is home only from anywhere (the PC's away rules): Mark takes the whole row
+        if (m.ruleFor('clip.save') != AwayRule.homeOnly) ...[
+          Expanded(
+            child: BigButton(
+              key: const Key('homeClip'),
+              icon: Icons.content_cut_rounded,
+              label: t('Clip'),
+              onTap: connected ? _clip : null,
+            ),
           ),
-        ),
-        const SizedBox(width: 10),
+          const SizedBox(width: 10),
+        ],
         Expanded(
           child: BigButton(
             key: const Key('homeMark'),

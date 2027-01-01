@@ -292,11 +292,13 @@ class _MyPcPageState extends State<MyPcPage> {
         final on = m.link == Link.connected;
         final tight = small(context);
         final ms = _ms;
+        // from anywhere (mobile data, the relay) answers take longer and that's normal: its own scale (Petal)
+        final (good, fair) = m.viaAnywhere ? (150, 400) : (60, 200);
         final (signal, signalColor) = ms == null
             ? ('', Canopy.muted)
-            : ms <= 60
+            : ms <= good
             ? (t('Good|signal'), Canopy.accent)
-            : ms <= 200
+            : ms <= fair
             ? (t('Fair|signal'), Canopy.warn)
             : (t('Slow|signal'), Canopy.bad);
         final away = m.away[_code];
@@ -318,7 +320,10 @@ class _MyPcPageState extends State<MyPcPage> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.circle, size: 9, color: color),
+                      if (m.viaAnywhere)
+                        Icon(Icons.public_rounded, size: 16, color: anywhereBlue)
+                      else
+                        Icon(Icons.circle, size: 9, color: color),
                       const SizedBox(width: 8),
                       Flexible(
                         child: Text(

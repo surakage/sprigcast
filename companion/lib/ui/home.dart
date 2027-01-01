@@ -182,8 +182,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   }
 
   /// The clock at the top, drawn again each second by itself (not the whole page with it).
-  Widget _pill(CompanionModel m, {bool brief = false}) =>
-      m.live || m.recording ? Ticking(build: () => _clock(m, brief)) : const SizedBox.shrink();
+  // (PC Offline: the last live time isn't live any more, so no counting pill)
+  Widget _pill(CompanionModel m, {bool brief = false}) => (m.live || m.recording) && !AnywhereStatePage.showsFor(m)
+      ? Ticking(build: () => _clock(m, brief))
+      : const SizedBox.shrink();
 
   Widget _clock(CompanionModel m, bool brief) {
     final now = DateTime.now();
@@ -195,7 +197,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     }
     if (m.recording) {
       return OnAirPill(
-        label: m.recordPaused ? t('REC PAUSED') : t('REC {0}', [clock(now.difference(m.recordSince!))]),
+        label: m.recordPaused
+            ? t('REC PAUSED')
+            : brief || small(context)
+            ? clock(now.difference(m.recordSince!)) // as LIVE: the page's name keeps its room
+            : t('REC {0}', [clock(now.difference(m.recordSince!))]),
         filled: false,
       );
     }
@@ -218,6 +224,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     ),
     2 || 3 => KeyedSubtree(key: tourKeys['share'], child: _share(m)),
     6 => MeTab(model: m, guided: true),
+    // PC Offline and Switched Off: the Deck says so too, under its own title (Petal), instead of keys that can't work
+    _ when AnywhereStatePage.showsFor(m) => AnywhereStatePage(model: m, title: false),
     _ => KeyedSubtree(
       key: tourKeys['deck'],
       child: DeckTab(model: m, chat: !beside),
@@ -484,7 +492,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         // "on the road this warning makes no sense"). Deck, Bot and Share still need the PC, so they keep the line.
         final phoneOnly = GoSetup.supported && goSetup.mode == 'phone' && (at == 0 || at == 1 || at == 6);
         // PC Offline and Switched Off fill Home (and the tablet's sides) with their own words: no bar over them
-        final bar = m.link != Link.connected && !phoneOnly && !((at == 0 || two) && AnywhereStatePage.showsFor(m));
+        final bar = m.link != Link.connected && !phoneOnly && !((at == 0 || at == 4 || two) && AnywhereStatePage.showsFor(m));
         final page = two
             ? _twoSides(m, shape, at, bar: bar)
             : Scaffold(

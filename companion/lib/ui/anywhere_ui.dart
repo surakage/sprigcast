@@ -88,8 +88,11 @@ class AnywhereMark extends StatelessWidget {
 
 /// Home when the phone is away and can't reach its PC: PC Offline, or Control From Anywhere switched off.
 class AnywhereStatePage extends StatelessWidget {
-  const AnywhereStatePage({super.key, required this.model});
+  const AnywhereStatePage({super.key, required this.model, this.title = true});
   final CompanionModel model;
+
+  /// Home's title row on top (the Deck has its own).
+  final bool title;
 
   static bool showsFor(CompanionModel m) => m.pcOffline || (m.anywhereSwitchedOff && m.awayFromPc);
 
@@ -108,17 +111,25 @@ class AnywhereStatePage extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // the Home title row, as on every page (Petal)
-        Container(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-          decoration: BoxDecoration(
-            border: Border(bottom: BorderSide(color: Canopy.edge)),
+        // the Home title row, as on every page, the same height as theirs (Petal)
+        if (title)
+          Container(
+            constraints: headHigh(context),
+            alignment: Alignment.centerLeft,
+            padding: EdgeInsets.fromLTRB(
+              small(context) ? 14 : 18,
+              small(context) ? 4 : 10,
+              14,
+              small(context) ? 4 : 10,
+            ),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: Canopy.edge)),
+            ),
+            child: Text(
+              t('Home'),
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: small(context) ? 21 : 26, color: Canopy.bright),
+            ),
           ),
-          child: Text(
-            t('Home'),
-            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 26, height: 1.15, color: Canopy.bright),
-          ),
-        ),
         Expanded(
           child: Center(
             child: SingleChildScrollView(
@@ -135,7 +146,8 @@ class AnywhereStatePage extends StatelessWidget {
                     ),
                     const SizedBox(height: 16),
                     EvenText(
-                      offline ? t('Your PC Is Offline') : t('Control From Anywhere Is Off'),
+                      // (the title's own words: French breaks it "Contrôle à distance / désactivé")
+                      offline ? t('Your PC Is Offline') : t('Control From Anywhere Is Off|title'),
                       key: Key(offline ? 'pcOffline' : 'anywhereOff'),
                       style: TextStyle(fontWeight: FontWeight.w800, fontSize: 22, color: Canopy.bright),
                     ),

@@ -146,7 +146,10 @@ void main() {
       final (model, pc) = await open(tester, size: size, lang: lang, dark: true);
       final nav = tester.state<NavigatorState>(find.byType(Navigator).first);
       for (final on in [true, false]) {
-        if (!on) model.client.away = null;
+        if (!on) {
+          model.client.away = null; // switched off: this phone is linked at home
+          model.client.viaAnywhere = false;
+        }
         nav.push(MaterialPageRoute<void>(builder: (_) => MyPcPage(model: model)));
         await settle(tester);
         expect(find.byKey(const Key('pcAnywhere')), findsOneWidget);
@@ -157,6 +160,7 @@ void main() {
       }
       // not live: Go Live's hold card
       model.client.away = AwayNames(List.filled(32, 7));
+      model.client.viaAnywhere = true;
       model.liveSince = null;
       // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
       model.notifyListeners();
@@ -200,7 +204,7 @@ void main() {
       await shot(tester, 'hold-end-$name');
       await tester.tap(find.text(t('Cancel')).last);
       await settle(tester);
-      await tester.tap(find.text(t('Recording')).first);
+      await tester.tap(find.text(t('Recording|deck key')).first);
       await settle(tester);
       expect(find.text(t('Stop Recording?')), findsOneWidget);
       await shot(tester, 'hold-record-$name');
