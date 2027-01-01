@@ -59,6 +59,7 @@ issues in the future so that it can be as accurate as possible".
 | 3165 | `community: a plugin reward picked` 114 times named nothing | **Changed:** `community: <plugin key>'s reward picked` (the key, never the reward's title or id) |
 | 3165 | `housekeeping: tidy took N ms` 918 times a day at 16 ms | **Changed:** said only from 50 ms (three frames), once a minute at most |
 | 3185 | Switching to a big garden made everything wait 470 to 750 ms, and no line could name what held it | `everything waited N ms` now goes on: **new** `only Python waited: in its last M ms <thread> used X ms of CPU (Y in the system itself), now at ...`, or `... no Python thread worked ...: one held Python's lock while it waited for something else`, or `the whole of SprigCast was kept from running for N ms of it` (the PC, not Python) |
+| (this PR) | A screen that looked still was still drawn again 3 to 9 times a second on Linux: a text cursor blinked, unasked, in the bloom's name on Build and the capture filmed it | `capture: <id>: the last N min, X new pictures a second ...`; **new** at its end: `N of M new ones looked at changed in one small spot only (the last WxH at X,Y)` (screens Python reads; one picture looked at every 10 s) |
 
 Looks only, nothing for the log to say: 3098 and 3113 (Tier Board), 3105 (status pill), 3106 (Garden Check
 words), 3120 and 3121 (plugin settings, open).

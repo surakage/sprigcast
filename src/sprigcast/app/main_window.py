@@ -4988,6 +4988,7 @@ class MainWindow(QMainWindow):
 
         def lap(name: str) -> None:
             laps.append((name, time.perf_counter()))
+        typing = QApplication.focusWidget()
         if mode == "live":
             QTimer.singleShot(1500, self, self._check_reach)
         self.mode_actions[mode].setChecked(True)
@@ -5012,6 +5013,12 @@ class MainWindow(QMainWindow):
         lap("mode bar")
         if self.notes.isVisible():
             self.notes._place()  # to the foot of this screen's canvas card
+        # Qt hands the keyboard on as the other screen's parts hide, and it ended in the bloom's name on Build: a text
+        # cursor blinked there unasked (typing would have renamed the bloom), and a Display Capture of this window
+        # drew everything again for each blink (Lichen, build 17: 3 to 9 times a second, 60% of a core)
+        now_typing = QApplication.focusWidget()
+        if isinstance(now_typing, QLineEdit) and now_typing is not typing and self.isAncestorOf(now_typing):
+            now_typing.clearFocus()
         QSettings().setValue("window/mode", mode)
         lap("the rest")
         here = 1000 * (laps[-1][1] - laps[0][1])
