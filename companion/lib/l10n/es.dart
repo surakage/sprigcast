@@ -1841,7 +1841,7 @@ const es = <String, String>{
   'Version {0} · Build {1} ({2})': 'Versión {0} · Build {1} ({2})',
   'Vertical': 'Vertical',
   'Videos & Sound Files': 'Videos y sonidos',
-  'Viewer Request': 'Petición de un espectador',
+  'Viewer Request': 'Petición del público',
   'Viewers': 'Espectadores',
   'Viewers Can\'t See Or Hear You': 'Los espectadores no te ven ni te oyen',
   'Viewers See Your Privacy Break Card': 'Los espectadores ven tu tarjeta de pausa de privacidad',
