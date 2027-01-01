@@ -44,6 +44,7 @@ FIELD_STYLE = (
 # (V1 mockup .btn.go: the pop-up's one big button, 16 px and heavy)
 # Every button along a pop-up's bottom (and in the Tools and Help windows) has this one shape, whatever its colour:
 # Cancel was a smaller, thinner pill than Save beside it (user on the PC, 2026-12-03: "some bigger, others smaller")
+DANGER_WORDS = frozenset({"Remove", "Delete", "Clear", "Forget", "Uninstall", "Remove All", "Delete All", "Clear All"})
 PILL_SHAPE = "QPushButton { border-radius: 20px; padding: 9px 30px; font-size: 16px; font-weight: 800; min-height: 20px; }"
 CANCEL_PILL = theme.button_style(20, "9px 30px") + theme.CANCEL_COLORS + PILL_SHAPE
 PRIMARY_PILL = theme.PRIMARY_STYLE + PILL_SHAPE + \
@@ -984,13 +985,26 @@ class CardDialog(QDialog):
             if getattr(self, "_cross", None) is not None:  # Cancel does the ×'s job: one way out, not two
                 self._cross.hide()
         yes = QPushButton(tt(primary))
+        # (user 2027-01-01, build 17: "Remove 'Window Capture'?" had a green Remove) a step that removes or deletes
+        # something is red, as message.confirm's are, and Enter keeps: it never removes anything
+        danger = not close and primary in DANGER_WORDS
         yes.setStyleSheet(PRIMARY_PILL + theme.CANCEL_COLORS if close
+                          else theme.button_style(20, "9px 30px") + theme.REMOVE_PILL + PILL_SHAPE if danger
                           # (Petal 409; build 16 rows 13 and 30) every pop-up's main button is Save's light green with
                           # dark words: Choose, Add and the like were dark green in Light
                           else SAVE_PILL)
-        yes.setDefault(True)
-        yes.setProperty("enterPresses", True)  # (card.EnterRule: Enter presses it)
-        self._main_button = yes
+        if danger:
+            import logging
+
+            logging.getLogger(__name__).info("pop-up: %s's %s is red, and Enter keeps", type(self).__name__, primary)
+        if danger and cancel is not None:
+            yes.setAutoDefault(False)
+            buttons[0].setDefault(True)
+            buttons[0].setProperty("enterPresses", True)  # (card.EnterRule: Enter presses it)
+        else:
+            yes.setDefault(True)
+            yes.setProperty("enterPresses", True)  # (card.EnterRule: Enter presses it)
+        self._main_button = None if danger and cancel is not None else yes
         yes.clicked.connect(self.accept)
         buttons.append(yes)
         for button in buttons:
