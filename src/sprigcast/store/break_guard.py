@@ -644,8 +644,8 @@ def _note(api, title: str, detail: str = "", link: str = "", on_click=None, ms: 
     who = tr("Break & End Guard")
     _last_note["title"] = title
     try:
-        say(title, None, detail=f"{who}: {tr(detail)}" if detail else who, link=tt(link) if link else "", on_click=on_click, ms=ms,
-            kind="warn")
+        say(title, None, detail=tr("{name}: {value}", name=who, value=tr(detail)) if detail else who,
+            link=tt(link) if link else "", on_click=on_click, ms=ms, kind="warn")
     except Exception:  # noqa: BLE001
         log.debug("break guard: couldn't show the note", exc_info=True)
 
