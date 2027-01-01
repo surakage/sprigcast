@@ -221,6 +221,25 @@ void main() {
           expect(w.softWrap, isNot(false), reason: w.data);
         }
         expect(find.textContaining('With'), findsWidgets);
+        // pictures level in a row, whichever names wrap (Petal)
+        final pics = [
+          for (var i = 0; i < 3; i++)
+            tester.getRect(find.descendant(of: find.byKey(Key('tile-b$i')), matching: find.byType(Stack)).first),
+        ];
+        for (final r in pics) {
+          expect(r.height, moreOrLessEquals(pics.first.height, epsilon: 0.5));
+          expect(r.top, moreOrLessEquals(pics.first.top, epsilon: 0.5));
+        }
+        // Clip, Mark and Away: one text size (Petal)
+        if (!away) {
+          final tall = [
+            for (final k in const ['homeClip', 'homeMark', 'homeAway'])
+              tester.getRect(find.descendant(of: find.byKey(Key(k)), matching: find.byType(RichText)).first).height,
+          ];
+          for (final h in tall) {
+            expect(h, moreOrLessEquals(tall.first, epsilon: 0.5), reason: '$tall');
+          }
+        }
         await shot(tester, 'long-names-${away ? 'away-' : ''}$name');
         await close(tester, model);
       });

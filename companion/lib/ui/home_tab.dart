@@ -388,7 +388,26 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
 
   Widget _blooms(bool connected, bool tight, int rows, int across, bool add, double grown) {
     final blooms = m.blooms;
-    final tiles = [for (final b in blooms) _tile(b, connected), if (add) _NewBloomTile(onTap: _newBloom)];
+    // every tile's name gets the lines the longest one needs: pictures level, names lined up at the top (Petal)
+    return LayoutBuilder(
+      builder: (context, box) {
+        final lines = tileNameLines(context, blooms.map((b) => b.name), (box.maxWidth - 9 * (across - 1)) / across);
+        return _bloomPages(blooms, connected, tight, rows, across, add, grown, lines);
+      },
+    );
+  }
+
+  Widget _bloomPages(
+    List<Bloom> blooms,
+    bool connected,
+    bool tight,
+    int rows,
+    int across,
+    bool add,
+    double grown,
+    int lines,
+  ) {
+    final tiles = [for (final b in blooms) _tile(b, connected, lines), if (add) _NewBloomTile(onTap: _newBloom)];
     final each = across * rows;
     final count = (tiles.length / each).ceil();
     final words = MediaQuery.textScalerOf(context).scale(13) * 1.25;
@@ -519,8 +538,9 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
     );
   }
 
-  Widget _tile(Bloom b, bool connected) => BloomTile(
+  Widget _tile(Bloom b, bool connected, int lines) => BloomTile(
     bloom: b,
+    nameLines: lines,
     picture: _tiles[b.id],
     live: m.live,
     onTap: connected && !busy
@@ -703,10 +723,36 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buttons(bool connected, bool tight) {
-    // three in a row on a small phone: no icons, so all three words keep one size (Petal)
-    final three = m.live && m.ruleFor('clip.save') != AwayRule.homeOnly && m.canAwayMode && !m.awayMode;
-    final plain = three && tight;
+  /// True when one of [labels] wouldn't fit its share of the row at full size with its picture.
+  bool _wouldShrink(List<String> labels, double wide, bool tight) {
+    if (labels.length < 2) return false;
+    final each = (wide - 10 * (labels.length - 1)) / labels.length - 32 - 30; // padding, picture + gap
+    final style = DefaultTextStyle.of(context).style
+        .merge(TextStyle(fontWeight: FontWeight.w800, fontSize: tight ? 17 : 18.5));
+    for (final l in labels) {
+      final p = TextPainter(
+        text: TextSpan(text: l, style: style),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+      )..layout();
+      final over = p.width > each;
+      p.dispose();
+      if (over) return true;
+    }
+    return false;
+  }
+
+  Widget _buttons(bool connected, bool tight) =>
+      LayoutBuilder(builder: (context, box) => _buttonRow(connected, tight, box.maxWidth));
+
+  Widget _buttonRow(bool connected, bool tight, double wide) {
+    // three in a row on a small phone, or wherever one word would shrink: no icons, so all the words
+    // keep one size (Petal)
+    final clip = m.ruleFor('clip.save') != AwayRule.homeOnly, away = m.canAwayMode && !m.awayMode;
+    final three = m.live && clip && away;
+    final plain =
+        m.live &&
+        (three && tight || _wouldShrink([if (clip) t('Clip'), t('Mark'), if (away) t('Away|mode')], wide, tight));
     return Row(
       key: tourKeys['go'],
       children: [
@@ -1049,9 +1095,39 @@ class _NewBloomSheetState extends State<_NewBloomSheet> {
   );
 }
 
+const tileNameStyle = TextStyle(fontWeight: FontWeight.w800, fontSize: 13, height: 1.25);
+
+/// How many lines the longest bloom name takes in a tile [width] wide (1 or 2; FitName shrinks past that).
+int tileNameLines(BuildContext context, Iterable<String> names, double width) {
+  final base = DefaultTextStyle.of(context).style.merge(tileNameStyle);
+  for (final n in names) {
+    final p = TextPainter(
+      text: TextSpan(text: n, style: base),
+      maxLines: 1,
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout(maxWidth: width);
+    final over = p.didExceedMaxLines || p.width > width;
+    p.dispose();
+    if (over) return 2;
+  }
+  return 1;
+}
+
 class BloomTile extends StatelessWidget {
-  const BloomTile({super.key, required this.bloom, this.picture, required this.live, this.onTap, this.onHold});
+  const BloomTile({
+    super.key,
+    required this.bloom,
+    this.picture,
+    required this.live,
+    this.onTap,
+    this.onHold,
+    this.nameLines = 1,
+  });
   final Bloom bloom;
+
+  /// Lines the name gets, the same for every tile beside it, so the pictures stay level (Petal).
+  final int nameLines;
   final Uint8List? picture;
   final bool live;
   final VoidCallback? onTap, onHold;
@@ -1118,15 +1194,16 @@ class BloomTile extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 5),
-            FitName(
-              bloom.name,
-              least: 1,
-              align: TextAlign.center,
-              style: TextStyle(
-                fontWeight: FontWeight.w800,
-                fontSize: 13,
-                height: 1.25,
-                color: on ? Canopy.bright : Canopy.text,
+            ConstrainedBox(
+              constraints: BoxConstraints(minHeight: MediaQuery.textScalerOf(context).scale(13) * 1.25 * nameLines),
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: FitName(
+                  bloom.name,
+                  least: 1,
+                  align: TextAlign.center,
+                  style: tileNameStyle.copyWith(color: on ? Canopy.bright : Canopy.text),
+                ),
               ),
             ),
           ],
