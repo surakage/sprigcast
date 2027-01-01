@@ -3,7 +3,9 @@
 // Nobody signs in for reading:
 // - Twitch: IRC over a WebSocket as Twitch's read-only guest (justinfan), tags for colours and emotes.
 // - Kick: SprigCast's own Kick relay (kickchat.slothbloom.com), like the PC; the phone never talks to kick.com.
-// - YouTube: the channel's /live page -> the stream's pop-out chat -> get_live_chat, again and again.
+// - YouTube: not on the phone. Its chat only comes through YouTube's official API, which the PC reads with
+//   SprigCast's own key (Cedar 2027-01-01: the pop-out chat's youtubei calls break YouTube's developer policies,
+//   III.D.7 and III.E.6, and a key can't ship in an open app). The phone says it needs SprigCast on the PC.
 // It runs only while a phone stream is live and no PC is linked. A failure is a quiet line and a slow retry.
 import 'dart:async';
 import 'dart:convert';
@@ -27,14 +29,14 @@ const kickRelay = 'wss://kickchat.slothbloom.com/v1/chat';
 
 /// Kick's watching-now count, from the same Worker (it holds SprigCast's Kick app sign-in).
 const kickViewers = 'https://kickchat.slothbloom.com/v1/viewers';
-const youtubeBase = 'https://www.youtube.com';
-const _agent =
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
 
 typedef OpenSocket = WebSocketChannel Function(Uri url);
 
 /// The app's one phone-stream chat (read only while a Go Live On Phone stream is live).
 final ownChat = OwnChat();
+
+/// A place's reading state when only SprigCast on the PC can read it (YouTube).
+const pcOnly = 'pc only';
 
 /// The chat of a phone-only stream: Twitch, Kick and YouTube lines in one list, newest last.
 class OwnChat extends ChangeNotifier {
@@ -84,15 +86,18 @@ class OwnChat extends ChangeNotifier {
   DateTime? _away;
   static const wakeAfter = Duration(seconds: 20);
 
-  /// Read these places ({'twitch': login, 'kick': slug, 'youtube': 'channel/UC…' or '@handle'}).
+  /// Read these places ({'twitch': login, 'kick': slug}). A YouTube name only says YouTube's chat needs the PC.
   void start(Map<String, String> names) {
     stop();
     for (final e in names.entries) {
       if (e.value.trim().isEmpty) continue;
+      if (e.key == 'youtube') {
+        reading['youtube'] = pcOnly;
+        continue;
+      }
       final r = switch (e.key) {
         'twitch' => _Twitch(this, e.value.trim().toLowerCase().replaceFirst('#', '')),
         'kick' => _Kick(this, e.value.trim().toLowerCase()),
-        'youtube' => _YouTube(this, e.value.trim()),
         _ => null,
       };
       if (r == null) continue;
@@ -101,6 +106,7 @@ class OwnChat extends ChangeNotifier {
       r.go();
       extras.want(e.key); // the global lists now; a channel's own once its id shows up
     }
+    if (reading.containsKey('youtube')) PhoneLog.add('own chat: YouTube left to the PC (official API only)');
     if (_readers.isNotEmpty) {
       try {
         _life = AppLifecycleListener(onHide: () => _away = DateTime.now(), onShow: () => back());
@@ -630,310 +636,4 @@ ChatLine? kickEvent(String event, Map data, [String relayId = '']) {
 Color? colourOf(String hex) {
   final v = int.tryParse(hex.replaceFirst('#', ''), radix: 16);
   return v == null ? null : Color(0xFF000000 | v);
-}
-
-// YouTube ----------------------------------------------------------------------------------------------------------
-
-class _YouTube extends _Reader {
-  _YouTube(OwnChat chat, String channel) : super(chat, 'youtube', channel);
-  String _key = '', _version = '2.20251101.00.00';
-  String? _continuation, _video;
-  final _seen = <String>[];
-
-  @override
-  void go() => _find();
-
-  /// The stream's own "watching now" (the count YouTube shows under a live video).
-  @override
-  Future<int?> viewers() async {
-    final video = _video;
-    if (video == null || _key.isEmpty) return null;
-    final text = await _get(
-      '$youtubeBase/youtubei/v1/updated_metadata?key=$_key&prettyPrint=false',
-      json: {
-        'context': {
-          'client': {'clientName': 'WEB', 'clientVersion': _version, 'hl': 'en'},
-        },
-        'videoId': video,
-      },
-    );
-    return text == null ? null : youtubeWatching(text);
-  }
-
-  Future<String?> _get(String url, {Object? json}) async {
-    final c = chat._http()..connectionTimeout = const Duration(seconds: 10);
-    try {
-      final req = await c.openUrl(json == null ? 'GET' : 'POST', Uri.parse(url)).timeout(const Duration(seconds: 15));
-      req.headers
-        ..set('User-Agent', _agent)
-        ..set('Accept-Language', 'en-US,en;q=0.9')
-        ..set('Cookie', 'CONSENT=YES+1; SOCS=CAI');
-      if (json != null) {
-        final body = utf8.encode(jsonEncode(json));
-        req.headers.contentType = ContentType.json;
-        req.contentLength = body.length;
-        req.add(body);
-      }
-      final res = await req.close().timeout(const Duration(seconds: 20));
-      final text = await res.transform(utf8.decoder).join().timeout(const Duration(seconds: 20));
-      return res.statusCode < 300 ? text : null;
-    } catch (_) {
-      return null;
-    } finally {
-      c.close(force: true);
-    }
-  }
-
-  void _later(int seconds, void Function() next) {
-    _timer?.cancel();
-    _timer = Timer(Duration(seconds: seconds), () {
-      if (_wanted) next();
-    });
-  }
-
-  Future<void> _find() async {
-    final handle = name.startsWith('@') || name.startsWith('channel/') ? name : 'channel/$name';
-    final page = await _get('$youtubeBase/$handle/live');
-    if (!_wanted) return;
-    if (page == null) return _retry("couldn't reach YouTube");
-    _video = youtubeVideo(page);
-    if (_video == null) {
-      chat._state('youtube', 'waiting: not live yet');
-      return _later(20, _find); // a phone stream just started: look often
-    }
-    final pop = await _get('$youtubeBase/live_chat?is_popout=1&v=$_video');
-    if (!_wanted) return;
-    if (pop == null) return _retry("couldn't open the chat");
-    _key = RegExp(r'"INNERTUBE_API_KEY"\s*:\s*"([^"]+)"').firstMatch(pop)?.group(1) ?? '';
-    _version = RegExp(r'"INNERTUBE_CLIENT_VERSION"\s*:\s*"([^"]+)"').firstMatch(pop)?.group(1) ?? _version;
-    _continuation = youtubeFirstContinuation(pop);
-    if (_continuation == null) {
-      chat._state('youtube', 'waiting: no live chat on this stream');
-      return _later(60, _find);
-    }
-    _tries = 0;
-    chat._state('youtube', 'live');
-    _later(2, _poll);
-  }
-
-  Future<void> _poll() async {
-    final url = '$youtubeBase/youtubei/v1/live_chat/get_live_chat?prettyPrint=false${_key.isEmpty ? '' : '&key=$_key'}';
-    final text = await _get(
-      url,
-      json: {
-        'context': {
-          'client': {'clientName': 'WEB', 'clientVersion': _version, 'hl': 'en'},
-        },
-        'continuation': _continuation,
-      },
-    );
-    if (!_wanted) return;
-    if (text == null) {
-      if (_tries > 3) return _retry('lost the chat'); // start over at the stream's page
-      _tries++;
-      return _later(5, _poll);
-    }
-    final (lines, next, wait) = youtubeChat(text);
-    for (final l in lines) {
-      if (_seen.contains(l.id)) continue;
-      _seen.add(l.id);
-      if (_seen.length > 500) _seen.removeAt(0);
-      chat._add(l);
-    }
-    final (gone, banned) = youtubeRemoved(text);
-    for (final id in gone) {
-      chat._remove('youtube', id);
-    }
-    for (final user in banned) {
-      chat._clear('youtube', user);
-    }
-    if (next == null) {
-      chat._state('youtube', 'waiting: stream ended');
-      return _later(60, _find);
-    }
-    _continuation = next;
-    _tries = 0;
-    _later(wait, _poll);
-  }
-
-  @override
-  void _retry(String why) {
-    _video = null;
-    _timer?.cancel();
-    super._retry(why);
-  }
-}
-
-/// The live (or waiting) stream's video id from a channel's /live page, or null when it isn't live.
-@visibleForTesting
-String? youtubeVideo(String page) {
-  const id = r'([A-Za-z0-9_-]{11})';
-  final c = RegExp('<link rel="canonical" href="https://www\\.youtube\\.com/watch\\?v=$id"').firstMatch(page);
-  if (c != null) return c.group(1);
-  final at = page.indexOf('"currentVideoEndpoint"');
-  if (at >= 0) {
-    final w = RegExp('"watchEndpoint":\\{"videoId":"$id"').firstMatch(page.substring(at, min(page.length, at + 1500)));
-    if (w != null) return w.group(1);
-  }
-  return RegExp('"liveStreamabilityRenderer":\\{"videoId":"$id"').firstMatch(page)?.group(1);
-}
-
-/// The pop-out chat page's first continuation, the "Live chat" view (every message) when it's there.
-@visibleForTesting
-String? youtubeFirstContinuation(String page) {
-  final all = RegExp(r'"reloadContinuationData":\{"continuation":"([^"]{20,})"').allMatches(page).toList();
-  if (all.isNotEmpty) return all.last.group(1); // the menu lists Top chat first, Live chat last
-  return RegExp(r'"continuation"\s*:\s*"([^"]{20,})"').firstMatch(page)?.group(1);
-}
-
-/// get_live_chat's answer -> (new lines, the next continuation or null when chat ended, seconds to wait).
-@visibleForTesting
-(List<ChatLine>, String?, int) youtubeChat(String body) {
-  Map data;
-  try {
-    final d = jsonDecode(body);
-    data = d is Map ? d : const {};
-  } catch (_) {
-    return (const [], null, 5);
-  }
-  final chat = (data['continuationContents'] as Map?)?['liveChatContinuation'] as Map? ?? const {};
-  String? next;
-  var wait = 5.0;
-  for (final c in (chat['continuations'] as List? ?? const []).whereType<Map>()) {
-    for (final kind in const ['invalidationContinuationData', 'timedContinuationData', 'reloadContinuationData']) {
-      final d = c[kind];
-      if (d is Map && d['continuation'] is String) {
-        next ??= d['continuation'] as String;
-        wait = ((d['timeoutMs'] as num?) ?? 5000) / 1000;
-      }
-    }
-  }
-  final lines = <ChatLine>[];
-  for (final a in (chat['actions'] as List? ?? const []).whereType<Map>()) {
-    final item = (a['addChatItemAction'] as Map?)?['item'] as Map?;
-    if (item == null) continue;
-    final event = youtubeEvent(item);
-    if (event != null) {
-      lines.add(event);
-      continue;
-    }
-    final body = item['liveChatTextMessageRenderer'];
-    if (body is! Map) continue;
-    final (text, emotes) = _youtubeRuns(body['message']);
-    final user = _simple(body['authorName']).replaceFirst('@', '');
-    if (text.isEmpty) continue;
-    lines.add(
-      ChatLine(
-        platform: 'youtube',
-        id: '${body['id'] ?? ''}',
-        user: user.isEmpty ? 'someone' : user,
-        userId: '${body['authorExternalChannelId'] ?? ''}',
-        text: text,
-        parts: partsAt(text, emotes),
-      ),
-    );
-  }
-  return (lines, next, min(10, max(2, wait.round())));
-}
-
-/// get_live_chat's answer -> the ids of lines taken down, and the channels whose lines all go (as the PC reads them).
-@visibleForTesting
-(List<String>, List<String>) youtubeRemoved(String body) {
-  final ids = <String>[], users = <String>[];
-  try {
-    final chat = ((jsonDecode(body) as Map)['continuationContents'] as Map?)?['liveChatContinuation'] as Map?;
-    for (final a in (chat?['actions'] as List? ?? const []).whereType<Map>()) {
-      if ((a['markChatItemAsDeletedAction'] as Map?)?['targetItemId'] case final String id) ids.add(id);
-      if ((a['markChatItemsByAuthorAsDeletedAction'] as Map?)?['externalChannelId'] case final String user) {
-        if (user.isNotEmpty) users.add(user);
-      }
-    }
-  } catch (_) {}
-  return (ids, users);
-}
-
-/// A message's runs -> its words, and where custom emotes sit (start, end, url) in code points.
-(String, List<(int, int, String)>) _youtubeRuns(Object? message) {
-  var text = '';
-  final emotes = <(int, int, String)>[];
-  final runs = message is Map ? message['runs'] as List? ?? const [] : const [];
-  for (final run in runs.whereType<Map>()) {
-    if (run['text'] is String) {
-      text += run['text'] as String;
-      continue;
-    }
-    final emoji = run['emoji'];
-    if (emoji is! Map) continue;
-    if (emoji['isCustomEmoji'] == true) {
-      final word = ((emoji['shortcuts'] as List?)?.firstOrNull ?? ':emoji:').toString();
-      final thumbs = (emoji['image'] as Map?)?['thumbnails'] as List? ?? const [];
-      final url = thumbs.isEmpty ? '' : '${(thumbs.first as Map?)?['url'] ?? ''}';
-      if (url.isNotEmpty) {
-        final s = text.runes.length;
-        emotes.add((s, s + word.runes.length - 1, url));
-      }
-      text += word;
-    } else {
-      text += '${emoji['emojiId'] ?? ''}'; // a normal emoji is just the character
-    }
-  }
-  return (text, emotes);
-}
-
-/// {"simpleText": ...} or {"runs": [...]} -> plain words.
-String _simple(Object? v) {
-  if (v is! Map) return '';
-  if (v['simpleText'] is String) return v['simpleText'] as String;
-  return [for (final r in (v['runs'] as List? ?? const []).whereType<Map>()) '${r['text'] ?? ''}'].join();
-}
-
-/// A chat item that is a stream event (new member, member milestone, gifted memberships, Super Chat, Super Sticker)
-/// -> an event line; null for plain chat. Same reading as the PC's chat/youtube.py event_from_item.
-@visibleForTesting
-ChatLine? youtubeEvent(Map item) {
-  for (final MapEntry(:key, :value) in item.entries) {
-    if (value is! Map || value['id'] == null) continue;
-    final body = value;
-    final user = _simple(body['authorName']).replaceFirst('@', '');
-    ChatLine line(String alert, {String who = '', num amount = 0, String text = '', String money = ''}) => ChatLine(
-      platform: 'youtube',
-      id: '${body['id']}',
-      user: who.isNotEmpty ? who : user,
-      userId: '${body['authorExternalChannelId'] ?? ''}',
-      text: text,
-      alert: alert,
-      amount: amount.toDouble(),
-      tier: alert == 'cheer' ? '' : '1',
-      money: money,
-    );
-    num numberIn(String words) =>
-        num.tryParse(RegExp(r'[\d,]+(?:\.\d+)?').firstMatch(words)?.group(0)?.replaceAll(',', '') ?? '') ?? 0;
-    switch (key) {
-      case 'liveChatMembershipItemRenderer':
-        final milestone = _simple(body['headerPrimaryText']); // "Member for 6 months"
-        final (message, _) = _youtubeRuns(body['message']);
-        if (milestone.isEmpty) return line('sub', text: message);
-        final months = numberIn(milestone).round() * (milestone.toLowerCase().contains('year') ? 12 : 1);
-        return line('resub', amount: max(1, months), text: message);
-      case 'liveChatSponsorshipsGiftPurchaseAnnouncementRenderer':
-        final header = ((body['header'] as Map?)?['liveChatSponsorshipsHeaderRenderer'] as Map?) ?? const {};
-        final gifter = _simple(header['authorName']).replaceFirst('@', '');
-        return line('gift', who: gifter, amount: max(1, numberIn(_simple(header['primaryText'])).round()));
-      case 'liveChatPaidMessageRenderer' || 'liveChatPaidStickerRenderer':
-        final money = _simple(body['purchaseAmountText']);
-        final (message, _) = _youtubeRuns(body['message']);
-        return line('cheer', amount: max(1, numberIn(money).floor()), text: message, money: money);
-    }
-  }
-  return null;
-}
-
-/// "watching now" from YouTube's updated metadata: the plain number when it gives one, else the words' digits.
-@visibleForTesting
-int? youtubeWatching(String text) {
-  final plain = RegExp(r'"originalViewCount"\s*:\s*"(\d+)"').firstMatch(text)?.group(1);
-  if (plain != null) return int.tryParse(plain);
-  final words = RegExp(r'"text"\s*:\s*"([\d,.\s]+)"\s*\}\s*,\s*\{\s*"text"\s*:\s*"\s*watching').firstMatch(text);
-  final digits = words?.group(1)?.replaceAll(RegExp(r'[^0-9]'), '');
-  return digits == null || digits.isEmpty ? null : int.tryParse(digits);
 }
