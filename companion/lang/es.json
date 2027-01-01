@@ -2115,5 +2115,13 @@
  "iPhone": "iPhone",
  "{0} blooms": "{0} blooms",
  "{0} signed in": "{0} con sesión",
- "{0}, {1}": "{0}, {1}"
+ "{0}, {1}": "{0}, {1}",
+ "Stays on This iPad": "Se queda en este iPad",
+ "Stays on This Tablet": "Se queda en esta tableta",
+ "Put the backup on this iPad": "Pon la copia en este iPad",
+ "Put the backup on this tablet": "Pon la copia en esta tableta",
+ "What’s on this iPad and your PC is still here.": "Lo del iPad y el PC sigue aquí.",
+ "What’s on this tablet and your PC is still here.": "Lo de la tableta y el PC sigue aquí.",
+ "Your places, channel sign-ins and PC stay on this iPad.": "Tus sitios, accesos a canales y tu PC se quedan en este iPad.",
+ "Your places, channel sign-ins and PC stay on this tablet.": "Tus sitios, accesos a canales y tu PC se quedan en esta tableta."
 }

@@ -45,7 +45,6 @@ Future<void> main() async {
   Future.wait([PhoneLog.start(), readAppVersion()])
       .then((_) => PhoneLog.add('app: started, $buildLabel, ${defaultTargetPlatform.name}'));
   await phoneUnlocked();
-  startAccount();
   // before the first frame: the saved language, look and feel, so nothing flips after it, and the opening logos'
   // pictures. The look and pictures get a second at most.
   final saved = SecurePairingStore().look().then((v) => look.value = v ?? 'system', onError: (_) => 'system');
@@ -53,6 +52,7 @@ Future<void> main() async {
       .timeout(const Duration(seconds: 1))
       .then((_) {}, onError: (_) {});
   Future.wait([loadLanguage(), feel.load(), loadDevice(), opening]).whenComplete(() {
+    startAccount(); // (after loadDevice: an iPad says so to the account's device list)
     liveCard.look(); // from the start: this phone may go live with no PC paired
     runApp(CompanionApp());
   });

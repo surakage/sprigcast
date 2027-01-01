@@ -1130,7 +1130,9 @@ const es = <String, String>{
       'Protegiendo la privacidad de alguien. Quizá la de un sándwich.',
   'Public': 'Público',
   'Purple': 'Morado',
+  'Put the backup on this iPad': 'Pon la copia en este iPad',
   'Put the backup on this phone': 'Pon la copia en este teléfono',
+  'Put the backup on this tablet': 'Pon la copia en esta tableta',
   'Quality Lowered': 'Calidad reducida',
   'Quick Replies': 'Respuestas rápidas',
   'Quieter': 'Más bajo',
@@ -1478,6 +1480,8 @@ const es = <String, String>{
   'Stay Live': 'Seguir en directo',
   'Stay Paused': 'Seguir en pausa',
   'Stays on This Phone': 'Se queda en el teléfono',
+  'Stays on This Tablet': 'Se queda en esta tableta',
+  'Stays on This iPad': 'Se queda en este iPad',
   'Step Down Sooner': 'Bajar antes',
   'Step {0} of 4': 'Paso {0} de 4',
   'Sticky: 1.5 times the catch chance.': 'Pegajosa: 1,5 veces más posibilidades de atrapar.',
@@ -1871,7 +1875,9 @@ const es = <String, String>{
   'What happened, and what were you doing?': '¿Qué pasó y qué estabas haciendo?',
   'What viewers see now': 'Lo que tu público ve ahora',
   'What\'s New': 'Novedades',
+  'What’s on this iPad and your PC is still here.': 'Lo del iPad y el PC sigue aquí.',
   'What’s on this phone and your PC is still here.': 'Lo del teléfono y el PC sigue aquí.',
+  'What’s on this tablet and your PC is still here.': 'Lo de la tableta y el PC sigue aquí.',
   'When a critter shows up on stream, send your partner in, then throw a Basket.':
       'Cuando aparezca un critter en el directo, envía a tu compañero y luego lanza una Cesta.',
   'When your phone is warm or Battery Saver is on, sharing gets lighter by itself.':
@@ -2026,8 +2032,12 @@ const es = <String, String>{
   'Your phone setup is back.': 'Tu configuración del teléfono ha vuelto.',
   'Your phone shows up as a sprig in this bloom.': 'Tu teléfono aparece como un sprig en este bloom.',
   'Your places show here when SprigCast is open.': 'Tus sitios aparecen aquí cuando SprigCast está abierto.',
+  'Your places, channel sign-ins and PC stay on this iPad.':
+      'Tus sitios, accesos a canales y tu PC se quedan en este iPad.',
   'Your places, channel sign-ins and PC stay on this phone.':
       'Tus sitios, accesos a canales y tu PC se quedan en este teléfono.',
+  'Your places, channel sign-ins and PC stay on this tablet.':
+      'Tus sitios, accesos a canales y tu PC se quedan en esta tableta.',
   'Your screen is going to SprigCast': 'Tu pantalla va a SprigCast',
   'Your screen share sends at the size you pick (720p or 1080p).':
       'Tu pantalla compartida se envía al tamaño que elijas (720p o 1080p).',
