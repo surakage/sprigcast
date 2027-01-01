@@ -102,7 +102,7 @@ from sprigcast import (community, critter_battle, critter_growth, critter_move_f
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.community import number
 from sprigcast.control.native import ApiError, register_action, send_event
-from sprigcast.core import cards, drawn, painted
+from sprigcast.core import cards, drawn, painted, system_fonts
 from sprigcast.core import motion
 from sprigcast.core import showing as on_screen
 from sprigcast.core.source import Source, register
@@ -111,7 +111,7 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 112, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 113, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube, Kick and TikTok chat",
           "needs": ("Twitch channel points for the Basket rewards (Affiliate or Partner); YouTube viewers type !catch, Kick uses its channel rewards",
@@ -120,7 +120,9 @@ PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 112, "adds"
                     "Chat Bot Points turned on, for Leaves on a catch and Field Journal milestones (optional)",
                     "TikFinity on Windows with Send TikTok Chat on, for catching from TikTok chat (optional)",),
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "A chat whose stream has ended is no longer told when a critter comes or leaves. "
+          "new": "Critter names use SprigCast's own font, so a Mac or Linux computer no longer stops a moment to "
+                 "look for one it doesn't have. "
+                 "Before: A chat whose stream has ended is no longer told when a critter comes or leaves. "
                  "Before: Each rarity shows its real chance, and Quick Start says how each chat plays. "
                  "Before: chances were in parts."}
 
@@ -2885,7 +2887,7 @@ def _font(px: float, weight: int, spacing: float = 0.0):
     from PySide6.QtGui import QFont
 
     f = QFont()
-    f.setFamilies(["Inter", "Nunito", "Segoe UI", "sans-serif"])
+    f.setFamilies(["Nunito", *system_fonts.sans()])
     f.setPixelSize(max(1, round(px)))
     f.setWeight(QFont.Weight(weight))
     if spacing:

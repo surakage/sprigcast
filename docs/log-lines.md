@@ -98,6 +98,9 @@ chat, with no picture and no sound)` replaces "asleep: not on screen" for a game
 Build 18, chat-only redeems (Thyme, 2027-01-01): `redemption in chat only: <plugin>, no turn on screen` (info)
 where a plugin in Hide, Chat Only used to write `redemption on screen: <plugin> for 20 s` and hold the line.
 
+Build 18, fonts (Thyme, 2027-01-01): Qt's own `Populating font family aliases took N ms. Replace uses of missing font
+family "X"` names a font some drawing asked for that this computer lacks: use `["Nunito", *system_fonts.sans()]` there.
+
 Still open when this was written: 3117 adds a pop-up's title to `pop-up <name> took N ms to come up` and timing lines
 for Sound strips. 3119's hold showed in the stall watch.
 
