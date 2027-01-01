@@ -5494,6 +5494,9 @@
  "Version {n}": "Version {n}",
  "Viewers bet their points in chat (needs Points On)": "Les spectateurs misent leurs points dans le chat (points activés requis)",
  "Waiting for TikFinity. While you're live it links by itself with the first TikTok chat or alert (replies wait for it). Off-air, click Test Connection in TikFinity's Streamer.bot setup.": "En attente de TikFinity. En direct, il se lie seul au premier chat ou à la première alerte TikTok (les réponses l'attendent). Hors direct, cliquez sur Test Connection dans la configuration Streamer.bot de TikFinity.",
+ "TikFinity isn't open, so SprigCast can't read or answer TikTok chat. Open TikFinity on this PC.": "TikFinity n'est pas ouvert : SprigCast ne peut ni lire le chat TikTok ni y répondre. Ouvrez TikFinity sur cet ordinateur.",
+ "TikFinity isn't linked for sending. In its Setup, click Test Connection under Streamer.bot.": "TikFinity n'est pas lié pour l'envoi. Dans son Setup, cliquez sur Test Connection, sous Streamer.bot.",
+ "The Streamer.bot port is taken. Close Streamer.bot or pick another port in Tools › Chat › TikFinity.": "Le port de Streamer.bot est occupé. Fermez Streamer.bot ou choisissez un autre port dans Outils › Chat › TikFinity.",
  "Waiting for the phone's first picture": "En attente de la première image du téléphone",
  "Watch Chat": "Surveiller le chat",
  "Watches the phone for {s} seconds. Turn it once while it does.": "Observe le téléphone pendant {s} secondes. Tournez-le une fois pendant ce temps.",
@@ -11644,8 +11647,5 @@
  "{month} {day}||date": "{day} {month}",
  "{n} more||devices": "{n} de plus",
  "Keep My Account didn't work. Try again.": "Impossible de garder votre compte. Réessayez.",
- "Garden Backups": "Sauvegardes du garden",
- "TikFinity isn't open, so SprigCast can't read or answer TikTok chat. Open TikFinity on this PC.": "TikFinity n'est pas ouvert, donc SprigCast ne peut ni lire ni répondre au chat TikTok. Ouvrez TikFinity sur ce PC.",
- "TikFinity isn't linked for sending. In its Setup, click Test Connection under Streamer.bot.": "TikFinity n'est pas lié pour l'envoi. Dans son Setup, cliquez sur Test Connection, sous Streamer.bot.",
- "The Streamer.bot port is taken. Close Streamer.bot or pick another port in Tools › Chat › TikFinity.": "Le port de Streamer.bot est occupé. Fermez Streamer.bot ou choisissez un autre port dans Outils › Chat › TikFinity."
+ "Garden Backups": "Sauvegardes du garden"
 }
