@@ -163,6 +163,46 @@ void main() {
     await close(tester, model);
   });
 
+  testWidgets('iPhone with Local Network off: Home says to turn it on and opens Settings, on every try', (
+    tester,
+  ) async {
+    final model = await open(tester, wifi: true);
+    final said = <String>[];
+    model.client
+      ..note = said.add
+      ..blocked = (_, _) async => true;
+    down = true;
+    for (var i = 0; i < 20 && model.client.why != Why.blocked; i++) {
+      await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 300)));
+      await tester.pump(const Duration(seconds: 1));
+    }
+    for (var i = 0; i < 3; i++) {
+      await settle(tester);
+      expect(model.client.why, Why.blocked, reason: 'look $i, ${model.client.misses} misses');
+      expect(find.text('Turn On Local Network'), findsOneWidget);
+      expect(find.text('Not Connected'), findsWidgets);
+      expect(find.text('Open SprigCast On Your PC'), findsNothing, reason: "opening SprigCast wouldn't help");
+      expect(find.byKey(const Key('homeFromPhone')), findsNothing);
+      await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 2200)));
+      await tester.pump(const Duration(seconds: 4));
+    }
+    expect(model.client.misses, greaterThan(2), reason: 'later tries ran too');
+    final asked = <String>[];
+    const find0 = MethodChannel('sprigcast/find');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(find0, (c) async {
+      asked.add(c.method);
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(find0, null));
+    await tester.tap(find.byKey(const Key('homeOpenSettings')));
+    await tester.pump();
+    expect(asked, contains('openSettings'));
+    await onDeck(tester, find.textContaining('Local Network is off for this app'));
+    expect(said.where((l) => l.contains('Local Network')), ['link: Local Network is off for this app']);
+    await shot(tester, 'local-network-off');
+    await close(tester, model);
+  });
+
   testWidgets('This Phone mode: no PC line on Home or Chat, but Deck keeps it', (tester) async {
     final model = await open(tester, wifi: false);
     goSetup.setMode('phone');

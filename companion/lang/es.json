@@ -2304,5 +2304,9 @@
  "Your Stream May Be Off. This phone can't reach your PC to check.": "Puede que ya no estés en directo. Este teléfono no puede conectar con tu PC para comprobarlo.",
  "Your YouTube stream is {0}. Sign in to YouTube on this phone to move it.": "Tu directo de YouTube está en «{0}». Inicia sesión en YouTube en este teléfono para pasarlo.",
  "{0} ({1})": "{0} ({1})",
- "YouTube Stayed Off: It Couldn't Be Kept {0}": "YouTube no se ha iniciado: no se pudo dejar en «{0}»"
+ "YouTube Stayed Off: It Couldn't Be Kept {0}": "YouTube no se ha iniciado: no se pudo dejar en «{0}»",
+ "Turn On Local Network": "Activa Red local",
+ "Your iPhone needs it to find SprigCast.": "Tu iPhone la necesita para encontrar SprigCast.",
+ "Your iPad needs it to find SprigCast.": "Tu iPad la necesita para encontrar SprigCast.",
+ "Open Settings": "Abrir Ajustes"
 }

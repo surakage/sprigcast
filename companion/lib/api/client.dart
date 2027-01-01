@@ -484,6 +484,7 @@ class SprigCastClient {
 
   /// Whether the phone is on a network the PC can be on, and [why] it didn't answer.
   Future<bool> _home() async {
+    final was = why == Why.blocked && _retry > 0;
     final near = await nearPc?.call(host) ?? false;
     final home = near || (await homeNetwork?.call() ?? true);
     why = !home
@@ -495,9 +496,11 @@ class SprigCastClient {
         : nearPc == null
         ? Why.unknown
         : Why.elsewhere;
-    // asked now and then only: it opens a connection of its own
-    if (home && !_refused && (_retry == 1 || _retry % 10 == 9) && (await blocked?.call(host, port) ?? false)) {
-      why = Why.blocked;
+    // asked now and then only (it opens a connection of its own), and the answer stands until the next time
+    if (home && !_refused) {
+      final now = _retry == 1 || _retry % 10 == 9 ? await blocked?.call(host, port) ?? false : was;
+      if (now) why = Why.blocked;
+      if (now != was) note?.call('link: Local Network is ${now ? 'off' : 'on again'} for this app');
     }
     return home;
   }
