@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import Any
 
 from sprigcast import community
+from sprigcast.core.lang import tr
 from sprigcast.control.native import ApiError, register_action
 from sprigcast.plugin_hooks import (
     live_for_viewers,
@@ -620,7 +621,7 @@ class Connecting:
             address = str(hook.get("url") or "")
             if not WEBHOOK.match(address):
                 log.warning("discord: Connect came back without a webhook (the sign-in helper needs its update)")
-                self.result = ("error", "Discord didn't hand back the channel. Paste its webhook instead.")
+                self.result = ("error", tr("Discord didn't hand back the channel. Paste its webhook instead."))
                 return
             log.info("discord: a channel was connected")
             self.result = ("ok", address, str(hook.get("name") or ""))
@@ -629,7 +630,7 @@ class Connecting:
             self.result = ("error", str(exc))
         except Exception:
             log.warning("discord: Connect failed", exc_info=True)
-            self.result = ("error", "Connect didn't work. Paste the channel's webhook instead.")
+            self.result = ("error", tr("Connect didn't work. Paste the channel's webhook instead."))
 
 
 def connect(key: str, dialog) -> None:
@@ -644,7 +645,7 @@ def connect(key: str, dialog) -> None:
         flow.waiter.start()
     except (OSError, SignInError):
         # (Myrtle 01-01) the account's Link Discord and SlothBloom AI answer on the same address
-        _tell(dialog, "Finish the other Discord sign-in first, then try Connect again.")
+        _tell(dialog, tr("Finish the other Discord sign-in first, then try Connect again."))
         return
     QDesktopServices.openUrl(QUrl(flow.url))
     threading.Thread(target=flow.finish, name="discord-connect", daemon=True).start()
@@ -673,7 +674,7 @@ def _tell(dialog, words: str) -> None:
         log.info("discord: %s", words)
 
 
-DiscordHooks.row_buttons = {f"{step}_pick": ("Channel", "Connect", lambda _values, dialog, k=f"{step}_hook": connect(k, dialog))
+DiscordHooks.row_buttons = {f"{step}_pick": ("Channel||discord", "Connect", lambda _values, dialog, k=f"{step}_hook": connect(k, dialog))
                             for step in ("live", "chat", "media")}
 
 
