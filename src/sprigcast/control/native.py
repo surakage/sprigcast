@@ -1390,7 +1390,8 @@ class NativeApi:
     def item_toggle_lock(self, data):
         return self.item_lock({k: v for k, v in data.items() if k != "locked"})
 
-    @action("item.remove", "Take something out of a bloom or sprig. Its source stays (source.remove removes that).",
+    @action("item.remove", "Take something out of a bloom or sprig. Its source stays (source.remove removes that); "
+            "a sprig put there goes with its last place.",
             item="name or id", bloom="?bloom it's in", sprig="?sprig it's in",
             shape="?both (default), horizontal or vertical")
     def item_remove(self, data):
@@ -1398,6 +1399,12 @@ class NativeApi:
         name = self._item_name(placed[0][1].source)
         for scene, item in placed:
             scene.items[:] = [i for i in scene.items if i is not item]
+        source = next((s for s in self.col.sources if s.id == placed[0][1].source), None)
+        if source is not None and source.kind == PART_KIND:
+            # A sprig's placement is its own entry, which only item.remove reaches: it goes with its last place
+            # (Dew 12-31: six were left behind, and source.remove can't see them)
+            if self.col.drop_unused_placements():
+                log.info("control: item.remove took a sprig out; its placement went too")
         self.host.commit("items")
         return {"removed": name, "shapes": sorted({scene.canvas for scene, _ in placed})}
 
