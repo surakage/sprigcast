@@ -6,6 +6,7 @@ import '../api/client.dart' show Link;
 import '../api/model.dart';
 import '../feel.dart';
 import '../i18n.dart';
+import '../ui/form.dart' show onDevice;
 import '../ui/kit.dart';
 import '../ui/theme.dart';
 import 'net_check.dart';
@@ -218,10 +219,10 @@ class _PlacesPageState extends State<PlacesPage> {
           key: Key('place-${p.id}'),
           leading: PlaceLogo(p.id, size: logo),
           title: p.name,
-          sub: _who(p.id),
+          sub: goSetup.on.contains(p.id) || goSetup.ranOut.contains(p.id) ? _who(p.id) : t('Off'),
           subColor: goSetup.ranOut.contains(p.id)
               ? Canopy.warn
-              : goSetup.signInFor(p.id) != null
+              : goSetup.signInFor(p.id) != null && goSetup.on.contains(p.id)
               ? Canopy.accent
               : null,
           keepSub: true,
@@ -272,6 +273,8 @@ class _PlacesPageState extends State<PlacesPage> {
                   : p.problem.isEmpty
                   ? t('Finish setting it up on your PC')
                   : p.problem)
+            : !p.on
+            ? t('Off')
             : p.vertical
             ? t('Vertical')
             : t('Ready'),
@@ -320,8 +323,14 @@ class _PlacesPageState extends State<PlacesPage> {
         return EvenPage(
           rows: roomyRows(context),
           children: [
+            // whose places these are, with a picture (Petal's review 3)
             Group(
-              label: t('Go Live On'),
+              key: const Key('placesWhose'),
+              keep: true,
+              icon: pc ? Icons.desktop_windows_outlined : Icons.smartphone_rounded,
+              label: pc
+                  ? t('On My PC')
+                  : onDevice(t('On This Phone'), ipad: t('On This iPad'), tablet: t('On This Tablet')),
               child: ListCard(children: pc ? _pcRows(logo) : _phonePlaces(logo)),
             ),
             if (where.isNotEmpty)
