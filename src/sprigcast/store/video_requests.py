@@ -51,7 +51,7 @@ import numpy as np
 
 from sprigcast import community
 from sprigcast.community import number
-from sprigcast.control.native import ApiError, register_action
+from sprigcast.control.native import ApiError, commit_settings, register_action
 from sprigcast.core import cards, moments, painted
 from sprigcast.core.source import Source, register
 from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
@@ -59,13 +59,14 @@ from sprigcast.plugin_hooks import live_for_viewers, output_since, register_hotk
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "video_requests", "name": "Video Requests", "version": 77, "adds": "Source",
+PLUGIN = {"id": "video_requests", "name": "Video Requests", "version": 78, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch, YouTube and Kick chat, Twitch and Kick channel rewards",
           "needs": ("The internet, to play YouTube videos",),
           "about": "Viewers ask for songs and videos from YouTube, and they play on stream one after another. You play, "
                    "pause, skip and reorder the list.",
-          "new": "Points Back If Removed shows only when requests cost points. "
+          "new": "Switching gardens no longer pauses for the player, and Undo leaves it alone. "
+                 "Before: Points Back If Removed shows only when requests cost points. "
                  "Before: it showed for free requests too."}
 
 KIND = "video_requests"
@@ -1133,9 +1134,7 @@ def look_now(api) -> None:
         _later.clear()
     if settings is None:
         _CHECKING.clear()  # (their answers were let go with the jobs above)
-        if _server[0] is not None:
-            _stop_page()
-        return
+        return  # its page stays up, only listening: back in this garden, its player still has the right address
     _SETTINGS.update(settings)
     REWARD.ensure(picked=settings.get("reward_id"))
     KICK_REWARD.ensure(picked=settings.get("kick_reward_id"))
@@ -1153,7 +1152,7 @@ def look_now(api) -> None:
 
 
 def _keep_player(api, settings: dict[str, Any]) -> None:
-    """The player leaf shows this run's page (its port changes each time SprigCast opens)."""
+    """The player leaf shows this run's page (one port for the whole run, a new one each time SprigCast opens)."""
     player = next((s for s in api.col.sources if s.id == settings.get("player") and s.kind == "browser"), None) \
         or next((s for s in api.col.sources if s.kind == "browser" and s.name == PLAYER_NAME), None)
     if player is None:
@@ -1168,10 +1167,11 @@ def _keep_player(api, settings: dict[str, Any]) -> None:
     _PLAYER[0] = not QUEUE.held
     address = page_address()
     if str(player.settings.get("url") or "") != address:
-        try:
-            api.source_set({"source": player.id, "settings": {"url": address}})
-        except ApiError as exc:
-            log.info("video requests: the player's page didn't change: %s", exc.message)
+        # Not an edit: no Undo step (one Ctrl+Z put back an address nothing answers) and no whole copy of the garden on
+        # the window's thread (Dew's PC, build 17: 396 ms on a switch to Main, and the page's port was new each time).
+        player.settings = {**player.settings, "url": address}
+        commit_settings(api.host, [player])
+        log.info("video requests: the player has this run's page address (%s), with no Undo step", player.id)
 
 
 _TIMER = community.every(500, look_now)
