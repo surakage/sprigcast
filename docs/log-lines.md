@@ -343,3 +343,6 @@ Build 18, the 24/7's Kick tags (Root's PR 3231): Stream Details' Kick page has t
 chip is shortened, whole in its tooltip: `tags: a N-letter tag is shown shortened`). When Kick read
 nothing back and the box was left empty and untouched, the save keeps Kick's own tags:
 `details: Kick's tags left as they are (none read back, the box untouched)`.
+iPhone's Local Network switch (Hawthorn, 2027-01-01): with it off, Home said "Open SprigCast On Your PC" and hid the line
+that opens Settings, and that line's words also changed back between checks. The phone log says it once each way:
+`link: Local Network is off for this app`, `link: Local Network is on again for this app`.

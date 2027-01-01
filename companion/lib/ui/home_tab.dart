@@ -2198,6 +2198,8 @@ enum PcOff { openSprigCast, joinWifi }
 PcOff? pcOffSays(CompanionModel m) {
   if (m.link == Link.needsWifi && !m.anywhereOn) return PcOff.joinWifi;
   if (m.link != Link.reconnecting || m.pcOffline || m.anywhereSwitchedOff && m.awayFromPc) return null;
+  // iPhone with Local Network off: opening SprigCast won't help, and the link line opens Settings with a tap
+  if (m.client.why == Why.blocked) return null;
   if (m.client.why == Why.elsewhere && !m.client.tryingAnywhere) return PcOff.joinWifi;
   return PcOff.openSprigCast;
 }

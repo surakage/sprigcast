@@ -163,6 +163,31 @@ void main() {
     await close(tester, model);
   });
 
+  testWidgets('iPhone with Local Network off: Home keeps the line that opens Settings, on every try', (tester) async {
+    final model = await open(tester, wifi: true);
+    final said = <String>[];
+    model.client
+      ..note = said.add
+      ..blocked = (_, _) async => true;
+    down = true;
+    for (var i = 0; i < 20 && model.client.why != Why.blocked; i++) {
+      await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 300)));
+      await tester.pump(const Duration(seconds: 1));
+    }
+    for (var i = 0; i < 3; i++) {
+      await settle(tester);
+      expect(model.client.why, Why.blocked, reason: 'look $i, ${model.client.misses} misses');
+      expect(find.textContaining('Local Network is off for this app'), findsOneWidget);
+      expect(find.byKey(const Key('homePcOff')), findsNothing, reason: "opening SprigCast wouldn't help");
+      await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 2200)));
+      await tester.pump(const Duration(seconds: 4));
+    }
+    expect(model.client.misses, greaterThan(2), reason: 'later tries ran too');
+    expect(said.where((l) => l.contains('Local Network')), ['link: Local Network is off for this app']);
+    await shot(tester, 'local-network-off');
+    await close(tester, model);
+  });
+
   testWidgets('This Phone mode: no PC line on Home or Chat, but Deck keeps it', (tester) async {
     final model = await open(tester, wifi: false);
     goSetup.setMode('phone');
