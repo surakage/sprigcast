@@ -2085,7 +2085,7 @@ const fr = <String, String>{
   'YouTube Didn\'t Answer: Check Studio If It Stays Off':
       'YouTube n\'a pas répondu : vérifiez Studio s\'il reste éteint',
   'YouTube Settings': 'Réglages YouTube',
-  'YouTube Stayed Off: It Couldn\'t Be Kept {0}': 'YouTube reste éteint : impossible de le garder {0}',
+  'YouTube Stayed Off: It Couldn\'t Be Kept {0}': 'YouTube n\'a pas démarré : impossible de le laisser en « {0} »',
   'YouTube Stream Set Up': 'Stream YouTube prêt',
   'YouTube Topic': 'Sujet YouTube',
   'YouTube asks this for every stream': 'YouTube le demande pour chaque stream',
@@ -2142,14 +2142,14 @@ const fr = <String, String>{
   'Your Stand By pictures and words': 'Vos photos et mots d\'En Attente',
   'Your Stream Is Off': 'Votre direct est arrêté',
   'Your Stream May Be Off. This phone can\'t reach your PC to check.':
-      'Votre stream est peut-être coupé. Ce téléphone ne joint pas votre PC pour vérifier.',
+      'Votre direct est peut-être arrêté. Ce téléphone n\'arrive pas à joindre votre PC pour vérifier.',
   'Your Tablet Is Hot': 'Votre tablette est très chaude',
   'Your Tablet Is Warm': 'Votre tablette chauffe',
   'Your Upload Fits Now': 'Votre envoi suffit maintenant',
   'Your Wi-Fi signal is weak here. Move closer to the router for a smoother picture.':
       'Votre signal Wi-Fi est faible ici. Rapprochez-vous de la box pour une image plus fluide.',
   'Your YouTube stream is {0}. Sign in to YouTube on this phone to move it.':
-      'Votre stream YouTube est {0}. Connectez-vous à YouTube sur ce téléphone pour le déplacer.',
+      'Votre stream YouTube est en « {0} ». Connectez-vous à YouTube sur ce téléphone pour le passer ici.',
   'Your battery is low, so the stream is lighter to last longer.':
       'Votre batterie est faible, le stream est donc allégé pour durer plus longtemps.',
   'Your blooms show here when SprigCast is connected.': 'Vos blooms s\'affichent ici quand SprigCast est connecté.',
