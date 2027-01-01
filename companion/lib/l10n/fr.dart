@@ -2140,6 +2140,8 @@ const fr = <String, String>{
   'Your Setup': 'Votre configuration',
   'Your Stand By pictures and words': 'Vos photos et mots d\'En Attente',
   'Your Stream Is Off': 'Votre direct est arrêté',
+  'Your Stream May Be Off. This phone can\'t reach your PC to check.':
+      'Votre stream est peut-être coupé. Ce téléphone ne joint pas votre PC pour vérifier.',
   'Your Tablet Is Hot': 'Votre tablette est très chaude',
   'Your Tablet Is Warm': 'Votre tablette chauffe',
   'Your Upload Fits Now': 'Votre envoi suffit maintenant',

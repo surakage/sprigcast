@@ -2298,5 +2298,6 @@
  "Join Your PC's Wi-Fi": "Rejoignez le Wi-Fi de votre PC",
  "Replace {0}'s Own Title?": "Remplacer le titre propre à {0} ?",
  "Every place gets this title.": "Toutes les plateformes auront ce titre.",
- "Reading only": "Lecture seule"
+ "Reading only": "Lecture seule",
+ "Your Stream May Be Off. This phone can't reach your PC to check.": "Votre stream est peut-être coupé. Ce téléphone ne joint pas votre PC pour vérifier."
 }

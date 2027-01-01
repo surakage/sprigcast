@@ -42,7 +42,16 @@ class Handoff extends ChangeNotifier {
     required this.setup,
     required Set<String> moving,
     this.waitMore = 20,
+    this.check,
   }) : moving = Set.unmodifiable(moving);
+
+  /// Reads the PC's stream again while waiting (true: still live, false: ended, null: no answer). Over a link that
+  /// died quietly no news ever comes, so the wait asks instead of trusting the last word (Dew's run C, 2027-01-01).
+  final Future<bool?> Function()? check;
+  Timer? _poll;
+
+  /// The last check had no answer: the PC may have ended without this phone hearing it.
+  bool _unreached = false;
 
   /// The places the PC was sending to when the move was asked: the phone goes live on these only, never more.
   final Set<String> moving;
@@ -150,7 +159,23 @@ class Handoff extends ChangeNotifier {
         return _done(HandoffStep.practiceDone);
       }
       _set(HandoffStep.waiting);
+      final look = check;
+      if (look != null) {
+        _poll = Timer.periodic(const Duration(seconds: 2), (_) async {
+          if (step != HandoffStep.waiting) return;
+          final live = await look();
+          if (step != HandoffStep.waiting) return;
+          if (live == null && !_unreached) PhoneLog.add('hand-off: no answer from the PC while waiting for it to end');
+          _unreached = live == null;
+          if (live == false) _pcChanged(ended: true);
+        });
+      }
       _giveUp = Timer(Duration(seconds: waitMore), () {
+        if (_unreached) {
+          // the PC may well have ended: never "still live" or "nothing moved" when that isn't known
+          PhoneLog.add('hand-off: the PC couldn\'t be reached in time, nothing started here; its stream may be off');
+          return _fail(t("Your Stream May Be Off. This phone can't reach your PC to check."));
+        }
         PhoneLog.add('hand-off: the PC didn\'t end its stream in time, nothing started here');
         _fail(
           onDevice(
@@ -164,8 +189,8 @@ class Handoff extends ChangeNotifier {
     _pcChanged();
   }
 
-  void _pcChanged() {
-    if (practice || (step != HandoffStep.countdown && step != HandoffStep.waiting) || pcLive()) return;
+  void _pcChanged({bool ended = false}) {
+    if (practice || (step != HandoffStep.countdown && step != HandoffStep.waiting) || !ended && pcLive()) return;
     // checked once more right before the start: only the places asked for, or nothing
     setup.only = {for (final p in places) p.id};
     final going = setup.picked.map((p) => p.id).toList();
@@ -210,6 +235,7 @@ class Handoff extends ChangeNotifier {
   }
 
   void _done(HandoffStep s) {
+    _poll?.cancel();
     _tick?.cancel();
     _giveUp?.cancel();
     pc.removeListener(_pcChanged);
@@ -223,6 +249,7 @@ class Handoff extends ChangeNotifier {
 
   @override
   void dispose() {
+    _poll?.cancel();
     _tick?.cancel();
     _giveUp?.cancel();
     pc.removeListener(_pcChanged);

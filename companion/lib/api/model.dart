@@ -1301,6 +1301,7 @@ class CompanionModel extends ChangeNotifier {
     client.away = AwayNames(kept.secret);
     client.awayServer = kept.server;
     alertsKeep?.call(kept.secret);
+    client.awayReady();
     notifyListeners();
   }
 

@@ -284,7 +284,42 @@ class SprigCastClient {
     }
   }
 
+  /// Through the room the socket's pings reach only the relay, so a PC that left the room without a word looked
+  /// connected (Dew's run C, 2027-01-01: the PC dropped the link about 100 s in, the phone kept showing it live).
+  /// While connected from anywhere and nothing has come from the PC for [quietFor], it's asked something small; no
+  /// answer in [answerIn] = the link is dropped and made again.
+  static Duration quietFor = const Duration(seconds: 20), answerIn = const Duration(seconds: 8);
+  DateTime _heard = DateTime.now();
+  Timer? _awake;
+  bool _checking = false;
+
+  void _watchAway() {
+    _awake?.cancel();
+    if (!viaAnywhere) return;
+    _awake = Timer.periodic(const Duration(seconds: 5), (_) => _checkAway());
+  }
+
+  Future<void> _checkAway() async {
+    if (_closed || !viaAnywhere || state != Link.connected || _checking) return;
+    if (DateTime.now().difference(_heard) < quietFor) return;
+    _checking = true;
+    final channel = _channel;
+    try {
+      await ask('app.info').timeout(answerIn);
+    } catch (_) {
+      if (_channel == channel && state == Link.connected && channel != null) {
+        note?.call('link: no answer from the PC through the room in ${answerIn.inSeconds} s, linking again');
+        _sub?.cancel();
+        channel.sink.close(4000, 'no answer');
+        _lost(4000);
+      }
+    } finally {
+      _checking = false;
+    }
+  }
+
   void _receive(Map<String, dynamic> message) {
+    _heard = DateTime.now();
     if (message['hello'] is Map) {
       final hello = message['hello'] as Map<String, dynamic>;
       final apis = (hello['apis'] as List?) ?? const [0];
@@ -315,6 +350,7 @@ class SprigCastClient {
       if (viaAnywhere != wasAway) note?.call(viaAnywhere ? 'link: connected from anywhere' : 'link: connected at home');
       why = Why.unknown;
       _set(Link.connected);
+      _watchAway();
     } else if (message.containsKey('event')) {
       final data = message['data'];
       // API 1 puts fields under data; API 0 keeps them beside "event".
@@ -339,6 +375,7 @@ class SprigCastClient {
   }
 
   void _lost(int? closeCode) {
+    _awake?.cancel();
     _sub?.cancel();
     _channel = null;
     for (final waiting in _waiting.values) {
@@ -501,6 +538,15 @@ class SprigCastClient {
     _channel?.sink.close(1000, 'home');
   }
 
+  /// The Control From Anywhere secret was read back (after the first try, at app start): waiting for Wi-Fi with it
+  /// is needless, so the link goes through the room now, not after the 20 s wait.
+  void awayReady() {
+    if (_closed || state != Link.needsWifi || away == null || code != null) return;
+    note?.call('link: Control From Anywhere read back while off Wi-Fi, going through the room now');
+    _again?.cancel();
+    _goAway();
+  }
+
   void _waitForWifi() {
     if (away != null && code == null) return _goAway();
     if (!_offHome) note?.call('link: not on Wi-Fi, waiting for it before trying SprigCast again');
@@ -655,6 +701,7 @@ class SprigCastClient {
   void close() {
     _closed = true;
     _again?.cancel();
+    _awake?.cancel();
     _channel?.sink.close();
     _events.close();
     _link.close();

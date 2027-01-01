@@ -2126,6 +2126,8 @@ const es = <String, String>{
   'Your Setup': 'Tu configuración',
   'Your Stand By pictures and words': 'Tus fotos y frases de En Espera',
   'Your Stream Is Off': 'No estás en directo',
+  'Your Stream May Be Off. This phone can\'t reach your PC to check.':
+      'Puede que tu directo esté apagado. Este teléfono no llega a tu PC para comprobarlo.',
   'Your Tablet Is Hot': 'Tu tableta está muy caliente',
   'Your Tablet Is Warm': 'Tu tableta está caliente',
   'Your Upload Fits Now': 'Tu subida ya alcanza',

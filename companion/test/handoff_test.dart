@@ -239,6 +239,29 @@ void main() {
     h.dispose();
   });
 
+  testWidgets('waiting: the phone asks the PC, so a link that died quietly still starts or says why', (tester) async {
+    // Dew's run C, 2027-01-01: the PC ended, the phone never heard and said Nothing Moved
+    for (final (answer, step) in [(false, HandoffStep.goLive), (null, HandoffStep.failed)]) {
+      final pc = _Pc(), s = _setup();
+      final h = Handoff(
+        ask: pc.ask,
+        pcLive: () => pc.live.value,
+        pc: pc.live,
+        setup: s,
+        moving: {'twitch', 'youtube'},
+        check: () async => answer,
+      );
+      await h.start();
+      await tester.pump(const Duration(seconds: 6)); // the countdown, then waiting
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(seconds: 2));
+      }
+      expect(h.step, step, reason: 'the PC answers $answer');
+      if (answer == null) expect(h.problem, contains('May Be Off'));
+      h.dispose();
+    }
+  });
+
   testWidgets('the PC live nowhere the phone has a key: nothing is asked', (tester) async {
     final pc = _Pc(), h = make(pc, _setup(), moving: {'kick'});
     await h.start();

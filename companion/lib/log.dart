@@ -83,6 +83,10 @@ class PhoneLog {
       folder = null; // tests and desktops: memory only
     }
     sendToPc.addListener(_keepSend);
+    // out of sight is where an app gets closed: what's written goes to the file now
+    away.addListener(() {
+      if (away.value) _flush();
+    });
     add('app started: ${Platform.operatingSystem} ${Platform.operatingSystemVersion}');
   }
 
@@ -107,7 +111,26 @@ class PhoneLog {
     if (sink == null) return;
     sink.writeln(line);
     _bytes += line.length + 1;
-    if (_bytes > fileBytes) _roll();
+    if (_bytes > fileBytes) return _roll();
+    // to the file within a second, not when the buffer fills: an app closed from the switcher lost its last
+    // minutes (Dew's run C, 2027-01-01: 12:47 to 12:50 gone, the only record of that fault)
+    _flushSoon ??= Timer(const Duration(seconds: 1), _flush);
+  }
+
+  static Timer? _flushSoon;
+  static bool _flushing = false;
+
+  static Future<void> _flush() async {
+    _flushSoon = null;
+    final sink = _sink;
+    if (sink == null || _flushing) return;
+    _flushing = true;
+    try {
+      await sink.flush();
+    } catch (_) {
+    } finally {
+      _flushing = false;
+    }
   }
 
   static void _roll() {

@@ -324,3 +324,11 @@ the camera). The face drawing left its vertex buffer bound, and LiveGl's vertice
 later picture was drawn from the wrong place, even with the filter off. Both sides now put the buffer back. If drawing
 the face leaves a GL error, the phone logs `face: drawing left GL error 0x… (WxH)`, at most every 3 s. A Stream From
 change logs `stream from: this phone only` or `stream from: my pc` (Dew).
+Move to This Phone on mobile data (Dew's run C, 2027-01-01: the PC ended, the phone never heard it and said Nothing
+Moved, then kept showing the PC live; the app first said it needed Wi-Fi for 20 s). From anywhere, a quiet link is
+checked end to end: `link: no answer from the PC through the room in 8 s, linking again`. Waiting for the PC to end,
+the phone asks it every 2 s: `hand-off: no answer from the PC while waiting for it to end`, and at the give-up
+`hand-off: the PC couldn't be reached in time, nothing started here; its stream may be off` (the screen says so, never
+"still live"). At start, `link: Control From Anywhere read back while off Wi-Fi, going through the room now` replaces
+the 20 s Needs Wi-Fi. The phone's own log file is written within a second and when the app goes out of sight, so
+closing the app no longer loses its last minutes.

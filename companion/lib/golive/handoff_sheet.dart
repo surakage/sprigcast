@@ -158,7 +158,21 @@ class _HandoffSheetState extends State<HandoffSheet> {
       PhoneLog.add('hand-off: the PC isn\'t live on a place this phone has a key for, nothing asked');
       return setState(() => problem = t('Nothing moved. Try again.'));
     }
-    final h = Handoff(ask: m.client.ask, pcLive: () => m.live, pc: m, setup: setup, moving: moving);
+    final h = Handoff(
+      ask: m.client.ask,
+      pcLive: () => m.live,
+      pc: m,
+      setup: setup,
+      moving: moving,
+      check: () async {
+        try {
+          await m.loadStreamNow().timeout(const Duration(seconds: 4));
+          return m.live;
+        } catch (_) {
+          return null;
+        }
+      },
+    );
     nav.pop();
     nav.push(
       MaterialPageRoute<void>(
