@@ -716,6 +716,9 @@ class CompanionModel extends ChangeNotifier {
     }
   }
 
+  /// Reads stream.status now (a hand-off reads where the PC is live at the moment it asks).
+  Future<void> loadStreamNow() => _loadStream();
+
   Future<void> _loadStream() async {
     final Map<String, dynamic> s;
     try {
@@ -731,7 +734,13 @@ class CompanionModel extends ChangeNotifier {
     final frames = (s['frames'] as num?)?.toDouble() ?? 0;
     final skipped = (s['skipped'] as num?)?.toDouble() ?? 0;
     health = Health(
-      places: ((s['places'] as List?) ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList(),
+      // the PC lists every place, switched off or not: only those it sends to now are this stream's (the pill said
+      // "4 Places" with one live, Dew's test 2027-01-01). An older PC without "on" keeps them all.
+      places: ((s['places'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((m) => m.cast<String, dynamic>())
+          .where((p) => p['on'] != false)
+          .toList(),
       droppedPercent: frames + skipped > 0 ? 100 * skipped / (frames + skipped) : 0,
       reconnecting: s['reconnecting'] == true,
     );
@@ -1300,7 +1309,12 @@ class CompanionModel extends ChangeNotifier {
     // (a PC that has Control From Anywhere says so in app.info's features; an older one isn't asked)
     if (!features.contains('phone.anywhere') || _gone) return;
     try {
-      final a = await client.ask('phone.anywhere');
+      await _anywhereTake(await client.ask('phone.anywhere'));
+    } catch (_) {}
+  }
+
+  Future<void> _anywhereTake(Map<String, dynamic> a) async {
+    {
       final secret = a['on'] == true && a['secret'] is String ? AwayNames.secretFrom('${a['secret']}') : null;
       if (secret == null) {
         if (anywhereOn) PhoneLog.add('link: Control From Anywhere is off on the PC');
@@ -1320,7 +1334,7 @@ class CompanionModel extends ChangeNotifier {
         alertsKeep?.call(secret);
       }
       if (!_gone) notifyListeners();
-    } catch (_) {}
+    }
   }
 
   Future<void> _anywhereForget() async {

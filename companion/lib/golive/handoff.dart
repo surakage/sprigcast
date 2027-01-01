@@ -35,7 +35,17 @@ enum HandoffStep {
 }
 
 class Handoff extends ChangeNotifier {
-  Handoff({required this.ask, required this.pcLive, required this.pc, required this.setup, this.waitMore = 20});
+  Handoff({
+    required this.ask,
+    required this.pcLive,
+    required this.pc,
+    required this.setup,
+    required Set<String> moving,
+    this.waitMore = 20,
+  }) : moving = Set.unmodifiable(moving);
+
+  /// The places the PC was sending to when the move was asked: the phone goes live on these only, never more.
+  final Set<String> moving;
   final HandoffAsk ask;
   final ValueGetter<bool> pcLive;
 
@@ -54,20 +64,41 @@ class Handoff extends ChangeNotifier {
   Timer? _tick, _giveUp;
   final _clock = Stopwatch();
 
-  /// Places the phone will go live on: picked ones with a key here.
-  List<GoPlace> get places => setup.picked;
+  /// What handoff.start said the PC's stream really sends to (PR 3228's "live"); null before it answered.
+  Set<String>? _pcLive;
+
+  /// Places the phone will go live on: picked ones with a key here, of those the PC was live on (and, once it
+  /// answered, that it says it really sends to).
+  List<GoPlace> get places => [
+    for (final p in setup.picked)
+      if (moving.contains(p.id) && (_pcLive == null || _pcLive!.contains(p.id) || p.id == ownPlace.id && _ownLive)) p,
+  ];
+
+  /// My Own Place carries TikTok or a server of the streamer's own: live when the PC says one of those is.
+  bool get _ownLive => _pcLive!.any((id) => !goPlaces.any((g) => g.id == id));
+
+  String get _twitchWords =>
+      places.any((p) => p.id == 'twitch') ? ', twitch test ${setup.twitchTest ? 'on' : 'off'}' : '';
 
   bool get running => step == HandoffStep.asking || step == HandoffStep.countdown || step == HandoffStep.waiting;
 
   Future<void> start({bool practice = false}) async {
-    if (running || places.isEmpty) return;
+    if (running) return;
+    if (places.isEmpty) {
+      PhoneLog.add('hand-off: nothing to move (the PC is live on ${moving.join(', ')}), nothing asked');
+      return _fail(t('Nothing moved. Try again.'));
+    }
+    setup.only = moving;
     this.practice = practice;
     problem = null;
     _set(HandoffStep.asking);
     _clock
       ..reset()
       ..start();
-    PhoneLog.add('hand-off: asked the PC${practice ? ' (test run)' : ''}, ${places.length} places on this phone');
+    PhoneLog.add(
+      'hand-off: asked the PC${practice ? ' (test run)' : ''}, moving ${places.map((p) => p.id).join(', ')}'
+      '$_twitchWords',
+    );
     final Map<String, dynamic> got;
     try {
       got = await ask('handoff.start', {if (practice) 'dry': true}, true);
@@ -76,6 +107,21 @@ class Handoff extends ChangeNotifier {
       return _fail('$e');
     }
     if (step != HandoffStep.asking) return; // closed meanwhile
+    // the PC names the platforms its stream really sends to; none named (an older PC) = start nothing here
+    final said = got['live'];
+    _pcLive = {
+      if (said is List)
+        for (final id in said) '$id'.toLowerCase(),
+    };
+    PhoneLog.add('hand-off: the PC says it is live on ${_pcLive!.isEmpty ? 'nothing it named' : _pcLive!.join(', ')}');
+    if (places.isEmpty) {
+      PhoneLog.add('hand-off: none of those is on this phone, nothing will start here; staying on the PC');
+      _fail(t('Nothing moved. Try again.'));
+      try {
+        await ask('handoff.cancel');
+      } catch (_) {}
+      return;
+    }
     final details = got['details'];
     final kept = details is List ? keep(setup, details) : 0;
     PhoneLog.add(
@@ -111,7 +157,17 @@ class Handoff extends ChangeNotifier {
 
   void _pcChanged() {
     if (practice || (step != HandoffStep.countdown && step != HandoffStep.waiting) || pcLive()) return;
-    PhoneLog.add('hand-off: the PC ended its stream ${_clock.elapsedMilliseconds} ms after the ask, starting here');
+    // checked once more right before the start: only the places asked for, or nothing
+    setup.only = {for (final p in places) p.id};
+    final going = setup.picked.map((p) => p.id).toList();
+    if (going.isEmpty || going.any((id) => !places.any((p) => p.id == id))) {
+      PhoneLog.add('hand-off: the PC ended but the places changed (${going.join(', ')}), nothing started here');
+      return _fail(t('Nothing moved. Try again.'));
+    }
+    PhoneLog.add(
+      'hand-off: the PC ended its stream ${_clock.elapsedMilliseconds} ms after the ask, starting here on '
+      '${going.join(', ')}$_twitchWords',
+    );
     _done(HandoffStep.goLive);
   }
 

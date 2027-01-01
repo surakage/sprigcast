@@ -294,6 +294,16 @@ Build 18, Dew's trial 3 (a Settings button had no name for screen readers): the 
 boxes are named (a11y.name_field on every box that has them, test_button_names guards it). Each Settings page logs
 `screen reader: N button(s) on Settings' <page> page have no name (first: a <type> in a <parent>)` when it's made with
 a button that has no words, name or tooltip.
+
+
+Move to This Phone goes live only where the PC really was (Briar, 2027-01-01, Dew's hand-off run B: the PC was on
+hidden Twitch only and the phone went live on Twitch, YouTube and Kick, because stream.status lists every place, off
+ones too, and the phone took them all). Now only places with "on": true, read again at the hold, and only those
+handoff.start's "live" names (none named, as on an older PC: nothing starts, handoff.cancel is sent). The phone logs
+`hand-off: asked the PC, moving twitch, twitch test on|off`, `hand-off: the PC says it is live on twitch`, and
+`hand-off: the PC ended its stream N ms after the ask, starting here on twitch, twitch test on`; a `go live: … places`
+line naming more than that is this fault again. Refusals: `hand-off: the PC isn't live on a place this phone has a
+key for, nothing asked`, `hand-off: none of those is on this phone, nothing will start here`.
 Build 18, the 24/7's Kick tags (Root's PR 3231): Stream Details' Kick page has the tag box (10 tags; a tag too long for its
 chip is shortened, whole in its tooltip: `tags: a N-letter tag is shown shortened`). When Kick read
 nothing back and the box was left empty and untouched, the save keeps Kick's own tags:

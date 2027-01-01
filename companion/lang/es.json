@@ -2251,5 +2251,8 @@
  "Pause Timer": "Pausar",
  "Break & End Guard": "Guardián de pausa y final",
  "End Timer Paused": "Fin automático en pausa",
- "Your PC isn't connected, so these can't change now.": "Tu PC no está conectado, así que estos ajustes no se pueden cambiar ahora."
+ "Your PC isn't connected, so these can't change now.": "Tu PC no está conectado, así que estos ajustes no se pueden cambiar ahora.",
+ "Nothing moved. Try again.": "No se movió nada. Vuelve a intentarlo.",
+ "Going live on {0}": "Transmitiendo en {0}",
+ " (Twitch test)": " (prueba de Twitch)"
 }

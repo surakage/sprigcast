@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/client.dart' show Link;
 import '../api/model.dart';
 import '../i18n.dart';
+import '../log.dart';
 import '../ui/anywhere_ui.dart' show EvenText;
 import '../ui/form.dart' show onDevice;
 import '../ui/kit.dart';
@@ -29,6 +30,9 @@ bool canHandOff(CompanionModel m) =>
 Future<void> showHandoff(BuildContext context, CompanionModel m, {GoSetup? setup, PhoneLive? live, Titles? titles}) =>
     showKitSheet<void>(context, (_) => HandoffSheet(model: m, setup: setup, live: live, titles: titles));
 
+/// Whether the PC is sending to this place of stream.status now.
+bool sendingNow(Map<String, dynamic> place) => place['on'] == true;
+
 /// One place that is live on the PC now, or goes live from the phone: whether it moves, and why not.
 typedef MovingPlace = ({String id, String name, String? why, String? via});
 
@@ -41,6 +45,9 @@ List<MovingPlace> movingPlaces(CompanionModel m, GoSetup setup) {
   final seen = <String>{};
   var own = picked.containsKey(ownPlace.id);
   for (final p in m.health.places) {
+    // stream.status lists every place, switched off or not: only one the PC is sending to now can move (Dew's hand-off
+    // test 2027-01-01: three off places went live from the phone). No "on" at all = not sure = not taken.
+    if (!sendingNow(p)) continue;
     final id = '${p['service'] ?? p['name'] ?? ''}'.toLowerCase();
     if (!seen.add(id)) continue;
     final name = '${p['name'] ?? p['service'] ?? ''}';
@@ -135,8 +142,21 @@ class _HandoffSheetState extends State<HandoffSheet> {
     if (!mounted) return;
     if (missing != null) return setState(() => problem = missing);
     final nav = Navigator.of(context);
-    setup.only = movingIds(movingPlaces(m, setup));
-    final h = Handoff(ask: m.client.ask, pcLive: () => m.live, pc: m, setup: setup);
+    // what the PC is sending to right now, read again at the hold, not the last reading
+    try {
+      await m.loadStreamNow();
+    } catch (e) {
+      PhoneLog.add('hand-off: couldn\'t read where the PC is live ($e), nothing asked');
+      if (mounted) setState(() => problem = t('Nothing moved. Try again.'));
+      return;
+    }
+    if (!mounted) return;
+    final moving = movingIds(movingPlaces(m, setup));
+    if (moving.isEmpty || !m.live) {
+      PhoneLog.add('hand-off: the PC isn\'t live on a place this phone has a key for, nothing asked');
+      return setState(() => problem = t('Nothing moved. Try again.'));
+    }
+    final h = Handoff(ask: m.client.ask, pcLive: () => m.live, pc: m, setup: setup, moving: moving);
     nav.pop();
     nav.push(
       MaterialPageRoute<void>(
@@ -468,6 +488,20 @@ class _HandoffPageState extends State<HandoffPage> {
                           const SizedBox(height: 12),
                           Center(child: _Pill(words, small: true)),
                         ],
+                        // where it goes live: only the places the PC was live on (Dew's test 2027-01-01)
+                        if (!h.practice && (moving || step == HandoffStep.goLive) && off == null) ...[
+                          const SizedBox(height: 12),
+                          Center(
+                            child: _Pill(
+                              key: const Key('handoffWhere'),
+                              t('Going live on {0}', [namesList(h.places.map((p) => p.name).toList())]) +
+                                  (h.setup.twitchTest && h.places.any((p) => p.id == 'twitch')
+                                      ? t(' (Twitch test)')
+                                      : ''),
+                              small: true,
+                            ),
+                          ),
+                        ],
                         const Spacer(),
                         // once the countdown ran out the PC is ending its stream: nothing to take back
                         if (moving && step != HandoffStep.waiting)
@@ -541,7 +575,7 @@ class _Ring extends StatelessWidget {
 }
 
 class _Pill extends StatelessWidget {
-  const _Pill(this.text, {this.small = false});
+  const _Pill(this.text, {super.key, this.small = false});
   final String text;
   final bool small;
 
