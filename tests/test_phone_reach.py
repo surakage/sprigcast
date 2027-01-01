@@ -130,7 +130,9 @@ def test_a_phone_that_left_without_a_word_is_let_go(monkeypatch):
 
     phone, deck = Socket(), Socket(home=False)
     server = SimpleNamespace(password="x", sessions={phone: None, deck: None}, _unheard={},
-                             _advertise=lambda on: None, _who=lambda s: "the phone")
+                             _advertise=lambda on: None, _who=lambda s: "the phone",
+                             # (the home address look-up answers later, on a worker: nothing to tell here)
+                             _home_found=SimpleNamespace(emit=lambda address: None))
     for _ in range(cs.PINGS_MISSED):
         cs.ControlServer._look_home(server)
     assert phone.pings == cs.PINGS_MISSED and not phone.gone
@@ -288,7 +290,9 @@ def test_a_phone_linked_from_anywhere_is_kept_past_many_looks(monkeypatch):
     server = SimpleNamespace(password="x", sessions={}, _unheard={}, _labels={}, ready=False, native=None,
                              pairing=None, watch=SimpleNamespace(start=lambda: None),
                              on_clients_changed=lambda n: None, _arrived=lambda s, t: None, _gone=lambda s: None,
-                             _advertise=lambda on: None, _who=lambda s: "the phone")
+                             _advertise=lambda on: None, _who=lambda s: "the phone",
+                             # (the home address look-up answers later, on a worker: nothing to tell here)
+                             _home_found=SimpleNamespace(emit=lambda address: None))
     cs.ControlServer.adopt_anywhere(server, peer, SimpleNamespace(name="Pixel"))
     for _ in range(cs.PINGS_MISSED * 3):
         cs.ControlServer._look_home(server)
