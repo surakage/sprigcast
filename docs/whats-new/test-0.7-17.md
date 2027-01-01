@@ -13,3 +13,11 @@
 - Random Clip Player's and Picture's settings open again.
 - Hotkeys follow the garden's keys after linking, removing or Undo.
 - Many smaller look and menu fixes from the build 16 review, including Starter Kit and Live States.
+- Chat Walkers move in even steps, and fights stay smooth (also on the 24/7 Mac).
+- Alert sounds load one at a time, so the first switch to Main holds less.
+- Accounts: a backup holds the garden you have open, restoring leaves your other gardens alone, and a backup asked for too soon waits quietly instead of saying it didn't work.
+- Garden Check's encoder line says only what is true.
+- Pond Cast's settings say how each site's viewers cast.
+- Hotkeys search waits until you stop typing.
+
+Known: a short pause the first time Settings or Plugins opens, and at the first switch to Main. Fixed in build 18.

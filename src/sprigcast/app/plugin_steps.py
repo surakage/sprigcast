@@ -1682,7 +1682,7 @@ def _give_back(mid: "_MidScroll", over: int) -> None:
 
     window = mid.window()
     room = screen_room(window.parentWidget() or window)
-    if room is not None and window.isVisible() and window.height() < min(room.height(), window.maximumHeight()) - 8:
+    if room is not None and window.height() < min(room.height(), window.maximumHeight()) - 8:
         log.info("plugin steps: the pop-up would scroll %d px while still %d tall of %d: its middle keeps %d", over,
                  window.height(), room.height(), mid.cap)
         return
@@ -1691,6 +1691,29 @@ def _give_back(mid: "_MidScroll", over: int) -> None:
     mid.steady = min(mid.steady, mid.cap)
     mid.updateGeometry()
     log.info("plugin steps: the pop-up would scroll %d px: its middle is %d tall, not %d", over, mid.cap, was)
+
+
+def _give_back_soon(mid: "_MidScroll", outer, tries: int = 20) -> None:
+    """(Dew, build 17 trials 2 and 3: Clip Player reopened from the inspector cut its middle twice in the same
+    millisecond, 836 to 568 to 385, before it was on screen; the second fit measured against the first one's result)
+    the scroll the pop-up would need is read once, a turn later, and only once the pop-up is on screen."""
+    from PySide6.QtCore import QTimer
+    from shiboken6 import isValid
+
+    if getattr(mid, "_give_back_asked", False):
+        return
+    mid._give_back_asked = True
+
+    def look(left: int = tries) -> None:
+        if not (isValid(mid) and isValid(outer)):
+            return
+        if not mid.window().isVisible() and left > 0:  # (still being built: looked at again once it's up)
+            QTimer.singleShot(50, mid, lambda: look(left - 1))
+            return
+        mid._give_back_asked = False
+        _give_back(mid, outer.verticalScrollBar().maximum())
+
+    QTimer.singleShot(0, mid, look)
 
 
 def _mid_well(dialog, page: QWidget) -> "_MidScroll":
@@ -1724,7 +1747,7 @@ def _middle_scrolls(dialog, row: QHBoxLayout, page: QWidget, mid: "_MidScroll") 
     dialog.mid_scroll = mid
     outer = getattr(dialog, "_scroll", None)
     if outer is not None:  # (Petal, build 16 row 36) only the middle scrolls, never the whole pop-up
-        outer.verticalScrollBar().rangeChanged.connect(lambda _lo, hi, m=mid: _give_back(m, hi))
+        outer.verticalScrollBar().rangeChanged.connect(lambda _lo, _hi, m=mid, o=outer: _give_back_soon(m, o))
     _even_rows(page)
     _chances(dialog)
     _even_units(page)

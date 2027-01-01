@@ -38,6 +38,14 @@ void sc_faces_fruit_picture(sc_faces *f, const uint8_t *rgba, int width, int hei
                             float right);
 void sc_faces_fruit_use(sc_faces *f, int use);
 
+/// A critter's ears and mane, drawn under the filter's paint (facefx::Critter): how far the ears swing (degrees) and
+/// whether they flick. Then each ear, `about`: its w, h, where it grows from x, y, box h, side, size, spread, lift; and
+/// a mane, `about`: its w, h, the eyes' middle x, y, the gap between them, snug. `use` 1 puts it on, 0 takes it off.
+void sc_faces_critter(sc_faces *f, float bounce, int flick);
+void sc_faces_critter_ear(sc_faces *f, const uint8_t *rgba, int width, int height, const float about[9]);
+void sc_faces_critter_mane(sc_faces *f, const uint8_t *rgba, int width, int height, const float about[6]);
+void sc_faces_critter_use(sc_faces *f, int use);
+
 /// Told, from inside sc_faces_frame, when a face is found (1), or has been lost for 0.4 s (0).
 void sc_faces_on_seen(sc_faces *f, void (*seen)(void *with, int found), void *with);
 

@@ -34,11 +34,14 @@ class FunSound {
 /// One of the Face tab's pictures on the face (assets/face/faces.json, tool/face_pack.py): a face paint or something
 /// worn from the PC's Critter Faces, or one of its beauty looks' makeup. [tile]: the PC's Preview person wearing it.
 class FunFace {
-  FunFace(this.id, this.name, this.group, this.paint, this.deep, {this.makeup = false, this.fruit});
+  FunFace(this.id, this.name, this.group, this.paint, this.deep, {this.makeup = false, this.fruit, this.critter});
   final String id, name, group, paint;
 
   /// A fruit to become (its pictures and layout, as faces.json has them; the phone reads it whole).
   final Map<String, dynamic>? fruit;
+
+  /// A critter's ears and mane, drawn under its paint (as faces.json has them; the phone reads it whole).
+  final Map<String, dynamic>? critter;
 
   /// The copy for deep skin, if it has one (picked on the phone from the face's own brightness).
   final String? deep;
@@ -129,6 +132,7 @@ class GoFun extends ChangeNotifier {
               '${j['paint'] ?? ''}',
               j['deep'] as String?,
               fruit: j['fruit'] == null ? null : Map<String, dynamic>.from(j['fruit'] as Map),
+              critter: j['critter'] == null ? null : Map<String, dynamic>.from(j['critter'] as Map),
             ),
           for (final j in (f['beauty'] as List).cast<Map>())
             if (j['makeup'] != null)
@@ -210,7 +214,13 @@ class GoFun extends ChangeNotifier {
           ? null
           : f.fruit != null
           ? {'fruit': f.fruit}
-          : {'paint': f.paint, if (f.deep != null) 'deep': f.deep, 'opacity': 1.0, 'light': 0.4},
+          : {
+              'paint': f.paint,
+              if (f.deep != null) 'deep': f.deep,
+              'opacity': 1.0,
+              'light': 0.4,
+              if (f.critter != null) 'critter': f.critter,
+            },
     };
   }
 
