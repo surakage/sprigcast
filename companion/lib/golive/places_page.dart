@@ -293,10 +293,6 @@ class _PlacesPageState extends State<PlacesPage> {
         final tight = small(context);
         final logo = tight ? 30.0 : 38.0;
         final where = titlePlaces(m);
-        final games = [
-          for (final p in where)
-            if (p != 'youtube') p,
-        ];
         final need = needsMbps(goQuality(goSetup.quality).kbps, goSetup.picked.length);
         final up = netCheck.mbps;
         final upWord = netCheck.running || up == null
@@ -333,70 +329,19 @@ class _PlacesPageState extends State<PlacesPage> {
                   : onDevice(t('On This Phone'), ipad: t('On This iPad'), tablet: t('On This Tablet')),
               child: ListCard(children: pc ? _pcRows(logo) : _phonePlaces(logo)),
             ),
+            // one row, one editor with All Places and each place's tab (Petal's review 6)
             if (where.isNotEmpty)
-              Group(
-                label: t('Title And Category'),
-                child: ListCard(
-                  children: [
-                    if (goSetup.sameTitle) ...[
-                      KitRow(
-                        key: const Key('titleRow'),
-                        title: t('Stream Title'),
-                        sub: _title(titles.anyTitle(where)),
-                        keepSub: true,
-                        onTap: titles.loading ? null : () => showTitleSheet(context, titles, where),
-                      ),
-                      if (games.isNotEmpty)
-                        KitRow(
-                          key: const Key('categoryRow'),
-                          title: t('Category'),
-                          sub: titles.anyCategory(games).isEmpty
-                              ? t('{0} only', [games.map(platformTitle).join(t(' and '))])
-                              : t('{0} · {1} only', [
-                                  titles.anyCategory(games),
-                                  games.map(platformTitle).join(t(' and ')),
-                                ]),
-                          keepSub: true,
-                          onTap: titles.loading ? null : () => showTitleSheet(context, titles, where),
-                        ),
-                      if (where.contains('youtube'))
-                        KitRow(
-                          key: const Key('youtubeRow'),
-                          title: t('YouTube Settings'),
-                          sub: t('Description, who can watch and more'),
-                          onTap: () => openPage(context, YouTubePage(titles: titles)),
-                        ),
-                    ],
-                    if (where.length > 1)
-                      SwitchRow(
-                        key: const Key('sameTitle'),
-                        title: t('Same On Every Place'),
-                        sub: goSetup.sameTitle
-                            ? t('Off lets each place have its own')
-                            : t('Off: each place has its own'),
-                        value: goSetup.sameTitle,
-                        onChanged: goSetup.setSameTitle,
-                      ),
-                    if (!goSetup.sameTitle)
-                      for (final p in where)
-                        KitRow(
-                          key: Key('title-$p'),
-                          leading: PlaceLogo(p, size: logo * 0.85),
-                          title: _title(titles.titleOf(p)),
-                          sub:
-                              titles.problems[p] ??
-                              (p == 'youtube'
-                                  ? t('Title and description')
-                                  : titles.categoryOf(p).isEmpty
-                                  ? t('No category')
-                                  : titles.categoryOf(p)),
-                          keepSub: true,
-                          onTap: () => p == 'youtube'
-                              ? openPage(context, YouTubePage(titles: titles))
-                              : showTitleSheet(context, titles, [p]),
-                        ),
-                  ],
-                ),
+              ListCard(
+                children: [
+                  KitRow(
+                    key: const Key('titleRow'),
+                    leading: Icon(Icons.edit_outlined, color: Canopy.text),
+                    title: t('Title And Category'),
+                    sub: _title(titles.anyTitle(where)),
+                    keepSub: true,
+                    onTap: titles.loading ? null : () => showTitleSheet(context, titles, where),
+                  ),
+                ],
               ),
             if (!pc && where.isEmpty)
               Group(

@@ -82,6 +82,7 @@ const fr = <String, String>{
   'All': 'Tous',
   'All Gardens': 'Tous les gardens',
   'All Lights': 'Toutes les lumières',
+  'All Places': 'Toutes',
   'All Places, From SprigCast': 'Toutes les plateformes, depuis SprigCast',
   'All paused right now.': 'Tout est en pause pour le moment.',
   'Allow': 'Autoriser',
@@ -449,6 +450,7 @@ const fr = <String, String>{
   'Every device, this one too. Other phones also forget their channel sign-ins and PC.':
       'Tous les appareils, celui-ci aussi. Les autres téléphones oublient aussi leurs connexions de chaînes et leur PC.',
   'Every gift is yours': 'Tous les cadeaux sont à vous',
+  'Every place gets this title.': 'Toutes les plateformes auront ce titre.',
   'Every {0} min': 'Toutes les {0} min',
   'Everything Else Is Here': 'Tout le reste est ici',
   'Everything that shows on it goes on stream, so check before you open:':
@@ -934,7 +936,6 @@ const fr = <String, String>{
   'No camera found.': 'Aucune caméra trouvée.',
   'No camera here. Paste the key instead.': 'Pas de caméra ici. Collez plutôt la clé.',
   'No camera here. Type the code instead.': 'Pas de caméra ici. Tapez le code à la place.',
-  'No category': 'Aucune catégorie',
   'No chat is connected on the PC yet.': 'Aucun chat n\'est encore connecté sur le PC.',
   'No chat yet.': 'Pas encore de chat.',
   'No commands yet. Make them in SprigCast under Tools > Chat Bot, and they show here.':
@@ -1021,13 +1022,10 @@ const fr = <String, String>{
   'ON AIR': 'EN DIRECT',
   'ON WITH THE STREAMER': 'AVEC LE STREAMER',
   'Off': 'Désactivé',
-  'Off lets each place have its own': 'Désactivé, chacune a le sien',
   'Off your home Wi-Fi, on mobile data too.': 'Loin du Wi-Fi de la maison, même en données mobiles.',
   'Off · Reads chat into your headphones': 'Désactivé · Lit le chat dans votre casque',
   'Off. Turn it on to send this camera when you are away from home Wi-Fi.':
       'Désactivé. Activez-le pour envoyer cette caméra loin du Wi-Fi de la maison.',
-  'Off: each place has its own': 'Désactivé : chacune a le sien',
-  'Off: uses the title on every place': 'Désactivé : utilise le titre commun',
   'Old Phone': 'Vieux téléphone',
   'Old Record': 'Vieux disque',
   'On': 'Activé',
@@ -1090,7 +1088,6 @@ const fr = <String, String>{
   'Our camera saw something it can\'t unsee.': 'Notre caméra a vu quelque chose qu\'elle ne peut pas oublier.',
   'Our intern unplugged something.': 'Notre stagiaire a débranché quelque chose.',
   'Our lawyer is a fern, and it said no peeking.': 'Notre avocat est une fougère, et elle a dit pas de coup d\'œil.',
-  'Own Title': 'Titre propre',
   'PAUSED': 'EN PAUSE',
   'PC Address': 'Adresse du PC',
   'PC Alerts': 'Alertes du PC',
@@ -1263,6 +1260,7 @@ const fr = <String, String>{
   'Remove This Key': 'Retirer cette clé',
   'Remove This Place': 'Retirer cette plateforme',
   'Rename Page': 'Renommer la page',
+  'Replace {0}\'s Own Title?': 'Remplacer le titre propre à {0} ?',
   'Replay The Tour': 'Revoir la visite',
   'Replay the tour any time from Me, then Help And Logs. My Critters As A Viewer is there too, for when you watch.':
       'Revoyez la visite quand vous voulez dans Moi, puis Aide et journaux. Mes critters de spectateur y est aussi, pour quand vous regardez.',
@@ -1295,7 +1293,6 @@ const fr = <String, String>{
   'Same On All': 'Pareil partout',
   'Same On All Three': 'Pareil sur les trois',
   'Same On Both': 'Pareil sur les deux',
-  'Same On Every Place': 'Pareil sur toutes les plateformes',
   'Same Wi-Fi As Your PC': 'Le même Wi-Fi que votre PC',
   'Save': 'Enregistrer',
   'Save Logs On My PC': 'Garder les journaux sur mon PC',
@@ -1621,7 +1618,6 @@ const fr = <String, String>{
   'Stream Still On': 'Le stream continue',
   'Stream Timer': 'Minuteur du stream',
   'Stream Title': 'Titre du stream',
-  'Stream Title · All Places': 'Titre du stream · Toutes',
   'Stream key only': 'Clé de stream seulement',
   'Stream\'s fine. Secrets are happening.': 'Le stream va bien. Des secrets sont en cours.',
   'Streaming': 'Stream',
@@ -1854,7 +1850,6 @@ const fr = <String, String>{
   'Tip SlothBloom': 'Soutenir SlothBloom',
   'Title': 'Titre',
   'Title And Category': 'Titre et catégorie',
-  'Title and description': 'Titre et description',
   'Titles': 'Titres',
   'Today, {0}': 'Aujourd\'hui, {0}',
   'Tomorrow, {0}': 'demain, {0}',
@@ -2305,7 +2300,6 @@ const fr = <String, String>{
   '{0} isn\'t live. The shop opens during the stream.':
       '{0} n\'est pas en direct. La boutique ouvre pendant le stream.',
   '{0} isn\'t on air right now.': '{0} n\'est pas à l\'antenne pour le moment.',
-  '{0} keeps the first {1} letters.': '{0} garde les {1} premières lettres.',
   '{0} left': 'reste {0}',
   '{0} level': 'niveau {0}',
   '{0} min ago': 'il y a {0} min',
@@ -2348,7 +2342,6 @@ const fr = <String, String>{
   '{0} · YouTube\'s own list': '{0} · Liste de YouTube',
   '{0} · {1} Mbps': '{0} · {1} Mbps',
   '{0} · {1} an hour': '{0} · {1} par heure',
-  '{0} · {1} only': '{0} · {1} seulement',
   '{0}\'s SprigCast needs an update before YouTube and Kick viewers can play.':
       'Le SprigCast de {0} doit être mis à jour pour les spectateurs de YouTube et Kick.',
   '{0}, Sign In': '{0}, connectez-vous',

@@ -2295,5 +2295,7 @@
  "Chat Bot": "Bot de chat",
  "Fun": "Diversión",
  "Links": "Enlaces",
- "Join Your PC's Wi-Fi": "Conéctate al Wi-Fi de tu PC"
+ "Join Your PC's Wi-Fi": "Conéctate al Wi-Fi de tu PC",
+ "Replace {0}'s Own Title?": "¿Reemplazar el título propio de {0}?",
+ "Every place gets this title.": "Todos los sitios tendrán este título."
 }
