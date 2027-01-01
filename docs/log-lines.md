@@ -228,6 +228,9 @@ nothing started here`, `hand-off: cancelled on the phone, the stream stays on th
 Away Mode on the phone (Briar, 2027-01-01, link board 2; PC half = away_mode.py): `away: on (from the PC's answer)`
 and `away: back` each time the phone sees Away change (from its own tap, the PC's Start, a hotkey or a Deck key).
 What Away hid or muted stays on the PC's own line, counts only.
+A switch in the phone's Away sheet writes `away: guard off for this time (phone switch)` (part names only). When the
+phone shows Mic On While Away it writes `away: mic on while away (PC says)`, or `(guessed from sounds)` when an older PC
+gives no micOn, so a wrong warning can be traced to its source.
 
 iPhone alerts with the app closed (Hawthorn, 2027-01-01; iPhone's phone log, kinds only, never names or text):
 `alerts: Apple gave this phone an address (sandbox|production)` or `alerts: Apple gave no address (<domain> <code>)`;

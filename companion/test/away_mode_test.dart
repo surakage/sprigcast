@@ -2,6 +2,7 @@
 // Back, and the list of what Away changed. Only on a PC that lists "away.mode".
 //
 // To also save pictures:  SHOTS=/some/folder flutter test test/away_mode_test.dart
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -10,8 +11,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:sprigcast_companion/api/anywhere.dart';
 import 'package:sprigcast_companion/api/client.dart';
 import 'package:sprigcast_companion/api/model.dart';
+import 'package:sprigcast_companion/deck/deck.dart';
 import 'package:sprigcast_companion/golive/phone_live.dart' show GoSetup, goSetup;
 import 'package:sprigcast_companion/i18n.dart';
 import 'package:sprigcast_companion/main.dart' show look;
@@ -41,8 +44,20 @@ void main() {
     required String lang,
     required bool dark,
     List<String> features = const ['away.mode'],
+    bool micBackOn = false,
   }) async {
-    FlutterSecureStorage.setMockInitialValues({'whatsNewSeen': whatsNew.first.id, 'firstRunSeen': 'yes'});
+    FlutterSecureStorage.setMockInitialValues({
+      'whatsNewSeen': whatsNew.first.id,
+      'firstRunSeen': 'yes',
+      'deck': jsonEncode([
+        DeckPage('Main', const [
+          DeckKey(KeyKind.live),
+          DeckKey(KeyKind.record),
+          DeckKey(KeyKind.job, id: 'away'),
+          DeckKey(KeyKind.mark),
+        ]).toJson(),
+      ]),
+    });
     for (final call in ['toggle', 'isEnabled']) {
       tester.binding.defaultBinaryMessenger.setMockMessageHandler(
         'dev.flutter.pigeon.wakelock_plus_platform_interface.WakelockPlusApi.$call',
@@ -59,11 +74,20 @@ void main() {
     addTearDown(tester.view.reset);
     goSetup.setMode('pc');
     var away = false;
+    final off = <String>{};
     final since = DateTime(2027, 1, 1, 22, 42).millisecondsSinceEpoch ~/ 1000;
     Map<String, dynamic> status() => {
       'away': away,
       'since': away ? since : null,
       'did': {'hidden': away ? 2 : 0, 'muted': away ? 1 : 0, 'guard': away, 'bloom': false},
+      'off': [...off],
+      'names': {
+        'hide': ['Webcam', 'Webcam Tall'],
+        'mute': ['Mic'],
+        'guard': true,
+        'bloom': 'Be Right Back',
+      },
+      'micOn': away && micBackOn,
     };
     final pc = FakeSprigCast()
       ..answers['app.info'] = {'features': features}
@@ -86,10 +110,22 @@ void main() {
       ..replies['away.status'] = ((_) => status());
     pc.replies['away.start'] = (_) {
       away = true;
+      // a true picture: the mic Away mutes is muted (unless the test turns it back on)
+      if (!micBackOn) (pc.answers['sounds.list']!['sounds'] as List<Map<String, dynamic>>).first['muted'] = true;
       return status();
     };
     pc.replies['away.back'] = (_) {
       away = false;
+      off.clear();
+      return status();
+    };
+    pc.replies['away.toggle'] = (d) => away ? pc.replies['away.back']!(d) : pc.replies['away.start']!(d);
+    pc.replies['away.set'] = (d) {
+      if (d['on'] == true) {
+        off.remove('${d['part']}');
+      } else {
+        off.add('${d['part']}');
+      }
       return status();
     };
     final model = CompanionModel(
@@ -148,6 +184,15 @@ void main() {
     await close(tester, model);
   });
 
+  testWidgets('a mic Away muted, on again: the bar says so', (tester) async {
+    final (model, _) = await open(tester, size: const Size(412, 892), lang: 'en', dark: true, micBackOn: true);
+    await tester.tap(find.byKey(const Key('homeAway')));
+    await settle(tester);
+    expect(find.byKey(const Key('awayMicOn')), findsOneWidget);
+    await shot(tester, 'bar-mic-on-412-dark-en');
+    await close(tester, model);
+  });
+
   for (final (name, size, lang, dark) in [
     ('412-dark-en', const Size(412, 892), 'en', true),
     ('412-light-en', const Size(412, 892), 'en', false),
@@ -165,6 +210,8 @@ void main() {
       await shot(tester, 'home-$name');
 
       await tester.tap(awayKey);
+      await settle(tester);
+      pc.event('sound.changed', {'id': 's1', 'muted': true});
       await settle(tester);
       expect(pc.got.where((m) => m['do'] == 'away.start'), hasLength(1));
       expect(model.awayMode, isTrue);
@@ -190,10 +237,37 @@ void main() {
       await settle(tester);
       expect(find.byKey(const Key('awaySheet')), findsOneWidget);
       expect(tester.takeException(), isNull);
+      expect(find.text('Webcam, Webcam Tall'), findsOneWidget);
       await shot(tester, 'sheet-$name');
+      await tester.tap(find.byKey(const Key('awayGuard')));
+      await settle(tester);
+      expect(pc.got.where((m) => m['do'] == 'away.set'), hasLength(1));
+      expect(model.awayOff, {'guard'});
       await tester.tap(find.byKey(const Key('awaySheetBack')));
       await settle(tester);
-      expect(pc.got.where((m) => m['do'] == 'away.back'), hasLength(1));
+      expect(model.awayMode, isFalse);
+      // the Away key off, then Away from anywhere: the globe line and the bar together, Clip gone
+      await tester.tap(find.text(t('Deck')).last);
+      await settle(tester);
+      await shot(tester, 'deck-key-off-$name');
+      await tester.tap(find.text(t('Away and Back')).first);
+      await settle(tester);
+      pc.event('away.changed', {'away': true}); // as the PC tells every app
+      await settle(tester);
+      expect(model.awayMode, isTrue);
+      model.client.away = AwayNames(List.filled(32, 7));
+      model.client.viaAnywhere = true;
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      model.notifyListeners();
+      await settle(tester);
+      await shot(tester, 'deck-key-on-anywhere-$name');
+      await tester.tap(find.text(t('Home')).last);
+      await settle(tester);
+      expect(find.byKey(const Key('homeClip')), findsNothing);
+      await shot(tester, 'home-anywhere-$name');
+      await tester.tap(find.byKey(const Key('awayBack')).first);
+      await settle(tester);
+      expect(pc.got.where((m) => m['do'] == 'away.back'), hasLength(2));
       expect(model.awayMode, isFalse);
       expect(find.byKey(const Key('awayBar')), findsNothing);
       await close(tester, model);

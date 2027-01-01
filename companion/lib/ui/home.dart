@@ -215,6 +215,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   Widget _page(CompanionModel m, int tab, {bool beside = false, bool tablet = false}) => switch (tab) {
     0 => HomeTab(
       model: m,
+      awayBar: !beside,
       shown: !_covered,
       onChat: beside ? null : () => setState(() => this.tab = 1),
       tablet: tablet,
@@ -423,7 +424,6 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           children: [
             _head(context, m, at, pill: pill, beside: true),
             if (bar) _LinkBar(m),
-            if (_awayBar(m, at)) AwayBar(m),
             Expanded(child: _page(m, at, beside: true, tablet: tablet)),
           ],
         ),
@@ -454,6 +454,16 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 : left,
             right: at == 6 ? Pane(name: 'beside-$_shown', child: beside) : _side(m, 1, pill: false),
           );
+    // Away Mode's bar once, across both sides (Petal)
+    final away = m.awayMode && m.link == Link.connected && at != 2 && at != 3 && !AnywhereStatePage.showsFor(m);
+    final both = away
+        ? Column(
+            children: [
+              AwayBar(m),
+              Expanded(child: sides),
+            ],
+          )
+        : sides;
     return Scaffold(
       body: SafeArea(
         bottom: false,
@@ -462,10 +472,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _rail(tabletOrder, at, big: true),
-                  Expanded(child: sides),
+                  Expanded(child: both),
                 ],
               )
-            : sides,
+            : both,
       ),
       bottomNavigationBar: tablet ? null : _nav(order, at, shape.short),
     );

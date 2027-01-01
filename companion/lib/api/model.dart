@@ -760,10 +760,50 @@ class CompanionModel extends ChangeNotifier {
   Future<void> loadAwayMode() async {
     if (!canAwayMode) return;
     _awayFrom(await client.ask('away.status'));
+    // the names under each row: at home from Away's settings (never asked from anywhere) until the PC sends them
+    if (awayNames.isEmpty && !viaAnywhere) {
+      try {
+        final set = await client.ask('away.settings');
+        awayNames = {
+          'hide': [
+            for (final h in (set['hide'] as List? ?? const []))
+              if (h is Map) '${h['item'] ?? ''}',
+          ],
+          'mute': [for (final n in (set['mute'] as List? ?? const [])) '$n'],
+          'bloom': '${set['bloom'] ?? ''}',
+        };
+        if (!_gone) notifyListeners();
+      } catch (_) {} // an older PC: no names
+    }
   }
 
+  /// Parts switched off while away (away.set), and what Away works on by name (shown under each row).
+  Set<String> awayOff = const {};
+  Map<String, dynamic> awayNames = const {};
+
+  /// A mic Away muted is on again (the PC says so, or a mic is on while Away mutes mics): the bar warns.
+  bool get awayMicOn {
+    if (!awayMode || awayOff.contains('mute')) return false;
+    if (_awayMicOn != null) return _awayMicOn!;
+    final muted = awayDid['muted'] is num ? (awayDid['muted'] as num).toInt() : 0;
+    final names = awayNames['mute'] is List ? {for (final n in awayNames['mute'] as List) '$n'} : null;
+    return muted > 0 &&
+        sounds.any((s) => s.kind == 'audio_input' && !s.muted && (names == null || names.contains(s.name)));
+  }
+
+  bool? _awayMicOn;
+
   Future<void> goAway() async => _awayFrom(await client.ask('away.start'));
+
+  /// One part on or off while away (Honeysuckle's away.set): off puts back what it changed, on does it again.
+  Future<void> setAwayPart(String part, bool on) async {
+    PhoneLog.add('away: $part ${on ? 'on' : 'off'} for this time (phone switch)');
+    _awayFrom(await client.ask('away.set', {'part': part, 'on': on}));
+  }
+
   Future<void> comeBack() async => _awayFrom(await client.ask('away.back'));
+
+  bool _micWarned = false;
 
   void _awayFrom(Map<String, dynamic> r) {
     final was = awayMode;
@@ -773,7 +813,15 @@ class CompanionModel extends ChangeNotifier {
               : (awaySince ?? DateTime.now())
         : null;
     awayDid = r['did'] is Map ? Map<String, dynamic>.from(r['did'] as Map) : const {};
+    awayOff = r['off'] is List ? {for (final p in r['off'] as List) '$p'} : const {};
+    if (r['names'] is Map) awayNames = Map<String, dynamic>.from(r['names'] as Map);
+    _awayMicOn = r['micOn'] is bool ? r['micOn'] as bool : null;
     if (was != awayMode) PhoneLog.add(awayMode ? 'away: on (from the PC\'s answer)' : 'away: back');
+    final micWas = _micWarned;
+    _micWarned = awayMode && awayMicOn;
+    if (_micWarned && !micWas) {
+      PhoneLog.add('away: mic on while away (${_awayMicOn == null ? 'guessed from sounds' : 'PC says'})');
+    }
     if (!_gone) notifyListeners();
   }
 
@@ -1095,6 +1143,8 @@ class CompanionModel extends ChangeNotifier {
         _loadRecord().catchError((_) {});
         return;
       case 'sound.changed':
+        // a mic Away muted, on again: the PC's away.status says so (micOn), and the bar warns
+        if (awayMode) loadAwayMode().catchError((_) {});
         final known = sound('${e.data['id']}');
         if (known == null) {
           loadSounds().catchError((_) {});

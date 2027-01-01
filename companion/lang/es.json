@@ -2212,5 +2212,8 @@
  "Show a Bloom": "Mostrar un bloom",
  "Keep Chat Plugins On": "Mantener plugins de chat",
  "Change what Away does on your PC.": "Lo que hace Ausente se cambia en tu PC.",
- "Away {0}|mode": "Ausente {0}"
+ "Away {0}|mode": "Ausente {0}",
+ "Away and Back": "Ausente y Ya volví",
+ "Mic On While Away": "Micro activo en Ausente",
+ "Bot, commands and games": "Bot, comandos y juegos"
 }

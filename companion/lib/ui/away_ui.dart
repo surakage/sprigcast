@@ -1,6 +1,6 @@
 // Away Mode on the phone (Petal's link board 2; PC away_mode.py). One tap on Away steps away with what is set on the
 // PC; while away an amber bar stays on Home, Chat and the Deck with Back; a tap on the bar shows what Away changed.
-// What Away does is set on the PC (away.settings is home only and never from anywhere), so the list only shows it.
+// Each part switches on or off while away (away.set); what Away does next time is set on the PC.
 import 'package:material_ui/material_ui.dart';
 
 import '../api/model.dart';
@@ -55,27 +55,45 @@ class _AwayBarState extends State<AwayBar> {
               const Icon(Icons.bedtime_outlined, color: _awayInk, size: 24),
               const SizedBox(width: 10),
               Expanded(
-                child: Text(
-                  tight
-                      ? t('Away {0}|mode', [awayTime(context, since)])
-                      : t('Away Since {0}', [awayTime(context, since)]),
-                  maxLines: 2,
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: _awayInk),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      tight
+                          ? t('Away {0}|mode', [awayTime(context, since)])
+                          : t('Away Since {0}', [awayTime(context, since)]),
+                      maxLines: 2,
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: _awayInk),
+                    ),
+                    // the most private thing here (Petal): a mic that is on while away says so on the bar itself
+                    if (m.awayMicOn)
+                      Row(
+                        key: const Key('awayMicOn'),
+                        children: [
+                          const Icon(Icons.mic_rounded, size: 16, color: Color(0xFFB3261E)),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              t('Mic On While Away'),
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFFB3261E),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                  ],
                 ),
               ),
               const SizedBox(width: 8),
-              FilledButton(
+              SmallButton(
                 key: const Key('awayBack'),
-                onPressed: busy ? null : _back,
-                style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFF3FCB7E),
-                  foregroundColor: const Color(0xFF0E2A1A),
-                  shape: const StadiumBorder(),
-                  padding: EdgeInsets.symmetric(horizontal: tight ? 14 : 18, vertical: 10),
-                  textStyle: Theme.of(context).textTheme.labelLarge
-                      ?.copyWith(fontSize: 15.5, fontWeight: FontWeight.w800),
-                ),
-                child: Text(t('Back|away')),
+                label: t('Back|away'),
+                job: Canopy.save,
+                onTap: busy ? null : _back,
               ),
             ],
           ),
@@ -92,16 +110,19 @@ Future<void> showAwaySheet(BuildContext context, CompanionModel m) => showKitShe
     listenable: m,
     builder: (context, _) {
       final since = m.awaySince;
-      final did = m.awayDid;
-      int count(String k) => did[k] is num ? (did[k] as num).toInt() : 0;
-      Widget row(Key key, IconData icon, String title, bool on) => KitRow(
+      String names(String part) {
+        final n = m.awayNames[part];
+        return n is List ? n.map((e) => '$e').where((e) => e.isNotEmpty).join(', ') : (n is String ? n : '');
+      }
+
+      Widget part(Key key, IconData icon, String title, String name) => SwitchRow(
         key: key,
         leading: Icon(icon, color: Canopy.bright),
         title: title,
-        trailing: Text(
-          on ? t('On') : t('Off'),
-          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: on ? Canopy.accent : Canopy.muted),
-        ),
+        sub: names(name).isEmpty ? null : names(name),
+        keepSub: true,
+        value: !m.awayOff.contains(name),
+        onChanged: since == null ? null : (v) => m.setAwayPart(name, v).catchError((_) {}),
       );
       return KitSheet(
         key: const Key('awaySheet'),
@@ -123,20 +144,20 @@ Future<void> showAwaySheet(BuildContext context, CompanionModel m) => showKitShe
         children: [
           ListCard(
             children: [
-              row(const Key('awayHide'), Icons.videocam_off_outlined, t('Hide Webcam'), count('hidden') > 0),
-              row(const Key('awayMute'), Icons.mic_off_outlined, t('Mute Mic'), count('muted') > 0),
-              row(const Key('awayGuard'), Icons.timer_off_outlined, t('Pause End Timer'), did['guard'] == true),
+              part(const Key('awayHide'), Icons.videocam_off_outlined, t('Hide Webcam'), 'hide'),
+              part(const Key('awayMute'), Icons.mic_off_outlined, t('Mute Mic'), 'mute'),
+              part(const Key('awayGuard'), Icons.timer_off_outlined, t('Pause End Timer'), 'guard'),
               // Away never touches chat plugins: the bot, commands and games keep going
-              row(const Key('awayPlugins'), Icons.extension_outlined, t('Keep Chat Plugins On'), true),
-              row(const Key('awayBloom'), Icons.local_cafe_outlined, t('Show a Bloom'), did['bloom'] == true),
+              KitRow(
+                key: const Key('awayPlugins'),
+                leading: Icon(Icons.extension_outlined, color: Canopy.bright),
+                title: t('Keep Chat Plugins On'),
+                sub: t('Bot, commands and games'),
+                keepSub: true,
+                trailing: Icon(Icons.check_rounded, color: Canopy.accent),
+              ),
+              part(const Key('awayBloom'), Icons.local_cafe_outlined, t('Show a Bloom'), 'bloom'),
             ],
-          ),
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(
-              t('Change what Away does on your PC.'),
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Canopy.muted),
-            ),
           ),
         ],
       );

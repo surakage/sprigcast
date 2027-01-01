@@ -672,12 +672,16 @@ class BigButton extends StatelessWidget {
     this.job,
     this.sub,
     this.twoLines = false,
+    this.narrow = false,
   });
   final String label;
   final IconData? icon;
   final Color? iconColor;
   final VoidCallback? onTap;
   final String? sub;
+
+  /// A third of a small phone's row: one fixed, smaller size, so buttons side by side never shrink apart (Petal).
+  final bool narrow;
 
   /// Its job's colour; null = the quiet raised button.
   final Job? job;
@@ -693,6 +697,7 @@ class BigButton extends StatelessWidget {
     job: job,
     sub: sub,
     twoLines: twoLines,
+    narrow: narrow,
     off: onTap == null,
     onTap: onTap,
   );
@@ -706,6 +711,7 @@ class _BigFace extends StatelessWidget {
     this.job,
     this.sub,
     this.twoLines = false,
+    this.narrow = false,
     this.off = false,
     this.fill,
     this.onTap,
@@ -715,7 +721,7 @@ class _BigFace extends StatelessWidget {
   final Color? iconColor;
   final Job? job;
   final String? sub;
-  final bool off, twoLines;
+  final bool off, twoLines, narrow;
 
   /// How far a held button has filled up; null: a button that is just pressed.
   final double? fill;
@@ -770,7 +776,7 @@ class _BigFace extends StatelessWidget {
             ),
           Center(
             child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: twoLines ? 10 : 16),
+              padding: EdgeInsets.symmetric(horizontal: twoLines || narrow ? 8 : 16),
               child: twoLines
                   ? _lines(context, ink, tight)
                   : FittedBox(
@@ -787,7 +793,11 @@ class _BigFace extends StatelessWidget {
                               ],
                               Text(
                                 label,
-                                style: TextStyle(fontWeight: FontWeight.w800, fontSize: tight ? 17 : 18.5, color: ink),
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: narrow ? 14.5 : (tight ? 17 : 18.5),
+                                  color: ink,
+                                ),
                               ),
                             ],
                           ),

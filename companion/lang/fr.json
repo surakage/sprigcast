@@ -2212,5 +2212,8 @@
  "Show a Bloom": "Afficher un bloom",
  "Keep Chat Plugins On": "Garder les plugins de chat",
  "Change what Away does on your PC.": "Ce que fait Absence se règle sur votre PC.",
- "Away {0}|mode": "Absence {0}"
+ "Away {0}|mode": "Absence {0}",
+ "Away and Back": "Absence et De retour",
+ "Mic On While Away": "Micro activé en Absence",
+ "Bot, commands and games": "Bot, commandes et jeux"
 }

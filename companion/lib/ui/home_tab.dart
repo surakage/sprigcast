@@ -37,7 +37,7 @@ import 'theme.dart';
 import 'tour.dart';
 
 class HomeTab extends StatelessWidget {
-  const HomeTab({super.key, this.model, this.onChat, this.shown = true, this.tablet = false});
+  const HomeTab({super.key, this.model, this.onChat, this.shown = true, this.tablet = false, this.awayBar = true});
   final CompanionModel? model;
 
   /// Opens the Chat tab (null where Chat already has its own pane).
@@ -49,6 +49,9 @@ class HomeTab extends StatelessWidget {
   /// A tablet's side: every bloom, New Bloom, and On Air where it's tall.
   final bool tablet;
 
+  /// Away Mode's bar under the head (off where the two sides share one).
+  final bool awayBar;
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([goSetup, ?model]),
@@ -56,7 +59,7 @@ class HomeTab extends StatelessWidget {
         ? PhoneHome(model: model)
         : AnywhereStatePage.showsFor(model!)
         ? AnywhereStatePage(model: model!)
-        : _PcHome(model: model!, onChat: onChat, shown: shown, tablet: tablet),
+        : _PcHome(model: model!, onChat: onChat, shown: shown, tablet: tablet, awayBar: awayBar),
   );
 }
 
@@ -107,10 +110,10 @@ class _Head extends StatelessWidget {
 bool _tight(BuildContext context) => small(context);
 
 class _PcHome extends StatefulWidget {
-  const _PcHome({required this.model, this.onChat, required this.shown, required this.tablet});
+  const _PcHome({required this.model, this.onChat, required this.shown, required this.tablet, this.awayBar = true});
   final CompanionModel model;
   final VoidCallback? onChat;
-  final bool shown, tablet;
+  final bool shown, tablet, awayBar;
 
   @override
   State<_PcHome> createState() => _PcHomeState();
@@ -255,7 +258,10 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
           final fits = box.maxHeight >= least || cover && box.maxHeight >= least - 150;
           // edge to edge under the header; a tablet's keeps its margin and round corners
           final bleeds = !widget.tablet;
-          final most = (bleeds ? box.maxWidth : wide) * 9 / 16;
+          // Away's bar takes room under the head: on a small phone the picture gives it back, so the mics and
+          // buttons keep their gaps (Petal)
+          final barRoom = tight && m.awayMode && connected && widget.awayBar ? 56.0 : 0.0;
+          final most = (bleeds ? box.maxWidth : wide) * 9 / 16 - barRoom;
           final preview = _Preview(
             flat: bleeds,
             picture: connected ? picture : null,
@@ -329,7 +335,7 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
               children: [
                 head,
                 // Away Mode's amber bar, under the head as on Petal's board 2
-                if (m.awayMode && connected) AwayBar(m),
+                if (m.awayMode && connected && widget.awayBar) AwayBar(m),
                 Expanded(child: fits ? inside : SingleChildScrollView(child: inside)),
               ],
             ),
@@ -696,67 +702,75 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buttons(bool connected, bool tight) => Row(
-    key: tourKeys['go'],
-    children: [
-      if (m.live) ...[
-        // Clip is home only from anywhere (the PC's away rules): Mark takes the whole row
-        if (m.ruleFor('clip.save') != AwayRule.homeOnly) ...[
+  Widget _buttons(bool connected, bool tight) {
+    // three in a row on a small phone: no icons, so all three words keep one size (Petal)
+    final three = m.live && m.ruleFor('clip.save') != AwayRule.homeOnly && m.canAwayMode && !m.awayMode;
+    final plain = three && tight;
+    return Row(
+      key: tourKeys['go'],
+      children: [
+        if (m.live) ...[
+          // Clip is home only from anywhere (the PC's away rules): Mark takes the whole row
+          if (m.ruleFor('clip.save') != AwayRule.homeOnly) ...[
+            Expanded(
+              child: BigButton(
+                key: const Key('homeClip'),
+                icon: plain ? null : Icons.content_cut_rounded,
+                narrow: plain,
+                label: t('Clip'),
+                onTap: connected ? _clip : null,
+              ),
+            ),
+            const SizedBox(width: 10),
+          ],
           Expanded(
             child: BigButton(
-              key: const Key('homeClip'),
-              icon: Icons.content_cut_rounded,
-              label: t('Clip'),
-              onTap: connected ? _clip : null,
+              key: const Key('homeMark'),
+              icon: plain ? null : Icons.flag_rounded,
+              narrow: plain,
+              label: t('Mark'),
+              onTap: connected && (m.recording || m.features.contains('stream.marker')) ? () => markNow(m, _say) : null,
+            ),
+          ),
+          // Away Mode: one tap, as set on the PC; while away the amber bar has Back instead (Petal's board 2)
+          if (m.canAwayMode && !m.awayMode) ...[
+            const SizedBox(width: 10),
+            Expanded(
+              child: BigButton(
+                key: const Key('homeAway'),
+                icon: plain ? null : Icons.bedtime_outlined,
+                narrow: plain,
+                label: t('Away|mode'),
+                onTap: connected ? () => m.goAway().catchError((Object e) => _say('$e')) : null,
+              ),
+            ),
+          ],
+        ] else ...[
+          Expanded(
+            flex: 2,
+            child: BigButton(
+              key: const Key('homeRecord'),
+              icon: m.recording ? Icons.stop_rounded : Icons.fiber_manual_record_rounded,
+              iconColor: const Color(0xFFE5343E),
+              label: m.recording ? t('Stop') : t('Record|disc'),
+              onTap: connected ? () => recordTap(context, m, _say) : null,
             ),
           ),
           const SizedBox(width: 10),
-        ],
-        Expanded(
-          child: BigButton(
-            key: const Key('homeMark'),
-            icon: Icons.flag_rounded,
-            label: t('Mark'),
-            onTap: connected && (m.recording || m.features.contains('stream.marker')) ? () => markNow(m, _say) : null,
-          ),
-        ),
-        // Away Mode: one tap, as set on the PC; while away the amber bar has Back instead (Petal's board 2)
-        if (m.canAwayMode && !m.awayMode) ...[
-          const SizedBox(width: 10),
           Expanded(
+            flex: 3,
             child: BigButton(
-              key: const Key('homeAway'),
-              icon: Icons.bedtime_outlined,
-              label: t('Away|mode'),
-              onTap: connected ? () => m.goAway().catchError((Object e) => _say('$e')) : null,
+              key: const Key('homeGo'),
+              icon: Icons.sensors_rounded,
+              label: t('Go Live'),
+              job: Canopy.save,
+              onTap: () => showGoLive(context, m),
             ),
           ),
         ],
-      ] else ...[
-        Expanded(
-          flex: 2,
-          child: BigButton(
-            key: const Key('homeRecord'),
-            icon: m.recording ? Icons.stop_rounded : Icons.fiber_manual_record_rounded,
-            iconColor: const Color(0xFFE5343E),
-            label: m.recording ? t('Stop') : t('Record|disc'),
-            onTap: connected ? () => recordTap(context, m, _say) : null,
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          flex: 3,
-          child: BigButton(
-            key: const Key('homeGo'),
-            icon: Icons.sensors_rounded,
-            label: t('Go Live'),
-            job: Canopy.save,
-            onTap: () => showGoLive(context, m),
-          ),
-        ),
       ],
-    ],
-  );
+    );
+  }
 }
 
 /// Builds again each second, only its own words.

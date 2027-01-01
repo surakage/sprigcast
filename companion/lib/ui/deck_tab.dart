@@ -16,6 +16,7 @@ import '../api/model.dart';
 import '../deck/deck.dart';
 import 'deck_chat.dart';
 import 'form.dart';
+import 'away_ui.dart' show awayAmber;
 import 'kit.dart';
 import 'raised.dart';
 import 'theme.dart';
@@ -920,6 +921,7 @@ class _Key extends StatelessWidget {
           'timer' => (Icons.timer_outlined, Canopy.standBy),
           'timer-add' || 'countdown-add' => (Icons.more_time_rounded, Canopy.standBy),
           'countdown' => (Icons.hourglass_bottom_rounded, Canopy.standBy),
+          'away' => (Icons.bedtime_outlined, awayAmber),
           'break' => (Icons.coffee_outlined, Canopy.standBy),
           'break-end' => (Icons.play_circle_outline_rounded, Canopy.add),
           'end-stop' => (Icons.sensors_rounded, Canopy.add),
@@ -955,6 +957,10 @@ class _Key extends StatelessWidget {
         if (k.id == 'record-pause' && m.recordPaused) {
           ring = const Color(0xFFE5343E);
           under = t('Paused');
+        }
+        if (k.id == 'away' && m.awayMode) {
+          ring = awayAmber;
+          under = t('Away|mode');
         }
     }
     // an Add a Button tile is a choice, not the key at work: no running time or state line under its name, so the
