@@ -172,6 +172,8 @@ async function view(env, account, links) {
     phone_backup: phone,
     devices: await devicesOf(env, account),
     deleting_at: Number(account.row.delete_at || 0),
+    // when this session's real sign-in was (renewals keep it): careful actions need it under 15 minutes old
+    signed_in_at: account.session ? account.session.at : now(),
   };
 }
 

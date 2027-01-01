@@ -142,6 +142,7 @@ test("with two-step on, the PC needs the six digits for a code unless it signed 
 test("sign out one device: the lost phone learns it was signed out elsewhere; the PC stays in", async () => {
   const e = env();
   const { session, account } = await pc(e);
+  assert.ok(Math.abs(account.signed_in_at - Date.now() / 1000) < 5);
   assert.equal(account.devices.length, 1);
   assert.equal(account.devices[0].kind, "windows");
   assert.ok(account.devices[0].this);

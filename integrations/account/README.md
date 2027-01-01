@@ -112,7 +112,7 @@ The account: `{"id", "created", "name", "picture": {"kind": "none"} | {"kind": "
 "from", "url"}, "has_upload", "links": [{"id", "place", "name", "picture", "linked"}], "backups": [{"id", "made",
 "size", "label", "blooms", "plugins"}] (newest first), "stored", "stored_max", "two_step", "recovery_codes_left",
 "phone_backup": null | {"id", "made", "size", "label"}, "devices": [{"id", "kind", "last_used" (start of the UTC
-day), "this"}], "deleting_at"}`.
+day), "this"}], "deleting_at", "signed_in_at"}` (signed_in_at: this session's real sign-in, epoch s).
 
 Limits: at most 20 signed-in devices (the longest unused is signed out past that); the phone backup ≤ 64 KB, one per
 10 minutes; backups ≤ 256 KB each, one per 10 minutes (`429 too_soon`), three fixed slots (the oldest is replaced), so
