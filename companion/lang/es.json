@@ -2235,5 +2235,21 @@
  "Turn it on for this iPad in SprigCast on your PC.": "Actívalo para este iPad en SprigCast, en tu PC.",
  "Turn it on for this tablet in SprigCast on your PC.": "Actívalo para esta tableta en SprigCast, en tu PC.",
  "Move to iPad": "Pasar al iPad",
- "Move to Tablet": "Pasar a la tableta"
+ "Move to Tablet": "Pasar a la tableta",
+ "Allowed.": "Permitido.",
+ "Skipped.": "Saltado.",
+ "Your PC didn't get that. Answer it in SprigCast.": "Tu PC no lo recibió. Respóndelo en SprigCast.",
+ "PC Alerts": "Alertas del PC",
+ "When something needs you while you're away from SprigCast.": "Cuando algo necesita tu atención y no estás en SprigCast.",
+ "Alerts||phone": "Avisos",
+ "PC Went Offline": "PC sin conexión",
+ "When you didn't stop it": "Si no la paraste tú",
+ "Stream Ends in 5 Minutes": "El directo acaba en 5 min",
+ "Notifications Are Off": "Notificaciones desactivadas",
+ "Stream Ends in {0}": "El directo acaba en {0}",
+ "Let It End": "Dejar que acabe",
+ "Pause Timer": "Pausar",
+ "Break & End Guard": "Guardián de pausa y final",
+ "End Timer Paused": "Fin automático en pausa",
+ "Your PC isn't connected, so these can't change now.": "Tu PC no está conectado, así que estos ajustes no se pueden cambiar ahora."
 }

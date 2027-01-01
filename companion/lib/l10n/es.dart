@@ -75,6 +75,7 @@ const es = <String, String>{
   'Again': 'Otra vez',
   'Air Horn': 'Bocina',
   'Alerts On': 'Alertas activadas',
+  'Alerts||phone': 'Avisos',
   'Alien': 'Alienígena',
   'All': 'Todos',
   'All Gardens': 'Todos los gardens',
@@ -86,6 +87,7 @@ const es = <String, String>{
       'Permite "Mostrar sobre otras apps" para SprigCast Companion para verlo.',
   'Allow "Display over other apps" so your face bubble floats over your games, then tap Go Live again.':
       'Permite "Mostrar sobre otras apps" para que la burbuja de tu cara flote sobre tus juegos y luego toca Iniciar directo otra vez.',
+  'Allowed.': 'Permitido.',
   'Already Added': 'Ya añadida',
   'Already Sent': 'Ya enviado',
   'An item is faster.': 'Con un objeto es más rápido.',
@@ -176,6 +178,7 @@ const es = <String, String>{
   'Both': 'Ambas',
   'Both Cameras': 'Ambas cámaras',
   'Bravenut': 'Nuez valiente',
+  'Break & End Guard': 'Guardián de pausa y final',
   'Break & End Guard is running.': 'Guardián de pausa y final está en marcha.',
   'Brighten': 'Iluminar',
   'Brighter': 'Más brillo',
@@ -425,6 +428,7 @@ const es = <String, String>{
   'End Quiz': 'Terminar quiz',
   'End Stream': 'Terminar directo',
   'End Stream?': '¿Terminar directo?',
+  'End Timer Paused': 'Fin automático en pausa',
   'End Visit': 'Terminar visita',
   'End Word Bloom': 'Terminar Word Bloom',
   'Ended Cleanly': 'Terminó bien',
@@ -714,6 +718,7 @@ const es = <String, String>{
   'Leaves In': 'Se va en',
   'Left {0}': 'Se fue {0}',
   'Left {0}, followed again {1}': 'Se fue {0}, volvió a seguir {1}',
+  'Let It End': 'Dejar que acabe',
   'Let Viewers Rewind': 'Dejar que los espectadores rebobinen',
   'Let me show you around. {0} quick stops, about a minute.':
       'Déjame enseñarte la app. {0} paradas rápidas, más o menos un minuto.',
@@ -993,6 +998,7 @@ const es = <String, String>{
   'Nothing to see here, and we worked hard on that.': 'Aquí no hay nada que ver, y nos costó mucho.',
   'Nothing to see here. Literally.': 'Aquí no hay nada que ver. Literalmente.',
   'Nothing\'s broken. We\'re just being mysterious.': 'No hay nada roto. Solo nos hacemos los misteriosos.',
+  'Notifications Are Off': 'Notificaciones desactivadas',
   'Now': 'Ahora',
   'Now type the 6-digit code under it.': 'Ahora escribe el código de 6 dígitos que hay debajo.',
   'OK': 'OK',
@@ -1064,8 +1070,10 @@ const es = <String, String>{
   'Own Title': 'Título propio',
   'PAUSED': 'EN PAUSA',
   'PC Address': 'Dirección del PC',
+  'PC Alerts': 'Alertas del PC',
   'PC Backups': 'Copias del PC',
   'PC Pairing': 'Emparejamiento del PC',
+  'PC Went Offline': 'PC sin conexión',
   'PC link needs Wi-Fi. It reconnects when this phone is back on the same Wi-Fi as SprigCast.':
       'La conexión con el PC necesita Wi-Fi. Se reconecta cuando este teléfono vuelve al mismo Wi-Fi que SprigCast.',
   'PLEASE': 'POR FAVOR',
@@ -1089,6 +1097,7 @@ const es = <String, String>{
   'Pause Quiz': 'Pausar quiz',
   'Pause Recording': 'Pausar grabación',
   'Pause Throws': 'Pausar lanzamientos',
+  'Pause Timer': 'Pausar',
   'Pause Videos': 'Pausar vídeos',
   'Pause Visits': 'Pausar visitas',
   'Pause Word Bloom': 'Pausar Word Bloom',
@@ -1435,6 +1444,7 @@ const es = <String, String>{
   'Skip Speech': 'Saltar voz',
   'Skip Video': 'Saltar vídeo',
   'Skip {0} This Time': 'Omitir {0} esta vez',
+  'Skipped.': 'Saltado.',
   'Sleepy Sloth': 'Perezoso dormilón',
   'Slide Whistle': 'Silbato',
   'Sloth Face': 'Cara de perezoso',
@@ -1570,6 +1580,8 @@ const es = <String, String>{
   'Stream Ended': 'Directo terminado',
   'Stream Ends Soon': 'El directo acaba pronto',
   'Stream Ends in 1 Minute': 'El directo acaba en 1 min',
+  'Stream Ends in 5 Minutes': 'El directo acaba en 5 min',
+  'Stream Ends in {0}': 'El directo acaba en {0}',
   'Stream Ends in {0} Minutes': 'El directo acaba en {0} min',
   'Stream From': 'Emitir desde',
   'Stream Is Fine · Back Soon': 'El directo va bien · Vuelvo pronto',
@@ -1963,6 +1975,9 @@ const es = <String, String>{
   'What’s on this tablet and your PC is still here.': 'Lo que hay en la tableta y el PC sigue aquí.',
   'When a critter shows up on stream, send your partner in, then throw a Basket.':
       'Cuando aparezca un critter en el directo, envía a tu compañero y luego lanza una Cesta.',
+  'When something needs you while you\'re away from SprigCast.':
+      'Cuando algo necesita tu atención y no estás en SprigCast.',
+  'When you didn\'t stop it': 'Si no la paraste tú',
   'When your phone is warm or Battery Saver is on, sharing gets lighter by itself.':
       'Cuando el teléfono está caliente o el ahorro de batería está activado, compartir se aligera solo.',
   'Where Do You Stream?': '¿Dónde haces directos?',
@@ -2064,6 +2079,7 @@ const es = <String, String>{
   'Your PC Went Offline': 'Tu PC se desconectó',
   'Your PC didn\'t answer. Pause any VPN on the phone and the PC, and look in Tools > Phone Companion: it says if Windows keeps phones out.':
       'Tu PC no respondió. Pausa cualquier VPN en el teléfono y en el PC, y mira en Herramientas > Phone Companion: dice si Windows no deja entrar a los teléfonos.',
+  'Your PC didn\'t get that. Answer it in SprigCast.': 'Tu PC no lo recibió. Respóndelo en SprigCast.',
   'Your PC is still live, so this iPad didn\'t start.': 'Tu PC sigue en directo, así que este iPad no ha iniciado.',
   'Your PC is still live, so this phone didn\'t start.':
       'Tu PC sigue en directo, así que este teléfono no ha iniciado.',
@@ -2071,6 +2087,8 @@ const es = <String, String>{
       'Tu PC sigue en directo, así que esta tableta no ha iniciado.',
   'Your PC is there, but SprigCast isn\'t answering. Open Tools > Phone Companion again and scan the new code.':
       'Tu PC está ahí, pero SprigCast no responde. Vuelve a abrir Herramientas > Phone Companion y escanea el código nuevo.',
+  'Your PC isn\'t connected, so these can\'t change now.':
+      'Tu PC no está conectado, así que estos ajustes no se pueden cambiar ahora.',
   'Your PC isn\'t connected. Tap My PC to stream from this phone instead.':
       'Tu PC no está conectado. Toca Mi PC para emitir desde este teléfono.',
   'Your PC stayed live, and its bloom is back.': 'Tu PC siguió en directo y su bloom ha vuelto.',

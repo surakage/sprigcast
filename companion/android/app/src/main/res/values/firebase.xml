@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Firebase settings for the PC alerts (Alerts.kt), made by tool/firebase_values.py. Not a secret. -->
+<resources>
+    <string name="google_app_id" translatable="false">1:497399863565:android:55034be7abd68fed63f844</string>
+    <string name="gcm_defaultSenderId" translatable="false">497399863565</string>
+    <string name="google_api_key" translatable="false">AIzaSyB-7ry0aI4W4ETBfoqgC1v18sh-O37HDb0</string>
+    <string name="google_crash_reporting_api_key" translatable="false">AIzaSyB-7ry0aI4W4ETBfoqgC1v18sh-O37HDb0</string>
+    <string name="project_id" translatable="false">sprigcast</string>
+    <string name="google_storage_bucket" translatable="false">sprigcast.firebasestorage.app</string>
+</resources>

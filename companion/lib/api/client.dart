@@ -534,6 +534,31 @@ class SprigCastClient {
     }
   }
 
+  /// A line for this phone's away room itself ({"t": "push"}, integrations/away-link): through the away link when it
+  /// runs there, else a short visit to the room (the room takes a phone whether its PC is in or not). False when
+  /// Control From Anywhere isn't on for this phone or the room wasn't reached.
+  Future<bool> tellRoom(Map<String, Object?> message) async {
+    final names = away;
+    if (names == null) return false;
+    final text = jsonEncode(message);
+    final now = _channel;
+    if (now is AwayChannel && now.toRoom(text)) return true;
+    final base = Uri.parse(awayServer);
+    final room = base.replace(scheme: base.scheme == 'http' ? 'ws' : 'wss', path: '/v1/rooms/${names.room}/phone');
+    WebSocketChannel? visit;
+    try {
+      visit = awayOpen(room, {'Authorization': 'Bearer ${names.phoneToken}'});
+      await visit.ready.timeout(const Duration(seconds: 10));
+      visit.sink.add(text);
+      await Future<void>.delayed(const Duration(milliseconds: 500)); // the room reads it before the socket goes
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      unawaited(visit?.sink.close(1000).catchError((_) {}));
+    }
+  }
+
   /// Ask SprigCast to do something; answers its result or throws [ApiError].
   /// [held]: the streamer held the button (the hold sheet), which an away phone needs for Go Live, End and the like.
   Future<Map<String, dynamic>> ask(String action, [Map<String, dynamic> data = const {}, bool held = false]) {

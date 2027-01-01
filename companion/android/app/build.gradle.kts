@@ -74,4 +74,9 @@ dependencies {
     // ScreenSound.kt uses WebRTC's audio classes, which flutter_webrtc keeps to itself: the same version it ships
     // (flutter_webrtc 1.7.0's android/build.gradle), compile only, so nothing is packaged twice.
     compileOnly("io.github.webrtc-sdk:android:150.7871.09")
+    // The PC's alerts with the app closed (Alerts.kt): Firebase Cloud Messaging only, no Analytics. Its settings are
+    // in res/values/firebase.xml (tool/firebase_values.py makes them from Firebase's google-services.json), so no
+    // Google Services Gradle plugin.
+    implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
+    implementation("com.google.firebase:firebase-messaging")
 }
