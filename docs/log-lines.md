@@ -346,3 +346,7 @@ start off Wi-Fi the link said `link: not on Wi-Fi, waiting for it` and Needs Wi-
 through the room; it now waits quietly for the saved secret, then logs `link: not on Wi-Fi, going through Control From
 Anywhere with the saved secret` (or the Wi-Fi wait, when there is none). A Needs Wi-Fi line right before a room link
 at start is this fault again. Home's PC-off panel hides the link strip on tablets too.
+Face filter ears and head pieces floated off the head (user 2027-01-01, S26 trial 2679). The head's turn for ears and
+props was steadied by half each look and waited for the next look, so a turning head left them behind; it now follows
+the led mesh's roll between looks and is steadied less, and the ears' swing is halved. A pose fault shows as the
+existing `face:` lines; none is logged per frame (too many).
