@@ -1983,5 +1983,6 @@
  "Bear Cub": "Ourson",
  "Fox": "Renard",
  "Kitty": "Chaton",
- "Lion": "Lion"
+ "Lion": "Lion",
+ "{0} is letting go of the last connection. Back in about 30 s.": "{0} libère l'ancienne connexion. De retour dans 30 s environ."
 }

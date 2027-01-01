@@ -1980,6 +1980,8 @@ const fr = <String, String>{
   '{0} hasn\'t turned on starter critters.': '{0} n\'a pas activé les critters de départ.',
   '{0} is already off.': '{0} est déjà arrêté.',
   '{0} is already on.': '{0} est déjà actif.',
+  '{0} is letting go of the last connection. Back in about 30 s.':
+      '{0} libère l\'ancienne connexion. De retour dans 30 s environ.',
   '{0} is live. One shows up every few minutes.': '{0} est en direct. Il en passe un toutes les quelques minutes.',
   '{0} is new in your critters': '{0} est nouveau dans vos critters',
   '{0} is now a Glimmer in your critters': '{0} est maintenant Glimmer dans vos critters',

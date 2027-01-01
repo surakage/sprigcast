@@ -783,7 +783,9 @@ object PhoneLive {
 
     private fun rungLabel(r: Int): String {
         val (scale, rate) = rungOf(r)
-        return "${(min(width, height) * scale).roundToInt()}p ${"%.1f".format(rate / 1000.0)} Mbps"
+        // under 1 Mbps in kbps: two rungs both read "0.4 Mbps" (the step up and the step down looked the same, log 12-31)
+        val speed = if (rate < 1000) "$rate kbps" else "${"%.1f".format(rate / 1000.0)} Mbps"
+        return "${(min(width, height) * scale).roundToInt()}p $speed"
     }
 
     private fun stepTo(next: Int, now: Long, why: String, behind: Long) {
