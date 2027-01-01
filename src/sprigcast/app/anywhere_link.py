@@ -304,8 +304,11 @@ class Link(QObject):
                 self._hello_out()
 
     def _hello_out(self) -> None:
-        if not self._mine and self.socket is not None:
-            self._mine = os.urandom(16)
+        """The PC's hello, sent on every phone hello too, with the same random until the room has no phone (Briar:
+        on a reconnect the old phone socket can still count, so the count doesn't go up and no hello went out). The
+        session key still changes, since the phone's random is new; the phone ignores a repeat of the same random."""
+        if self.socket is not None:
+            self._mine = self._mine or os.urandom(16)
             self.socket.sendBinaryMessage(anywhere.hello_frame(self.names.seal_key, anywhere.FROM_PC, self._mine))
 
     def alert_rules(self) -> None:

@@ -249,3 +249,19 @@ def test_other_events_go_at_once_and_sound_levels_stay_home(qapp):
     assert session.event("meters", {"levels": {}}) is None and session.unknown_events == ["meters"]
     only, sent, _keep2 = _chat_session(1, ("chat.received",))  # asked for by its own name
     assert only.event("chat.received", {"id": "1"}) is None and sent[0]["event"] == "chat.batch"
+
+
+def test_a_phone_that_comes_back_without_the_count_going_up_still_gets_a_hello(setup):
+    links, server, device, sockets, calls, store = setup
+    links.set_on(device.id, True)
+    socket = sockets[0]
+    _phone_joins(links, server, device, socket)
+    names = aw.names(al.load_secret(device.id))
+    before = len(socket.frames)
+    again = os.urandom(16)
+    socket.binaryMessageReceived.emit(aw.hello_frame(names.seal_key, aw.FROM_PHONE, again))  # count stays at 1
+    pc_hellos = [f for f in socket.frames[before:] if aw.open_hello(names.seal_key, aw.FROM_PC, f) is not None]
+    assert len(pc_hellos) == 1
+    pc_random = aw.open_hello(names.seal_key, aw.FROM_PC, pc_hellos[0])
+    opener = aw.Opener(aw.session_key(names.seal_key, pc_random, again), aw.FROM_PC)
+    assert "hello" in json.loads(opener.open(socket.frames[-1]))
