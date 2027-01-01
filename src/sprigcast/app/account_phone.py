@@ -554,7 +554,7 @@ class PhonePopup(CardDialog):
 
     def reject(self) -> None:
         """Cancel, Esc or the window closed. On Let This Phone In? that is Deny: the code ends either way."""
-        self._end("denied" if self.step == "ask" else "cancelled", wait=False)
+        self._end("denied" if self.step == "ask" else "canceled", wait=False)
         super().reject()
 
     @staticmethod

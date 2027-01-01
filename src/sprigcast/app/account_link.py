@@ -681,7 +681,7 @@ def phone_allow(code_id: str) -> None:
 
 
 def phone_deny(code_id: str, why: str = "denied") -> None:
-    """Deny the phone, or end a code nobody used (why "cancelled"): the code stops working either way."""
+    """Deny the phone, or end a code nobody used (why "canceled"): the code stops working either way."""
     if not _faked:
         account = _need()
         work(lambda: account.phone_deny(code_id))
