@@ -687,6 +687,14 @@ def test_kick_has_a_tag_box_of_ten_and_an_untouched_empty_one_leaves_kicks_tags(
     assert kick.tags() == ["cozy games", "sloth facts"] and kick.count.text() == "2 / 10"
     kick.setText(", ".join(f"t{i}" for i in range(10)))
     assert not kick.box.isEnabled()  # full at 10
+    assert not kick.rules.isVisibleTo(kick)  # (Petal: "3 / 10" says it) no rules line on Kick or Twitch
+    assert not TagBox("twitch").rules.isVisibleTo(kick) and TagBox("youtube").rules.text()
+    kick.setText("x" * 90)
+    from PySide6.QtWidgets import QLabel
+
+    label = kick.chips[0].findChild(QLabel)
+    assert label.text() != "x" * 90 and label.toolTip() == "x" * 90  # shortened to fit, whole in its tooltip
+    assert kick.tags() == ["x" * 90]
 
     calls = []
     monkeypatch.setattr(sd, "account", lambda service: "sloth" if service == "kick" else "")

@@ -290,6 +290,7 @@ pop-up whose main button removes or deletes (Remove, Delete, Clear, Forget, Unin
 Cancel, `pop-up: ChoiceDialog's Remove is red, and Enter keeps`; a green Yes for one still warns `asked … with a green
 Yes`. The open bloom's rows wait while a pop-up asks: `blooms list: a bloom's rows were made N ms late, after a pop-up
 closed` (at 500 ms or more); core.pacing's hold line should no longer point at ask_choice -> _refresh_kids.
-Build 18, the 24/7's Kick tags (Root's PR 3231): Stream Details' Kick page has the tag box (10 tags). When Kick read
+Build 18, the 24/7's Kick tags (Root's PR 3231): Stream Details' Kick page has the tag box (10 tags; a tag too long for its
+chip is shortened, whole in its tooltip: `tags: a N-letter tag is shown shortened`). When Kick read
 nothing back and the box was left empty and untouched, the save keeps Kick's own tags:
 `details: Kick's tags left as they are (none read back, the box untouched)`.

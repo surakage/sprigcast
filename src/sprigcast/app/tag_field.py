@@ -7,7 +7,10 @@ works as before (output/stream_details.py splits and checks the tags).
 
 from __future__ import annotations
 
+import logging
+
 from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QFont, QFontMetrics
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -24,6 +27,8 @@ from sprigcast.app import theme
 from sprigcast.app.live_panel import FlowLayout
 from sprigcast.core.lang import tr
 
+log = logging.getLogger(__name__)
+
 
 class _Flow(FlowLayout):
     """The app's FlowLayout, with room round the edge (it lays out over the whole rect it is given)."""
@@ -37,6 +42,9 @@ class _Flow(FlowLayout):
     def heightForWidth(self, width: int) -> int:  # noqa: N802 (Qt naming)
         left, top, right, bottom = self.PAD
         return super().heightForWidth(width - left - right) + top + bottom
+
+
+CHIP_TEXT_MAX = 220  # px of a tag's words in its chip: under one row of the narrowest tag box, beside its count
 
 
 class _Chip(QFrame):
@@ -54,6 +62,15 @@ class _Chip(QFrame):
         label = QLabel(text)
         label.setTextFormat(Qt.TextFormat.PlainText)
         label.setStyleSheet(f"color: {theme.TEXT}; background: transparent; font-weight: 600;")
+        # (build 18, Kick's tags have no length of their own) a long tag is shortened to fit a row, whole in its tooltip:
+        # at full length it ran past the pop-up's edge and widened it
+        font = label.font()
+        font.setWeight(QFont.Weight.DemiBold)
+        shown = QFontMetrics(font).elidedText(text, Qt.TextElideMode.ElideMiddle, CHIP_TEXT_MAX)
+        if shown != text:
+            label.setText(shown)
+            label.setToolTip(text)
+            log.info("tags: a %d-letter tag is shown shortened", len(text))
         row.addWidget(label)
         x = theme.make_cross(QPushButton(), 18, styled=False)  # the app's one drawn ×, small and flat
         x.setIconSize(QSize(8, 8))
@@ -201,10 +218,10 @@ class TagField(QFrame):
 # added ... with the maximum tag limit for each"): a find-style field (Enter adds), the tags as chips under it, a
 # count at the right and the place's rules in a line below. The limits are each place's own (Twitch: 10 tags of
 # up to 25 letters or numbers; YouTube: 500 characters for all tags together, as YouTube counts them).
+# (Petal, build 18: less text) Twitch and Kick have no rules line: "3 / 10" says it, and the box itself keeps a Twitch
+# tag to 25 letters or numbers. Kick takes 10 (Root PR 3231), spaces allowed.
 TAG_RULES = {
-    "twitch": "Add up to 10 tags. Each tag can be 25 characters long with no spaces or special characters.",
     "youtube": "Tags help people find your stream. Up to 500 characters in all; a comma between tags counts.",
-    "kick": "Add up to 10 tags.",  # (Root PR 3231: Kick's own stream settings take 10; a tag may have spaces)
 }
 COUNTED = ("twitch", "kick")  # a number of tags, not letters in all (YouTube)
 
@@ -259,6 +276,7 @@ class TagBox(QWidget):
         self.rules.setWordWrap(True)
         self.rules.setStyleSheet(f"color: {theme.LABEL}; font-size: 12px; background: transparent;")
         column.addWidget(self.rules)
+        self.rules.setVisible(bool(self.rules.text()))
         self.chips: list[_Chip] = []
         self.box.returnPressed.connect(self._take)
         self.box.textEdited.connect(self._typed)
