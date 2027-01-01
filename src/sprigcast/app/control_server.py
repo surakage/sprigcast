@@ -915,6 +915,19 @@ class ControlServer(QObject):
     def _devices_changed(self) -> None:
         """A device was paired or removed here: saved at once, merged with the saved list."""
         self.sync_devices(save=True)
+        links = getattr(self, "anywhere", None)
+        if links is not None:
+            links.sync()  # a removed phone's Control From Anywhere ends with it (its room and secret go)
+
+    def start_anywhere(self) -> None:
+        """Control From Anywhere (app/anywhere_link.py): a link for each phone with its switch on. Nothing runs, and
+        nothing is reached, while every switch is off."""
+        from sprigcast.app.anywhere_link import Links, register_actions
+
+        if getattr(self, "anywhere", None) is None:
+            self.anywhere = Links(self)
+            register_actions(self.anywhere)
+        self.anywhere.sync()
 
     def keep_devices(self) -> None:
         """Settings → Save and closing: what's paired is saved (and anything another copy saved is kept)."""
@@ -1079,6 +1092,10 @@ class ControlServer(QObject):
 
     def stop(self) -> None:
         self.keep_devices()  # closing or restarting: what's paired now is what the next start finds
+        links = self.__dict__.get("anywhere")
+        if links is not None:
+            links.stop()  # the rooms stay: the phones find them again at the next start
+            self.anywhere = None
         if self.server is None:
             return
         self.home_look.stop()
@@ -1249,6 +1266,23 @@ class ControlServer(QObject):
                 # whether the wait is in here (and in which step) or before the connection ever reaches SprigCast.
                 log.info("control: taking a new connection took %.0f ms (%s)", took, ", ".join(
                     f"{name} {1000 * (at - marks[i][1]):.0f}" for i, (name, at) in enumerate(marks[1:])))
+
+    def adopt_anywhere(self, peer, device) -> None:
+        """A phone linked from anywhere (app/anywhere_link.py): its sealed stream, a session like any app's, with
+        the away allow-list and its own paired key as the only way in."""
+        from sprigcast.app.anywhere_link import make_session
+
+        session = make_session(self.native, self.pairing, device)
+        self.sessions[peer] = session
+        peer.textMessageReceived.connect(lambda text, s=peer: self._arrived(s, text))
+        peer.disconnected.connect(lambda s=peer: self._gone(s))
+        peer.sendTextMessage(session.hello())
+        self._labels[peer] = (f"{device.name} from anywhere", time.monotonic())
+        log.info("control: %s connected from anywhere", device.name)
+        if self.ready and len(self._natives()) == 1:
+            self.native.changes()
+        self.watch.start()
+        self.on_clients_changed(len(self.sessions))
 
     def _mark_seen(self, session, leaving: bool = False) -> None:
         """A paired device's key signed in (once per connection) or its connection closed: its last_seen is now."""

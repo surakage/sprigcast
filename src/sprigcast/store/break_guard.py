@@ -1274,6 +1274,9 @@ def look_now(api) -> None:
                 finish_break(api, settings, put_back=False)
             elif what == "end_soon":
                 log.info("break guard: the stream limit is in %d s", round(event[1]))
+                from sprigcast import anywhere_alerts
+
+                anywhere_alerts.ends_soon(event[1])  # a phone linked from anywhere buzzes too
                 _note(api, tr("Almost time to end"), f"Your stream limit is in {round(event[1] / 60)} minutes.",
                       "One more hour", lambda: GUARD.later(3600, time.monotonic(), end=True), ms=30000)
             elif what == "goodbye":
