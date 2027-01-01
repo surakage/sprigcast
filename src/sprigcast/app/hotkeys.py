@@ -28,6 +28,7 @@ SAVE_REPLAY = "save_replay"  # save the replay buffer's last seconds as clips
 SCREENSHOT = "screenshot"  # a PNG of each shape on air, in the recordings folder
 TOGGLE_CLIPS = "toggle_clips"  # keep clips ready (replay buffer) on / off
 TOGGLE_MODE = "toggle_mode"  # switch between Build and Live
+AWAY_TOGGLE = "away_toggle"  # Away mode on, or Back (sprigcast/away_mode.py, Petal pc-08/link)
 MUTE_ALL = "mute_all"  # mute every sound, or unmute them all when everything is muted
 SCENE_PREFIX = "scene:"
 SOUND_PREFIX = "sound:"  # "sound:<source id>:<toggle|mute|unmute>"
@@ -124,7 +125,7 @@ def sections(collection: SceneCollection,
     groups.append(("Lights", key_lights.hotkey_actions()))  # none (no group) until a light is added
     groups.append(("Plugins", plugin_hooks.hotkey_actions(collection, owners)))
     groups.append(("Gardens and paths", shelf_actions()))
-    groups.append(("SprigCast", [(TOGGLE_MODE, "Switch Build / Live")]))
+    groups.append(("SprigCast", [(TOGGLE_MODE, "Switch Build / Live"), (AWAY_TOGGLE, "Away / Back")]))
     return [(title, items) for title, items in groups if items]
 
 

@@ -4829,6 +4829,12 @@ class MainWindow(QMainWindow):
         tools_row.addWidget(self.zoom_control)
         over.addWidget(tools)
         self.build_stage.tools_bar.resized.connect(self._fit_tools)
+        from sprigcast.app.phone_link import LinkMarks
+
+        self.link_marks = LinkMarks(self)  # (Petal pc-08/link) Away's chip and the phone linked from anywhere
+        self.link_marks.action = bar.addWidget(self.link_marks)
+        self.link_marks._shown = None  # its action now shows it
+        self.link_marks.look()
         self._live_only.append(bar.addWidget(self.live_side.header_box))
         self.screenshot_button = QToolButton()
         # (user 2026-12-04) Screenshot's cocoa disc, as under Live's canvases (one colour per job)
@@ -14580,6 +14586,8 @@ class MainWindow(QMainWindow):
                 self._round_buttons(32 if level >= 6 else 38)
                 # Last, for a 1024-wide screen: "Offline" without its note.
                 self._header_short(level >= 6)
+                if getattr(self, "link_marks", None) is not None:
+                    self.link_marks.set_compact(level >= 6)
                 self._header_tight(level - 6 if level > 6 else 0)
                 if getattr(self, "_side_parts", None) and hasattr(self, "_clock_html"):
                     self.mode_clock.setText(self._clock_html + ("" if level >= 1 else self._clock_details))
@@ -17620,10 +17628,15 @@ class MainWindow(QMainWindow):
 
     def _run_hotkey(self, action: str) -> bool:
         """Does a hotkey's action; False when there's nothing for it to act on."""
-        from sprigcast.app.hotkeys import MUTE_ALL, SOUND_PREFIX, TOGGLE_CLIPS, TOGGLE_MODE
+        from sprigcast.app.hotkeys import AWAY_TOGGLE, MUTE_ALL, SOUND_PREFIX, TOGGLE_CLIPS, TOGGLE_MODE
 
         self._last_hotkey_note = None
-        if action.startswith(("garden:", "path:")):
+        if action == AWAY_TOGGLE:
+            from sprigcast import away_mode
+            from sprigcast.app.phone_link import end_away, start_away
+
+            (end_away if away_mode.is_away() else start_away)(self, "a hotkey")
+        elif action.startswith(("garden:", "path:")):
             self.gardens.hotkey(action)
         elif action == TOGGLE_CLIPS:
             self._toggle_replay(self.replay is None)

@@ -34,7 +34,7 @@ def test_actions_list_every_scene_and_the_toggles():
     )
     ids = [a for a, _ in actions(col)]
     assert ids == ["toggle_stream", "toggle_record", "pause_record", "chapter_mark", "save_replay", "toggle_clips",
-                   "screenshot", "scene:a", "scene:b", "mute_all", "toggle_mode"]
+                   "screenshot", "scene:a", "scene:b", "mute_all", "toggle_mode", "away_toggle"]
 
 
 def test_a_vertical_twin_is_named_once():

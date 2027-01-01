@@ -179,3 +179,10 @@ Build 18, Lichen's Linux build 17 notes on Random Clip Player: added from Tools 
 Sprig didn't list it and its search didn't find it; a loose one is filed at the next start). Its sprig (the player
 and its frame, which has no settings of its own) is one row with a gear and "Plugin Sprig" on its card, never
 "Group · 2 sprigs".
+Phone + PC link on the PC (Petal pc-08/link, Honeysuckle's link): `phone link: Control From Anywhere switched on|off
+from Your Phones|Let This Phone In?` (or `couldn't be switched … (the link isn't running)`), `phone link: N phone(s)
+linked from anywhere` (the top bar's phone mark, logged when the count changes), `phone link: Control From Anywhere
+waits for the phone just let in to pair (N waiting)` then `… paired N s after Allow, Control From Anywhere switched
+on` or `… didn't pair within 10 min, Control From Anywhere left off` (the code is never logged), and `away mode:
+settings saved (N cameras to hide, N mics to mute, guard paused|left, bloom shown|none, hotkey set|none)` (no names).
+Away started or ended from the top bar, Your Phones or a hotkey says where.
