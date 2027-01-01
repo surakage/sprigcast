@@ -555,7 +555,7 @@ class KitRow extends StatelessWidget {
                 minHeight: big ? (tight ? 58 : 70) : (RowsAtLeast.of(context) ?? (tight ? 42 : 56)),
               ),
               child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: (side == 0 ? 14 : side) - inset, vertical: tight ? 3 : 7),
+                padding: EdgeInsets.symmetric(horizontal: (side == 0 ? 14 : side) - inset, vertical: tight ? 6 : 7),
                 child: Row(
                   children: [
                     if (leading != null) ...[leading!, SizedBox(width: tight ? 12 : 14)],
