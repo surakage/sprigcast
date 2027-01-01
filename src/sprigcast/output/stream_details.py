@@ -1009,10 +1009,27 @@ def _kick_save(details: Details) -> None:
 
     def call(token):
         _call("PATCH", f"{KICK_API}/channels", token, body, who="Kick")
+        if not body.get("custom_tags"):
+            return None
+        # Kick may keep fewer tags than it was sent without saying so (its rules aren't in its API docs): read back
+        try:
+            channel = _kick_channel(token)
+        except DetailsError:
+            return None
+        stream = channel.get("stream") if isinstance(channel.get("stream"), dict) else {}
+        kept = stream.get("custom_tags") or channel.get("custom_tags")
+        return [str(t) for t in kept if t] if isinstance(kept, list) else None  # None: Kick said nothing
 
-    _with_token("kick", call)
-    details.tags = details.old_tags = tags
+    kept = _with_token("kick", call)
     details.note = ""
+    if kept is not None and kept:
+        lost = [t for t in tags if t.lower() not in {k.lower() for k in kept}]
+        if lost:
+            log.info("stream details: Kick kept %d of the %d tags sent", len(kept), len(tags))
+            details.note = "Saved, but Kick didn't keep " + ", ".join(f"'{t}'" for t in lost[:3]) + \
+                (f" and {len(lost) - 3} more" if len(lost) > 3 else "") + "."
+        tags = kept
+    details.tags = details.old_tags = tags
     _kick_keep(details)
 
 
