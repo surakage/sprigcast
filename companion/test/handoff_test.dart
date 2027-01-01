@@ -265,7 +265,7 @@ void main() {
     goSetup.setMode('pc');
     final pc = FakeSprigCast()
       ..answers['app.info'] = {
-        'features': ['phone.handoff', 'phone.streamKeys'],
+        'features': ['phone.handoff', 'phone.streamKeys', 'phone.anywhere'],
       }
       ..answers['stream.status'] = {
         'on': true,
@@ -476,11 +476,24 @@ void main() {
       nav.pop();
       await settle(tester);
 
+      // My PC while the PC is live: This Phone Only offers to move the stream here instead of being locked
+      showStreamFrom(ctx, model);
+      await settle(tester);
+      expect(find.text(t('Your PC is live: this moves the stream here.')), findsOneWidget);
+      await shot(tester, 'stream-from-live-$name');
+      await tester.tap(find.byKey(const Key('from-phone')));
+      await settle(tester);
+      expect(find.byKey(const Key('handoffReady')), findsOneWidget);
+      expect(goSetup.mode, 'pc', reason: 'nothing switched until the move itself');
+      nav.pop();
+      await settle(tester);
+
       // Get Ready: Control From Anywhere's state and where it's switched on, and the keys in one tap
       nav.push(MaterialPageRoute<void>(builder: (_) => GetReadyPage(model: model)));
       await settle(tester);
       expect(getReadyHelps(model), isTrue);
       expect(find.byKey(const Key('readyAnywhere')), findsOneWidget);
+      expect(find.byKey(const Key('readyAnywhereOn')), findsOneWidget, reason: 'at home: Turn On asks the PC');
       expect(find.byKey(const Key('readyKeysFromPc')), findsOneWidget);
       expect(tester.takeException(), isNull);
       await shot(tester, 'get-ready-$name');
@@ -489,6 +502,10 @@ void main() {
       expect(pc.got.where((a) => a['do'] == 'phone.streamKeys'), isNotEmpty);
       expect(goSetup.keys.keys, containsAll(['twitch', 'kick']));
       expect(find.text('Twitch, Kick'), findsOneWidget);
+      // keys in: the big button becomes a quiet Get Again on the row, and no note covers Done (Petal)
+      expect(find.byKey(const Key('readyKeysFromPc')), findsNothing);
+      expect(find.byKey(const Key('readyKeysAgain')), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
       expect(tester.takeException(), isNull);
       await shot(tester, 'get-ready-keys-$name');
       await tester.tap(find.byKey(const Key('getReadyDone')));

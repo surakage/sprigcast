@@ -441,6 +441,9 @@ class GoSetup extends ChangeNotifier {
   /// kept; the next Go Live from the phone's own sheet clears it.
   Set<String>? only;
 
+  /// The stream running now came from the PC (Move to This Phone): Stream From goes back to My PC when it ends.
+  bool handedOff = false;
+
   /// One title and category for every place, or each place its own (Places > Same On Every Place).
   bool sameTitle = true;
   void setSameTitle(bool on) {
@@ -928,6 +931,14 @@ class PhoneLive extends ChangeNotifier {
     fun.ended();
     PhoneLog.add('go live: ended after $seconds s, dropped $dropped, ${s.isEmpty ? 'no summary' : s}');
     live = false;
+    // a stream moved here from the PC: once it ends the phone is the PC's remote again (Honeysuckle, 2027-01-01)
+    final moved = _setup;
+    if (moved != null && moved.handedOff) {
+      moved.handedOff = false;
+      moved.only = null;
+      moved.setMode('pc');
+      PhoneLog.add('hand-off: the moved stream ended, Stream From is My PC again');
+    }
     // the places' own goodbyes can come after this (or never, when the phone stops first): the stream is over, so
     // none is left showing live (iPhone + S25 2026-12-11: places still said live after Hold to End)
     for (final p in places.values) {

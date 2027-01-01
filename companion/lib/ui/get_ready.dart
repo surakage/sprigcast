@@ -49,6 +49,13 @@ class _GetReadyPageState extends State<GetReadyPage> {
       !model.viaAnywhere &&
       model.features.contains('phone.anywhere');
 
+  /// The PC can send keys here (home link), whether or not some are in already.
+  bool get _keysHere =>
+      GoSetup.supported &&
+      model.link == Link.connected &&
+      !model.viaAnywhere &&
+      model.features.contains('phone.streamKeys');
+
   @override
   Widget build(BuildContext context) => KitPage(
     title: t('Get Ready'),
@@ -99,13 +106,24 @@ class _GetReadyPageState extends State<GetReadyPage> {
                     title: t('Stream Keys'),
                     sub: keys.isEmpty ? t('None on this phone yet') : keys.join(', '),
                     keepSub: true,
+                    // keys in: a quiet Get Again here, so Done is the one clear button (Petal)
+                    trailing: keys.isNotEmpty && _keysHere
+                        ? KeysFromPc(
+                            key: const Key('readyKeysAgain'),
+                            setup: goSetup,
+                            again: true,
+                            quiet: true,
+                            ask: () => model.client.ask('phone.streamKeys'),
+                          )
+                        : null,
                   ),
               ],
             ),
-            if (offerKeysFromPc(model))
+            if (keys.isEmpty && offerKeysFromPc(model))
               KeysFromPc(
                 key: const Key('readyKeysFromPc'),
                 setup: goSetup,
+                quiet: true,
                 ask: () => model.client.ask('phone.streamKeys'),
               ),
           ],

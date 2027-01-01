@@ -19,6 +19,7 @@ import '../ui/kit.dart';
 import '../ui/theme.dart';
 import 'go_sheet.dart';
 import 'handoff.dart';
+import 'live_screens.dart' show saverName;
 import 'phone_live.dart';
 import 'setup.dart' show KeysFromPc, offerKeysFromPc;
 import 'places_page.dart' show pcPlaces, titlePlaces, titlesFor;
@@ -108,7 +109,7 @@ class _HandoffSheetState extends State<HandoffSheet> {
   GoSetup get setup => widget.setup ?? goSetup;
   PhoneLive get live => widget.live ?? phoneLive;
   late final Titles titles = widget.titles ?? titlesFor(m);
-  bool practice = false;
+  bool practice = false, tests = false;
   String? problem;
 
   @override
@@ -261,17 +262,26 @@ class _HandoffSheetState extends State<HandoffSheet> {
             child: Words(problem!, color: Canopy.bad),
           ),
         // trial builds only (the hand-off test, 2027-01-01): never in a store build
+        // trial builds only, and folded away: the real move is the default (Honeysuckle 2027-01-01)
         if (trialBuild && moves)
           ListCard(
             children: [
-              SwitchRow(
-                key: const Key('handoffPractice'),
-                title: t('Test Run'),
-                sub: t('Your PC stays live and nothing starts here'),
-                value: practice,
-                onChanged: (v) => setState(() => practice = v),
+              KitRow(
+                key: const Key('handoffTests'),
+                title: t('Test Options'),
+                sub: practice || setup.twitchTest ? t('On') : null,
+                trailing: Icon(tests ? Icons.expand_less_rounded : Icons.expand_more_rounded, color: Canopy.muted),
+                onTap: () => setState(() => tests = !tests),
               ),
-              if (twitch)
+              if (tests)
+                SwitchRow(
+                  key: const Key('handoffPractice'),
+                  title: t('Test Run'),
+                  sub: t('Your PC stays live and nothing starts here'),
+                  value: practice,
+                  onChanged: (v) => setState(() => practice = v),
+                ),
+              if (tests && twitch)
                 SwitchRow(
                   key: const Key('handoffTwitchTest'),
                   title: t('Twitch Test Only'),
@@ -317,7 +327,7 @@ class _HandoffPageState extends State<HandoffPage> {
   PhoneLive get live => widget.live ?? phoneLive;
   RTCVideoRenderer? _view;
   MediaStream? _cam;
-  bool _viewReady = false, _starting = false;
+  bool _viewReady = false, _starting = false, _saver = false;
 
   /// Why the phone couldn't start after the PC had ended: the stream is off.
   String? off;
@@ -328,6 +338,10 @@ class _HandoffPageState extends State<HandoffPage> {
   void initState() {
     super.initState();
     h.addListener(_changed);
+    // Battery Saver lowers the picture: the countdown says so (Dew's test 2027-01-01: 720p30 with no word of it)
+    live.status().then((s) {
+      if (mounted && s.saver) setState(() => _saver = true);
+    }, onError: (_) {});
     if (widget.stand == null && camera) _openCamera();
     if (widget.start) h.start(practice: widget.practice);
   }
@@ -388,8 +402,14 @@ class _HandoffPageState extends State<HandoffPage> {
     await _closeCamera();
     if (!mounted) return;
     widget.setup.setMode('phone');
+    widget.setup.handedOff = true;
     final why = await goLiveOnPhone(context, setup: widget.setup, live: live, model: widget.model);
     h.started(why);
+    if (why != null) {
+      // nothing started here: back to being the PC's remote
+      widget.setup.handedOff = false;
+      widget.setup.setMode('pc');
+    }
     _starting = false;
     if (why == null || !mounted) return;
     final said = why.isEmpty
@@ -505,6 +525,28 @@ class _HandoffPageState extends State<HandoffPage> {
                               small: true,
                             ),
                           ),
+                          const SizedBox(height: 8),
+                          Center(
+                            child: _Pill(
+                              key: const Key('handoffWith'),
+                              '${switch (widget.setup.source) {
+                                'screen' => t('Screen'),
+                                'both' => '${t('Camera')} + ${t('Screen')}',
+                                _ => t('Camera'),
+                              }} · ${live.muted ? t('Mic Off') : t('Mic On')}',
+                              small: true,
+                            ),
+                          ),
+                          if (_saver) ...[
+                            const SizedBox(height: 8),
+                            Center(
+                              child: _Pill(
+                                key: const Key('handoffSaver'),
+                                '${t('{0} Is On', [saverName])} ${t('It lowers your picture.')}',
+                                small: true,
+                              ),
+                            ),
+                          ],
                         ],
                         const Spacer(),
                         // once the countdown ran out the PC is ending its stream: nothing to take back
