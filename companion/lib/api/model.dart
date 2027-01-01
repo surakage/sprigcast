@@ -17,6 +17,8 @@ import '../camera/camera_sender.dart' show Sending;
 import '../golive/extra_emotes.dart' show withExtras;
 import '../guest/away.dart';
 import '../log.dart';
+import 'anywhere.dart';
+import 'anywhere_rules.dart';
 import 'client.dart';
 import 'critters.dart';
 import 'finder.dart';
@@ -276,6 +278,9 @@ class CompanionModel extends ChangeNotifier {
     PcFinder.watch(this, _networkChanged);
     client.note = PhoneLog.add;
     client.blocked = (host, port) => finder.blocked(host, port);
+    client.onAnywhereOff = _anywhereTurnedOff;
+    client.onPcHere = (_) => notifyListeners();
+    unawaited(_anywhereFromStore());
     // a PC id kept from before: the PC can be found again even if its address changed while the app was closed
     if (pcId.isNotEmpty) {
       this.pcId = pcId;
@@ -384,6 +389,7 @@ class CompanionModel extends ChangeNotifier {
     if (next == Link.connected || next == Link.needsWifi) notHome = false;
     if (next == Link.unpaired) {
       unawaited(awayChannels.forget()); // its channel names go with the pairing
+      unawaited(_anywhereForget());
       // the PC forgot this phone: its rooms' secrets are no use any more, so the Send From Anywhere button goes too
       final known = {...away.keys};
       away.clear();
@@ -393,7 +399,12 @@ class CompanionModel extends ChangeNotifier {
         }
       });
     }
-    if (next == Link.connected) _loadAll().then((_) => logs.connected(link == Link.connected));
+    if (next == Link.connected) {
+      _loadAll().then((_) {
+        logs.connected(link == Link.connected);
+        if (link == Link.connected && !client.viaAnywhere) unawaited(_anywhereAsk());
+      });
+    }
     if (next != Link.connected) {
       _healthTimer?.cancel();
       _watchBattery(false);
@@ -1155,6 +1166,79 @@ class CompanionModel extends ChangeNotifier {
     return readingFrom(places);
   }
 
+  // Control From Anywhere (user 2027-01-01, Honeysuckle's link boards) ------------------------------------------
+
+  /// The link secret for Control From Anywhere, kept in secure storage (never in the backup, never logged).
+  AnywhereKeeper anywhereKeeper = AnywhereKeeper();
+
+  /// Control From Anywhere is on for this phone (the switch lives on the PC).
+  bool get anywhereOn => client.away != null;
+
+  /// The link runs through the room now: the Anywhere mark shows, and home-only keys leave their slot empty.
+  bool get viaAnywhere => link == Link.connected && client.viaAnywhere;
+
+  /// Through the room, the PC isn't in it: PC Offline (the stream may have ended).
+  bool get pcOffline => anywhereOn && link != Link.connected && client.pcInRoom == false;
+
+  /// The PC turned Control From Anywhere off while this phone was away: Switched Off.
+  bool anywhereSwitchedOff = false;
+
+  /// How the PC takes [action] from here now: everything at home; through the room, its away rules (home-only keys
+  /// leave an empty slot, Go Live, End and Stop Recording open the hold sheet).
+  AwayRule ruleFor(String action, {String? hotkey}) =>
+      viaAnywhere ? awayRule(action, hotkey: hotkey) : AwayRule.allowed;
+
+  Future<void> _anywhereFromStore() async {
+    final kept = await anywhereKeeper.read();
+    if (kept == null || client.closed) return;
+    client.away = AwayNames(kept.secret);
+    client.awayServer = kept.server;
+    hawthornKeep?.call(kept.secret);
+    notifyListeners();
+  }
+
+  /// On the home link: the PC says whether Control From Anywhere is on for this phone, with its secret.
+  Future<void> _anywhereAsk() async {
+    try {
+      // (an older PC answers not_found: nothing changes)
+      final a = await client.ask('phone.anywhere');
+      final secret = a['on'] == true && a['secret'] is String ? AwayNames.secretFrom('${a['secret']}') : null;
+      if (secret == null) {
+        if (anywhereOn) PhoneLog.add('link: Control From Anywhere is off on the PC');
+        return await _anywhereForget();
+      }
+      final server = a['server'] is String && '${a['server']}'.startsWith('https://')
+          ? '${a['server']}'
+          : 'https://away.slothbloom.com';
+      anywhereSwitchedOff = false;
+      final fresh = await anywhereKeeper.keep(secret, server);
+      client.away = AwayNames(secret);
+      client.awayServer = server;
+      if (fresh) {
+        PhoneLog.add('link: Control From Anywhere is on for this phone'); // never the secret or the room
+        hawthornKeep?.call(secret);
+      }
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> _anywhereForget() async {
+    final had = client.away != null;
+    client.away = null;
+    await anywhereKeeper.forget();
+    if (had) hawthornForget?.call();
+    notifyListeners();
+  }
+
+  void _anywhereTurnedOff() {
+    anywhereSwitchedOff = true;
+    unawaited(_anywhereForget());
+  }
+
+  /// The phone's own alerts keep what they need (iPhone: the alert key in the Keychain), forget it with the link.
+  void Function(List<int> secret)? hawthornKeep;
+  void Function()? hawthornForget;
+
   /// The PC's public channel names, kept from chat.status on home Wi-Fi, so the Chat tab can read chat itself when the
   /// PC can't be reached (user 2027-01-01: chat on mobile data while the PC is live).
   AwayChannels awayChannels = AwayChannels();
@@ -1198,6 +1282,10 @@ class CompanionModel extends ChangeNotifier {
   /// waits as before, unless a share needs it.
   void _networkChanged(bool online) {
     if (!online || PhoneLog.away.value && !client.keepTrying()) return;
+    if (client.viaAnywhere) {
+      unawaited(client.tryHome()); // back on the home Wi-Fi: the home link takes over from the room
+      return;
+    }
     if (client.state != Link.connected) PhoneLog.add('link: the network changed, trying now');
     client.backInSight();
   }
@@ -1450,6 +1538,47 @@ class AwayChannels {
     _known = {};
     try {
       await _store.delete(key: key);
+    } catch (_) {}
+  }
+}
+
+/// The Control From Anywhere secret and server, in the phone's secure storage (Keystore / Keychain, this device only),
+/// gone when the PC forgets this phone or turns the switch off.
+class AnywhereKeeper {
+  AnywhereKeeper({FlutterSecureStorage? store}) : _store = store ?? const FlutterSecureStorage();
+  final FlutterSecureStorage _store;
+  static const secretKey = 'anywhere.secret', serverKey = 'anywhere.server';
+  String? _had;
+
+  Future<({List<int> secret, String server})?> read() async {
+    try {
+      final raw = await _store.read(key: secretKey);
+      final secret = raw == null ? null : AwayNames.secretFrom(raw);
+      if (secret == null) return null;
+      _had = raw;
+      return (secret: secret, server: await _store.read(key: serverKey) ?? 'https://away.slothbloom.com');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Keeps the secret; true when it is new (the first time, or the PC made a fresh one).
+  Future<bool> keep(List<int> secret, String server) async {
+    final text = base64Url.encode(secret).replaceAll('=', '');
+    if (text == _had) return false;
+    _had = text;
+    try {
+      await _store.write(key: secretKey, value: text);
+      await _store.write(key: serverKey, value: server);
+    } catch (_) {}
+    return true;
+  }
+
+  Future<void> forget() async {
+    _had = null;
+    try {
+      await _store.delete(key: secretKey);
+      await _store.delete(key: serverKey);
     } catch (_) {}
   }
 }

@@ -195,3 +195,11 @@ away from home kept (twitch, kick)` (info) once when chat.status names new chann
 `chat: away from the PC, reading twitch, kick here` and `chat: away reading stopped (the PC answers again | chat
 closed)`. YouTube on the phone (Cedar 2027-01-01, YouTube policy III.D.7/III.E.6): the youtubei reader is gone;
 `own chat: YouTube left to the PC (official API only)` says a phone stream or away reading skipped it.
+
+Control From Anywhere on the phone (Briar, 2027-01-01, Honeysuckle's link, phase 1): `link: Control From Anywhere
+is on for this phone` once when the home link hands over a new secret (never the secret, tokens or room); `link: away
+from home, going through Control From Anywhere` when the phone tries the room instead of waiting for Wi-Fi; `link:
+the PC is in the room | is not in the room` (PC Offline); `link: connected from anywhere | connected at home`; `link:
+home again, leaving the room for the home link`; `link: Control From Anywhere is off on the PC` (the room is gone, or
+the home link said so: the secret is forgotten). A sealed frame that doesn't open is dropped without a line (a bad
+frame is someone else's, or an old one played again).
