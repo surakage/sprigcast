@@ -313,6 +313,7 @@ void main() {
   for (final (form, w, h, tablet) in const [
     ('phone', 412.0, 915.0, false),
     ('small', 320.0, 568.0, false),
+    ('se', 375.0, 667.0, false), // iPhone SE: short, though not small() (Hawthorn 2027-01-01)
     ('tablet', 1280.0, 800.0, true),
     ('fold-open', 884.0, 1104.0, true),
   ]) {
@@ -480,6 +481,10 @@ void main() {
         a.view!['deleting_at'] = _now + 86400;
         await page(const AccountPage());
         await shot('account-deleting');
+        // Sign Out never covers a row: it sits 12 px or more under the last one (Petal 2027-01-01)
+        final lastRow = tester.getRect(find.byKey(const Key('accountPrivacy'), skipOffstage: false));
+        final signOut = tester.getRect(find.byKey(const Key('accountSignOut'), skipOffstage: false));
+        expect(signOut.top - lastRow.bottom, greaterThanOrEqualTo(12), reason: 'Sign Out under the rows ($name)');
         appLang.value = 'en';
       });
     }
