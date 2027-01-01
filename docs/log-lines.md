@@ -92,6 +92,9 @@ and `break guard: the Ending bloom goes on air` come just before the guard's oth
 chat, with no picture and no sound)` replaces "asleep: not on screen" for a game set to Hide, Chat Only.
 `rewards: reading the Twitch sign-in from the settings took N ms` (only above 100 ms; read every 5 s at most).
 
+Build 18, chat-only redeems (Thyme, 2027-01-01): `redemption in chat only: <plugin>, no turn on screen` (info)
+where a plugin in Hide, Chat Only used to write `redemption on screen: <plugin> for 20 s` and hold the line.
+
 Still open when this was written: 3117 adds a pop-up's title to `pop-up <name> took N ms to come up` and timing lines
 for Sound strips. 3119's hold showed in the stall watch.
 
