@@ -52,8 +52,19 @@ SEEN_KEPT = 500
 # their coins as TikTok listed them (TikTok can change these; the box also takes any name typed), then any other
 # gift seen on your LIVEs (GIFTS_SEEN, kept on this PC)
 GIFTS = (("Rose", 1), ("TikTok", 1), ("GG", 1), ("Ice Cream Cone", 1), ("Finger Heart", 5), ("Rosa", 10),
-         ("Perfume", 20), ("Doughnut", 30), ("Hand Hearts", 100), ("Confetti", 100), ("Corgi", 299),
+         ("Perfume", 20), ("Doughnut", 30), ("Hand Heart", 100), ("Confetti", 100), ("Corgi", 299),
          ("Money Gun", 500), ("Galaxy", 1000), ("Lion", 29999))
+# (Canopy Climb thread, 12-31: TikTok's own gift list) names this list once had wrong, so a gift already picked
+# under the old name still plays: old -> TikTok's
+GIFT_ALIASES = {"hand hearts": "hand heart"}
+
+
+def gift_key(name: str) -> str:
+    """A gift's name to compare by: small letters, single spaces, a streak's " ×10" dropped, an old name mended."""
+    plain = " ".join(str(name or "").rsplit(" ×", 1)[0].lower().split())
+    return GIFT_ALIASES.get(plain, plain)
+
+
 GIFTS_SEEN = "tikfinity/gifts_seen"  # QSettings: "Name=coins" a line, the gifts heard (at most GIFTS_KEPT)
 GIFTS_KEPT = 200
 
