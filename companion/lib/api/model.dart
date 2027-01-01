@@ -1291,7 +1291,7 @@ class CompanionModel extends ChangeNotifier {
     if (kept == null || client.closed || _gone) return;
     client.away = AwayNames(kept.secret);
     client.awayServer = kept.server;
-    hawthornKeep?.call(kept.secret);
+    alertsKeep?.call(kept.secret);
     notifyListeners();
   }
 
@@ -1317,7 +1317,7 @@ class CompanionModel extends ChangeNotifier {
       client.awayServer = server;
       if (fresh) {
         PhoneLog.add('link: Control From Anywhere is on for this phone'); // never the secret or the room
-        hawthornKeep?.call(secret);
+        alertsKeep?.call(secret);
       }
       if (!_gone) notifyListeners();
     } catch (_) {}
@@ -1327,7 +1327,7 @@ class CompanionModel extends ChangeNotifier {
     final had = client.away != null;
     client.away = null;
     await anywhereKeeper.forget();
-    if (had) hawthornForget?.call();
+    if (had) alertsForget?.call();
     if (!_gone) notifyListeners();
   }
 
@@ -1338,9 +1338,10 @@ class CompanionModel extends ChangeNotifier {
     unawaited(_anywhereForget());
   }
 
-  /// The phone's own alerts keep what they need (iPhone: the alert key in the Keychain), forget it with the link.
-  void Function(List<int> secret)? hawthornKeep;
-  void Function()? hawthornForget;
+  /// The phone's own alerts keep what they need (the alert key: Keychain on iPhone, sealed by the Keystore on Android),
+  /// and forget it with the link (lib/phone_alerts.dart AlertsLink).
+  void Function(List<int> secret)? alertsKeep;
+  void Function()? alertsForget;
 
   /// The PC's public channel names, kept from chat.status on home Wi-Fi, so the Chat tab can read chat itself when the
   /// PC can't be reached (user 2027-01-01: chat on mobile data while the PC is live).

@@ -285,6 +285,13 @@ class AwayChannel with StreamChannelMixin<dynamic> implements WebSocketChannel {
 
   void _send(String text) => _order = _order.then((_) => _ended ? null : _sealOut(text));
 
+  /// A line for the room itself, not the PC ({"t": "push"}): plain text, which the room reads and never forwards.
+  bool toRoom(String text) {
+    if (_ended) return false;
+    _ws.sink.add(text);
+    return true;
+  }
+
   void _end(int? code, String? reason) {
     if (_ended) return;
     _ended = true;
