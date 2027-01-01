@@ -329,3 +329,7 @@ def test_a_session_the_pc_lets_go_asks_the_phone_to_link_again(setup):
     again = socket.frames[-1]
     assert again != before and aw.open_hello(names.seal_key, aw.FROM_PC, again) is not None
     assert link.peer is None
+    _phone_joins(links, server, device, socket)
+    sent = len(socket.frames)
+    server.adopted[-1][0].abort()  # let go again at once (a refused sign-in): no second hello, so no loop
+    assert len(socket.frames) == sent

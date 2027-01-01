@@ -190,6 +190,7 @@ class Link(QObject):
         self._session: bytes | None = None
         self._opener: anywhere.Opener | None = None
         self._ending = False  # _end_peer closing the peer itself (no new hello then)
+        self._restarted = -RESTART_GAP_S  # when a let-go session last asked the phone to link again
         self._sent = 0
         self._retry = QTimer(self, singleShot=True)
         self._retry.timeout.connect(self._make_room)  # each try makes sure the room is there (a 404 on open, Cypress)
@@ -366,7 +367,9 @@ class Link(QObject):
         if peer is not self.peer:
             return
         self.peer, self._session, self._opener = None, None, None
-        if not self._ending and self.phones and self.socket is not None:
+        now = time.monotonic()
+        if not self._ending and self.phones and self.socket is not None and now - self._restarted >= RESTART_GAP_S:
+            self._restarted = now  # at most once per RESTART_GAP_S: a session refused at once can't loop
             # The control server let the phone's session go while the room is still up: a new PC hello (new random)
             # tells the phone to start over, instead of it talking to nobody (Dew 01-01 run C).
             log.info("anywhere: phone %s's session ended on the PC, asking it to link again", self.tag)
@@ -568,6 +571,7 @@ def make_session(native, pairing, device, peer=None):
     return session
 
 
+RESTART_GAP_S = 20  # a session the PC let go asks the phone to link again at most this often
 ASK_S = 60  # how long "Control From Anywhere?" waits on the PC for an answer
 _asks: dict[str, dict] = {}  # device id -> {"state": waiting|declined, "at", "card"}: phone.anywhere {"on": true}
 
