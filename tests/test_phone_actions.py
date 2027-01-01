@@ -206,3 +206,24 @@ def test_a_dry_run_shows_be_right_back_and_puts_the_bloom_back_but_stays_live(ha
     _wait(lambda: len(api.shown) == 2)
     assert api.shown == ["BRB", "Main"] and api.host.stopped == 0 and api.host.live
     assert "hand-off: dry run done after" in caplog.text and "the stream stays live (bloom back)" in caplog.text
+
+
+def test_a_burst_from_before_a_new_attach_never_reaches_the_new_server(requests, monkeypatch):  # noqa: F811
+    """(Bramble's PR 3219) a needs.changed still on its way from an earlier window went to the next one's apps."""
+    from PySide6.QtCore import QCoreApplication, QElapsedTimer
+
+    _app()
+    old, new = [], []
+
+    def server(into):
+        return type("S", (), {"native": type("N", (), {"plugin_event": staticmethod(
+            lambda name, data: into.append(name))})()})()
+
+    monkeypatch.setattr(phone_actions, "_state", {"server": server(old), "soon": False, "timer": None, "handoff": None})
+    phone_actions.changed()  # on its way when the next window attaches
+    monkeypatch.setattr(phone_actions, "_state", {"server": server(new), "soon": False, "timer": None, "handoff": None})
+    clock = QElapsedTimer()
+    clock.start()
+    while clock.elapsed() < 500:
+        QCoreApplication.processEvents()
+    assert old == [] and new == []

@@ -104,34 +104,36 @@ def came_in(row: dict[str, Any]) -> None:
 
 def changed() -> None:
     """Something came in or was answered (any thread): one needs.changed for a burst of them."""
-    server = _state["server"]
-    if server is None:
+    state = _state  # the burst belongs to this state (and its server): a later attach starts its own
+    if state["server"] is None:
         return
     with _LOCK:
-        if _state["soon"]:
+        if state["soon"]:
             return
-        _state["soon"] = True
+        state["soon"] = True
     from PySide6.QtCore import QCoreApplication, QTimer
 
     app = QCoreApplication.instance()
     if app is None:
-        _state["soon"] = False
+        state["soon"] = False
         return
-    QTimer.singleShot(0, app, _tell)  # (to the window's thread: the timer and sockets live there)
+    QTimer.singleShot(0, app, lambda: _tell(state))  # (to the window's thread: the timer and sockets live there)
 
 
-def _tell() -> None:
+def _tell(state: dict[str, Any]) -> None:
     from PySide6.QtCore import QTimer
 
-    QTimer.singleShot(200, _send)  # a burst (Skip All, a raid of memes) is one event
+    QTimer.singleShot(200, lambda: _send(state))  # a burst (Skip All, a raid of memes) is one event
 
 
-def _send() -> None:
+def _send(state: dict[str, Any]) -> None:
     from sprigcast.control.native import send_event
 
     with _LOCK:
-        _state["soon"] = False
-    server = _state["server"]
+        state["soon"] = False
+    if state is not _state:  # attached again since (a new window, or a test): that one tells its own apps
+        return
+    server = state["server"]
     if server is None or getattr(server, "native", None) is None:
         return
     now = needs_list()
