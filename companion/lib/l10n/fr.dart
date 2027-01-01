@@ -2019,10 +2019,18 @@ const fr = <String, String>{
       'Le son de l\'iPhone part aussi. Vous l\'entendez en double ? Désactivez Écoute pour ce sprig dans SprigCast. Apple Music ne peut pas être partagé.',
   'Your line, like "Back in a leaf"': 'Votre phrase, comme « De retour bientôt »',
   'Your logs arrived. An answer shows here.': 'Vos journaux sont arrivés. La réponse s\'affichera ici.',
+  'Your name, picture, linked sign-ins and every backup are deleted in 24 hours. Until then, any signed-in device can cancel. What’s on this iPad and your PC stays.':
+      'Votre nom, votre image, vos comptes liés et toutes les sauvegardes seront supprimés dans 24 heures. D\'ici là, tout appareil connecté peut annuler. Le contenu de l\'iPad et du PC reste.',
   'Your name, picture, linked sign-ins and every backup are deleted in 24 hours. Until then, any signed-in device can cancel. What’s on this phone and your PC stays.':
       'Votre nom, votre image, vos comptes liés et toutes les sauvegardes seront supprimés dans 24 heures. D\'ici là, tout appareil connecté peut annuler. Le contenu du téléphone et du PC reste.',
+  'Your name, picture, linked sign-ins and every backup are deleted in 24 hours. Until then, any signed-in device can cancel. What’s on this tablet and your PC stays.':
+      'Votre nom, votre image, vos comptes liés et toutes les sauvegardes seront supprimés dans 24 heures. D\'ici là, tout appareil connecté peut annuler. Le contenu de la tablette et du PC reste.',
+  'Your name, picture, linked sign-ins and every backup are deleted now. What’s on this iPad and your PC stays.':
+      'Votre nom, votre image, vos comptes liés et toutes les sauvegardes sont supprimés maintenant. Le contenu de l\'iPad et du PC reste.',
   'Your name, picture, linked sign-ins and every backup are deleted now. What’s on this phone and your PC stays.':
       'Votre nom, votre image, vos comptes liés et toutes les sauvegardes sont supprimés maintenant. Le contenu du téléphone et du PC reste.',
+  'Your name, picture, linked sign-ins and every backup are deleted now. What’s on this tablet and your PC stays.':
+      'Votre nom, votre image, vos comptes liés et toutes les sauvegardes sont supprimés maintenant. Le contenu de la tablette et du PC reste.',
   'Your own Stand By and Privacy cards, picture quality, Critter Catch, and friends to stream with.':
       'Vos propres cartes En Attente et Vie privée, la qualité d\'image, Critter Catch et des amis avec qui streamer.',
   'Your own Stand By and Privacy cards, picture quality, and friends to stream with.':

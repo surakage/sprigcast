@@ -2006,10 +2006,18 @@ const es = <String, String>{
       'El sonido del iPhone también va. ¿Lo oyes dos veces? Desactiva Monitor para este sprig en SprigCast. Apple Music no se puede compartir.',
   'Your line, like "Back in a leaf"': 'Tu frase, como "Vuelvo en una hoja"',
   'Your logs arrived. An answer shows here.': 'Tus registros llegaron. La respuesta aparecerá aquí.',
+  'Your name, picture, linked sign-ins and every backup are deleted in 24 hours. Until then, any signed-in device can cancel. What’s on this iPad and your PC stays.':
+      'Tu nombre, tu imagen, tus cuentas vinculadas y todas las copias se borran en 24 horas. Hasta entonces puedes cancelarlo desde cualquier dispositivo con sesión. Lo que hay en el iPad y el PC se queda.',
   'Your name, picture, linked sign-ins and every backup are deleted in 24 hours. Until then, any signed-in device can cancel. What’s on this phone and your PC stays.':
       'Tu nombre, tu imagen, tus cuentas vinculadas y todas las copias se borran en 24 horas. Hasta entonces puedes cancelarlo desde cualquier dispositivo con sesión. Lo que hay en el teléfono y el PC se queda.',
+  'Your name, picture, linked sign-ins and every backup are deleted in 24 hours. Until then, any signed-in device can cancel. What’s on this tablet and your PC stays.':
+      'Tu nombre, tu imagen, tus cuentas vinculadas y todas las copias se borran en 24 horas. Hasta entonces puedes cancelarlo desde cualquier dispositivo con sesión. Lo que hay en la tableta y el PC se queda.',
+  'Your name, picture, linked sign-ins and every backup are deleted now. What’s on this iPad and your PC stays.':
+      'Tu nombre, tu imagen, tus cuentas vinculadas y todas las copias se borran ahora. Lo que hay en el iPad y el PC se queda.',
   'Your name, picture, linked sign-ins and every backup are deleted now. What’s on this phone and your PC stays.':
       'Tu nombre, tu imagen, tus cuentas vinculadas y todas las copias se borran ahora. Lo que hay en el teléfono y el PC se queda.',
+  'Your name, picture, linked sign-ins and every backup are deleted now. What’s on this tablet and your PC stays.':
+      'Tu nombre, tu imagen, tus cuentas vinculadas y todas las copias se borran ahora. Lo que hay en la tableta y el PC se queda.',
   'Your own Stand By and Privacy cards, picture quality, Critter Catch, and friends to stream with.':
       'Tus propias tarjetas de En Espera y Privacidad, la calidad de imagen, Critter Catch y amigos con quienes transmitir.',
   'Your own Stand By and Privacy cards, picture quality, and friends to stream with.':

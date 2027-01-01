@@ -284,10 +284,13 @@ class AccountIntroPage extends StatelessWidget {
             children: [
               AccountPicture(size: tight ? 76 : 108),
               SizedBox(height: tight ? 8 : 14),
-              Text(
-                t('One Account, Phone and PC'),
-                textAlign: TextAlign.center,
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: tight ? 20 : 24, color: Canopy.bright),
+              // one line: on a small iPhone "PC" was left alone on a second one
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  t('One Account, Phone and PC'),
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: tight ? 20 : 24, color: Canopy.bright),
+                ),
               ),
               const SizedBox(height: 4),
               Text(
@@ -1373,11 +1376,27 @@ class _DeleteSheetState extends State<DeleteSheet> {
       title: t('Delete Your Account?'),
       head: const SizedBox.shrink(),
       sub: two
-          ? t(
-              'Your name, picture, linked sign-ins and every backup are deleted now. What’s on this phone and your PC stays.',
+          ? onDevice(
+              t(
+                'Your name, picture, linked sign-ins and every backup are deleted now. What’s on this phone and your PC stays.',
+              ),
+              ipad: t(
+                'Your name, picture, linked sign-ins and every backup are deleted now. What’s on this iPad and your PC stays.',
+              ),
+              tablet: t(
+                'Your name, picture, linked sign-ins and every backup are deleted now. What’s on this tablet and your PC stays.',
+              ),
             )
-          : t(
-              'Your name, picture, linked sign-ins and every backup are deleted in 24 hours. Until then, any signed-in device can cancel. What’s on this phone and your PC stays.',
+          : onDevice(
+              t(
+                'Your name, picture, linked sign-ins and every backup are deleted in 24 hours. Until then, any signed-in device can cancel. What’s on this phone and your PC stays.',
+              ),
+              ipad: t(
+                'Your name, picture, linked sign-ins and every backup are deleted in 24 hours. Until then, any signed-in device can cancel. What’s on this iPad and your PC stays.',
+              ),
+              tablet: t(
+                'Your name, picture, linked sign-ins and every backup are deleted in 24 hours. Until then, any signed-in device can cancel. What’s on this tablet and your PC stays.',
+              ),
             ),
       bottom: Row(
         children: [
