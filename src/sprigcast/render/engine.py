@@ -94,6 +94,8 @@ SOURCE_BUDGET_MS = 5.0  # a source averaging more than this per frame is drawn l
 # must come to, with that source drawn every frame again, before it goes back. Chat Walkers at 5.4 ms was slowed in
 # every fight on the 24/7 Mac (30 fps, 5 of a frame's 33 ms used): critters jerked for nothing (2026-12-31).
 ROOM_SHORT, ROOM_BACK = 0.5, 0.4
+# =1: slowed with room too, as before that. Read once: it was looked up twice for every source in every frame.
+SLOW_WITH_ROOM = bool(os.environ.get("SPRIGCAST_SLOW_WITH_ROOM"))
 ROOM_SAY_S = 1800.0  # "drawn every frame all the same" is said at most this often for one source
 BUDGET_LOG_S = 300.0  # after a source's slow-down and recovery lines, its next ones wait this long (_charge)
 
@@ -2662,7 +2664,7 @@ class Engine:
 
     def _frame_ms(self) -> float | None:
         """What a frame takes lately (this thread's or the engine's, whichever is longer), or None if not known."""
-        if self._tick_ms is None or os.environ.get("SPRIGCAST_SLOW_WITH_ROOM"):  # =1: as before this
+        if self._tick_ms is None or SLOW_WITH_ROOM:
             return None
         return max(self._tick_ms, self._engine_ms)
 
@@ -2877,6 +2879,10 @@ class Engine:
         cards = self._stand_by
         for source_id, source in sources:
             freeze = frozen.get(source_id) if frozen else None
+            if freeze is None and getattr(type(source), "no_picture", False):
+                if not hasattr(source, "measured"):
+                    source.measured = False
+                continue
             if cards is not None and stand_by_frames.wanted(getattr(source, "settings", None)):
                 self._stand_by_tick(source_id, source, native, pictures)
                 continue

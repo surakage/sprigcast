@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import time
 import wave
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -330,6 +331,63 @@ def test_a_sound_system_pause_is_not_choppy_sound():
         said.append(watch.feed(t, frames, 48000))
     assert "paused" in said and "started" not in said and "reopen" not in said
     assert 1.9 <= watch.paused_s <= 2.2
+
+
+def _paused(caplog, monkeypatch, said, was_gone=False):
+    """What the log says when a live mic gave nothing for 1.6 s, with the engine's own account of it."""
+    import logging
+
+    from sprigcast.audio import native_mixer
+    from sprigcast.core import awake
+
+    monkeypatch.setattr(awake, "held", lambda: True)
+    monkeypatch.setattr(native_mixer, "SYSTEM_NAME", "Windows")
+    mixer = native_mixer.NativeMixer.__new__(native_mixer.NativeMixer)
+    source = SimpleNamespace(id="mic")
+    capture = SimpleNamespace(pause=lambda: said) if said != "older engine" else SimpleNamespace()
+    sound = SimpleNamespace(id=1, capture_key=("Mic", 0), was_gone=was_gone, capture=capture)
+    caplog.clear()
+    with caplog.at_level(logging.INFO):
+        for now, frames in ((0.0, 4800), (0.1, 9600), (1.7, 14400)):
+            assert not mixer._watch_speed(source, sound, now, {"frames": frames, "rate": 48000, "device": "Mic"})
+    return [r.getMessage() for r in caplog.records]
+
+
+def test_a_sound_gap_says_whose_doing_it_was(caplog, monkeypatch):
+    """Mike's mic and capture card both stopped for 1.6 s while live, and the log couldn't say why (0.7 build 17)."""
+    def said(*pause, **how):
+        return _paused(caplog, monkeypatch, pause if pause else "older engine", **how)
+
+    start = "sound mic: Mic gave nothing for 1.6 s, then went on "
+    assert said(1, 1.6, 0.012, 0.0) == [start + "(Windows passed on no sound; SprigCast looked all the while, at most "
+                                                "12 ms apart; the device itself recorded nothing meanwhile)"]
+    assert said(1, 1.6, 0.012, 1.5) == [start + "(Windows passed on no sound; SprigCast looked all the while, at most "
+                                                "12 ms apart; 1.5 s it recorded meanwhile never came)"]
+    assert said(1, 1.6, 1.58, 1.1) == [start + "(this computer was too busy: SprigCast's reader got no turn for 1.6 s; "
+                                               "1.1 s it recorded meanwhile never came)"]
+    assert said(1, 1.6, -1.0, -1.0) == [start + "(its sound system paused)"] == said()
+    assert said(1, 1.6, 0.01, 0.0, was_gone=True) == [start + "(its device was gone, then came back)"]
+
+
+def test_the_engine_tells_a_capture_s_pauses():
+    """Each pause is told once, and a capture that never paused has none."""
+    m = sprigcore.SoundMixer(clocked=True)
+    try:
+        capture = m.capture(m.add_source(tracks=("stream",)), sprigcore.CAPTURE_TEST_TONE)
+        try:
+            deadline = time.monotonic() + 5
+            while capture.stats()["frames"] < 4800 and time.monotonic() < deadline:
+                time.sleep(0.02)
+            assert capture.pause() is not None and capture.pause()[0] == 0
+        finally:
+            capture.close()
+    finally:
+        m.close()
+
+
+def test_a_late_look_is_no_sound_gap(caplog, monkeypatch):
+    """Python looked 1.6 s late while the engine had the mic's sound all along: nothing was missing, nothing is said."""
+    assert _paused(caplog, monkeypatch, (0, 0.0, -1.0, -1.0)) == []
 
 
 def test_choppy_sound_is_still_said():

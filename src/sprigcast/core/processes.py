@@ -8,6 +8,7 @@ Defender scan). NtQuerySystemInformation gives all of it in one call that needs 
 
 from __future__ import annotations
 
+import os
 import struct
 import sys
 from typing import NamedTuple
@@ -16,6 +17,8 @@ SYSTEM_PROCESS_INFORMATION = 5
 LENGTH_MISMATCH = 0xC0000004
 # SYSTEM_PROCESS_INFORMATION on 64-bit Windows (the only kind SprigCast runs on): where each field starts.
 NEXT, USER_TIME, KERNEL_TIME, NAME_LENGTH, NAME_BUFFER, PID, PARENT, ENTRY = 0, 40, 48, 56, 64, 80, 88, 96
+# After each entry (256 bytes) come its threads, 80 bytes each: kernel and user time first, then whose and which it is.
+THREADS, THREADS_AT, A_THREAD, THREAD_OF, THREAD_ID = 4, 256, 80, 40, 48
 
 
 class Running(NamedTuple):
@@ -25,7 +28,7 @@ class Running(NamedTuple):
     cpu_s: float  # CPU seconds used since it started, all cores added up
 
 
-def parse(raw: bytes, text_at) -> list[Running]:
+def parse(raw, text_at) -> list[Running]:
     """The entries of a SystemProcessInformation answer. text_at(address, characters) reads a name."""
     out: list[Running] = []
     at = 0
@@ -41,6 +44,30 @@ def parse(raw: bytes, text_at) -> list[Running]:
             break
         at += step
     return out
+
+
+def parse_threads(raw, pid: int) -> dict[int, float]:
+    """{thread id: CPU seconds} of one process in a SystemProcessInformation answer. Raises OSError when the answer
+    isn't laid out as expected or the process isn't in it."""
+    at = 0
+    while at + ENTRY <= len(raw):
+        step, count = struct.unpack_from("<II", raw, at)
+        if struct.unpack_from("<Q", raw, at + PID)[0] == pid:
+            end = at + THREADS_AT + count * A_THREAD
+            if not count or end > len(raw) or (step and end > at + step):
+                break
+            found = {}
+            for one in range(at + THREADS_AT, end, A_THREAD):
+                kernel, user = struct.unpack_from("<qq", raw, one)
+                whose, tid = struct.unpack_from("<QQ", raw, one + THREAD_OF)
+                if whose != pid:
+                    raise OSError("the list of threads isn't laid out as expected")
+                found[int(tid)] = (kernel + user) / 1e7
+            return found
+        if not step:
+            break
+        at += step
+    raise OSError("this process's threads aren't in the list")
 
 
 def cpu_seconds(text: str) -> float:
@@ -101,10 +128,11 @@ def _mac_snapshot() -> list[Running]:
     return found
 
 
-def snapshot() -> list[Running]:
-    """Everything running now. Raises OSError where it can't be asked this way (Linux: psutil and /proc)."""
-    if sys.platform == "darwin":
-        return _mac_snapshot()
+_room = [1 << 20]  # bytes the next list is given: what the last one took and some more
+
+
+def _ask():
+    """Windows' answer as (the buffer, bytes used). Names in it point into the buffer: read them while it's alive."""
     if sys.platform != "win32" or struct.calcsize("P") != 8:
         raise OSError("only asked on 64-bit Windows and Macs")
     import ctypes
@@ -113,15 +141,35 @@ def snapshot() -> list[Running]:
     query = ntdll.NtQuerySystemInformation
     query.restype = ctypes.c_uint32
     query.argtypes = [ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32)]
-    size = 1 << 20
+    size = _room[0]
     for _ in range(6):
         buffer = ctypes.create_string_buffer(size)
         needed = ctypes.c_uint32(0)
         status = query(SYSTEM_PROCESS_INFORMATION, buffer, size, ctypes.byref(needed))
         if status == 0:
-            # Names point into the buffer itself: read while it is alive.
-            return parse(buffer.raw[:needed.value or size], ctypes.wstring_at)
+            used = min(needed.value or size, size)
+            _room[0] = (used // (1 << 16) + 2) << 16
+            return buffer, used
         if status != LENGTH_MISMATCH:
             raise OSError(f"NtQuerySystemInformation failed (0x{status:08X})")
         size = max(size * 2, needed.value + (1 << 16))
     raise OSError("the list of processes kept growing")
+
+
+def snapshot() -> list[Running]:
+    """Everything running now. Raises OSError where it can't be asked this way (Linux: psutil and /proc)."""
+    if sys.platform == "darwin":
+        return _mac_snapshot()
+    buffer, used = _ask()
+    import ctypes
+
+    return parse(memoryview(buffer)[:used], ctypes.wstring_at)
+
+
+def own_threads() -> dict[int, float]:
+    """{thread id: CPU seconds} of this process's threads, in one call to Windows. Walking a snapshot of the PC's
+    threads asked once for each of them, a few thousand times, and each time the walk had to wait for Python's lock
+    again: on a PC with its CPU full the walks were in some of the window's pauses (Mike, build 17: SC-TTFPXD).
+    Raises OSError elsewhere, or when Windows won't say."""
+    buffer, used = _ask()
+    return parse_threads(memoryview(buffer)[:used], os.getpid())

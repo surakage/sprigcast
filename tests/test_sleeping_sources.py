@@ -602,7 +602,7 @@ def test_a_source_is_drawn_less_often_only_when_frames_are_short_of_time(monkeyp
     assert seen[-1] == 2 and sum(a != b for a, b in zip(seen, seen[1:])) <= 1
     assert "of 33.3 ms)" in said("to keep the canvas on time")[0]
     assert play(engine, 70, fight, 0.002)[-1] == 1  # room again, though it costs as much as before
-    monkeypatch.setenv("SPRIGCAST_SLOW_WITH_ROOM", "1")
+    monkeypatch.setattr("sprigcast.render.engine.SLOW_WITH_ROOM", True)
     engine, _col = _engine()
     engine._interval = 1 / 30
     assert 2 in play(engine, 60, fight, 0.002)

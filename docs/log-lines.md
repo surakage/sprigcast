@@ -78,6 +78,8 @@ issues in the future so that it can be as accurate as possible".
 | (this PR) | details.get said waiting 45 s in while Studio showed Live; a waiting stream was gone minutes later (Dew 01-01) | **New:** `stream details: youtube's stream is <live / ready / complete / none ...>` |
 | (this PR) | viewers.counts had no YouTube broadcast 45 s into a live (the next read was a minute away) | **New:** `youtube viewers: YouTube shows the stream now` |
 | (this PR) | A YouTube-only live turned Twitch's Shield Mode off (Offline Lock "live again", Dew 01-01) | **New:** `bot defense: live, but not on Twitch, so Offline Lock keeps Twitch chat as it is` |
+| (this PR) | The phone couldn't get the TikTok key saved in SprigCast (hard to type on a phone; user 2027-01-01) | **New:** `phone keys: N TikTok places handed over, M left out (no server URL saved)` |
+| 3245 | A mic and a capture card both went quiet for 1.6 s while live, and the log said only "its sound system paused", whoever held it up (a tester's E2-7110, build 17); a late look by Python could even say it of sound that was all there | **Changed:** `sound <id>: <device> gave nothing for N s, then went on (...)` now says which: `Windows passed on no sound; SprigCast looked all the while, at most N ms apart`, with `N s it recorded meanwhile never came` or `the device itself recorded nothing meanwhile`; or `this computer was too busy: SprigCast's reader got no turn for N s`; or `its device was gone, then came back`. Nothing is said when nothing was missing |
 
 Looks only, nothing for the log to say: 3098 and 3113 (Tier Board), 3105 (status pill), 3106 (Garden Check
 words), 3120 and 3121 (plugin settings, open).
@@ -379,6 +381,17 @@ Going live, `go live: youtube carries on in the PC's broadcast (live, private)`,
 is complete, making a new one` then `go live: youtube made a new broadcast (private)`. 30 s later `go live: youtube
 auto-stop back on (200)`; a move that doesn't happen puts it back too. A `made a new broadcast` after a move is this
 fault again.
+The phone's screen darkened by itself while live (user 2027-01-01, S26 trial 2679). That was the app's own Dim After 1
+Minute (Look), on to start. It is now off to start and only on when the streamer turns it on; the screen keeps their own
+brightness. The phone's own screen timeout never applies while live (Keep Screen On). Nothing is logged per dim.
 Build 18, the user's ask (a red dot on the taskbar icon while live, and while recording): app/task_dot.py draws it on
 the app icon (Windows taskbar, Mac Dock, Linux docks that show a window's icon), changed only when it comes or goes:
 `taskbar: the red dot is on (live and recording)` / `taskbar: the red dot is off`.
+The window paused for about half a second some 100 times in 82 minutes (Mikedog151's E2-7110, build 17, SC-TTFPXD; the PC
+was at 90 to 100% CPU). While live the render thread asked every sound and every placed sprig for a picture, and the
+same lookups ran thousands of times a minute. What shows it again: `CPU by thread: ...` (every 6 minutes live;
+`sprigcast-render` was 25% of a core there, 17% a day earlier) next to `the window didn't answer for ...`. The busy PC's
+line read as if SprigCast weren't in its number; it is: `PC CPU N% for 5 s or more; heaviest beside SprigCast: ...`.
+Its own checks were in some of those pauses too: each asked Windows once for every thread on the PC (`_windows_thread_count`,
+`_windows_thread_times` in the "meanwhile" and "busy then" parts). They ask once now, so those names should be gone from
+them. `critter-strips at critter_models.py ... _read` there = a critter's film being read.

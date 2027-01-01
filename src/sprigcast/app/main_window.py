@@ -14665,8 +14665,12 @@ class MainWindow(QMainWindow):
         # Words alone (the clock ticks every second, the Garden check's numbers change) count only when the header no
         # longer fits: comparing them too still refit on every tick (build 36 cloud bed: 73 freezes in Filters, most
         # of them here). One size check is cheap; the eleven-level fit is not.
-        if self._header_key() == getattr(self, "_header_fitted", None) and bar.sizeHint().width() <= self.width():
-            return
+        # A window too narrow for even the tightest step stays over its width: fitted again only once the header takes
+        # another width than it did then (it went through all eleven steps on every tick of the clock).
+        if self._header_key() == getattr(self, "_header_fitted", None):
+            takes = bar.sizeHint().width()
+            if takes <= self.width() or takes == getattr(self, "_header_takes", None):
+                return
         self._fitting = True
         try:
             for level in range(11):
@@ -14704,6 +14708,7 @@ class MainWindow(QMainWindow):
         finally:
             self._fitting = False
         self._header_fitted = self._header_key()
+        self._header_takes = bar.sizeHint().width()
 
 
     def _round_buttons(self, size: int) -> None:

@@ -40,8 +40,18 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('live, the screen never dims by itself unless Dim After 1 Minute is on', (tester) async {
+    expect(feel.dim, isFalse, reason: 'off to start (user 2027-01-01)');
+    await tester.pumpWidget(const MaterialApp(home: DimWhenIdle(live: true, child: ColoredBox(color: Colors.white))));
+    await tester.pump(const Duration(minutes: 5));
+    expect(find.byKey(const Key('dimmed')), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('dimmed: any touch wakes the screen, without waiting for something else to draw', (tester) async {
     var pressed = 0;
+    feel.set(dim: true);
+    addTearDown(() => feel.set(dim: false));
     await tester.pumpWidget(
       MaterialApp(
         home: DimWhenIdle(
