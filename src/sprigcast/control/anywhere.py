@@ -9,16 +9,20 @@ The key: 32 random bytes per phone, made by this PC and handed over on the home 
 only) or inside the Sign In a Phone code's QR (…/p#CODE.KEY, the account service never sees KEY). Kept with the
 Control API's secrets (secret_store), never in a setting file or a log.
 
-Sealing, standard library only (the PC has no AES on every platform; account.py does the same):
+Names (integrations/away-link/README.md): HKDF-SHA256 of the secret, salt "sprigcast-away-v1": info "room" (hex, the
+room's name), "pc" and "phone" (the two Bearer tokens), "seal" (the key every frame and alert note is sealed with).
 
-    enc, mac  = HMAC-SHA256(key, "sca-enc"), HMAC-SHA256(key, "sca-mac")
-    frame     = "SCA1" | dir (1 byte: P from the PC, F from the phone) | counter (8 bytes, big end) | body | tag
-    body      = text XOR keystream, keystream block i = HMAC-SHA256(enc, dir | counter | i)
-    tag       = HMAC-SHA256(mac, everything before it)
+Sealing: ChaCha20-Poly1305 (RFC 8439, written here in plain Python: the PC ships no crypto library; the phone
+uses CryptoKit's ChaChaPoly or package:cryptography). A standard cipher, so no export paperwork for the iPhone app.
 
-Each side counts its own frames from 1 and never repeats a counter for a key: the opener refuses a counter it has
-seen (a window of the last 64) and anything older, so a frame can't be played again. The phone (Dart) does the
-same with package:crypto's Hmac.
+    hello  "SCA2" "H" dir | nonce (12 random) | sealed 16 random bytes        key: the seal key
+    data   "SCA2" "D" dir | counter (8, big end) | sealed text               key: the session key
+           session key = HKDF(seal key, "session" | the PC's random | the phone's random), nonce = dir x4 | counter
+    alert  base64url(nonce (12 random) | sealed {"k", "w", "at"})            key: HKDF(secret, "alert")
+
+Each connection starts with both sides' hellos, so each has its own key and counts from 1 safely. The opener
+refuses a counter it has seen (a window of the last 64) and anything older, so a frame can't be played again.
+dir is P from the PC, F from the phone; the header is the cipher's extra data.
 
 What an away phone may do is an allow-list, checked before the action runs: anything not named here is refused,
 whatever it asks. Going live, ending the stream and stopping a recording need "held": true, which the phone sends
@@ -32,11 +36,11 @@ import hmac
 import struct
 from dataclasses import dataclass, field
 
-MAGIC = b"SCA1"
+MAGIC = b"SCA2"
 FROM_PC, FROM_PHONE = b"P", b"F"
 KEY_BYTES = 32
-TAG_BYTES = 32
-HEAD_BYTES = len(MAGIC) + 1 + 8
+TAG_BYTES = 16
+HEAD_BYTES = len(MAGIC) + 2 + 8
 MOST_FRAME = 1_048_576  # the relay's own cap; a bigger one is refused here too
 WINDOW = 64
 
@@ -100,36 +104,117 @@ def refusal(message: dict) -> dict | None:
     return None
 
 
-def _keys(key: bytes) -> tuple[bytes, bytes]:
-    if len(key) != KEY_BYTES:
-        raise ValueError("an away key is 32 bytes")
-    return (hmac.new(key, b"sca-enc", hashlib.sha256).digest(), hmac.new(key, b"sca-mac", hashlib.sha256).digest())
+# ChaCha20-Poly1305 (RFC 8439), plain Python: the PC ships no crypto library, and Apple's CryptoKit (ChaChaPoly),
+# Dart's package:cryptography and Android all have it, so the phone needs nothing of our own.
+
+_MASK = 0xFFFFFFFF
 
 
-def _stream(enc: bytes, head: bytes, size: int) -> bytes:
-    out = bytearray()
-    block = 0
-    while len(out) < size:
-        out += hmac.new(enc, head + struct.pack(">I", block), hashlib.sha256).digest()
-        block += 1
-    return bytes(out[:size])
+def _rotl(v: int, c: int) -> int:
+    return ((v << c) & _MASK) | (v >> (32 - c))
+
+
+def _block(key_words: tuple, counter: int, nonce_words: tuple) -> bytes:
+    state = [0x61707865, 0x3320646E, 0x79622D32, 0x6B206574, *key_words, counter & _MASK, *nonce_words]
+    x = list(state)
+    for _ in range(10):
+        for a, b, c, d in ((0, 4, 8, 12), (1, 5, 9, 13), (2, 6, 10, 14), (3, 7, 11, 15),
+                           (0, 5, 10, 15), (1, 6, 11, 12), (2, 7, 8, 13), (3, 4, 9, 14)):
+            x[a] = (x[a] + x[b]) & _MASK; x[d] = _rotl(x[d] ^ x[a], 16)
+            x[c] = (x[c] + x[d]) & _MASK; x[b] = _rotl(x[b] ^ x[c], 12)
+            x[a] = (x[a] + x[b]) & _MASK; x[d] = _rotl(x[d] ^ x[a], 8)
+            x[c] = (x[c] + x[d]) & _MASK; x[b] = _rotl(x[b] ^ x[c], 7)
+    return struct.pack("<16I", *((x[i] + state[i]) & _MASK for i in range(16)))
+
+
+def chacha20(key: bytes, counter: int, nonce: bytes, data: bytes) -> bytes:
+    key_words, nonce_words = struct.unpack("<8I", key), struct.unpack("<3I", nonce)
+    out = bytearray(len(data))
+    for i in range(0, len(data), 64):
+        stream = _block(key_words, counter + i // 64, nonce_words)
+        chunk = data[i:i + 64]
+        out[i:i + len(chunk)] = (int.from_bytes(chunk, "little") ^ int.from_bytes(stream[:len(chunk)], "little")
+                                 ).to_bytes(len(chunk), "little")
+    return bytes(out)
+
+
+def poly1305(key: bytes, msg: bytes) -> bytes:
+    r = int.from_bytes(key[:16], "little") & 0x0FFFFFFC0FFFFFFC0FFFFFFC0FFFFFFF
+    s = int.from_bytes(key[16:], "little")
+    p, acc = (1 << 130) - 5, 0
+    for i in range(0, len(msg), 16):
+        acc = (acc + int.from_bytes(msg[i:i + 16] + b"\x01", "little")) * r % p
+    return ((acc + s) & ((1 << 128) - 1)).to_bytes(16, "little")
+
+
+def _pad16(n: int) -> bytes:
+    return b"\x00" * (-n % 16)
+
+
+def aead_seal(key: bytes, nonce: bytes, plain: bytes, aad: bytes = b"") -> bytes:
+    """ChaCha20-Poly1305: the cipher text with its 16-byte tag after it."""
+    mac_key = chacha20(key, 0, nonce, b"\x00" * 32)
+    cipher = chacha20(key, 1, nonce, plain)
+    tag = poly1305(mac_key, aad + _pad16(len(aad)) + cipher + _pad16(len(cipher))
+                   + struct.pack("<QQ", len(aad), len(cipher)))
+    return cipher + tag
+
+
+def aead_open(key: bytes, nonce: bytes, sealed: bytes, aad: bytes = b"") -> bytes | None:
+    if len(sealed) < 16:
+        return None
+    cipher, tag = sealed[:-16], sealed[-16:]
+    mac_key = chacha20(key, 0, nonce, b"\x00" * 32)
+    want = poly1305(mac_key, aad + _pad16(len(aad)) + cipher + _pad16(len(cipher))
+                    + struct.pack("<QQ", len(aad), len(cipher)))
+    if not hmac.compare_digest(tag, want):
+        return None
+    return chacha20(key, 1, nonce, cipher)
+
+
+# Frames -------------------------------------------------------------------------------------------------------
+
+HELLO, DATA = b"H", b"D"
+
+
+def hello_frame(seal_key: bytes, direction: bytes, side_random: bytes) -> bytes:
+    """A side's fresh 16 random bytes for this connection, sealed with the seal key and a random nonce."""
+    import os
+
+    nonce = os.urandom(12)
+    head = MAGIC + HELLO + direction + nonce
+    return head + aead_seal(seal_key, nonce, side_random, head)
+
+
+def open_hello(seal_key: bytes, direction: bytes, frame: bytes) -> bytes | None:
+    if len(frame) != len(MAGIC) + 2 + 12 + 16 + 16 or frame[:4] != MAGIC or frame[4:6] != HELLO + direction:
+        return None
+    head = frame[:18]
+    got = aead_open(seal_key, frame[6:18], frame[18:], head)
+    return got if got is not None and len(got) == 16 else None
+
+
+def session_key(seal_key: bytes, pc_random: bytes, phone_random: bytes) -> bytes:
+    """This connection's own key: both sides' fresh randoms mixed in, so counting from 1 is always safe (a crash,
+    a restored backup or a reinstall can't repeat a nonce) and nothing from an older connection opens in this one."""
+    return hkdf(seal_key, b"session" + pc_random + phone_random)
+
+
+def _nonce(direction: bytes, counter: int) -> bytes:
+    return direction * 4 + struct.pack(">Q", counter)
 
 
 def seal(key: bytes, direction: bytes, counter: int, text: str) -> bytes:
-    """One frame for the relay."""
+    """One data frame, sealed with the connection's session key."""
     if direction not in (FROM_PC, FROM_PHONE) or counter < 1:
         raise ValueError("direction P or F and a counter from 1")
-    enc, mac = _keys(key)
-    head = direction + struct.pack(">Q", counter)
-    raw = text.encode("utf-8")
-    body = bytes(a ^ b for a, b in zip(raw, _stream(enc, head, len(raw))))
-    frame = MAGIC + head + body
-    return frame + hmac.new(mac, frame, hashlib.sha256).digest()
+    head = MAGIC + DATA + direction + struct.pack(">Q", counter)
+    return head + aead_seal(key, _nonce(direction, counter), text.encode("utf-8"), head)
 
 
 @dataclass
 class Opener:
-    """Opens the other side's frames for one key, refusing a counter it has already seen."""
+    """Opens the other side's data frames for one connection's key, refusing a counter it has already seen."""
 
     key: bytes
     direction: bytes  # the side whose frames this opens (FROM_PHONE on the PC)
@@ -141,17 +226,16 @@ class Opener:
         if not isinstance(frame, (bytes, bytearray)) or not HEAD_BYTES + TAG_BYTES <= len(frame) <= MOST_FRAME:
             return None
         frame = bytes(frame)
-        if frame[:4] != MAGIC or frame[4:5] != self.direction:
+        if frame[:4] != MAGIC or frame[4:6] != DATA + self.direction:
             return None
-        enc, mac = _keys(self.key)
-        if not hmac.compare_digest(frame[-TAG_BYTES:], hmac.new(mac, frame[:-TAG_BYTES], hashlib.sha256).digest()):
-            return None
-        counter = struct.unpack(">Q", frame[5:HEAD_BYTES])[0]
+        counter = struct.unpack(">Q", frame[6:HEAD_BYTES])[0]
         if counter < 1 or counter in self.seen or counter <= self.highest - WINDOW:
             return None
-        head, body = frame[4:HEAD_BYTES], frame[HEAD_BYTES:-TAG_BYTES]
+        plain = aead_open(self.key, _nonce(self.direction, counter), frame[HEAD_BYTES:], frame[:HEAD_BYTES])
+        if plain is None:
+            return None
         try:
-            text = bytes(a ^ b for a, b in zip(body, _stream(enc, head, len(body)))).decode("utf-8")
+            text = plain.decode("utf-8")
         except UnicodeDecodeError:
             return None
         self.seen.add(counter)
@@ -161,6 +245,78 @@ class Opener:
         return text
 
 
-def room(key: bytes) -> str:
-    """The relay room's name, made from the key (HMAC, so the relay never sees the key)."""
-    return hmac.new(key, b"room", hashlib.sha256).hexdigest()[:32]
+def seal_alert(secret: bytes, kind: str, words: str, at: int) -> str:
+    """An alert's words for the notification (base64url): its own key (HKDF info "alert") and a random nonce each,
+    because alerts arrive late, out of order and one by one in the phone's notification code."""
+    import base64
+    import json
+    import os
+
+    nonce = os.urandom(12)
+    plain = json.dumps({"k": kind, "w": words, "at": int(at)}, separators=(",", ":")).encode("utf-8")
+    raw = nonce + aead_seal(hkdf(secret, b"alert"), nonce, plain, b"SCA2alert")
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+def open_alert(secret: bytes, note: str) -> dict | None:
+    import base64
+    import json
+
+    try:
+        raw = base64.urlsafe_b64decode(note + "=" * (-len(note) % 4))
+    except ValueError:
+        return None
+    plain = aead_open(hkdf(secret, b"alert"), raw[:12], raw[12:], b"SCA2alert") if len(raw) > 28 else None
+    try:
+        return json.loads(plain) if plain is not None else None
+    except ValueError:
+        return None
+
+
+SALT = b"sprigcast-away-v1"
+
+
+def hkdf(secret: bytes, info: bytes, size: int = 32) -> bytes:
+    """HKDF-SHA256 (RFC 5869) with the relay's salt: the same names on the PC, the phone and in the room's README."""
+    prk = hmac.new(SALT, secret, hashlib.sha256).digest()
+    out, block, i = b"", b"", 1
+    while len(out) < size:
+        block = hmac.new(prk, block + info + bytes([i]), hashlib.sha256).digest()
+        out += block
+        i += 1
+    return out[:size]
+
+
+@dataclass(frozen=True)
+class Names:
+    """Everything one phone's link is made from its 32-byte secret (integrations/away-link/README.md)."""
+
+    room: str  # 64 lowercase hex letters, the room's name in the URL
+    pc_token: str  # base64url, the PC's Bearer token (the room keeps only its SHA-256)
+    phone_token: str
+    seal_key: bytes  # seals every relayed frame and alert note; never sent
+
+    @property
+    def pc_hash(self) -> str:
+        return hashlib.sha256(self.pc_token.encode("ascii")).hexdigest()
+
+    @property
+    def phone_hash(self) -> str:
+        return hashlib.sha256(self.phone_token.encode("ascii")).hexdigest()
+
+
+def names(secret: bytes) -> Names:
+    import base64
+
+    def b64u(raw: bytes) -> str:
+        return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+    if len(secret) != KEY_BYTES:
+        raise ValueError("a link secret is 32 bytes")
+    return Names(room=hkdf(secret, b"room").hex(), pc_token=b64u(hkdf(secret, b"pc")),
+                 phone_token=b64u(hkdf(secret, b"phone")), seal_key=hkdf(secret, b"seal"))
+
+
+def room(secret: bytes) -> str:
+    """The relay room's name, made from the secret (so the relay never sees it)."""
+    return names(secret).room

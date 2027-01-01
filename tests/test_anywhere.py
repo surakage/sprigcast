@@ -7,29 +7,64 @@ from sprigcast.control import anywhere as aw
 KEY = bytes(range(32))
 
 
+def test_chacha20_poly1305_matches_rfc_8439():
+    key = bytes(range(0x80, 0xa0))
+    nonce = bytes.fromhex("070000004041424344454647")
+    aad = bytes.fromhex("50515253c0c1c2c3c4c5c6c7")
+    plain = (b"Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, "
+             b"sunscreen would be it.")
+    sealed = aw.aead_seal(key, nonce, plain, aad)
+    assert sealed[:16].hex() == "d31a8d34648e60db7b86afbc53ef7ec2"
+    assert sealed[-16:].hex() == "1ae10b594f09e26a7e902ecbd0600691"
+    assert aw.aead_open(key, nonce, sealed, aad) == plain
+    assert aw.aead_open(key, nonce, sealed, b"other") is None
+
+
+def _session():
+    seal = aw.names(KEY).seal_key
+    pc, phone = os.urandom(16), os.urandom(16)
+    assert aw.open_hello(seal, aw.FROM_PC, aw.hello_frame(seal, aw.FROM_PC, pc)) == pc
+    assert aw.open_hello(seal, aw.FROM_PC, aw.hello_frame(seal, aw.FROM_PHONE, phone)) is None
+    return aw.session_key(seal, pc, phone)
+
+
 def test_a_sealed_frame_opens_once_and_only_with_its_key():
-    frame = aw.seal(KEY, aw.FROM_PHONE, 1, '{"do": "bloom.show", "bloom": "BRB"}')
+    key = _session()
+    frame = aw.seal(key, aw.FROM_PHONE, 1, '{"do": "bloom.show", "bloom": "BRB"}')
     assert b"bloom" not in frame  # the relay can't read it
-    opener = aw.Opener(KEY, aw.FROM_PHONE)
+    opener = aw.Opener(key, aw.FROM_PHONE)
     assert opener.open(frame) == '{"do": "bloom.show", "bloom": "BRB"}'
     assert opener.open(frame) is None  # played again
-    assert aw.Opener(os.urandom(32), aw.FROM_PHONE).open(frame) is None
-    assert aw.Opener(KEY, aw.FROM_PC).open(frame) is None  # the wrong side
+    assert aw.Opener(_session(), aw.FROM_PHONE).open(frame) is None  # another connection's key
+    assert aw.Opener(key, aw.FROM_PC).open(frame) is None  # the wrong side
 
 
 def test_a_changed_byte_or_an_old_counter_is_refused():
-    opener = aw.Opener(KEY, aw.FROM_PHONE)
-    frame = bytearray(aw.seal(KEY, aw.FROM_PHONE, 5, "hello"))
-    frame[15] ^= 1
+    key = _session()
+    opener = aw.Opener(key, aw.FROM_PHONE)
+    frame = bytearray(aw.seal(key, aw.FROM_PHONE, 5, "hello"))
+    frame[20] ^= 1
     assert opener.open(bytes(frame)) is None
-    assert opener.open(aw.seal(KEY, aw.FROM_PHONE, 200, "new")) == "new"
-    assert opener.open(aw.seal(KEY, aw.FROM_PHONE, 100, "too old")) is None
-    assert opener.open(aw.seal(KEY, aw.FROM_PHONE, 199, "late but fine")) == "late but fine"
+    assert opener.open(aw.seal(key, aw.FROM_PHONE, 200, "new")) == "new"
+    assert opener.open(aw.seal(key, aw.FROM_PHONE, 100, "too old")) is None
+    assert opener.open(aw.seal(key, aw.FROM_PHONE, 199, "late but fine")) == "late but fine"
 
 
-def test_long_and_non_ascii_text_round_trips():
-    text = "Away since 10:42 PM · é ñ 🌿 " * 300
-    assert aw.Opener(KEY, aw.FROM_PC).open(aw.seal(KEY, aw.FROM_PC, 1, text)) == text
+def test_long_and_non_ascii_text_round_trips_quickly():
+    import time
+    key = _session()
+    text = "Away since 10:42 PM · é ñ 🌿 " * 1200  # ~36 KB, a Peek picture's size
+    began = time.perf_counter()
+    frame = aw.seal(key, aw.FROM_PC, 1, text)
+    assert aw.Opener(key, aw.FROM_PC).open(frame) == text
+    assert time.perf_counter() - began < 2.0
+
+
+def test_alert_notes_open_alone_and_only_with_the_secret():
+    note = aw.seal_alert(KEY, "frames", "Twitch is dropping frames", 1798779600)
+    assert "Twitch" not in note and len(note) < 2048
+    assert aw.open_alert(KEY, note) == {"k": "frames", "w": "Twitch is dropping frames", "at": 1798779600}
+    assert aw.open_alert(os.urandom(32), note) is None
 
 
 def test_the_allow_list():
@@ -52,4 +87,27 @@ def test_refusals_cover_step_lists_and_the_hold():
 
 def test_the_room_name_comes_from_the_key():
     assert aw.room(KEY) == aw.room(bytes(KEY)) and aw.room(KEY) != aw.room(os.urandom(32))
-    assert len(aw.room(KEY)) == 32
+    assert len(aw.room(KEY)) == 64
+
+
+def test_hkdf_matches_rfc_5869_case_1():
+    import hashlib, hmac
+    ikm, salt = bytes([0x0b] * 22), bytes(range(13))
+    info = bytes(range(0xf0, 0xfa))
+    prk = hmac.new(salt, ikm, hashlib.sha256).digest()
+    okm, t, i = b"", b"", 1
+    while len(okm) < 42:
+        t = hmac.new(prk, t + info + bytes([i]), hashlib.sha256).digest(); okm += t; i += 1
+    assert okm[:42].hex().startswith("3cb25f25faacd57a90434f64d0362f2a")
+    old = aw.SALT
+    try:
+        aw.SALT = salt
+        assert aw.hkdf(ikm, info, 42) == okm[:42]
+    finally:
+        aw.SALT = old
+
+
+def test_names_are_different_for_each_use():
+    n = aw.names(KEY)
+    assert len({n.room, n.pc_token, n.phone_token}) == 3 and len(n.seal_key) == 32
+    assert n.pc_hash != n.phone_hash
