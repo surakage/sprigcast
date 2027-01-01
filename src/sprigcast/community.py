@@ -423,7 +423,8 @@ class OwnReward:
         if picked != self.id:
             self.id, self._asked, self._cost_given = picked, title, cost
             self.live_cost = _picked_cost("twitch", picked)
-            log.info("community: a plugin reward %s", "picked" if picked else "unpicked")
+            # its key names the plugin ("critter_catch"), never the reward (Dew, build 16: 114 lines naming nothing)
+            log.info("community: %s's reward %s", self.key, "picked" if picked else "unpicked")
             return
         if not self.id:
             return

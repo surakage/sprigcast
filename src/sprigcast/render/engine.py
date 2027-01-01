@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import logging
 import math
 import os
@@ -1213,8 +1214,9 @@ class Engine:
             config.settings = dict(new)
             source = self._sources.get(source_id)
             wanted = self._collection.bloom_settings(config)
-            if source is not None and source.settings != wanted:
+            if source is not None and source.settings != wanted and getattr(source, "_given", None) != wanted:
                 self._safely(source_id, source, "update", source.update, wanted)
+                source._given = copy.deepcopy(wanted)
 
     @staticmethod
     def _on_air_sources(collection: SceneCollection, canvas_id: str | None = None) -> set[str]:
@@ -1697,6 +1699,7 @@ class Engine:
             if existing is None:
                 try:
                     source = create_source(config.kind, config.id, settings)
+                    source._given = copy.deepcopy(settings)
                     if hasattr(source, "canvas_fps"):  # captures ask Windows for no more pictures than this
                         source.canvas_fps = drawing_fps(self._collection.canvases)
                     if getattr(source, "wants_engine", False):  # plugins that tap frames or sound (Instant replay)
@@ -1720,7 +1723,10 @@ class Engine:
                     asleep = " (asleep: not on screen)" if getattr(source, "asleep", False) else ""
                     log.info(f"plugin {config.kind} {source_id}: on{asleep}")  # each its own message (Floods)
                 self._sources[source_id] = source
-            elif existing.settings != settings:
+            elif existing.settings != settings and getattr(existing, "_given", None) != settings:
+                # (the second test) what the garden says is what it was last given: the plugin keeps its settings
+                # its own way (Picture Peek drops an old key, Critter Bingo turns a word into a yes or no), and an
+                # update with the same settings came at every send, 6 times in 2.5 s (Maple, 24/7 Mac build 16)
                 if not existing.asleep and self._may_sleep(existing):
                     if shown is None:
                         shown = self._shown_sources()
@@ -1737,6 +1743,7 @@ class Engine:
                     said = "settings loaded with another garden" if another_garden else "settings changed"
                     log.info(f"plugin {existing.kind} {source_id}: {said} ({keys})")  # own message each
                 self._safely(source_id, existing, "update", existing.update, settings)
+                existing._given = copy.deepcopy(settings)
         self._sync_filters(pictures, wanted)
         self._sync_detail()
         self._sync_parts()

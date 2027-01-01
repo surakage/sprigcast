@@ -469,6 +469,12 @@ settings with you. You must be 13 or older to make an account (or older where yo
   <li>Settings backups, if you turn them on: your blooms, sprig layouts, plugin settings and Look, with the name of
   the computer each backup came from, when it was made and how many blooms and plugins it holds. We keep the last 3
   backups, up to 256 KB each.</li>
+  <li>A phone backup, if you turn it on in the SprigCast phone app: the phone app's own setup. It's encrypted like
+  your other backups, it's at most 64 KB, and we keep one per account. It never holds keys, sign-ins or pictures.</li>
+  <li>Devices and last use: for each place you're signed in, what kind of device it is (PC, Mac, Linux, Android or
+  iPhone) and the last day it was used. The device kind is encrypted. We never keep the device's model or name.
+  Signing a device out, or Sign Out Everywhere, removes it from your list. A note with no details, saying only that it
+  was signed out and when, is kept for up to 30 days so that device can clear its own sign-ins.</li>
   <li>If you turn on two-step sign-in: the authenticator secret, and your recovery codes in a form that can't be
   turned back into the codes.</li>
 </ul>
@@ -487,9 +493,13 @@ form either. We keep no logs of requests or of what you send.</p>
 <ul>
   <li><strong>Download My Data</strong> gives you a copy of everything in your account as a JSON file.</li>
   <li><strong>Remove Picture</strong> deletes your uploaded picture right away.</li>
-  <li><strong>Delete Account</strong> deletes your account, linked sign-ins, picture, backups and recovery codes right
-  away. Cloudflare's database recovery copies are gone within 30 days, and we never restore from them for any other
-  reason. An account nobody has used for 2 years is deleted the same way.</li>
+  <li><strong>Delete Account</strong> deletes your account, linked sign-ins, picture, backups, phone backup, devices
+  list and recovery codes right away when you enter your two-step code or signed in within the last 15 minutes.
+  Otherwise it's deleted 24 hours later, and until then any device signed in to it can press <strong>Keep My
+  Account</strong> to cancel. After deletion, Cloudflare's database recovery copies are gone within 30 days, and we
+  never restore from them for any other reason. An account nobody has used for 2 years is deleted the same way.</li>
+  <li>You can also ask us to delete your account without the app, at
+  <a href="https://sprigcast.slothbloom.com/delete-account">sprigcast.slothbloom.com/delete-account</a>.</li>
   <li>You can unlink a sign-in, turn two-step sign-in on or off, and Sign Out Everywhere. You can also remove
   SprigCast's Google access at <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.</li>
 </ul>

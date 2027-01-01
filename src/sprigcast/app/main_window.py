@@ -6755,6 +6755,7 @@ class MainWindow(QMainWindow):
             self.sound_strips.start_later = True  # Sound's rows from the next turn on, not in this one's redraw
         if another_garden:  # the next rest looks through everything: the old garden's cycles were frozen
             self._garden_left = True
+            self._garden_left_at = time.monotonic()
             self._settle_blooms = None
         ids = {s.id for s in self.collection.scenes}
         if another_garden or self.selected_scene_id not in ids:
@@ -15943,8 +15944,10 @@ class MainWindow(QMainWindow):
             self._garden_left = False
             before = pacing.private_mb()
             ms = pacing.settle()
-            log.info("after the garden switch: looked through everything in %.0f ms (private %.0f MB before)", ms,
-                     before)
+            # (Dew, build 16: said 16 min after the switch, it read as if the switch had just come) how long since
+            since = time.monotonic() - getattr(self, "_garden_left_at", time.monotonic())
+            log.info("at rest %.0f min after a garden switch: looked through everything in %.0f ms (private %.0f MB "
+                     "before)", since / 60, ms, before)
         else:
             pacing.tidy()
         self._sweep_due = True

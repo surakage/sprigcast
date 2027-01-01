@@ -867,7 +867,11 @@ def test_custom_device_mode_is_tried_first(monkeypatch):
     assert cam_mod.custom_modes({"capture_mode": "auto", "capture_size": [1920, 1080]}, card) == []
     picked = cam_mod.custom_modes({"capture_mode": "custom", "capture_size": [1920, 1080], "capture_fps": 60,
                                    "capture_format": "yuyv422"}, card)
-    assert picked[0] == {"video_size": "1920x1080", "framerate": "60", "pixel_format": "yuyv422"}
+    # The card's own 59.9999 first, then 60: it has no 60, and the PC's refused it 27 times in a day (2026-12-31).
+    assert [o["framerate"] for o in picked] == ["125039/2084", "60"] and picked[0]["video_size"] == "1920x1080"
+    whole = [("pixel_format", "nv12", 1920, 1080, 30.0, 60.0)]
+    assert [o["framerate"] for o in cam_mod.custom_modes(
+        {"capture_mode": "custom", "capture_size": [1920, 1080], "capture_fps": 60}, whole)] == ["60"]
     assert all(o["pixel_format"] == "yuyv422" for o in picked)
     any_format = cam_mod.custom_modes({"capture_mode": "custom", "capture_size": [1920, 1080], "capture_fps": 60}, card)
     assert [o["pixel_format"] for o in any_format][:1] == ["nv12"] and {o["pixel_format"] for o in any_format} == {

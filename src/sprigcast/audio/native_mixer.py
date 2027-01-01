@@ -341,6 +341,7 @@ class LevelLog:
         self.since = time.monotonic() if now is None else now
         self.inputs = inputs  # sound id -> its device's name, for the microphones and cards the engine has open
         self._silent: dict[str, int] = {}  # minutes in a row an input gave nothing (-1 once said)
+        self._silent_said: set[str] = set()  # inputs whose silence was said: once a run each
         self.off_air: Callable[[], frozenset] = frozenset  # sounds left out of the mix in this bloom (bloom_out)
         self._clipped: dict[str, float] = {}  # when a sound going over 0 dB was last said
         self._hot: dict[str, int] = {}  # an input's hot minutes (up one each hot minute, down one each other)
@@ -466,8 +467,12 @@ class LevelLog:
             self._silent[sid] = minutes + 1
             if minutes + 1 >= self.SILENT_MINUTES:
                 self._silent[sid] = -1
+                if sid in self._silent_said:
+                    continue  # once a run: a console that's off is silent after every bloom switch (Dew: 13 a day)
+                self._silent_said.add(sid)
                 blocked = microphone_blocked()
-                normal = not blocked and "nvidia broadcast" in (device or "").lower()  # its usual silence: INFO
+                # its usual silence is INFO: NVIDIA Broadcast with no voice, a capture card while the console is off
+                normal = not blocked and ("nvidia broadcast" in (device or "").lower() or _card_sound(device))
                 log.log(logging.INFO if normal else logging.WARNING,
                         "sound %s: only silence from %s for %d min, though the device is open. %s", sid,
                             device or "the default recording device", minutes + 1,
