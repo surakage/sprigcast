@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -13,7 +14,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../i18n.dart';
 import '../feel.dart';
 import '../log.dart';
-import '../ui/form.dart' show tabletScreen;
+import '../ui/form.dart' show tabletScreen, thisDevice;
 import '../ui/kit.dart';
 import '../ui/pair_screen.dart' show ScanFrame;
 import '../ui/theme.dart';
@@ -48,9 +49,15 @@ String usedWords(BuildContext context, int epoch, {DateTime? now}) {
   return t('Used {0}', [MaterialLocalizations.of(context).formatShortMonthDay(d)]);
 }
 
+/// The same words for what the app runs on: a phone, an iPad or an Android tablet.
+String onDevice(String phone, {required String ipad, required String tablet}) {
+  if (!tabletScreen()) return phone;
+  return defaultTargetPlatform == TargetPlatform.iOS ? ipad : tablet;
+}
+
 /// A device's kind as words: never a model or a name.
 String kindWords(String kind, {bool here = false}) {
-  if (here) return tabletScreen() ? t('This Tablet') : t('This Phone');
+  if (here) return thisDevice();
   return switch (kind) {
     'android' => t('Android Phone'),
     'iphone' => t('iPhone'),
@@ -77,7 +84,8 @@ String gardenName(Map<String, dynamic> b) {
 }
 
 /// "Stays on This Phone", or "This Tablet" on a tablet.
-String staysHere() => tabletScreen() ? t('Stays on This Tablet') : t('Stays on This Phone');
+String staysHere() =>
+    onDevice(t('Stays on This Phone'), ipad: t('Stays on This iPad'), tablet: t('Stays on This Tablet'));
 
 /// Two lists side by side, each under its heading, one thing a line after a dot (green dots on the left: what's kept).
 class TwoLists extends StatelessWidget {
@@ -394,6 +402,12 @@ class _SignInSheetState extends State<SignInSheet> {
           _ => t("That code didn't work. Check it on your PC."),
         };
       });
+      // no connection says nothing about the code: it may be scanned again in a moment
+      if (c.error == 'unreached') {
+        Timer(const Duration(seconds: 3), () {
+          if (mounted && _code == code) _code = null;
+        });
+      }
       return;
     }
     setState(() {
@@ -425,7 +439,8 @@ class _SignInSheetState extends State<SignInSheet> {
     if (_busy || _step != _Step.code) return;
     for (final b in cap.barcodes) {
       final code = readCode(b.rawValue ?? '');
-      if (code != null) {
+      // the camera still looks at a code that didn't work: once is enough (the service stops after 5 wrong tries)
+      if (code != null && code != _code) {
         Buzz.selectionClick();
         unawaited(_try(code));
         return;
@@ -761,7 +776,11 @@ class _AccountPageState extends State<AccountPage> {
       context,
       (c) => KitSheet(
         title: t('Sign Out of Your Account?'),
-        sub: t('Your places, channel sign-ins and PC stay on this phone.'),
+        sub: onDevice(
+          t('Your places, channel sign-ins and PC stay on this phone.'),
+          ipad: t('Your places, channel sign-ins and PC stay on this iPad.'),
+          tablet: t('Your places, channel sign-ins and PC stay on this tablet.'),
+        ),
         bottom: BigButton(
           key: const Key('accountSignOutYes'),
           label: t('Sign Out'),
@@ -1453,7 +1472,11 @@ Future<void> showDeletedNotice(BuildContext context) async {
     context,
     (c) => KitSheet(
       title: t('Your Account Was Deleted'),
-      sub: t('What’s on this phone and your PC is still here.'),
+      sub: onDevice(
+        t('What’s on this phone and your PC is still here.'),
+        ipad: t('What’s on this iPad and your PC is still here.'),
+        tablet: t('What’s on this tablet and your PC is still here.'),
+      ),
       head: const SizedBox.shrink(),
       leading: Icon(Icons.check_circle_outline_rounded, size: 40, color: Canopy.accent),
       bottom: BigButton(label: t('OK'), onTap: () => Navigator.pop(c)),

@@ -2054,7 +2054,6 @@
  "Press Allow on Your PC": "Appuyez sur Autoriser sur votre PC",
  "Privacy Policy": "Confidentialité",
  "Privacy and My Data": "Confidentialité et données",
- "Put the backup on this phone": "Remettre la sauvegarde sur ce téléphone",
  "Recovery Codes": "Codes de récupération",
  "Restore": "Restaurer",
  "Restore these on your PC, in Settings > Account.": "Restaurez-les sur le PC : Réglages > Compte.",
@@ -2117,5 +2116,10 @@
  "A lost phone? Sign it out here. Its channel sign-ins and PC link are cleared the next time it goes online.": "Téléphone perdu ? Déconnectez-le ici. Ses connexions aux chaînes et au PC seront effacées dès qu'il sera en ligne.",
  "All Gardens": "Tous les gardens",
  "Places, cards, titles and effects come back": "Plateformes, cartes, titres et effets reviennent",
- "Stays on This Tablet": "Reste sur cette tablette"
+ "Stays on This Tablet": "Reste sur cette tablette",
+ "Stays on This iPad": "Reste sur cet iPad",
+ "What’s on this iPad and your PC is still here.": "Le contenu de l’iPad et du PC est toujours là.",
+ "What’s on this tablet and your PC is still here.": "Le contenu de la tablette et du PC est toujours là.",
+ "Your places, channel sign-ins and PC stay on this iPad.": "Vos lieux, connexions aux chaînes et votre PC restent sur cet iPad.",
+ "Your places, channel sign-ins and PC stay on this tablet.": "Vos lieux, connexions aux chaînes et votre PC restent sur cette tablette."
 }

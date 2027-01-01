@@ -8,7 +8,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/widgets.dart' show WidgetsBinding;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
@@ -16,6 +15,7 @@ import 'package:path_provider/path_provider.dart';
 import '../golive/phone_live.dart' show goSetup, goSetupChanged, phoneLive;
 import '../i18n.dart';
 import '../log.dart';
+import '../ui/form.dart' show bigScreen, isPad;
 import '../ui/me_tab.dart' show goForget;
 
 const accountBase = 'https://account.slothbloom.com';
@@ -35,14 +35,10 @@ String? readCode(String raw) {
 
 /// What this device is, for the service's device list: the kind only, never a model or a name.
 String deviceKind() {
-  if (Platform.isIOS) return _ipad ? 'ipad' : 'iphone';
+  // (as iOS says: an open iPhone Duo is as big as a small iPad)
+  if (Platform.isIOS) return isPad ?? bigScreen() ? 'ipad' : 'iphone';
   return 'android';
 }
-
-bool _ipad = false;
-
-/// Set by the app once it knows the screen (an iPad is an iPhone app on a big screen).
-void setIpad(bool on) => _ipad = on;
 
 // The storage: this device only, and gone with the app --------------------------------------------------------------
 
@@ -645,8 +641,6 @@ Account account = Account(onElsewhere: forgetChannels);
 
 /// At the app's start, once the phone is unlocked: reads the account and follows Go Live's settings for its backup.
 void startAccount() {
-  final view = WidgetsBinding.instance.platformDispatcher.views.firstOrNull;
-  if (view != null) setIpad(view.physicalSize.shortestSide / view.devicePixelRatio >= 600);
   account.isLive = () => phoneLive.live || phoneLive.starting;
   goSetupChanged = account.changed;
   unawaited(account.load());
