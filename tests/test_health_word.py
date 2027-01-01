@@ -244,6 +244,12 @@ def test_dropped_frames_name_the_connection_when_picture_waited_to_be_sent():
     assert cause == "the stream dropped 20 frames in the last 10 s (the connection: 4.0 s of picture waiting to be sent)"
     _w, cause = _feed(HealthJudge(settle_s=0), [Second(**live, stream_dropped=2)] * 10)
     assert cause == f"the stream dropped 20 frames in the last 10 s (the encoder or this {MACHINE} couldn't keep up)"
+    # New Year live (build 17): TikTok skipped frames to catch up, its waiting picture already small, and it said Busy
+    # "the encoder or this PC couldn't keep up" at 22 to 39% CPU
+    _w, cause = _feed(HealthJudge(settle_s=0), [Second(**live, stream_dropped=2, stream_backlog=0.4,
+                                                       stream_congested=True, stream_places=("TikTok",))] * 10)
+    assert cause == ("the stream to TikTok dropped 20 frames in the last 10 s (the connection: it fell behind and "
+                     "skips frames to catch up)")
 
 
 def test_dropped_frames_and_reconnects_name_the_place():

@@ -16380,10 +16380,14 @@ class MainWindow(QMainWindow):
             # it said "the connection or the encoder" with no place)
             for st in streamers:
                 now[("dropped", id(st))] = int(getattr(st, "dropped", 0) or 0)
+                now[("skipping", id(st))] = bool(getattr(st, "_congested", False))
             losing = tuple(str(getattr(st, "name", "") or "") for st in streamers
                            if now[("dropped", id(st))] > before.get(("dropped", id(st)), now[("dropped", id(st))]))
             out.update(live=True,
                        stream_places=tuple(p for p in losing if p),
+                       # skipping now or at the last look: one that just caught up still lost them that way
+                       stream_congested=any(now[("skipping", id(st))] or before.get(("skipping", id(st)), False)
+                                            for st in streamers if str(getattr(st, "name", "") or "") in losing),
                        reconnecting_places=tuple(str(getattr(st, "name", "") or "") for st in streamers
                                                  if not getattr(st, "connected", True)
                                                  and float(getattr(st, "_connected_at", 0.0) or 0.0) > 0.0
