@@ -152,12 +152,14 @@ bool backedUp(String key) {
   };
   if (exact.contains(key)) return true;
   if (key.startsWith('golive.on.') || key.startsWith('golive.chat.') || key.startsWith('golive.yt.')) return true;
+  const effects = {'golive.fx.voice', 'golive.fx.face', 'golive.fx.smooth', 'golive.fx.brighten'};
+  if (effects.contains(key)) return true;
   // a card's look: golive.<card>.style / line / own / every
   return RegExp(r'^golive\.[a-z]+\.(style|line|own|every)$').hasMatch(key);
 }
 
 /// How much a backup holds, for "Bring Back Your Phone Setup?".
-typedef SetupCount = ({int places, int cards, int titles});
+typedef SetupCount = ({int places, int cards, int titles, int effects});
 
 SetupCount countSetup(Map<String, String> keys) {
   final places = {
@@ -171,7 +173,8 @@ SetupCount countSetup(Map<String, String> keys) {
         k.split('.')[1],
   };
   final titles = ['golive.title', 'golive.yt.description'].where((k) => (keys[k] ?? '').isNotEmpty).length;
-  return (places: places.length, cards: cards.length, titles: titles);
+  final effects = keys.keys.where((k) => k.startsWith('golive.fx.')).length;
+  return (places: places.length, cards: cards.length, titles: titles, effects: effects);
 }
 
 List<int> packSetup(Map<String, String> all, {required String kind}) {
@@ -393,14 +396,16 @@ class Account extends ChangeNotifier {
   }
 
   /// Asks until the PC answers: every 2 s for the first 30 s, then every 4 s (Cypress's rule). allowed, denied,
-  /// ran_out, or stopped when [open] says the screen closed.
+  /// ran_out, used, or stopped when [open] says the screen closed.
   Future<String> wait(String claim, {required bool Function() open, Duration? first, Duration? later}) async {
     final start = DateTime.now();
-    var misses = 0;
+    var slow = false;
     while (open()) {
+      final age = DateTime.now().difference(start);
+      // the code lives 5 minutes: past that, no answer means it ran out
+      if (age > const Duration(minutes: 5, seconds: 10)) return 'ran_out';
       try {
         final a = await _send('POST', '/v1/phone/wait', json: {'claim': claim});
-        misses = 0;
         if (a.status == 200 && a.json['state'] == 'allowed') {
           _take(a.json);
           ended = Ended.no;
@@ -411,14 +416,18 @@ class Account extends ChangeNotifier {
         }
         if (a.status == 403 || a.error == 'denied') return 'denied';
         if (a.status == 410 || a.error == 'ran_out') return 'ran_out';
-        if (!(a.status == 202 || a.json['state'] == 'asking' || a.json['state'] == 'waiting')) {
+        if (a.status == 409 || a.error == 'used') return 'used';
+        // too many asks: not the end, only slower
+        slow = a.status == 429 || a.error == 'slow_down';
+        if (!slow && !(a.status == 202 || a.json['state'] == 'asking' || a.json['state'] == 'waiting')) {
           PhoneLog.add('account: waiting for the PC got ${a.status} ${a.error}');
           return 'ran_out';
         }
       } on Unreached {
-        if (++misses >= 8) return 'unreached';
+        // no network: keep asking at the slower pace until the code's time is up
+        slow = true;
       }
-      final soon = DateTime.now().difference(start) < const Duration(seconds: 30);
+      final soon = !slow && DateTime.now().difference(start) < const Duration(seconds: 30);
       await Future<void>.delayed(soon ? (first ?? const Duration(seconds: 2)) : (later ?? const Duration(seconds: 4)));
     }
     return 'stopped';
@@ -527,7 +536,7 @@ class Account extends ChangeNotifier {
   /// Nothing set up yet on this phone (a new phone): Bring Back is offered.
   Future<bool> bare() async {
     final c = countSetup(await _mine());
-    return c.places == 0 && c.cards == 0 && c.titles == 0;
+    return c.places == 0 && c.cards == 0 && c.titles == 0 && c.effects == 0;
   }
 
   /// 'ok', 'too_soon', 'storage_full', 'unreached', or the refusal's word.

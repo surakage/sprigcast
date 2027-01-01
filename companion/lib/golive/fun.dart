@@ -3,10 +3,12 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../i18n.dart';
 import '../log.dart';
+import 'phone_live.dart' show goSetupChanged;
 
 /// One of the PC's voices (core/voices.py) that the phone can run (assets/fun/voices.json, tool/fun_pack.py).
 class FunVoice {
@@ -88,6 +90,35 @@ class GoFun extends ChangeNotifier {
   double volume = 0.8;
   bool _loaded = false;
 
+  /// The picks are kept (user 2027-01-01, with Petal: Effects go in the account's phone backup), so the next Go Live
+  /// starts with them. Tests swap the store.
+  static FlutterSecureStorage store = const FlutterSecureStorage();
+  bool _read = false;
+
+  void _keep(String key, String? value) {
+    final k = 'golive.fx.$key';
+    (value == null ? store.delete(key: k) : store.write(key: k, value: value)).catchError((_) {});
+    goSetupChanged?.call(k);
+  }
+
+  Future<void> _readPicks() async {
+    if (_read) return;
+    _read = true;
+    try {
+      final all = await store.readAll();
+      final v = all['golive.fx.voice'], f = all['golive.fx.face'];
+      if (v != null && voices.any((x) => x.id == v)) voiceId = v;
+      if (f != null && faces.any((x) => x.id == f)) faceId = f;
+      smooth = (double.tryParse(all['golive.fx.smooth'] ?? '') ?? 0).clamp(0.0, 1.0);
+      brighten = (double.tryParse(all['golive.fx.brighten'] ?? '') ?? 0).clamp(0.0, 1.0);
+      if (voiceId != null || faceId != null || smooth > 0 || brighten > 0) {
+        PhoneLog.add('go live: last effects back (voice ${voiceId ?? 'off'}, face ${faceId ?? 'off'})');
+      }
+    } catch (e) {
+      PhoneLog.add('go live: last effects not read ($e)');
+    }
+  }
+
   /// Moods in the order they show (the sound board's, user 2026-12-24 "funny, scary etc").
   List<String> get moods => {for (final s in sounds) s.mood}.toList();
 
@@ -159,13 +190,16 @@ class GoFun extends ChangeNotifier {
       can = const {}; // an older phone side: nothing to offer
     }
     _loaded = true;
+    await _readPicks();
     notifyListeners();
+    if (voiceId != null || faceId != null || smooth > 0 || brighten > 0) await send();
   }
 
   /// Puts on a voice (null: the streamer's own).
   Future<void> setVoice(String? id) async {
     if (id == voiceId) return;
     voiceId = id;
+    _keep('voice', id);
     PhoneLog.add('go live: voice ${id ?? 'off'}');
     notifyListeners();
     await send();
@@ -175,6 +209,7 @@ class GoFun extends ChangeNotifier {
   Future<void> setFace(String? id) async {
     if (id == faceId) return;
     faceId = id;
+    _keep('face', id);
     PhoneLog.add('go live: face ${id ?? 'off'}');
     notifyListeners();
     await send();
@@ -185,6 +220,8 @@ class GoFun extends ChangeNotifier {
     this.smooth = (smooth ?? this.smooth).clamp(0.0, 1.0);
     this.brighten = (brighten ?? this.brighten).clamp(0.0, 1.0);
     if (done) {
+      _keep('smooth', this.smooth > 0 ? this.smooth.toStringAsFixed(2) : null);
+      _keep('brighten', this.brighten > 0 ? this.brighten.toStringAsFixed(2) : null);
       PhoneLog.add('go live: smooth ${(this.smooth * 100).round()}%, brighten ${(this.brighten * 100).round()}%');
     }
     notifyListeners();

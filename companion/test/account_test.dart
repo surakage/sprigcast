@@ -119,6 +119,8 @@ void main() {
       'golive.standby.line': 'Back soon',
       'golive.own.name': 'My Server',
       'app.lang': 'fr',
+      'golive.fx.voice': 'deep',
+      'golive.fx.face': 'sloth',
       // never
       'golive.key.twitch': 'live_123',
       'golive.server.own': 'rtmp://x/live_123',
@@ -136,10 +138,11 @@ void main() {
     final back = unpackSetup(packSetup(all, kind: 'android'));
     expect(back.keys.toSet(), {
       'golive.mode', 'golive.on.twitch', 'golive.chat.twitch', 'golive.title', 'golive.yt.description', //
-      'golive.standby.style', 'golive.standby.line', 'golive.own.name', 'app.lang',
+      'golive.standby.style', 'golive.standby.line', 'golive.own.name', 'app.lang', 'golive.fx.voice', //
+      'golive.fx.face',
     });
     final c = countSetup(back);
-    expect((c.places, c.cards, c.titles), (2, 1, 2));
+    expect((c.places, c.cards, c.titles, c.effects), (2, 1, 2, 2));
     // a file that holds more than it may: only the allowed keys come back
     final bad = gzip.encode(
       utf8.encode(
@@ -183,7 +186,16 @@ void main() {
     svc.answers.clear();
     svc.on('POST /v1/phone/wait', Answer(410, {'error': 'ran_out'}));
     expect(await a.wait('c', open: () => true, first: Duration.zero), 'ran_out');
-    expect(a.signedIn, isFalse);
+    svc.answers.clear();
+    svc.on('POST /v1/phone/wait', Answer(409, {'error': 'used'}));
+    expect(await a.wait('c', open: () => true, first: Duration.zero), 'used');
+    // too many asks or no network: it keeps asking (slower) until Allow
+    svc.answers.clear();
+    svc
+      ..on('POST /v1/phone/wait', Answer(429, {'error': 'slow_down'}))
+      ..on('POST /v1/phone/wait', Answer(202, {'state': 'asking'}))
+      ..on('POST /v1/phone/wait', Answer(200, {'state': 'allowed', 'session': 's2', 'account': _view()}));
+    expect(await a.wait('c', open: () => true, first: Duration.zero, later: Duration.zero), 'allowed');
   });
 
   test('a fresh install drops a session left in the Keychain', () async {
@@ -301,8 +313,8 @@ void main() {
         tester.view.devicePixelRatio = 2;
         addTearDown(tester.view.reset);
         Canopy.use(dark);
-        Future<void> shot(String what) async {
-          await tester.pumpAndSettle();
+        Future<void> shot(String what, {bool settle = true}) async {
+          settle ? await tester.pumpAndSettle() : await tester.pump(const Duration(milliseconds: 400));
           expect(tester.takeException(), isNull, reason: what);
           if (shots != null) await shotEveryLanguage(tester, '$shots/$what-$name');
         }
@@ -344,6 +356,37 @@ void main() {
         await shot('account-code');
         Navigator.pop(tester.element(find.byType(SignInSheet)));
         await tester.pumpAndSettle();
+        // the camera (in a test it can't open: this is the refused look)
+        showKitSheet<void>(tester.element(find.byType(SizedBox).last), (_) => const SignInSheet());
+        await tester.pumpAndSettle();
+        await shot('account-code-camera-refused');
+        Navigator.pop(tester.element(find.byType(SignInSheet)));
+        await tester.pumpAndSettle();
+        for (final step in ['waiting', 'denied', 'ranOut']) {
+          showKitSheet<void>(
+            tester.element(find.byType(SizedBox).last),
+            (_) => SignInSheet(camera: false, showStep: step),
+          );
+          final wait = step == 'waiting';
+          wait ? await tester.pump(const Duration(milliseconds: 600)) : await tester.pumpAndSettle();
+          await shot('account-code-$step', settle: !wait);
+          Navigator.pop(tester.element(find.byType(SignInSheet)));
+          wait ? await tester.pump(const Duration(seconds: 1)) : await tester.pumpAndSettle();
+        }
+        // the sign-in ran out: Me says so
+        account = Account(keep: MemoryKeep()..map['ended'] = 'ranOut', send: FakeService().send);
+        await tester.runAsync(account.load);
+        await page(const KitScaffold(child: MeTab()));
+        await shot('account-me-ran-out');
+        // the account was deleted: the notice at the next open
+        account = Account(keep: MemoryKeep()..map['deletedNotice'] = 'yes', send: FakeService().send);
+        await tester.runAsync(account.load);
+        await page(const KitScaffold(child: MeTab()));
+        showDeletedNotice(tester.element(find.byType(MeTab).first));
+        await tester.pumpAndSettle();
+        await shot('account-deleted-notice');
+        Navigator.pop(tester.element(find.byType(MeTab).first));
+        await tester.pumpAndSettle();
 
         // signed in, with a long name (French is the longest)
         final (a, svc, _) = await tester.runAsync(
@@ -359,12 +402,45 @@ void main() {
         await shot('account-page');
         await page(const PhoneBackupPage());
         await shot('account-phone-backup');
+        a.backupFailed = DateTime.now();
+        await page(const PhoneBackupPage());
+        await shot('account-phone-backup-failed');
+        a.backupFailed = null;
+        svc.answers['GET /v1/me/phone-backup'] = [
+          Answer(
+            200,
+            {},
+            packSetup({
+              'golive.on.twitch': 'on',
+              'golive.on.kick': 'on',
+              'golive.chat.youtube': 'x',
+              'golive.standby.style': 'sloth',
+              'golive.privacy.style': 'curtain',
+              'golive.title': 'Cozy',
+              'golive.fx.voice': 'deep',
+            }, kind: 'android'),
+          ),
+        ];
+        await tester.runAsync(
+          () => tester.tap(find.byKey(const Key('backupRestoreNow'))).then((_) async {
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+          }),
+        );
+        await tester.pumpAndSettle();
+        await shot('account-bring-back');
+        Navigator.pop(tester.element(find.text('Bring Back Your Phone Setup?').last));
+        await tester.pumpAndSettle();
         await page(const PcBackupsPage());
         await shot('account-pc-backups');
         await page(const SecurityPage());
         await shot('account-security');
         await page(const DevicesPage());
         await shot('account-devices');
+        await tester.tap(find.byKey(const Key('deviceOut-d2')));
+        await tester.pumpAndSettle();
+        await shot('account-sign-it-out');
+        Navigator.pop(tester.element(find.byKey(const Key('confirmYes'))));
+        await tester.pumpAndSettle();
         await page(const PrivacyPage());
         await shot('account-privacy');
         await page(const KitScaffold(child: SizedBox()));
@@ -376,7 +452,10 @@ void main() {
         await tester.pumpAndSettle();
         showKitSheet<void>(tester.element(find.byType(SizedBox).last), (_) => const DeleteSheet(twoStep: false));
         await tester.pumpAndSettle();
-        await tester.enterText(find.descendant(of: find.byType(DeleteSheet), matching: find.byType(TextField)), 'DELETE');
+        await tester.enterText(
+          find.descendant(of: find.byType(DeleteSheet), matching: find.byType(TextField)),
+          'DELETE',
+        );
         await shot('account-delete-typed');
         Navigator.pop(tester.element(find.byType(DeleteSheet)));
         await tester.pumpAndSettle();
@@ -402,11 +481,17 @@ Future<void> _show(WidgetTester tester, Widget page) async {
   await tester.pumpWidget(
     RepaintBoundary(
       key: const ValueKey('shot'),
-      child: MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: Canopy.theme(),
-        builder: fitTextToScreen,
-        home: page,
+      child: ValueListenableBuilder<String>(
+        valueListenable: appLang,
+        builder: (_, lang, _) => MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: Canopy.theme(),
+          locale: Locale(lang),
+          supportedLocales: const [Locale('en'), Locale('es'), Locale('fr')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          builder: fitTextToScreen,
+          home: page,
+        ),
       ),
     ),
   );

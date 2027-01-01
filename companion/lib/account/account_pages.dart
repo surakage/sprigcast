@@ -70,6 +70,79 @@ IconData kindIcon(String kind) => switch (kind) {
   _ => Icons.devices_other_outlined,
 };
 
+/// A PC backup's garden ("Garden: Main" since build 17); older backups held every garden.
+String gardenName(Map<String, dynamic> b) {
+  final l = '${b['label'] ?? ''}';
+  return l.startsWith('Garden: ') && l.length > 8 ? l.substring(8) : t('All Gardens');
+}
+
+/// "Stays on This Phone", or "This Tablet" on a tablet.
+String staysHere() => tabletScreen() ? t('Stays on This Tablet') : t('Stays on This Phone');
+
+/// Two lists side by side, each under its heading, one thing a line after a dot (green dots on the left: what's kept).
+class TwoLists extends StatelessWidget {
+  const TwoLists({
+    super.key,
+    required this.left,
+    required this.leftItems,
+    required this.right,
+    required this.rightItems,
+  });
+  final String left, right;
+  final List<String> leftItems, rightItems;
+
+  @override
+  Widget build(BuildContext context) {
+    final tight = small(context);
+    Widget col(String head, List<String> items, Color dot) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          head,
+          style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w800, fontSize: tight ? 13.5 : 15),
+        ),
+        SizedBox(height: tight ? 2 : 5),
+        for (final i in items)
+          Padding(
+            padding: EdgeInsets.symmetric(vertical: tight ? 1.5 : 3.5),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 6,
+                  height: 6,
+                  margin: EdgeInsets.only(top: tight ? 6 : 7, right: 8),
+                  decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+                ),
+                Expanded(
+                  child: Text(
+                    i,
+                    style: TextStyle(color: Canopy.text, fontWeight: FontWeight.w700, fontSize: tight ? 13 : 14.5),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+    return ListCard(
+      children: [
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: tight ? 14 : 18, vertical: tight ? 8 : 14),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: col(left, leftItems, Canopy.accent)),
+              SizedBox(width: tight ? 10 : 16),
+              Expanded(child: col(right, rightItems, Canopy.muted)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 Icon _line(IconData i, {double size = 26, Color? color}) => Icon(i, size: size, color: color ?? Canopy.bright);
 
 /// The account's picture: the one it picked, else the first letter; the sloth when signed out.
@@ -148,7 +221,7 @@ class AccountRow extends StatelessWidget {
         picked: picked,
         leading: pic,
         title: a.name.isEmpty ? t('SprigCast Account') : a.name,
-        titleLines: 1,
+        titleLines: 2,
         sub: failed
             ? t("Backup didn't work")
             : b == null
@@ -221,7 +294,7 @@ class AccountIntroPage extends StatelessWidget {
               KitRow(
                 leading: _line(Icons.smartphone_outlined),
                 title: t('New phone, same setup'),
-                sub: t('Places, cards and titles come back'),
+                sub: t('Places, cards, titles and effects come back'),
                 keepSub: true,
               ),
               KitRow(
@@ -260,10 +333,14 @@ Future<void> signInPhone(BuildContext context) async {
 enum _Step { code, waiting, denied }
 
 class SignInSheet extends StatefulWidget {
-  const SignInSheet({super.key, this.camera = true});
+  const SignInSheet({super.key, this.camera = true, this.showStep});
 
   /// Tests have no camera.
   final bool camera;
+
+  /// For pictures: opens on waiting, denied or ranOut.
+  @visibleForTesting
+  final String? showStep;
 
   @override
   State<SignInSheet> createState() => _SignInSheetState();
@@ -275,6 +352,20 @@ class _SignInSheetState extends State<SignInSheet> {
   String? _note;
   bool _busy = false, _open = true;
   String? _code;
+
+  @override
+  void initState() {
+    super.initState();
+    switch (widget.showStep) {
+      case 'waiting':
+        _step = _Step.waiting;
+      case 'denied':
+        _step = _Step.denied;
+      case 'ranOut':
+        _note = t('That code ran out. Get a new one on your PC.');
+        _typed.text = 'K7PM4RTW';
+    }
+  }
 
   @override
   void dispose() {
@@ -297,7 +388,7 @@ class _SignInSheetState extends State<SignInSheet> {
         _busy = false;
         _note = switch (c.error) {
           'ran_out' => t('That code ran out. Get a new one on your PC.'),
-          'used' => t('That code was used. Get a new one on your PC.'),
+          'used' => t('That code was already used. Make a new one.'),
           'slow_down' => t('Too many tries. Wait a minute, then try again.'),
           'unreached' => t("Couldn't reach SprigCast. Check your connection."),
           _ => t("That code didn't work. Check it on your PC."),
@@ -323,8 +414,8 @@ class _SignInSheetState extends State<SignInSheet> {
         setState(() {
           _step = _Step.code;
           _typed.clear();
-          _note = r == 'unreached'
-              ? t("Couldn't reach SprigCast. Check your connection.")
+          _note = r == 'used'
+              ? t('That code was already used. Make a new one.')
               : t('That code ran out. Get a new one on your PC.');
         });
     }
@@ -348,6 +439,7 @@ class _SignInSheetState extends State<SignInSheet> {
     if (_step == _Step.waiting) {
       return KitSheet(
         title: t('Press Allow on Your PC'),
+        head: const SizedBox.shrink(),
         bottom: BigButton(key: const Key('accountWaitCancel'), label: t('Cancel'), onTap: () => Navigator.pop(context)),
         children: [
           Padding(
@@ -372,6 +464,7 @@ class _SignInSheetState extends State<SignInSheet> {
     if (_step == _Step.denied) {
       return KitSheet(
         title: t('Your PC Said No'),
+        head: const SizedBox.shrink(),
         bottom: Row(
           children: [
             Expanded(
@@ -477,7 +570,10 @@ class _CodeBoxesState extends State<CodeBoxes> {
           decoration: BoxDecoration(
             color: Canopy.field,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: here ? Canopy.save.fill : Canopy.fieldEdge, width: here ? 2.5 : 1.5),
+            border: Border.all(
+              color: here ? Theme.of(context).colorScheme.primary : Canopy.fieldEdge,
+              width: here ? 2.5 : 1.5,
+            ),
           ),
           child: FittedBox(
             child: Text(
@@ -570,24 +666,41 @@ class _AccountPageState extends State<AccountPage> {
       final newest = a.pcBackups.firstOrNull;
       return KitPage(
         title: t('Account'),
-        bottom: BigButton(
-          key: const Key('accountSignOut'),
-          label: t('Sign Out'),
-          icon: Icons.logout_rounded,
-          onTap: () => _signOut(context),
+        bottom: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            BigButton(
+              key: const Key('accountSignOut'),
+              label: t('Sign Out'),
+              icon: Icons.logout_rounded,
+              onTap: () => _signOut(context),
+            ),
+            if (a.deletingAt == 0)
+              Center(
+                child: TextButton(
+                  key: const Key('accountDelete'),
+                  onPressed: () => deleteAccount(context),
+                  child: Text(
+                    t('Delete Account'),
+                    style: TextStyle(color: Canopy.bad, fontWeight: FontWeight.w800, fontSize: 16),
+                  ),
+                ),
+              ),
+          ],
         ),
         child: EvenPage(
           children: [
             Column(
               children: [
-                AccountPicture(size: tight ? 64 : 88),
-                const SizedBox(height: 8),
-                Center(
-                  child: OneLine(
-                    a.name.isEmpty ? t('SprigCast Account') : a.name,
-                    least: 0.6,
-                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: tight ? 20 : 24, color: Canopy.bright),
-                  ),
+                // deleting on a small phone: the note and every row before the picture
+                if (!(a.deletingAt > 0 && tight)) ...[AccountPicture(size: tight ? 60 : 88), const SizedBox(height: 8)],
+                Text(
+                  a.name.isEmpty ? t('SprigCast Account') : a.name,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: tight ? 20 : 24, color: Canopy.bright),
                 ),
               ],
             ),
@@ -612,7 +725,7 @@ class _AccountPageState extends State<AccountPage> {
                   title: t('PC Backups'),
                   sub: newest == null
                       ? t('None yet')
-                      : '${newest['label'] ?? ''} · ${whenWords(context, (newest['made'] as num).toInt())}',
+                      : '${gardenName(newest)} · ${whenWords(context, (newest['made'] as num).toInt())}',
                   onTap: () => openPage(context, const PcBackupsPage()),
                 ),
                 KitRow(
@@ -637,17 +750,6 @@ class _AccountPageState extends State<AccountPage> {
                 ),
               ],
             ),
-            if (a.deletingAt == 0)
-              Center(
-                child: TextButton(
-                  key: const Key('accountDelete'),
-                  onPressed: () => deleteAccount(context),
-                  child: Text(
-                    t('Delete Account'),
-                    style: TextStyle(color: Canopy.bad, fontWeight: FontWeight.w800, fontSize: 16),
-                  ),
-                ),
-              ),
           ],
         ),
       );
@@ -714,38 +816,42 @@ class _PhoneBackupPageState extends State<PhoneBackupPage> {
       final a = account;
       final b = a.phoneBackup;
       final tight = small(context);
+      final failed = _note == null && a.backupFailed != null;
       return KitPage(
         title: t('Phone Backup'),
-        bottom: BigButton(
-          key: const Key('backupNow'),
-          label: _busy ? t('Backing Up…') : t('Back Up Now'),
-          icon: Icons.cloud_upload_outlined,
-          job: Canopy.save,
-          onTap: _busy ? null : _now,
-        ),
         child: EvenPage(
+          spread: MainAxisAlignment.start,
           children: [
             Column(
               children: [
+                _line(
+                  failed ? Icons.cloud_upload_outlined : Icons.cloud_done_outlined,
+                  size: tight ? 40 : 64,
+                  color: failed ? Canopy.warn : Canopy.accent,
+                ),
                 Text(
                   b == null ? t('Not Backed Up Yet') : whenWords(context, (b['made'] as num).toInt()),
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: tight ? 22 : 28, color: Canopy.bright),
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: tight ? 21 : 27, color: Canopy.bright),
                 ),
                 Text(
-                  t('Last Backup'),
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: Canopy.muted),
-                ),
-                if (_note != null || a.backupFailed != null) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    _note ?? t("Backup didn't work. Trying again soon."),
-                    key: const Key('backupNote'),
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: Canopy.warn),
+                  _note ?? (failed ? t("Backup didn't work. Trying again soon.") : t('Last Backup')),
+                  key: const Key('backupNote'),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 14.5,
+                    color: _note != null || failed ? Canopy.warn : Canopy.muted,
                   ),
-                ],
+                ),
               ],
+            ),
+            BigButton(
+              key: const Key('backupNow'),
+              label: _busy ? t('Backing Up…') : t('Back Up Now'),
+              icon: Icons.cloud_upload_outlined,
+              job: Canopy.save,
+              onTap: _busy ? null : _now,
             ),
             ListCard(
               children: [
@@ -757,34 +863,24 @@ class _PhoneBackupPageState extends State<PhoneBackupPage> {
                 ),
                 KitRow(
                   key: const Key('backupRestore'),
-                  leading: _line(Icons.settings_backup_restore_rounded),
                   title: t('Restore'),
-                  sub: b == null ? t('Nothing to bring back yet') : t('Put the backup on this phone'),
-                  onTap: b == null ? null : () => bringBackSetup(context),
+                  sub: b == null ? t('Nothing to bring back yet') : whenWords(context, (b['made'] as num).toInt()),
+                  keepSub: true,
+                  trailing: b == null
+                      ? null
+                      : SmallButton(
+                          key: const Key('backupRestoreNow'),
+                          label: t('Restore'),
+                          onTap: () => bringBackSetup(context),
+                        ),
                 ),
               ],
             ),
-            Group(
-              label: t('In the Backup'),
-              child: ListCard(
-                children: [
-                  KitRow(leading: _line(Icons.sensors_rounded), title: t('Place Names')),
-                  KitRow(leading: _line(Icons.image_outlined), title: t('Go Live Cards')),
-                  KitRow(leading: _line(Icons.title_rounded), title: t('Titles')),
-                  KitRow(leading: _line(Icons.translate_rounded), title: t('Language')),
-                ],
-              ),
-            ),
-            Group(
-              label: t('Stays on This Phone'),
-              child: ListCard(
-                children: [
-                  KitRow(leading: _line(Icons.login_rounded), title: t('Channel Sign-Ins')),
-                  KitRow(leading: _line(Icons.key_outlined), title: t('Stream Keys')),
-                  KitRow(leading: _line(Icons.computer_outlined), title: t('PC Pairing')),
-                  KitRow(leading: _line(Icons.photo_library_outlined), title: t('Photos and Videos')),
-                ],
-              ),
+            TwoLists(
+              left: t('In the Backup'),
+              leftItems: [t('Place Names'), t('Go Live Cards'), t('Titles'), t('Effects'), t('Language')],
+              right: staysHere(),
+              rightItems: [t('Channel Sign-Ins'), t('Stream Keys'), t('PC Pairing'), t('Photos and Videos')],
             ),
           ],
         ),
@@ -807,13 +903,28 @@ Future<void> bringBackSetup(BuildContext context) async {
     (s) => KitSheet(
       title: t('Bring Back Your Phone Setup?'),
       sub: t('Sign in to each place again to go live.'),
-      closeLabel: t('Start Fresh'),
-      bottom: BigButton(
-        key: const Key('bringBack'),
-        label: t('Bring Back'),
-        icon: Icons.settings_backup_restore_rounded,
-        job: Canopy.save,
-        onTap: () => Navigator.pop(s, true),
+      head: const SizedBox.shrink(),
+      bottom: Row(
+        children: [
+          Expanded(
+            child: BigButton(
+              key: const Key('startFresh'),
+              label: t('Start Fresh'),
+              twoLines: true,
+              onTap: () => Navigator.pop(s, false),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: BigButton(
+              key: const Key('bringBack'),
+              label: t('Bring Back'),
+              twoLines: true,
+              job: Canopy.save,
+              onTap: () => Navigator.pop(s, true),
+            ),
+          ),
+        ],
       ),
       children: [
         ListCard(
@@ -821,6 +932,12 @@ Future<void> bringBackSetup(BuildContext context) async {
             KitRow(leading: _line(Icons.sensors_rounded), title: t('Places'), value: '${c.places}'),
             KitRow(leading: _line(Icons.image_outlined), title: t('Go Live Cards'), value: '${c.cards}'),
             KitRow(leading: _line(Icons.title_rounded), title: t('Titles'), value: '${c.titles}'),
+            if (c.effects > 0)
+              KitRow(
+                leading: _line(Icons.face_retouching_natural_outlined),
+                title: t('Effects'),
+                trailing: _line(Icons.check_rounded, size: 22, color: Canopy.accent),
+              ),
           ],
         ),
       ],
@@ -845,6 +962,7 @@ class PcBackupsPage extends StatelessWidget {
     return KitPage(
       title: t('PC Backups'),
       child: EvenPage(
+        spread: MainAxisAlignment.start,
         children: [
           if (list.isEmpty)
             ListCard(
@@ -863,8 +981,8 @@ class PcBackupsPage extends StatelessWidget {
                 for (final (i, b) in list.indexed)
                   KitRow(
                     leading: _line(Icons.computer_outlined),
-                    title: '${b['label'] ?? t('PC')}',
-                    titleLines: 1,
+                    title: gardenName(b),
+                    titleLines: 2,
                     sub: [
                       whenWords(context, (b['made'] as num).toInt()),
                       if (b['blooms'] is num) t('{0} blooms', [b['blooms']]),
@@ -899,6 +1017,7 @@ class SecurityPage extends StatelessWidget {
     return KitPage(
       title: t('Sign-In and Security'),
       child: EvenPage(
+        spread: MainAxisAlignment.start,
         children: [
           ListCard(
             children: [
@@ -916,6 +1035,7 @@ class SecurityPage extends StatelessWidget {
             ],
           ),
           Group(
+            keep: true,
             label: t('Linked Sign-Ins'),
             child: ListCard(
               children: [
@@ -923,8 +1043,9 @@ class SecurityPage extends StatelessWidget {
                   KitRow(
                     leading: PlaceLogo('${l['place']}'),
                     title: '${l['name'] ?? ''}',
-                    titleLines: 1,
+                    titleLines: 2,
                     sub: _placeName('${l['place']}'),
+                    keepSub: true,
                   ),
                 if (a.links.isEmpty) KitRow(title: t('None')),
               ],
@@ -966,6 +1087,7 @@ class DevicesPage extends StatelessWidget {
           onTap: () => _everywhere(context),
         ),
         child: EvenPage(
+          spread: MainAxisAlignment.start,
           children: [
             ListCard(
               children: [
@@ -990,7 +1112,11 @@ class DevicesPage extends StatelessWidget {
                   ),
               ],
             ),
-            _note(t('A lost phone? Sign it out here. It keeps nothing that opens your channels or your PC.')),
+            _note(
+              t(
+                'A lost phone? Sign it out here. Its channel sign-ins and PC link are cleared the next time it goes online.',
+              ),
+            ),
           ],
         ),
       );
@@ -1086,26 +1212,13 @@ class _PrivacyPageState extends State<PrivacyPage> {
   Widget build(BuildContext context) => KitPage(
     title: t('Privacy and My Data'),
     child: EvenPage(
+      spread: MainAxisAlignment.start,
       children: [
-        Group(
-          label: t('Kept Online'),
-          child: ListCard(
-            children: [
-              KitRow(leading: _line(Icons.person_outline_rounded), title: t('Name and Picture')),
-              KitRow(leading: _line(Icons.link_rounded), title: t('Linked Sign-Ins')),
-              KitRow(leading: _line(Icons.cloud_outlined), title: t('Phone and PC Backups')),
-              KitRow(leading: _line(Icons.devices_outlined), title: t('Your Devices'), sub: t('The kind only')),
-            ],
-          ),
-        ),
-        Group(
-          label: t('Stays on This Phone'),
-          child: ListCard(
-            children: [
-              KitRow(leading: _line(Icons.key_outlined), title: t('Stream Keys and Channel Sign-Ins')),
-              KitRow(leading: _line(Icons.photo_library_outlined), title: t('Photos and Videos')),
-            ],
-          ),
+        TwoLists(
+          left: t('Kept Online'),
+          leftItems: [t('Name and Picture'), t('Linked Sign-Ins'), t('Phone and PC Backups'), t('Your Devices')],
+          right: staysHere(),
+          rightItems: [t('Stream Keys'), t('Channel Sign-Ins'), t('PC Pairing'), t('Photos and Videos')],
         ),
         ListCard(
           children: [
@@ -1194,6 +1307,7 @@ class _DeleteSheetState extends State<DeleteSheet> {
     final two = widget.twoStep;
     return KitSheet(
       title: t('Delete Your Account?'),
+      head: const SizedBox.shrink(),
       sub: two
           ? t(
               'Your name, picture, linked sign-ins and every backup are deleted now. What’s on this phone and your PC stays.',
@@ -1340,7 +1454,7 @@ Future<void> showDeletedNotice(BuildContext context) async {
     (c) => KitSheet(
       title: t('Your Account Was Deleted'),
       sub: t('What’s on this phone and your PC is still here.'),
-      closeLabel: t('OK'),
+      head: const SizedBox.shrink(),
       leading: Icon(Icons.check_circle_outline_rounded, size: 40, color: Canopy.accent),
       bottom: BigButton(label: t('OK'), onTap: () => Navigator.pop(c)),
       children: const [],

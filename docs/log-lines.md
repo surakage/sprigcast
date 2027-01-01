@@ -123,3 +123,5 @@ deleted)`, `account: a session from before the app was put back, dropped`, `acco
 itself])`, `account: phone backup refused (<status> <error>)`, `account: phone backup didn't reach the service`,
 `account: phone setup brought back (N settings)`, `account: not read (...)` when the Keystore/Keychain can't be read.
 Each says only what happened, once; no names, codes or sessions.
+Phone Go Live effects kept (Briar, 2027-01-01): `go live: last effects back (voice <id|off>, face <id|off>)` (info) once
+when the kept picks come back at the live screen; `go live: last effects not read (...)` (warning).
