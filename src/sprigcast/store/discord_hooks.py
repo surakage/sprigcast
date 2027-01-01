@@ -614,6 +614,7 @@ class Connecting:
 
         try:
             code = self.waiter.wait(service_signin.WAIT_SECONDS, None, "Discord")
+            # no identity=1: this sign-in never opens or links a SprigCast account (Myrtle 01-01)
             reply = service_signin._swap("discord", code, self.verifier, self.waiter.url, "Discord")
             hook = reply.get("webhook") if isinstance(reply.get("webhook"), dict) else {}
             address = str(hook.get("url") or "")
@@ -642,7 +643,8 @@ def connect(key: str, dialog) -> None:
         flow = Connecting()
         flow.waiter.start()
     except (OSError, SignInError):
-        _tell(dialog, f"Port {PORT} is busy, so Discord can't answer. Close what uses it and try again.")
+        # (Myrtle 01-01) the account's Link Discord and SlothBloom AI answer on the same address
+        _tell(dialog, "Finish the other Discord sign-in first, then try Connect again.")
         return
     QDesktopServices.openUrl(QUrl(flow.url))
     threading.Thread(target=flow.finish, name="discord-connect", daemon=True).start()

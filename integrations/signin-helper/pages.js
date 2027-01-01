@@ -5,7 +5,7 @@
 
 import { LOGO } from "./logo.js";
 
-export const UPDATED = "December 28, 2026";
+export const UPDATED = "January 1, 2027";
 // People are always sent to the website, never to GitHub (user, 2026-11-25). /source links to the code (GPL).
 const SITE = "https://sprigcast.slothbloom.com";
 const SOURCE = `${SITE}/source`;
@@ -428,6 +428,14 @@ gives each membership tier its role. The sign-in helper checks those roles and h
 the extras you have, good for one day. The pass holds only your Discord user ID, the extras and when it runs out:
 no name, email or payment details. We don't store your roles or the pass, and payments stay with Ko-fi. The Discord
 sign-in stays on your PC like the others, and <strong>Sign out</strong> deletes it.</p>
+
+<h2>Linking a Discord channel (Discord plugin)</h2>
+<p>SprigCast's Discord plugin can post your going-live message, chat, clips and screenshots in channels of your own
+Discord server. Its <strong>Connect</strong> button asks Discord for one permission, <code>webhook.incoming</code>:
+Discord shows its own page where you pick the server and channel, and makes a webhook there. The sign-in helper passes
+that webhook's address back to SprigCast and keeps nothing; it isn't logged. SprigCast keeps the address encrypted on
+your PC (never in a backup) and throws the Discord sign-in away. To stop it, delete the webhook in the channel's
+settings (Integrations › Webhooks).</p>
 
 <h2>Signing in as a viewer (SprigCast phone app)</h2>
 <p>In the SprigCast phone app, viewers can sign in with Twitch or Kick to play a streamer's Critter Catch from their
