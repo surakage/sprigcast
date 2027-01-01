@@ -6602,9 +6602,10 @@ class MainWindow(QMainWindow):
             self.engine.send(ReplaceCollection(_with_draft(self, type(self.collection).model_validate(dump))))
         self._engine_dump = dump
 
-    def _changed(self, save: bool = True, by_itself: bool = False) -> None:
+    def _changed(self, save: bool = True, by_itself: bool = False, undo_later: bool = False) -> None:
         """Hand a copy of the collection to the engine after every edit, and save it unless mid-drag. by_itself: nobody
-        edited (a card grew, a phone turned): no Undo step, Undo goes back to your own last edit."""
+        edited (a card grew, a phone turned): no Undo step, Undo goes back to your own last edit. undo_later: an app's
+        change over the Control API: its Undo step is taken once things settle (_undo_soon)."""
         if save:
             self._sync_phones()
             self._tidy_guests()
@@ -6628,6 +6629,8 @@ class MainWindow(QMainWindow):
         self._save_soon()
         if by_itself:
             self._undo_current = self.collection.to_text()
+        elif undo_later:
+            self._undo_soon()
         else:
             self._remember_for_undo()
         self._send_to_engine()
@@ -6724,6 +6727,9 @@ class MainWindow(QMainWindow):
         if frame is None:
             return
         who = f"{Path(frame.f_code.co_filename).name} {frame.f_code.co_name}"
+        waited = self.__dict__.pop("_undo_for", None)
+        if waited and frame.f_code.co_name in ("_undo_when_settled", "_undo_now"):
+            who = waited  # a change that waited for its step: the one who made it
         said = self.__dict__.setdefault("_undo_from", set())
         if who not in said:
             said.add(who)
@@ -6766,6 +6772,9 @@ class MainWindow(QMainWindow):
         workers.run(pack, name="undo pack")
 
     def _remember_for_undo(self, now_json: str | None = None) -> None:
+        timer = getattr(self, "_undo_timer", None)
+        if timer is not None:
+            timer.stop()  # this step carries an app's change that was waiting for one
         now_json = now_json if now_json is not None else self.collection.to_text()
         if self._undo_current is None or now_json == self._undo_current:
             self._undo_current = now_json
@@ -6779,7 +6788,39 @@ class MainWindow(QMainWindow):
         self._undo_current = now_json
         self._redo.clear()
 
+    UNDO_LATER_MS = 1500  # an app's changes in a row (a source.set a second) make one step, taken once they stop
+
+    def _undo_soon(self) -> None:
+        """An app's change gets its Undo step a moment later, once a bloom switch has settled: packing the whole
+        garden for it at once held the window 396 ms in a switch to Main (Dew, build 17: a source.set over the
+        Control API). Your own edit, Undo or Redo takes it first (_undo_now), so no change is left out of a step."""
+        from sprigcast.app.control_server import caller_outside_api
+
+        self._undo_for = caller_outside_api()  # named when its step is taken (_say_who_changed), not the timer
+        timer = getattr(self, "_undo_timer", None)
+        if timer is None:
+            timer = self._undo_timer = QTimer(self)
+            timer.setSingleShot(True)
+            timer.timeout.connect(self._undo_when_settled)
+        timer.start(self.UNDO_LATER_MS)
+
+    def _undo_when_settled(self) -> None:
+        from sprigcast.core import pacing
+
+        wait = pacing._quiet_until - time.monotonic()
+        if wait > 0:
+            self._undo_timer.start(int(1000 * wait) + 50)
+            return
+        self._remember_for_undo()
+
+    def _undo_now(self) -> None:
+        timer = getattr(self, "_undo_timer", None)
+        if timer is not None and timer.isActive():
+            timer.stop()
+            self._remember_for_undo()
+
     def undo(self) -> None:
+        self._undo_now()
         if not self._undo:
             self.statusBar().showMessage(tr("Nothing to undo."), 3000)
             return
@@ -6788,6 +6829,7 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(tr("Undone. Ctrl+Y puts it back."), 3000)
 
     def redo(self) -> None:
+        self._undo_now()
         if not self._redo:
             self.statusBar().showMessage(tr("Nothing to redo."), 3000)
             return

@@ -2198,6 +2198,8 @@ class NativeApi:
         from sprigcast.core.scene import SceneCollection
 
         real_host, committed = self.host, []
+        if not dry_run and (waiting := getattr(real_host, "undo_now", None)) is not None:
+            waiting()  # an earlier change still waiting for its Undo step gets it before this batch changes anything
         copy = SceneCollection.model_validate_json(self.col.to_text())
 
         class Quiet:  # the host, showing the copy, with saving and redrawing held back

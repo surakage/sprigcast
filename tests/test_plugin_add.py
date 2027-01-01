@@ -260,3 +260,24 @@ def test_the_look_after_a_garden_switch_says_how_long_ago_it_was(window, monkeyp
     with caplog.at_level(logging.INFO, logger="sprigcast.app.main_window"):
         w._rest_if_idle()
     assert "at rest 16 min after a garden switch: looked through everything in 12 ms" in caplog.text
+
+
+def test_an_apps_change_gets_its_undo_step_once_a_switch_settles(window, monkeypatch):
+    """(Dew, build 17) An app's source.set in a switch to Main packed the whole garden for Undo at once and held the
+    window 396 ms: the step is taken later, after the switch's quiet, and Undo still undoes it."""
+    from sprigcast.core import pacing
+
+    w, col = window
+    w._remember_for_undo()
+    before = col.to_text()
+    packed = []
+    real = w._packed
+    monkeypatch.setattr(w, "_packed", lambda text: packed.append(1) or real(text))
+    monkeypatch.setattr(pacing, "_quiet_until", time.monotonic() + 30)  # a bloom switch is settling
+    col.scenes[0].name = "Changed by an app"
+    w._changed(undo_later=True)
+    assert not packed and w._undo_timer.isActive()  # nothing packed while the window is busy
+    w._undo_when_settled()
+    assert not packed and w._undo_timer.isActive()  # still quiet: it waits for the switch to settle
+    w.undo()  # Undo first takes the waiting step, then undoes the app's change
+    assert col.scenes[0].name == "A" and col.to_text() == before
