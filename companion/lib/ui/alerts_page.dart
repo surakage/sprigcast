@@ -236,7 +236,7 @@ Future<void> showEndsSoon(BuildContext context, CompanionModel m) async {
     (sheet) => KitSheet(
       key: const Key('endsSoonSheet'),
       title: title,
-      sub: t('Break & End Guard'),
+      sub: ended ? null : t('Break & End Guard'), // who ended it isn't known here
       leading: Icon(Icons.timer_outlined, color: Canopy.dark ? awayAmber : Canopy.standBy, size: 40),
       closeLabel: choose ? null : t('Done'),
       head: choose ? const SizedBox.shrink() : null, // Let It End closes it (and a swipe down)
