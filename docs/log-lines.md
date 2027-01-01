@@ -81,6 +81,15 @@ Build 17 (the user: Settings on Video Requests opened nothing): `settings: <id> 
 place, with no pop-up` when Settings is pressed on a sprig that holds several things. For a plugin's own sprig it should
 never show: the plugin's pop-up opens, also from a sprig that holds just that sprig.
 
+Build 18, the New Year live (Thyme, 2027-01-01): `break guard: a break started (its time came|by hand), N s, the
+Break bloom goes on air|no Break bloom found, with a Twitch ad|no ad` says why Be Right Back came on;
+`break guard: the break is over; what was on before goes back on air|the Back To bloom goes on air|no bloom to go back to`
+and `break guard: the Ending bloom goes on air` come just before the guard's other switches;
+`break guard: the stream limit is in N s (then the stream ends by itself|a note asks); a note offers One More Hour`;
+`break guard: One More Hour|Not Now|End the Break pressed on the note`. `plugin <kind> <id>: on (chat only: it plays in
+chat, with no picture and no sound)` replaces "asleep: not on screen" for a game set to Hide, Chat Only.
+`rewards: reading the Twitch sign-in from the settings took N ms` (only above 100 ms; read every 5 s at most).
+
 Still open when this was written: 3117 adds a pop-up's title to `pop-up <name> took N ms to come up` and timing lines
 for Sound strips. 3119's hold showed in the stall watch.
 
@@ -186,8 +195,22 @@ Build 18, Dew's build 17 live pauses (New Year's stream): `preview: sprig sizes 
 `stream: a quick pick's look took N ms to set (N choices)` (a pick no longer sets the same look again: 1,148 ms
 while the Stream window loaded); `inspector: its rows settled in N ms` (only the inspector's own layouts, not the
 whole window's, on a canvas tab change: 306 ms). A sprig's shapes are looked up rather than searched for.
+Phone and PC live try (Briar, 2027-01-01, before build 18: the phone's own link code against a real SprigCast): after a
+garden switch the phone reloaded only its blooms, so its sounds, media, Phone leaves and commands were the old
+garden's. It now listens for garden.changed: `link: the PC switched gardens, loading its lists again` (phone log). A chat
+line from the phone with no chat connected on the PC answered sent on all three, cleared the box and went nowhere:
+chat.send now sends only where a chat is connected and says `control: a chat line wasn't sent: no chat connected for
+kick` (PC, never the words) when none is, and the phone keeps the line and shows "Not sent: SprigCast isn't connected to
+that chat."
 Phone chat away from home (Briar, 2027-01-01, user: chat on mobile data while the PC is live): `chat: channels for
 away from home kept (twitch, kick)` (info) once when chat.status names new channels (places only, never names);
 `chat: away from the PC, reading twitch, kick here` and `chat: away reading stopped (the PC answers again | chat
 closed)`. YouTube on the phone (Cedar 2027-01-01, YouTube policy III.D.7/III.E.6): the youtubei reader is gone;
 `own chat: YouTube left to the PC (official API only)` says a phone stream or away reading skipped it.
+YouTube chat on a phone-only stream again (Briar, 2027-01-01, user "Yes get it started"; Cedar: same sign-in and
+verified scope, no new review): official API only, with the phone's Go Live YouTube sign-in. `own chat: youtube
+reading its live chat (official API)` once live; `own chat: youtube used about N units of the daily limit` when the
+stream ends (liveBroadcasts 1, each streamList 5, viewers 1); `own chat: youtube daily limit used up, paused until its
+next day`; `own chat: youtube chat ended or not found (404), looking again`; `own chat: youtube turned the sign-in down
+(401)` and `own chat: youtube has no sign-in now`. Away chat (from the PC's names) still leaves YouTube to the PC: `own
+chat: YouTube left to the PC (no YouTube sign-in on the phone)`. Never a token, a chat id or words.

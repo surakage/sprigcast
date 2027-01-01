@@ -805,13 +805,10 @@ class NativeApi:
             from sprigcast.sources.android_screen import sound_on
 
             return sound_on(source.settings)
-        try:  # a plugin with a sound of its own (Text to Speech, Alerts...), as control/api.py and the Sound page
-            from sprigcast.audio.split import plugin_sound  # (audio/split.py) count it (Alder, build 12)
-            from sprigcast.core.source import source_class
+        from sprigcast.audio.split import plugin_heard  # a plugin with a sound of its own, as control/api.py and the
+        # Sound page count it (Alder, build 12)
 
-            return bool(getattr(source_class(source.kind), "listed_sound", False)) or plugin_sound(source.kind)
-        except Exception:  # noqa: BLE001 (a plugin removed since)
-            return False
+        return plugin_heard(source)
 
     def _sound(self, data: dict[str, Any]) -> SourceConfig:
         source = self._source(data, "sound")
@@ -2291,7 +2288,8 @@ class NativeApi:
     # Chat and channel point rewards (2026-12-09). Twitch and Kick answer over the network, so an app's own message
     # waits for them off the window's thread (Later); a web link or a step list gets what SprigCast knows already.
 
-    @action("chat.send", "Say something in chat. It goes out on a helper thread; sent lists where it's going.",
+    @action("chat.send", "Say something in chat. It goes out on a helper thread; sent lists where it's going (only places "
+            "with a chat connected; none is not_allowed).",
             text="what to say", platform="?twitch, youtube, kick, tiktok or all (default all; all has TikTok while "
             "Tools › Chat › TikFinity sends TikTok chat)",
             room="?YouTube: one live stream's chat (a chat.received line's room); without it each live stream's",
@@ -2319,8 +2317,14 @@ class NativeApi:
             if platform != "youtube":
                 raise _bad("room goes with platform youtube.")
             places = (f"youtube@{room}",)
-        chat_bot.say(text, places, as_bot=who == "bot")  # TikTok: cut to its 150 characters, 2 parts at most
-        return {"sent": list(places)}
+        # only where the line can go (phone live try 2027-01-01: with no chat connected it said sent on all three, the
+        # phone cleared the box, and nothing went out)
+        ready = tuple(p for p in places if chat_bot.can_say(p))
+        if not ready:
+            log.info("control: a chat line wasn't sent: no chat connected for %s", platform if not room else "youtube@")
+            raise ApiError("not_allowed", "Not sent: SprigCast isn't connected to that chat.")
+        chat_bot.say(text, ready, as_bot=who == "bot")  # TikTok: cut to its 150 characters, 2 parts at most
+        return {"sent": list(ready)}
 
     def _phone_cameras(self) -> list[SourceConfig]:
         from sprigcast.app.phone_camera import is_phone

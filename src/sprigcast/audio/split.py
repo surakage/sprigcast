@@ -104,6 +104,19 @@ def plugin_sound(kind: str) -> bool:
         bool(getattr(cls, "listed_sound", False)) or hasattr(cls, "read_block"))
 
 
+def plugin_heard(source: SourceConfig) -> bool:
+    """A plugin with a sound of its own (Text to Speech, Alerts...) that can play it: one set to Hide, Chat Only plays
+    in chat alone and makes no sound, so no mixer lists it (user's live 2026-12-31: Word Bloom's strip stayed open)."""
+    from sprigcast.core import showing
+    from sprigcast.core.source import source_class
+
+    try:
+        own = bool(getattr(source_class(source.kind), "listed_sound", False)) or plugin_sound(source.kind)
+    except Exception:  # noqa: BLE001 (a plugin removed since)
+        return False
+    return own and not showing.chat_only(source.settings or {})
+
+
 def has_sound(collection: SceneCollection, source: SourceConfig) -> bool:
     """The sounds the mixer lists: mics, desktop and app sound, media, browser pages whose sound comes here, an
     Android screen with its sound on, and plugins with a sound of their own (Text to Speech, Critter Catch, Alerts:
@@ -120,12 +133,7 @@ def has_sound(collection: SceneCollection, source: SourceConfig) -> bool:
         from sprigcast.sources.android_screen import sound_on
 
         return sound_on(source.settings)
-    try:
-        from sprigcast.core.source import source_class
-
-        return bool(getattr(source_class(source.kind), "listed_sound", False)) or plugin_sound(source.kind)
-    except Exception:  # noqa: BLE001 (a plugin removed since)
-        return False
+    return plugin_heard(source)
 
 
 def channel_of(source: SourceConfig) -> str:

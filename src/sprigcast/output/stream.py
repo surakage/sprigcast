@@ -373,7 +373,7 @@ def same_key_warnings(targets) -> list[str]:
         if server and key:
             by.setdefault((str(server).rstrip("/").lower(), key), []).append(t.name)
     return [f"{_and(names)} use the same stream key. A stream key takes one stream at a time, so they get in "
-            "each other's way: one may not connect or may keep dropping. Give each place its own key in Stream…."
+            "each other's way: one may not connect or may keep dropping. Give each place its own key in Settings › Going Live › Destinations."
             for names in by.values() if len(names) > 1]
 
 

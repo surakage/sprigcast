@@ -230,6 +230,7 @@ def test_chat_send_and_reward_pause(monkeypatch):
 
     said = []
     monkeypatch.setattr(chat_bot, "say", lambda text, places, as_bot=True, what="": said.append((text, places, as_bot)))
+    monkeypatch.setattr(chat_bot, "can_say", lambda place: True)
     api, _ = _api()
     assert _answer(api, do="chat.send", text="hi", platform="kick")["result"] == {"sent": ["kick"]}
     assert _answer(api, do="chat.send", text="all", **{"as": "bot"})["ok"]

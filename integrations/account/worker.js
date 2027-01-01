@@ -690,7 +690,10 @@ async function phoneCodeRow(env, account, id) {
 async function phoneCodeStatus(env, account, id) {
   const row = await phoneCodeRow(env, account, id);
   if (!row) return json({ state: "used", kind: "" });
-  return json({ state: codeState(row), kind: row.state === "waiting" ? "" : row.kind });
+  const state = codeState(row);
+  // device: the phone's device id once allowed (the phone sees the same id as its own "this" device), so the PC can
+  // pair with that phone (the pairing secret comes in the QR's "#", never here)
+  return json({ state, kind: row.state === "waiting" ? "" : row.kind, ...(state === "allowed" ? { device: row.sid } : {}) });
 }
 
 async function answerPhone(env, account, id, allow) {
@@ -709,7 +712,7 @@ async function answerPhone(env, account, id, allow) {
     await env.DB.prepare("DELETE FROM sessions WHERE id = ?").bind(sid).run();
     return fail("not_asking", 409);
   }
-  return json({ state: "allowed" });
+  return json({ state: "allowed", device: sid, kind: row.kind });
 }
 
 // POST /v1/phone/claim {code, device}: the phone sends the code it scanned or typed. Works once.
@@ -769,7 +772,8 @@ async function waitPhone(env, fields) {
   if (!account) return fail("signed_out", 401);
   account.sid = row.sid;
   const links = await linksOf(env, account);
-  return json({ state: "allowed", ...(await sessionFor(env, account)), account: await view(env, account, links) });
+  return json({ state: "allowed", device: row.sid, ...(await sessionFor(env, account)),
+    account: await view(env, account, links) });
 }
 
 // ---- the phone's own setup backup ----

@@ -14872,7 +14872,7 @@ class MainWindow(QMainWindow):
         warnings. Returns {"started": True, "warnings": [...]} when it went live."""
         outputs = [o for o in self.collection.outputs if o.type == "stream" and o.enabled]
         if not outputs:
-            text = "Tick at least one place to stream to, or add one with Stream…."
+            text = "Tick at least one place to stream to, or add one in Settings › Going Live › Destinations."
             if not remote:
                 msgbox.information(self, tr("SprigCast"), tr(text))
             return {"problem": text}
@@ -14989,9 +14989,9 @@ class MainWindow(QMainWindow):
             key = self._fresh_youtube_key(output, key)
         canvas = next((c for c in self.collection.canvases if c.id == output.canvas and c.enabled), None)
         if not server:
-            return None, f"{service.label}: paste the server URL in Stream…"
+            return None, f"{service.label}: paste the server URL in Settings › Going Live › Destinations"
         if not key:
-            return None, f"{service.label}: add your stream key in Stream…"
+            return None, f"{service.label}: add your stream key in Settings › Going Live › Destinations"
         if canvas is None:
             return None, f"{service.label}: the {output.canvas} canvas is not available"
         name = f"{service.label} ({canvas.id})" + (" test" if output.bandwidth_test and service.bandwidth_test else "")
