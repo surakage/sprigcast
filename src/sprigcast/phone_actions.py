@@ -70,7 +70,7 @@ def _number(data: dict[str, Any]) -> int:
     return int(value)
 
 
-def _answer(data: dict[str, Any], yes: bool) -> dict[str, Any]:
+def _answer(data: dict[str, Any], yes: bool, api=None) -> dict[str, Any]:
     from sprigcast import viewer_requests
     from sprigcast.control.native import ApiError
 
@@ -80,8 +80,11 @@ def _answer(data: dict[str, Any], yes: bool) -> dict[str, Any]:
     if not done:
         # Answered already (in SprigCast, or by a second phone), or it timed out: the phone's list was old
         raise ApiError("not_found", "That one was already answered.", reason="answered")
-    log.info("needs you: a %s %s from an app", row.get("kind", "request") if row else "request",
-             "allowed" if yes else "skipped")
+    kind = row.get("kind", "request") if row else "request"
+    if getattr(getattr(api, "caller", None), "anywhere", False):  # (Petal PC) a phone away from home answered it
+        log.info("needs: answered from a phone (anywhere): a %s %s", kind, "allowed" if yes else "skipped")
+    else:
+        log.info("needs you: a %s %s from an app", kind, "allowed" if yes else "skipped")
     return needs_list()
 
 
@@ -270,9 +273,9 @@ def register_actions() -> None:
     register_action("needs.list", "Everything waiting for your yes or no (Needs You): the shared list's items with "
                     "their id, and plugins' own lists as counts.", {}, lambda api, data: needs_list())
     register_action("needs.allow", "Allow one thing from needs.list, as Allow in SprigCast does.",
-                    {"id": "its id from needs.list"}, lambda api, data: _answer(data, True))
+                    {"id": "its id from needs.list"}, lambda api, data: _answer(data, True, api))
     register_action("needs.skip", "Skip one thing from needs.list, as Skip in SprigCast does (its points go back).",
-                    {"id": "its id from needs.list"}, lambda api, data: _answer(data, False))
+                    {"id": "its id from needs.list"}, lambda api, data: _answer(data, False, api))
     register_action("handoff.start", f"Move the stream to the phone: Be Right Back goes on air and the stream ends "
                     f"{ENDS_IN_S} s later; answers each platform's title, category and tags.", {}, handoff_start)
     register_action("handoff.cancel", "Stay live on the PC: stops a hand-off before the stream ends.", {},

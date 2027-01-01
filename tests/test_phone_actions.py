@@ -35,7 +35,9 @@ def test_the_phone_sees_allows_and_skips_what_waits_without_any_path(requests, c
     assert wallet["twitch:1"] == 1000 - 10  # the skipped request's points came back
     assert "needs you: a request skipped from an app" in caplog.text
     assert "Moss" not in caplog.text and "Sing" not in caplog.text
-    assert phone_actions._answer({"id": str(meme["id"])}, True)["count"] == 0
+    away = type("Api", (), {"caller": type("Session", (), {"anywhere": True})()})()
+    assert phone_actions._answer({"id": str(meme["id"])}, True, away)["count"] == 0
+    assert "needs: answered from a phone (anywhere): a meme allowed" in caplog.text
     with pytest.raises(ApiError) as twice:
         phone_actions._answer({"id": meme["id"]}, True)  # a second phone, or an old list
     assert twice.value.code == "not_found"
