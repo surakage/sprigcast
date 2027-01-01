@@ -353,3 +353,6 @@ existing `face:` lines; none is logged per frame (too many).
 Home kept counting LIVE 1:02:08, On Air and Mic Muted with the PC unreachable (Petal, 2027-01-01: the phone can't know
 that). After 10 s without the PC the LIVE pill, On Air and On/Muted go; shorter gaps change nothing. It logs
 `link: no answer for 10 s, live and sound states no longer shown` (only when it was live or recording).
+Chat's ban message now sits on its own row above the quick replies with a raised Undo (Petal D, Hawthorn: the floating
+message covered the quick replies, and Home's sound words on a tablet); the Chat Bot's Mod tabs are one row that scrolls
+on small phones. The ban and undo keep their `chat: banned on …` / `chat: ban undone on …` lines.
