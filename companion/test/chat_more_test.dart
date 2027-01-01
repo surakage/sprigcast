@@ -244,15 +244,16 @@ void main() {
         await settle(() => find.text('cozy_newbie Banned').evaluate().isNotEmpty);
         await tester.pump(const Duration(milliseconds: 400));
         expect(find.text('cozy_newbie Banned'), findsOneWidget);
-        expect(find.text('Undo'), findsOneWidget);
+        expect(find.byKey(const Key('banNote')), findsOneWidget, reason: 'its own row above the quick replies');
+        expect(find.byKey(const Key('banUndo')), findsOneWidget, reason: 'Undo is a raised button');
         await shot('chatbanundo');
-        await tester.tap(find.text('Undo'));
+        await tester.tap(find.byKey(const Key('banUndo')));
         await settle(() => find.text('cozy_newbie Unbanned').evaluate().isNotEmpty);
         await tester.pump(const Duration(milliseconds: 400));
         expect(pc.got.where((m) => m['do'] == 'chat.unban').single['data'], {'platform': 'twitch', 'userId': 'u3'});
         expect(find.text('cozy_newbie Unbanned'), findsOneWidget);
-        ScaffoldMessenger.of(tester.element(find.byKey(const ValueKey('feed')))).hideCurrentSnackBar();
-        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 5));
+        expect(find.byKey(const Key('banNote')), findsNothing, reason: 'gone after its few seconds');
 
         // Events Only
         await tester.tap(find.bySemanticsLabel('Events Only'));

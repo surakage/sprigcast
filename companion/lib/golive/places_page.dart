@@ -278,7 +278,7 @@ class _PlacesPageState extends State<PlacesPage> {
             : p.vertical
             ? t('Vertical')
             : t('Ready'),
-        keepSub: !p.ready,
+        keepSub: true, // Ready or Off on every phone, the small ones too (Petal's round 1)
         value: p.on,
         onChanged: m!.link == Link.connected && !m!.live && (p.ready || p.on) ? (v) => _flip(p, v) : null,
       ),
@@ -318,6 +318,7 @@ class _PlacesPageState extends State<PlacesPage> {
         }
         return EvenPage(
           rows: roomyRows(context),
+          spread: MainAxisAlignment.start, // no band above Title And Category (Petal's round 1)
           children: [
             // whose places these are, with a picture (Petal's review 3)
             Group(
@@ -343,24 +344,23 @@ class _PlacesPageState extends State<PlacesPage> {
                   ),
                 ],
               ),
+            // the same one row as when signed in, asking to sign in first (Petal's round 1)
             if (!pc && where.isEmpty)
-              Group(
-                label: t('Title And Category'),
-                child: ListCard(
-                  children: [
-                    KitRow(
-                      key: const Key('titleSignIn'),
-                      title: t('Stream Title'),
-                      sub: t('Sign in to a place to change it from here'),
-                      keepSub: true,
-                      onTap: () => showKeySheet(
-                        context,
-                        goSetup,
-                        goSetup.picked.where((p) => p.id != ownPlace.id).firstOrNull?.id ?? 'twitch',
-                      ),
+              ListCard(
+                children: [
+                  KitRow(
+                    key: const Key('titleSignIn'),
+                    leading: Icon(Icons.edit_outlined, color: Canopy.text),
+                    title: t('Title And Category'),
+                    sub: t('Sign in to a place to change it from here'),
+                    keepSub: true,
+                    onTap: () => showKeySheet(
+                      context,
+                      goSetup,
+                      goSetup.picked.where((p) => p.id != ownPlace.id).firstOrNull?.id ?? 'twitch',
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             if (!pc)
               Group(

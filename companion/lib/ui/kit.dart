@@ -1126,12 +1126,13 @@ class KitSheet extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          OneLine(
+                          // a long title wraps at full size, never shrinks (Petal's round 1: "Replace Kick's Own Title?")
+                          Text(
                             title,
-                            least: 0.5,
                             style: TextStyle(
                               fontWeight: FontWeight.w800,
                               fontSize: tight ? 19 : 22,
+                              height: 1.15,
                               color: Canopy.bright,
                             ),
                           ),
@@ -1193,36 +1194,40 @@ class Picks<T> extends StatelessWidget {
       borderRadius: BorderRadius.circular(12),
       border: Border.all(color: Canopy.buttonEdge),
     ),
-    child: Row(
-      children: [
-        for (final (v, label) in items)
-          Expanded(
-            child: Semantics(
-              button: true,
-              selected: v == value,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: onPick == null
-                    ? null
-                    : () {
-                        Buzz.selectionClick();
-                        onPick!(v);
-                      },
-                child: Container(
-                  height: small(context) ? 38 : 44,
-                  alignment: Alignment.center,
-                  padding: EdgeInsets.symmetric(horizontal: small(context) ? 7 : 6),
-                  decoration: BoxDecoration(
-                    color: v == value ? Canopy.pick : Colors.transparent,
-                    borderRadius: BorderRadius.circular(9),
-                  ),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
+    child: IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch, // every pick as tall as the tallest
+        children: [
+          for (final (v, label) in items)
+            Expanded(
+              child: Semantics(
+                button: true,
+                selected: v == value,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: onPick == null
+                      ? null
+                      : () {
+                          Buzz.selectionClick();
+                          onPick!(v);
+                        },
+                  // a long pick ("Non répertorié") wraps onto two lines at full size, never shrinks (Petal's round 1)
+                  child: Container(
+                    constraints: BoxConstraints(minHeight: small(context) ? 38 : 44),
+                    alignment: Alignment.center,
+                    padding: EdgeInsets.symmetric(horizontal: small(context) ? 7 : 6, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: v == value ? Canopy.pick : Colors.transparent,
+                      borderRadius: BorderRadius.circular(9),
+                    ),
                     child: Text(
                       label,
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
                       style: TextStyle(
                         fontWeight: FontWeight.w800,
                         fontSize: 15.5,
+                        height: 1.1,
                         color: v == value ? Canopy.pickText : Canopy.text,
                       ),
                     ),
@@ -1230,8 +1235,8 @@ class Picks<T> extends StatelessWidget {
                 ),
               ),
             ),
-          ),
-      ],
+        ],
+      ),
     ),
   );
 }

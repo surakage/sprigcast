@@ -541,10 +541,23 @@ class SprigCastClient {
     _channel?.sink.close(1000, 'home');
   }
 
-  /// The Control From Anywhere secret was read back (after the first try, at app start): waiting for Wi-Fi with it
-  /// is needless, so the link goes through the room now, not after the 20 s wait.
-  void awayReady() {
-    if (_closed || state != Link.needsWifi || away == null || code != null) return;
+  /// The saved Control From Anywhere secret is still being read (at app start): off Wi-Fi, the link waits for it
+  /// quietly instead of saying Needs Wi-Fi for that moment (Dew, trial 2679: needsWifi then the room, same ms).
+  bool awayReading = false;
+  bool _wifiHeld = false;
+
+  /// The saved secret was read (or there was none): off Wi-Fi, go through the room, or now wait for Wi-Fi.
+  void awayRead() {
+    awayReading = false;
+    final held = _wifiHeld;
+    _wifiHeld = false;
+    if (_closed || code != null) return;
+    if (held && away != null) {
+      note?.call('link: not on Wi-Fi, going through Control From Anywhere with the saved secret');
+      return _goAway();
+    }
+    if (held) return _waitForWifi();
+    if (state != Link.needsWifi || away == null) return;
     note?.call('link: Control From Anywhere read back while off Wi-Fi, going through the room now');
     _again?.cancel();
     _goAway();
@@ -552,6 +565,10 @@ class SprigCastClient {
 
   void _waitForWifi() {
     if (away != null && code == null) return _goAway();
+    if (awayReading && code == null) {
+      _wifiHeld = true;
+      return;
+    }
     if (!_offHome) note?.call('link: not on Wi-Fi, waiting for it before trying SprigCast again');
     _offHome = true;
     if (state != Link.needsWifi) _set(Link.needsWifi);

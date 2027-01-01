@@ -184,7 +184,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 
   /// The clock at the top, drawn again each second by itself (not the whole page with it).
   // (PC Offline: the last live time isn't live any more, so no counting pill)
-  Widget _pill(CompanionModel m, {bool brief = false}) => (m.live || m.recording) && !AnywhereStatePage.showsFor(m)
+  Widget _pill(CompanionModel m, {bool brief = false}) =>
+      (m.live || m.recording) && !m.pcUnsure && !AnywhereStatePage.showsFor(m)
       ? Ticking(build: () => _clock(m, brief))
       : const SizedBox.shrink();
 
@@ -510,7 +511,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             !phoneOnly &&
             !((at == 0 || at == 4 || two) && AnywhereStatePage.showsFor(m)) &&
             // Home's picture area says it already (Petal)
-            !(at == 0 && !two && pcOffSays(m) != null);
+            !((at == 0 || two) && pcOffSays(m) != null);
         final page = two
             ? _twoSides(m, shape, at, bar: bar)
             : Scaffold(
@@ -623,8 +624,10 @@ class _LinkBar extends StatelessWidget {
   final CompanionModel model;
 
   static String _cantReach(CompanionModel m) => switch (m.client.why) {
-    Why.blocked => t(
-      'Local Network is off for this app, so your iPhone keeps it from SprigCast. Tap to open Settings.',
+    Why.blocked => onDevice(
+      t('Local Network is off for this app, so your iPhone keeps it from SprigCast. Tap to open Settings.'),
+      ipad: t('Local Network is off for this app, so your iPad keeps it from SprigCast. Tap to open Settings.'),
+      tablet: t('Local Network is off for this app, so your iPhone keeps it from SprigCast. Tap to open Settings.'),
     ),
     Why.pcOffline => t('Your PC Is Offline'),
     Why.anywhereOff => t('Control From Anywhere Is Off'),
@@ -646,7 +649,11 @@ class _LinkBar extends StatelessWidget {
       Link.connecting => t('Connecting to SprigCast…'),
       Link.reconnecting => _cantReach(model),
       Link.needsWifi when model.anywhereOn => t('Connecting to SprigCast…'),
-      Link.needsWifi => t('PC link needs Wi-Fi. It reconnects when this phone is back on the same Wi-Fi as SprigCast.'),
+      Link.needsWifi => onDevice(
+        t('PC link needs Wi-Fi. It reconnects when this phone is back on the same Wi-Fi as SprigCast.'),
+        ipad: t('PC link needs Wi-Fi. It reconnects when this iPad is back on the same Wi-Fi as SprigCast.'),
+        tablet: t('PC link needs Wi-Fi. It reconnects when this tablet is back on the same Wi-Fi as SprigCast.'),
+      ),
       _ => t('Not paired'),
     };
     // off Wi-Fi nothing is wrong, so the line is calm: quieter words, a Wi-Fi icon, no bright warning text

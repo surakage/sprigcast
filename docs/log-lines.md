@@ -343,6 +343,22 @@ Build 18, the 24/7's Kick tags (Root's PR 3231): Stream Details' Kick page has t
 chip is shortened, whole in its tooltip: `tags: a N-letter tag is shown shortened`). When Kick read
 nothing back and the box was left empty and untouched, the save keeps Kick's own tags:
 `details: Kick's tags left as they are (none read back, the box untouched)`.
+Phone log and link start, trial 2679 (Dew, 2027-01-01): the log file took a line while it was flushing
+("StreamSink is bound to a stream", lines lost); lines written during a flush are now held and written after it. At app
+start off Wi-Fi the link said `link: not on Wi-Fi, waiting for it` and Needs Wi-Fi in the same millisecond it went
+through the room; it now waits quietly for the saved secret, then logs `link: not on Wi-Fi, going through Control From
+Anywhere with the saved secret` (or the Wi-Fi wait, when there is none). A Needs Wi-Fi line right before a room link
+at start is this fault again. Home's PC-off panel hides the link strip on tablets too.
+Face filter ears and head pieces floated off the head (user 2027-01-01, S26 trial 2679). The head's turn for ears and
+props was steadied by half each look and waited for the next look, so a turning head left them behind; it now follows
+the led mesh's roll between looks and is steadied less, and the ears' swing is halved. A pose fault shows as the
+existing `face:` lines; none is logged per frame (too many).
+Home kept counting LIVE 1:02:08, On Air and Mic Muted with the PC unreachable (Petal, 2027-01-01: the phone can't know
+that). After 10 s without the PC the LIVE pill, On Air and On/Muted go; shorter gaps change nothing. It logs
+`link: no answer for 10 s, live and sound states no longer shown` (only when it was live or recording).
+Chat's ban message now sits on its own row above the quick replies with a raised Undo (Petal D, Hawthorn: the floating
+message covered the quick replies, and Home's sound words on a tablet); the Chat Bot's Mod tabs are one row that scrolls
+on small phones. The ban and undo keep their `chat: banned on …` / `chat: ban undone on …` lines.
 Critter Faces 86 (the user on 01-01: ears and hats "still float off"; nothing in the log said how well a filter follows):
 `critter faces: on a moving head the filter was led to N% of its width off, N% at worst (N looks, N a second)` (info,
 after 150 looks at a moving head, once in 5 minutes for each face). A few looks a second with a large N = the face
@@ -350,3 +366,11 @@ finder is too slow for the move; many looks with a large N = the following itsel
 iPhone's Local Network switch (Hawthorn, 2027-01-01): with it off, Home said "Open SprigCast On Your PC" and hid the line
 that opens Settings (now Home says Turn On Local Network, with Open Settings), and that line's words also changed back between checks. The phone log says it once each way:
 `link: Local Network is off for this app`, `link: Local Network is on again for this app`.
+YouTube moved into a NEW broadcast (Dew, trial 2679, private test: viewers stayed on the PC's one, on Be Right Back).
+The PC's broadcast has auto-stop on, so the PC's end closed it before the phone looked. Now, during the countdown
+(PC still live), the phone finds it and turns its auto-stop off: `hand-off: youtube broadcast found while the PC is live
+(live, private, auto-stop on)`, `hand-off: youtube auto-stop off for the move` (or `no live broadcast on the key…`).
+Going live, `go live: youtube carries on in the PC's broadcast (live, private)`, or `go live: youtube the PC's broadcast
+is complete, making a new one` then `go live: youtube made a new broadcast (private)`. 30 s later `go live: youtube
+auto-stop back on (200)`; a move that doesn't happen puts it back too. A `made a new broadcast` after a move is this
+fault again.
