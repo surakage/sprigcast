@@ -92,3 +92,8 @@ letting go of the last connection. Back in about 30 s." instead of "Lost <place>
 Phone Go Live critters (Briar, 12-31: Sloth Face, Bunny, Bear Cub, Fox, Kitty and Lion had no ears on the phone):
 `face: critter <id> (N ears[, a mane])` (info) once when one is put on; `face: critter <id> not read: ...` (warning)
 when its faces.json entry can't be read, after `face: picture not read (...)` for a missing file.
+Build 17 last trial (Dew, Clip Player reopened from the inspector, middle 836 -> 568 -> 385 before it showed): the
+pop-up's scroll is read once, a turn later and only once it is on screen; `plugin steps: the pop-up would scroll …`
+lines then come at most once per change, never in a cascade.
+Build 17 last trial (Dew): a Hotkeys search on screen waits SEARCH_PAUSE_MS (220 ms) after the last letter; the
+`hotkeys: the search …` line now names the layout change correctly (the words are already new when it reads them).

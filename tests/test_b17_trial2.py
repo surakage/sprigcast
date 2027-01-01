@@ -177,3 +177,30 @@ def test_the_inspector_refresh_waits_while_build_is_not_seen(app, tmp_path, monk
         assert ran and not w._props_owed
     finally:
         w.close()
+
+
+def test_a_hotkeys_search_on_screen_waits_for_a_pause_in_typing(app, monkeypatch):
+    """(Dew, trial 3) each letter searched at once: "S" 257 ms, then "Fr" 156 ms, on the PC."""
+    import time
+
+    from sprigcast.app import hotkeys_dialog
+    from sprigcast.app.hotkeys_dialog import HotkeysPage
+    from sprigcast.core.scene import Canvas, Scene, SceneCollection
+
+    col = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)],
+                          scenes=[Scene(id="b", name="Main", canvas="horizontal")])
+    page = HotkeysPage(col)
+    page.show()
+    app.processEvents()
+    ran = []
+    monkeypatch.setattr(page, "_filter_now", lambda: ran.append(page.search.text()))
+    for words in ("S", "So", "Sou"):
+        page.search.setText(words)
+    app.processEvents()
+    assert ran == []
+    end = time.time() + 2 * hotkeys_dialog.SEARCH_PAUSE_MS / 1000
+    while time.time() < end and not ran:
+        app.processEvents()
+        time.sleep(0.01)
+    assert ran == ["Sou"]  # once, with the words typed
+    page.close()
