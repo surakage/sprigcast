@@ -380,6 +380,9 @@ Going live, `go live: youtube carries on in the PC's broadcast (live, private)`,
 is complete, making a new one` then `go live: youtube made a new broadcast (private)`. 30 s later `go live: youtube
 auto-stop back on (200)`; a move that doesn't happen puts it back too. A `made a new broadcast` after a move is this
 fault again.
+The phone's screen darkened by itself while live (user 2027-01-01, S26 trial 2679). That was the app's own Dim After 1
+Minute (Look), on to start. It is now off to start and only on when the streamer turns it on; the screen keeps their own
+brightness. The phone's own screen timeout never applies while live (Keep Screen On). Nothing is logged per dim.
 Build 18, the user's ask (a red dot on the taskbar icon while live, and while recording): app/task_dot.py draws it on
 the app icon (Windows taskbar, Mac Dock, Linux docks that show a window's icon), changed only when it comes or goes:
 `taskbar: the red dot is on (live and recording)` / `taskbar: the red dot is off`.

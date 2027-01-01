@@ -22,7 +22,7 @@ class Feel extends ChangeNotifier {
 
   /// Null: the phone's own text size; else this many times the usual size.
   double? textSize;
-  bool calm = false, buzz = true, keepOn = true, dim = true;
+  bool calm = false, buzz = true, keepOn = true, dim = false;
 
   /// Live controls on the lock screen (lib/live_card.dart).
   bool lockCard = true;
@@ -40,7 +40,9 @@ class Feel extends ChangeNotifier {
       calm = calmer == 'on';
       buzz = buzzes != 'off';
       keepOn = keeps != 'off';
-      dim = dims != 'off';
+      // off unless asked for: the screen keeps the streamer's own brightness while live (user 2027-01-01, S26: "the
+      // screen darkens on its own")
+      dim = dims == 'on';
       lockCard = card != 'off';
       tellUpdates = updates != 'off';
     } catch (_) {} // storage not answering: the usual feel
@@ -60,7 +62,7 @@ class Feel extends ChangeNotifier {
     if (calm != null) _keep('calm', (this.calm = calm) ? 'on' : null);
     if (buzz != null) _keep('buzz', (this.buzz = buzz) ? null : 'off');
     if (keepOn != null) _keep('keepOn', (this.keepOn = keepOn) ? null : 'off');
-    if (dim != null) _keep('dim', (this.dim = dim) ? null : 'off');
+    if (dim != null) _keep('dim', (this.dim = dim) ? 'on' : null);
     if (lockCard != null) _keep('lockCard', (this.lockCard = lockCard) ? null : 'off');
     if (tellUpdates != null) _keep('updates', (this.tellUpdates = tellUpdates) ? null : 'off');
     KeepAwake.settle();
