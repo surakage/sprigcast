@@ -47,7 +47,8 @@ At most 30 of these a minute from one address (`429 slow_down`).
 | room → PC | `{"t":"hello","phones":n}` on connect, then `{"t":"phones","n":n}` when it changes | send nothing while `n` is 0 |
 | room → phone | `{"t":"hello","pc":bool}` on connect, then `{"t":"pc","on":bool}` | the link bar: Anywhere / PC Offline |
 | PC → room | `{"t":"live","on":bool}` when going live and ending | kept (written only on a change); PC Offline alerts only go out while live |
-| PC → room | `{"t":"alert","kind","note"}` | a notification, if no phone is open and none of that kind went out in 5 minutes. `kind`: `frames`, `platform`, `mic_away`, `ends_soon`, `recording`. `note`: base64url, at most 2,048 letters, the alert's words sealed with the `seal` key |
+| PC → room | `{"t":"alerts","pc_offline":bool,"again_s":60..3600}` each time the link is ready and when Phone Alerts settings change | kept (written only on a change). `pc_offline: false` turns PC Offline off; `again_s` replaces the 5 minutes between two of the same kind (clamped to 60..3600) |
+| PC → room | `{"t":"alert","kind","note"}` | a notification, if no phone is open and none of that kind went out in `again_s` (default 5 minutes). `kind`: `frames`, `platform`, `mic_away`, `ends_soon`, `recording`. `note`: base64url, at most 2,048 letters, the alert's words sealed with the `seal` key |
 | phone → room | `{"t":"push","fcm":"<token>","ios":bool}` or `{"t":"push","apns":"<hex token>","sandbox":bool}` | the phone's notification token (written only on a change); `{"t":"push"}` removes it |
 
 Anything else is ignored. The room closes a socket with `4001` when the same side connects again (at most 2 phone
@@ -66,14 +67,14 @@ service extension replaces it with the opened note. Each expires after 5 minutes
 
 **PC offline** (`{"k":"pc_offline"}`, no note: the phone writes the words) goes out when the PC's socket closed,
 or stopped pinging, while live, and it didn't come back within 60 s. So it arrives 1 to 4 minutes after the PC is
-gone. One per stream. While the PC is connected, one alarm checks its pings every 90 s. When it's gone, the only
+gone. One per stream, and none when the PC's Phone Alerts turned it off. While the PC is connected, one alarm checks its pings every 90 s. When it's gone, the only
 alarm left is the room's end.
 
 ## Kept
 
 In the room's own storage, a few writes per stream, never per message: the two token hashes, when the room ends
 (renewed at most once an hour), whether the PC is live, when the PC left (for the 60 s grace), the phone's
-notification token, and when each alert kind last went out. No Workers Logs, and the Worker logs nothing.
+notification token, the PC's Phone Alerts settings, and when each alert kind last went out. No Workers Logs, and the Worker logs nothing.
 
 ## Free plan
 

@@ -24,7 +24,8 @@ export const MAX_TEXT = 4096; // a room message ({"t": ...}), never a relayed on
 export const CHECK_MS = 90 * 1000; // while the PC is on: how often the alarm looks at its pings
 export const STALE_MS = 150 * 1000; // no ping for this long (the PC pings every 30 s): the PC is gone
 export const GRACE_MS = 60 * 1000; // the PC's socket closed: wait this long for it to come back before "PC offline"
-export const ALERT_GAP_MS = 5 * 60 * 1000; // at most one notification per kind this often
+export const ALERT_GAP_MS = 5 * 60 * 1000; // at most one notification per kind this often, unless the PC says again_s
+export const AGAIN_RANGE_S = [60, 3600]; // the PC's Phone Alerts setting for "same kind again", clamped
 export const ALERT_KINDS = ["frames", "platform", "mic_away", "ends_soon", "pc_offline", "recording"];
 export const MAX_NOTE = 2048; // a sealed alert note (base64url)
 // speed caps, per socket: frames a second and bytes a second, with a burst of twice that
@@ -286,12 +287,25 @@ export class AwayRoom {
     if (!data || typeof data !== "object") return;
     if (role === "pc" && data.t === "live") return this.setLive(data.on === true);
     if (role === "pc" && data.t === "alert" && data.kind !== "pc_offline") return this.alert(String(data.kind || ""), data.note);
+    if (role === "pc" && data.t === "alerts") return this.setAlerts(data);
     if (role === "phone" && data.t === "push") return this.setPush(data);
   }
 
   async setLive(on) {
     if ((await this.ctx.storage.get("live")) === on) return;
     await this.ctx.storage.put("live", on);
+  }
+
+  /** The PC's Phone Alerts settings: {pc_offline: bool, again_s: 60..3600}. Written only on a change. */
+  async setAlerts(data) {
+    const again = Math.round(Number(data.again_s));
+    const settings = {
+      pc_offline: data.pc_offline !== false,
+      again_s: Number.isFinite(again) ? Math.min(AGAIN_RANGE_S[1], Math.max(AGAIN_RANGE_S[0], again)) : ALERT_GAP_MS / 1000,
+    };
+    const have = await this.ctx.storage.get("alerts");
+    if (have && have.pc_offline === settings.pc_offline && have.again_s === settings.again_s) return;
+    await this.ctx.storage.put("alerts", settings);
   }
 
   /** The phone's notification token: {fcm, ios?} or {apns, sandbox?}; anything else (or {}) removes it. */
@@ -316,7 +330,10 @@ export class AwayRoom {
     if (!target) return "no_phone_token";
     const lastKey = `sent:${kind}`;
     const last = (await this.ctx.storage.get(lastKey)) || 0;
-    if (Date.now() - last < ALERT_GAP_MS) return "too_soon";
+    const settings = (await this.ctx.storage.get("alerts")) || {};
+    if (kind === "pc_offline" && settings.pc_offline === false) return "off";
+    const gap = settings.again_s ? settings.again_s * 1000 : ALERT_GAP_MS;
+    if (Date.now() - last < gap) return "too_soon";
     await this.ctx.storage.put(lastKey, Date.now());
     const result = await sendPush(this.env, target, note ? { k: kind, n: note } : { k: kind });
     if (result === "gone") await this.ctx.storage.delete("push");

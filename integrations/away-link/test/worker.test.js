@@ -426,3 +426,25 @@ test("the phone's notification token: checked, written only on a change, removab
   await r.room.webSocketMessage(phone, JSON.stringify({ t: "push" }));
   assert.equal(r.ctx.store.get("push"), undefined);
 });
+
+test("the PC's Phone Alerts settings: PC Offline can be off, and 'same kind again' replaces 5 minutes", async () => {
+  const { pc, phone, r } = await linked();
+  await r.room.webSocketMessage(phone, JSON.stringify({ t: "push", apns: "ef".repeat(32) }));
+  await r.room.webSocketClose(phone);
+  await r.room.webSocketMessage(pc, JSON.stringify({ t: "alerts", pc_offline: false, again_s: 5 }));
+  assert.deepEqual(r.ctx.store.get("alerts"), { pc_offline: false, again_s: 60 }, "clamped to 60..3600");
+  const writes = r.ctx.writes;
+  clock.at += 1000;
+  await r.room.webSocketMessage(pc, JSON.stringify({ t: "alerts", pc_offline: false, again_s: 60 }));
+  assert.equal(r.ctx.writes, writes, "no write without a change");
+  assert.equal(await r.room.alert("pc_offline"), "off");
+  r.ctx.store.set("sent:frames", clock.at);
+  clock.at += 60 * 1000;
+  assert.notEqual(await r.room.alert("frames", "bm90ZQ"), "too_soon", "60 s later is allowed");
+  await r.room.webSocketMessage(pc, JSON.stringify({ t: "alerts", pc_offline: true, again_s: 99999 }));
+  assert.deepEqual(r.ctx.store.get("alerts"), { pc_offline: true, again_s: 3600 });
+  // the PC can't send PC Offline itself
+  r.ctx.store.delete("sent:pc_offline");
+  await r.room.webSocketMessage(pc, JSON.stringify({ t: "alert", kind: "pc_offline" }));
+  assert.equal(r.ctx.store.get("sent:pc_offline"), undefined);
+});
