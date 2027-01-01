@@ -755,3 +755,26 @@ def test_item_add_to_a_bloom_skips_its_group_and_plugin_sprigs():
     assert len(bloom.items) == 2
     again = _ok(api, "item.add", source="Clip", bloom="T Plugins")  # the bloom's own sprig now: no third one
     assert len(bloom.items) == 2, again
+
+
+def test_a_request_that_holds_the_window_is_said_with_the_app(caplog):
+    """(Dew, build 17) A source.set held a switch to Main 396 ms and the log couldn't say which app sent it."""
+    import logging
+    from types import SimpleNamespace
+
+    pytest.importorskip("PySide6.QtWebSockets")
+    from sprigcast.app import control_server
+
+    server = control_server.ControlServer.__new__(control_server.ControlServer)
+    server.pairing = SimpleNamespace(devices=[SimpleNamespace(name="StreamBridge", key="sc_secret")])
+    server.local_key = ""
+    socket = object()
+    session = NativeSession(api=None, key="sc_secret")
+    session.asked = ["source.set"]
+    server.sessions = {socket: session}
+    with caplog.at_level(logging.INFO, logger="sprigcast.app.control_server"):
+        server._say_slow(socket, session, 396.0)
+        server._say_slow(socket, session, 400.0)  # once a minute per app
+    said = [r.getMessage() for r in caplog.records]
+    assert said == ["control: StreamBridge (a SprigCast API app) asked source.set and held the window 396 ms"]
+    assert "sc_secret" not in caplog.text

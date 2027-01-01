@@ -67,6 +67,7 @@ FULL_EVERY = 6  # every this many watches (3 s) the settings are written out and
 # SPRIGCAST_LOG_CONTROL=1: every LOG_EVERY_S, one line per app with what it asked (how often, and the ms spent
 # answering) and one with the time spent looking for changes, to see what a connected app costs while live.
 CONTROL_LOG = os.environ.get("SPRIGCAST_LOG_CONTROL", "") == "1"
+SLOW_ANSWER_MS = 150.0  # a request answered this slowly held the window: said with the app's name
 LOG_EVERY_S = 10.0
 WATCH_MS = 500  # how often stream and record states are compared while an app is connected
 
@@ -195,7 +196,7 @@ class WindowHost:
     def commit(self, what: str) -> None:
         w = self.w
         before = dict(getattr(w, "_audio_on_air", None) or {})  # on air before this change (the last Sound refresh)
-        w._changed()
+        w._changed(undo_later=True)
         if what == "program":
             self._follow_program(before)
         elif what == "items":
@@ -1316,15 +1317,30 @@ class ControlServer(QObject):
             self.__dict__.setdefault("_held", []).append((socket, text))  # asked before the window was there: answered once it is
             return
         if session is not None:
-            began = time.perf_counter() if CONTROL_LOG else 0.0
+            began = time.perf_counter()
             self._pump(socket, session.receive(text))
+            ms = 1000 * (time.perf_counter() - began)
             if CONTROL_LOG:
-                self._count_asked(socket, session, 1000 * (time.perf_counter() - began))
+                self._count_asked(socket, session, ms)
+            if ms >= SLOW_ANSWER_MS:
+                self._say_slow(socket, session, ms)
             self._mark_seen(session)
             if '"events"' in text:
                 self._check_chat()
             if getattr(session, "may_change", True):
                 self.soon()  # a request may have changed something: tell everyone (and the asker) once it settles
+
+    def _say_slow(self, socket: QWebSocket, session, ms: float) -> None:
+        """A request that held the window, by the app that asked and what it asked (Dew, build 17: a source.set held
+        a switch to Main 396 ms and the log couldn't say which app sent it). Once a minute per app at most."""
+        who = self._who(socket)
+        said = self.__dict__.setdefault("_slow_said", {})
+        now = time.monotonic()
+        if now - said.get(who, -1e9) < 60.0:
+            return
+        said[who] = now
+        kinds = ", ".join(getattr(session, "asked", None) or ["(no request)"])
+        log.info("control: %s asked %s and held the window %.0f ms", who, kinds, ms)
 
     def _count_asked(self, socket: QWebSocket, session, ms: float) -> None:
         """The control log (CONTROL_LOG): what each app asked and the time its answers took, added up."""
