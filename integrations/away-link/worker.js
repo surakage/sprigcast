@@ -2,7 +2,7 @@
 // data, any Wi-Fi) through one sleeping room per phone. Both sides connect out, so no router change and no open port.
 //
 // What the room does, and only this:
-// - forwards binary frames between the PC and its phone. They are sealed end to end (SCA1, with a key only the
+// - forwards binary frames between the PC and its phone. They are sealed end to end (SCA2, with a key only the
 //   phone and PC hold, numbered against replay); the room can't read them and never keeps them;
 // - tells each side whether the other is there ({"t":"pc"} / {"t":"phones"}), so the PC sends nothing while no
 //   phone is open;
