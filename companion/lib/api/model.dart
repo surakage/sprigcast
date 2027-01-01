@@ -734,7 +734,13 @@ class CompanionModel extends ChangeNotifier {
     final frames = (s['frames'] as num?)?.toDouble() ?? 0;
     final skipped = (s['skipped'] as num?)?.toDouble() ?? 0;
     health = Health(
-      places: ((s['places'] as List?) ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList(),
+      // the PC lists every place, switched off or not: only those it sends to now are this stream's (the pill said
+      // "4 Places" with one live, Dew's test 2027-01-01). An older PC without "on" keeps them all.
+      places: ((s['places'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((m) => m.cast<String, dynamic>())
+          .where((p) => p['on'] != false)
+          .toList(),
       droppedPercent: frames + skipped > 0 ? 100 * skipped / (frames + skipped) : 0,
       reconnecting: s['reconnecting'] == true,
     );
