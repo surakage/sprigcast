@@ -94,6 +94,12 @@ pubspec.yaml packs): the phone's log says `face: fruit <id> has none of its pict
 (warning) after a `face: picture not read (...)` for each file. A test checks every picture faces.json names is in a
 listed folder.
 
+Letter Race on the 24/7 Mac (Maple, build 16: the window waited 0.4 to 0.9 s while the whole board was painted 10 times
+a second): `letter race: drawing the board took N ms (answering, N of N parts painted, and N more since the last line)`
+(INFO at 50 ms or more, at most once a minute). While only the time runs down, 1 or 2 parts should be painted; a high
+number there means the board is painted whole again. The time includes waiting for Python's lock, so a slow line with
+few parts painted points at another thread.
+
 Phone Go Live reconnects (Briar, 12-31 live: after each drop Twitch and Kick refused 6 to 11 new tries with EOF for about
 30 s, still holding the dropped stream): a place the phone drops itself now closes with a reset so the server lets go at
 once. `<place>: the server still holds the dropped stream N ms after the drop; it refuses new ones until it lets go`
