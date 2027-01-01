@@ -45,6 +45,7 @@ const _allowed = {
   'details.get',
   'group.state',
   'groups.list',
+  'handoff.cancel',
   'hotkey.list',
   'item.hide',
   'item.show',
