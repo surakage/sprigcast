@@ -2184,16 +2184,16 @@ const fr = <String, String>{
       'Votre nom, votre image, vos comptes liés et toutes les sauvegardes sont supprimés maintenant. Le contenu du téléphone et du PC reste.',
   'Your name, picture, linked sign-ins and every backup are deleted now. What’s on this tablet and your PC stays.':
       'Votre nom, votre image, vos comptes liés et toutes les sauvegardes sont supprimés maintenant. Le contenu de la tablette et du PC reste.',
-  "Your places, this phone's own stream and cards, Critter Catch, and friends to stream with.":
-      'Vos plateformes, le stream et les cartes de ce téléphone, Critter Catch et des amis avec qui streamer.',
-  "Your places, this phone's own stream and cards, and friends to stream with.":
-      'Vos plateformes, le stream et les cartes de ce téléphone, et des amis avec qui streamer.',
+  'Your places, your own stream and cards, Critter Catch, and friends to stream with.':
+      'Vos plateformes, votre propre stream et vos cartes, Critter Catch et des amis avec qui streamer.',
+  'Your places, your own stream and cards, and friends to stream with.':
+      'Vos plateformes, votre propre stream et vos cartes, et des amis avec qui streamer.',
   'Your places, Critter Catch, and friends to stream with.':
       'Vos plateformes, Critter Catch et des amis avec qui streamer.',
   'Your places and friends to stream with.':
       'Vos plateformes et des amis avec qui streamer.',
-  "Your places, this phone's own stream and cards, streaming with friends, and App Settings, where Help And Logs replays this tour.":
-      "Vos plateformes, le stream et les cartes de ce téléphone, le stream entre amis, et Réglages de l'appli, où Aide et journaux refait la visite.",
+  'Your places, your own stream and cards, streaming with friends, and App Settings, where Help And Logs replays this tour.':
+      "Vos plateformes, votre propre stream et vos cartes, le stream entre amis, et Réglages de l'appli, où Aide et journaux permet de refaire la visite.",
   'Your partner, critters and items are deleted for every streamer in this app. This can\'t be undone.':
       'Votre partenaire, vos critters et vos objets sont supprimés pour chaque streamer de cette appli. C\'est définitif.',
   'Your phone is on 2.4 GHz Wi-Fi. A 5 GHz network gives a smoother picture.':

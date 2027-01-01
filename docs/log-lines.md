@@ -336,3 +336,6 @@ Move a private or unlisted YouTube stream (Dew, 2027-01-01: a bare key goes live
 may be public). Without the phone's YouTube sign-in nothing moves: `hand-off: the PC's YouTube is private and this phone
 has no YouTube sign-in, nothing moved`. Signed in, a failed set-up leaves YouTube off rather than go live blind:
 `go live: youtube left off, it is private and couldn't be set up`. The countdown names it "YouTube (private)".
+Pip's phone tour (Briar, 2027-01-01: Me's rows moved in the easier setup). A stop whose part isn't on screen a second
+after it opens shows its card with nothing lit and logs `tour: stop N "<part>" has nothing on screen to point at`, once
+per stop.
