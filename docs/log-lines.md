@@ -116,6 +116,15 @@ pop-up's scroll is read once, a turn later and only once it is on screen; `plugi
 lines then come at most once per change, never in a cascade.
 Build 17 last trial (Dew): a Hotkeys search on screen waits SEARCH_PAUSE_MS (220 ms) after the last letter; the
 `hotkeys: the search …` line now names the layout change correctly (the words are already new when it reads them).
+Build 18, Dew's build 17 PC list: `settings: Enter stayed in <box> (Save not pressed)` (Enter in a search box, which
+used to press Save and close Settings; Hotkeys' search runs at once on Enter); `plugins: <id>'s card made again
+after it was added (N ms)` (only that card, not all of them); `undo: a step of N KB took N ms to pack (on a worker)`
+(an Undo step is packed off the window's thread); plugin number boxes take their setting's name, so `pop-up …: N
+controls have no name for screen readers` no longer lists CountBox.
 Build 18 first openings (Dew, build 17 last trial): `settings: putting the <page> page in its place took N ms` (50 ms
 or more) shows a page moved into Settings slowly (its own page now, no holder: one move, not two); the Plugins
 window reads the store on a worker after a save (`background job plugin store failed` if that read fails).
+Build 18, the third Main switch pause (Dew, build 17 PC, 340 ms with 156-299 ms between strips' turns): while strips
+are made a turn at a time the row's layout rests and is laid out once with the last; `sound: N strips shown together
+in N ms (the row rested N ms while they were made)` shows it, and `sound: N ms between two strips' turns` should
+now stay under 100 ms.
