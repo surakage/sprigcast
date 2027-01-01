@@ -14,6 +14,7 @@ import 'package:sprigcast_companion/golive/handoff_sheet.dart';
 import 'package:sprigcast_companion/golive/phone_live.dart';
 import 'package:sprigcast_companion/golive/titles.dart';
 import 'package:sprigcast_companion/i18n.dart';
+import 'package:sprigcast_companion/ui/alerts_page.dart';
 import 'package:sprigcast_companion/ui/away_ui.dart';
 import 'package:sprigcast_companion/ui/details_sheet.dart' show StreamDetails;
 import 'package:sprigcast_companion/ui/form.dart';
@@ -80,6 +81,13 @@ Future<void> main() async {
       {'id': 's2', 'name': 'Desktop', 'muted': false},
       {'id': 's3', 'name': 'Music', 'muted': true},
     ],
+  };
+  pc.replies['alerts.settings'] = (_) => {
+    'on': true,
+    'kinds': {
+      for (final k in ['pc_offline', 'frames', 'platform', 'recording', 'mic_away', 'ends_soon']) k: k != 'frames',
+    },
+    'again_minutes': 5,
   };
   goSetup.setMode('pc');
   final model = CompanionModel(
@@ -152,6 +160,9 @@ Future<void> main() async {
       if (page == 'away-deck') await word('Deck');
       if (page == 'away-chat') await word('Chat');
       if (page == 'away-list') showAwaySheet(ctx, model);
+    case 'alerts':
+      link();
+      nav.currentState!.push(MaterialPageRoute<void>(builder: (_) => AlertsPage(model: model)));
     case 'on-air':
       showOnAir(ctx, model);
     case 'move' || 'move-nokeys':

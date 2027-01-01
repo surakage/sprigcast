@@ -23,4 +23,4 @@ jobs:
       - if: always()
         run: |
           mkdir -p /tmp/pics && cd /tmp/pics && git init -q -b p && git add . && git -c user.name=ci -c user.email=ci@localhost commit -qm "Scratch pictures, never merge"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" p:refs/heads/claude/iphone-link-pics
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" p:refs/heads/claude/iphone-link-pics2

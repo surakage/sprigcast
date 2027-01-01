@@ -23,7 +23,7 @@ one() {
   done
   xcrun simctl shutdown "$D"
 }
-one big "en:home en:away en:away-deck en:away-chat en:away-list" "en:away en:away-chat en:away-list" iPhone-17-Pro-Max iPhone-16-Pro-Max
-one small "fr:away fr:away-deck fr:away-chat fr:away-list es:away es:away-chat" "" iPhone-SE-3rd-generation iPhone-16e
-one pad "en:away en:away-list en:move en:moving en:off fr:move es:moving" "" iPad-Pro-13-inch-M4-8GB iPad-Pro-13-inch-M5
+one big "en:alerts" "en:alerts" iPhone-17-Pro-Max iPhone-16-Pro-Max
+one small "fr:alerts es:alerts" "" iPhone-SE-3rd-generation iPhone-16e
+one pad "en:alerts" "" iPad-Pro-13-inch-M4-8GB iPad-Pro-13-inch-M5
 ls "$OUT"
