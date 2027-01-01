@@ -24,3 +24,18 @@ def test_usable_threads_follow_the_cpus_the_app_is_pinned_to(monkeypatch):
 
     monkeypatch.setattr(os, "sched_getaffinity", lambda pid: {0, 1}, raising=False)
     assert systems.usable_threads() == 2
+
+
+def test_no_drawing_names_a_font_most_computers_lack():
+    """Maple, 24/7 Mac build 17: Critter Catch asked for "Inter", so Qt searched every font there (137 ms, three times).
+    What comes after Nunito is system_fonts' own list for each system."""
+    import re
+    from pathlib import Path
+
+    import sprigcast
+
+    root = Path(sprigcast.__file__).parent
+    bad = [f"{path.name}: {found}" for folder in ("core", "store", "sources") for path in (root / folder).rglob("*.py")
+           for found in re.findall(r"setFamilies\((.*)\)", path.read_text("utf-8"))
+           if re.search(r'"(Inter|Segoe UI|sans-serif|Arial|Helvetica)"', found)]
+    assert not bad, bad

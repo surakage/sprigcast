@@ -4738,6 +4738,7 @@
  "A phone linked from anywhere buzzes when the stream is about to end by itself.": "Un téléphone connecté à distance vibre quand le stream est sur le point de finir tout seul.",
  "only the PC showed it.": "seul cet ordinateur l'affichait.",
  "A notice said \"Your stream limit is in 15 minutes\", with no name.": "Un avis disait « Votre limite de stream est dans 15 minutes », sans nom.",
+ "Critter names use SprigCast's own font, so a Mac or Linux computer no longer stops a moment to look for one it doesn't have.": "Les noms des critters utilisent la police de SprigCast : un ordinateur Mac ou Linux ne s'arrête plus un instant pour en chercher une qu'il n'a pas.",
  "1st Place": "1re place",
  "2nd Place": "2e place",
  "3rd Place": "3e place",

@@ -14,7 +14,7 @@ import threading
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from sprigcast.core import style
+from sprigcast.core import style, system_fonts
 
 INK = "#f2f7f3"
 SOFT = "#bfd8cb"
@@ -128,7 +128,7 @@ def _font(px: float, weight: int, spacing_em: float = 0.0, serif: bool = False, 
     f = QFont()
     if _pixel():  # Press Start 2P for the big words (Pixelify's 5 read as an S), Pixelify Sans for the rest
         name = style.bundled_family("press start 2p" if big else "pixelify sans")
-        f.setFamilies([name or "Pixelify Sans", "Nunito", "sans-serif"])
+        f.setFamilies([name or "Pixelify Sans", "Nunito", *system_fonts.sans()])
         f.setPixelSize(max(1, round(px)))
         if not big:
             f.setWeight(QFont.Weight(min(weight, 700)))
@@ -138,7 +138,7 @@ def _font(px: float, weight: int, spacing_em: float = 0.0, serif: bool = False, 
         if big:
             f.setWordSpacing(-0.5 * px)  # its space is a whole letter wide (cards._snug)
         return f
-    f.setFamilies(["Georgia", "DejaVu Serif", "serif"] if serif else ["Nunito", "Segoe UI", "sans-serif"])
+    f.setFamilies(["Georgia", "DejaVu Serif", "serif"] if serif else ["Nunito", *system_fonts.sans()])
     f.setPixelSize(max(1, round(px)))
     f.setWeight(QFont.Weight(weight))
     if spacing_em:
