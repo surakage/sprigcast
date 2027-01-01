@@ -28,7 +28,8 @@ MEDIA_SOURCES = ("base.cpp", "ffmpeg.cpp", "media.cpp", "writer.cpp", "mixer.cpp
                  "visual.cpp", "camera_reader_v4l2.cpp",  # Linux's own camera reader (empty elsewhere)
                  "asio_host.cpp",  # ASIO (Windows only; stand-ins elsewhere)
                  "memory_cap.cpp",  # the PC's memory (memory_cap.h)
-                 "freeze_note.cpp")  # what stood still, for crash.log (Mac and Linux)
+                 "freeze_note.cpp",  # what stood still, for crash.log (Mac and Linux)
+                 "stall_look.cpp")  # who held everything up, for the log
 
 
 def build_media_lib(out, compiler: str = "g++") -> None:
