@@ -154,7 +154,7 @@ List<TourStop> tourStops({
       'mypc',
       'garden-check',
       t('Away From Home?'),
-      t('My PC has Camera From Anywhere, so your camera reaches your stream from outside too.'),
+      t('Turn on From Anywhere in My PC to control SprigCast when you\'re out, and send your camera too.'),
     ),
     TourStop(
       6,
@@ -163,8 +163,8 @@ List<TourStop> tourStops({
       t('Make It Yours'),
       // Critter Catch has its row under Me > Streaming once the PC has the plugin
       critters
-          ? t('Your own Stand By and Privacy cards, picture quality, Critter Catch, and friends to stream with.')
-          : t('Your own Stand By and Privacy cards, picture quality, and friends to stream with.'),
+          ? t('Your places, your picture and cards, Critter Catch, and friends to stream with.')
+          : t('Your places, your picture and cards, and friends to stream with.'),
     ),
     TourStop(
       6,
@@ -172,7 +172,7 @@ List<TourStop> tourStops({
       'with-sloth',
       t('Need Me Again?'),
       t(
-        'Replay the tour any time from Me, then Help And Logs. My Critters As A Viewer is there too, for when you watch.',
+        'Replay the tour any time from Me > App Settings > Help And Logs. My Critters As A Viewer is there too, for when you watch.',
       ),
     ),
   ] else ...[
@@ -182,7 +182,7 @@ List<TourStop> tourStops({
       'hello',
       t('Everything Else Is Here'),
       t(
-        'Your own cards, picture quality, streaming with friends, My Critters As A Viewer, and Help And Logs to replay this tour.',
+        'Your picture and cards, streaming with friends, and App Settings, with My Critters As A Viewer and Help And Logs to replay this tour.',
       ),
     ),
     TourStop(

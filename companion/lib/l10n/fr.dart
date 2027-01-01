@@ -884,8 +884,6 @@ const fr = <String, String>{
   'My Own Server': 'Mon propre serveur',
   'My PC': 'Mon PC',
   'My PC Has': 'Mon PC a',
-  'My PC has Camera From Anywhere, so your camera reaches your stream from outside too.':
-      'Mon PC propose Caméra à distance : votre caméra rejoint votre stream même dehors.',
   'My Partner': 'Mon partenaire',
   'My Pictures': 'Mes photos',
   'My Reports': 'Mes rapports',
@@ -1262,8 +1260,8 @@ const fr = <String, String>{
   'Rename Page': 'Renommer la page',
   'Replace {0}\'s Own Title?': 'Remplacer le titre propre à {0} ?',
   'Replay The Tour': 'Revoir la visite',
-  'Replay the tour any time from Me, then Help And Logs. My Critters As A Viewer is there too, for when you watch.':
-      'Revoyez la visite quand vous voulez dans Moi, puis Aide et journaux. Mes critters de spectateur y est aussi, pour quand vous regardez.',
+  'Replay the tour any time from Me > App Settings > Help And Logs. My Critters As A Viewer is there too, for when you watch.':
+      'Relancez la visite quand vous voulez depuis Moi > Réglages de l\'appli > Aide et journaux. Mes critters de spectateur s\'y trouve aussi, pour quand vous regardez.',
   'Reply': 'Répondre',
   'Report A Problem': 'Signaler un problème',
   'Reset Countdown': 'Décompte à zéro',
@@ -1878,6 +1876,8 @@ const fr = <String, String>{
   'Turn it on in the next pop-up': 'Activez-le dans la fenêtre suivante',
   'Turn it on to see who stops following.': 'Activez-le pour voir qui arrête de vous suivre.',
   'Turn off any VPN.': 'Désactivez tout VPN.',
+  'Turn on From Anywhere in My PC to control SprigCast when you\'re out, and send your camera too.':
+      'Activez « À distance » dans Mon PC pour contrôler SprigCast quand vous êtes dehors, et envoyer aussi votre caméra.',
   'Turn on Wi-Fi or mobile data.': 'Activez le Wi-Fi ou les données mobiles.',
   'Turning your phone turns the picture smoothly in SprigCast.':
       'Tourner votre téléphone fait pivoter l\'image en douceur dans SprigCast.',
@@ -2184,12 +2184,6 @@ const fr = <String, String>{
       'Votre nom, votre image, vos comptes liés et toutes les sauvegardes sont supprimés maintenant. Le contenu du téléphone et du PC reste.',
   'Your name, picture, linked sign-ins and every backup are deleted now. What’s on this tablet and your PC stays.':
       'Votre nom, votre image, vos comptes liés et toutes les sauvegardes sont supprimés maintenant. Le contenu de la tablette et du PC reste.',
-  'Your own Stand By and Privacy cards, picture quality, Critter Catch, and friends to stream with.':
-      'Vos propres cartes En Attente et Vie privée, la qualité d\'image, Critter Catch et des amis avec qui streamer.',
-  'Your own Stand By and Privacy cards, picture quality, and friends to stream with.':
-      'Vos propres cartes En Attente et Vie privée, la qualité d\'image et des amis avec qui streamer.',
-  'Your own cards, picture quality, streaming with friends, My Critters As A Viewer, and Help And Logs to replay this tour.':
-      'Vos cartes, la qualité d\'image, le stream entre amis, Mes critters de spectateur, et Aide et journaux pour refaire la visite.',
   'Your partner, critters and items are deleted for every streamer in this app. This can\'t be undone.':
       'Votre partenaire, vos critters et vos objets sont supprimés pour chaque streamer de cette appli. C\'est définitif.',
   'Your phone is on 2.4 GHz Wi-Fi. A 5 GHz network gives a smoother picture.':
@@ -2201,6 +2195,8 @@ const fr = <String, String>{
   'Your phone screen': 'L\'écran de votre téléphone',
   'Your phone setup is back.': 'La configuration de votre téléphone est revenue.',
   'Your phone shows up as a sprig in this bloom.': 'Votre téléphone apparaît comme un sprig dans ce bloom.',
+  'Your picture and cards, streaming with friends, and App Settings, with My Critters As A Viewer and Help And Logs to replay this tour.':
+      'Votre image et vos cartes, streamer avec des amis, et Réglages de l\'appli, avec Mes critters de spectateur et Aide et journaux pour relancer cette visite.',
   'Your places show here when SprigCast is open.': 'Vos plateformes s\'affichent ici quand SprigCast est ouvert.',
   'Your places, channel sign-ins and PC stay on this iPad.':
       'Vos plateformes, vos connexions aux chaînes et votre PC restent sur cet iPad.',
@@ -2208,6 +2204,10 @@ const fr = <String, String>{
       'Vos plateformes, vos connexions aux chaînes et votre PC restent sur ce téléphone.',
   'Your places, channel sign-ins and PC stay on this tablet.':
       'Vos plateformes, vos connexions aux chaînes et votre PC restent sur cette tablette.',
+  'Your places, your picture and cards, Critter Catch, and friends to stream with.':
+      'Vos plateformes, votre image et vos cartes, Critter Catch, et des amis avec qui streamer.',
+  'Your places, your picture and cards, and friends to stream with.':
+      'Vos plateformes, votre image et vos cartes, et des amis avec qui streamer.',
   'Your recording is losing frames.': 'Votre enregistrement perd des images.',
   'Your screen is going to SprigCast': 'Votre écran part vers SprigCast',
   'Your screen share sends at the size you pick (720p or 1080p).':

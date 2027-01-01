@@ -336,3 +336,6 @@ Move a private or unlisted YouTube stream (Dew, 2027-01-01: a bare key goes live
 may be public). Without the phone's YouTube sign-in nothing moves: `hand-off: the PC's YouTube is private and this phone
 has no YouTube sign-in, nothing moved`. Signed in, a failed set-up leaves YouTube off rather than go live blind:
 `go live: youtube left off, it is private and couldn't be set up`. The countdown names it "YouTube (private)".
+Pip's phone tour after the easier-setup review (user 2027-01-01 "make sure pip tour is updated as well"): the Me stops
+now name From Anywhere in My PC, This Phone's Stream, and Me > App Settings > Help And Logs. The tour already logs each
+stop it can't find on screen; a stop pointing at a row that moved shows there.

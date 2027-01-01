@@ -881,8 +881,6 @@ const es = <String, String>{
   'My Own Server': 'Mi propio servidor',
   'My PC': 'Mi PC',
   'My PC Has': 'Mi PC tiene',
-  'My PC has Camera From Anywhere, so your camera reaches your stream from outside too.':
-      'Mi PC tiene Cámara a distancia: tu cámara llega a tu stream también desde fuera.',
   'My Partner': 'Mi compañero',
   'My Pictures': 'Mis fotos',
   'My Reports': 'Mis informes',
@@ -1256,8 +1254,8 @@ const es = <String, String>{
   'Rename Page': 'Renombrar página',
   'Replace {0}\'s Own Title?': '¿Reemplazar el título propio de {0}?',
   'Replay The Tour': 'Repetir la visita',
-  'Replay the tour any time from Me, then Help And Logs. My Critters As A Viewer is there too, for when you watch.':
-      'Repite la visita cuando quieras en Yo, luego Ayuda y registros. Mis critters como espectador también está ahí, para cuando miras.',
+  'Replay the tour any time from Me > App Settings > Help And Logs. My Critters As A Viewer is there too, for when you watch.':
+      'Repite el recorrido cuando quieras desde Yo > Ajustes de la app > Ayuda y registros. Mis critters como espectador también está ahí, para cuando mires.',
   'Reply': 'Responder',
   'Report A Problem': 'Informar de un problema',
   'Reset Countdown': 'Reiniciar cuenta atrás',
@@ -1866,6 +1864,8 @@ const es = <String, String>{
   'Turn it on in the next pop-up': 'Actívalo en la ventana que sigue',
   'Turn it on to see who stops following.': 'Actívalo para ver quién deja de seguirte.',
   'Turn off any VPN.': 'Desactiva cualquier VPN.',
+  'Turn on From Anywhere in My PC to control SprigCast when you\'re out, and send your camera too.':
+      'Activa «A distancia» en Mi PC para controlar SprigCast cuando estés fuera y enviar también tu cámara.',
   'Turn on Wi-Fi or mobile data.': 'Activa el Wi-Fi o los datos móviles.',
   'Turning your phone turns the picture smoothly in SprigCast.':
       'Al girar el teléfono, la imagen gira suavemente en SprigCast.',
@@ -2170,12 +2170,6 @@ const es = <String, String>{
       'Tu nombre, tu imagen, tus cuentas vinculadas y todas las copias se borran ahora. Lo que hay en el teléfono y el PC se queda.',
   'Your name, picture, linked sign-ins and every backup are deleted now. What’s on this tablet and your PC stays.':
       'Tu nombre, tu imagen, tus cuentas vinculadas y todas las copias se borran ahora. Lo que hay en la tableta y el PC se queda.',
-  'Your own Stand By and Privacy cards, picture quality, Critter Catch, and friends to stream with.':
-      'Tus propias tarjetas de En Espera y Privacidad, la calidad de imagen, Critter Catch y amigos con quienes transmitir.',
-  'Your own Stand By and Privacy cards, picture quality, and friends to stream with.':
-      'Tus propias tarjetas de En Espera y Privacidad, la calidad de imagen y amigos con quienes transmitir.',
-  'Your own cards, picture quality, streaming with friends, My Critters As A Viewer, and Help And Logs to replay this tour.':
-      'Tus tarjetas, la calidad de imagen, transmitir con amigos, Mis critters como espectador, y Ayuda y registros para repetir esta visita.',
   'Your partner, critters and items are deleted for every streamer in this app. This can\'t be undone.':
       'Se borran tu compañero, tus critters y tus objetos con cada streamer de esta app. No se puede deshacer.',
   'Your phone is on 2.4 GHz Wi-Fi. A 5 GHz network gives a smoother picture.':
@@ -2187,6 +2181,8 @@ const es = <String, String>{
   'Your phone screen': 'La pantalla de tu teléfono',
   'Your phone setup is back.': 'Tu configuración del teléfono ha vuelto.',
   'Your phone shows up as a sprig in this bloom.': 'Tu teléfono aparece como un sprig en este bloom.',
+  'Your picture and cards, streaming with friends, and App Settings, with My Critters As A Viewer and Help And Logs to replay this tour.':
+      'Tu imagen y tarjetas, emitir con amigos y Ajustes de la app, con Mis critters como espectador y Ayuda y registros para repetir este recorrido.',
   'Your places show here when SprigCast is open.': 'Tus sitios aparecen aquí cuando SprigCast está abierto.',
   'Your places, channel sign-ins and PC stay on this iPad.':
       'Tus sitios, las sesiones de canales y tu PC se quedan en este iPad.',
@@ -2194,6 +2190,10 @@ const es = <String, String>{
       'Tus sitios, las sesiones de canales y tu PC se quedan en este teléfono.',
   'Your places, channel sign-ins and PC stay on this tablet.':
       'Tus sitios, las sesiones de canales y tu PC se quedan en esta tableta.',
+  'Your places, your picture and cards, Critter Catch, and friends to stream with.':
+      'Tus sitios, tu imagen y tarjetas, Critter Catch y amigos con quienes emitir.',
+  'Your places, your picture and cards, and friends to stream with.':
+      'Tus sitios, tu imagen y tarjetas y amigos con quienes emitir.',
   'Your recording is losing frames.': 'Tu grabación pierde fotogramas.',
   'Your screen is going to SprigCast': 'Tu pantalla va a SprigCast',
   'Your screen share sends at the size you pick (720p or 1080p).':
