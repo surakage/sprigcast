@@ -23,8 +23,7 @@ one() {
   done
   xcrun simctl shutdown "$D"
 }
-one small "en:pc-off en:join-wifi en:places-pc en:places-phone en:me en:settings en:phone-stream en:pc-page en:anywhere en:anywhere-on en:title en:title-youtube en:title-replace en:bot en:bot-timers en:bot-mod en:ban fr:pc-off fr:join-wifi fr:places-pc fr:places-phone fr:me fr:settings fr:phone-stream fr:pc-page fr:anywhere fr:anywhere-on fr:title fr:title-youtube fr:title-replace fr:bot fr:bot-timers fr:bot-mod fr:ban" "en:pc-off en:join-wifi en:places-pc en:places-phone en:me en:settings en:phone-stream en:pc-page en:anywhere en:anywhere-on en:title en:title-youtube en:title-replace en:bot en:bot-timers en:bot-mod en:ban es:me es:pc-off es:title es:bot es:ban" iPhone-SE-3rd-generation iPhone-16e & 
-one big "en:pc-off en:join-wifi en:places-pc en:places-phone en:me en:settings en:phone-stream en:pc-page en:anywhere en:anywhere-on en:title en:title-youtube en:title-replace en:bot en:bot-timers en:bot-mod en:ban" "en:pc-off en:join-wifi en:places-pc en:places-phone en:me en:settings en:phone-stream en:pc-page en:anywhere en:anywhere-on en:title en:title-youtube en:title-replace en:bot en:bot-timers en:bot-mod en:ban" iPhone-17-Pro-Max iPhone-16-Pro-Max
-one pad "en:pc-off en:join-wifi en:places-pc en:places-phone en:me en:settings en:phone-stream en:pc-page en:anywhere en:anywhere-on en:title en:title-youtube en:title-replace en:bot en:bot-timers en:bot-mod en:ban" "en:pc-off en:join-wifi en:places-pc en:places-phone en:me en:settings en:phone-stream en:pc-page en:anywhere en:anywhere-on en:title en:title-youtube en:title-replace en:bot en:bot-timers en:bot-mod en:ban" iPad-Pro-13-inch-M4-8GB iPad-Pro-13-inch-M5
-wait
+one small "en:me en:pc-off en:join-wifi en:bot-mod en:phone-stream fr:pc-off fr:join-wifi fr:bot-mod" "en:me en:pc-off en:join-wifi en:bot-mod en:phone-stream" iPhone-SE-3rd-generation iPhone-16e
+one big "en:pc-off en:join-wifi en:bot-mod" "en:pc-off en:join-wifi en:bot-mod" iPhone-17-Pro-Max iPhone-16-Pro-Max
+one pad "en:settings en:me en:pc-off en:join-wifi en:bot-mod" "en:pc-off en:join-wifi en:bot-mod" iPad-Pro-13-inch-M4-8GB iPad-Pro-13-inch-M5
 ls "$OUT"

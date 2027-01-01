@@ -205,7 +205,7 @@ Future<void> main() async {
       openBot(ctx, model);
       await wait(1500);
       if (page == 'bot-timers') await word('Timed Messages');
-      if (page == 'bot-mod') await word('Moderate');
+      if (page == 'bot-mod') await word('Mod');
     case 'ban':
       await word('Chat');
       await wait();
