@@ -566,7 +566,7 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                     ("category", "object", "{id, name}, or null when none (Twitch, Kick)"),
                     ("tags", "array", "the tags (Twitch, YouTube)"),
                     ("canCategory", "boolean", "details.categories works here (Twitch, Kick)"),
-                    ("canTags", "boolean", "tags can be set here (Twitch, YouTube; Kick has none)"),
+                    ("canTags", "boolean", "tags can be set here (Twitch, YouTube and Kick)"),
                     ("limits", "object", ("{title, tags, tagLength, tagLetters}: most letters in a title, most "
                                           "tags and letters per tag (Twitch), letters of all tags together "
                                           "(YouTube); null where none")),
