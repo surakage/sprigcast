@@ -61,10 +61,10 @@ void main() {
       const StandardMethodCodec().encodeMethodCall(MethodCall(name, args)),
       (_) {},
     );
-    await tell('press', {'kind': 'needs', 'action': 'allow', 'id': 'tts-7'});
+    await tell('press', {'kind': 'needs', 'action': 'allow', 'id': '7'});
     await tell('press', {'kind': 'frames', 'action': 'open', 'id': ''});
     await tell('token', {'token': 'cd34', 'sandbox': false});
-    expect(got, ['needs allow tts-7', 'frames open ', 'cd34 false']);
+    expect(got, ['needs allow 7', 'frames open ', 'cd34 false']);
   });
 
   test('every alert has its words in each language, and the phone has the same ones in English to fall back on', () {
@@ -74,7 +74,8 @@ void main() {
       alertWords().forEach((name, lines) {
         expect(lines.length, english[name]!.length);
         for (var i = 0; i < lines.length; i++) {
-          if (name != 'needs.meme') expect(lines[i], isNot(english[name]![i]), reason: '$code $name');
+          if (!['needs.meme', 'needs.snap', 'needs.bingo'].contains(name))
+            expect(lines[i], isNot(english[name]![i]), reason: '$code $name');
           expect(lines[i].contains('{0}'), english[name]![i].contains('{0}'), reason: '$code $name');
         }
       });

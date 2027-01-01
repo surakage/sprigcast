@@ -2148,9 +2148,8 @@
  "Stream Ends in 1 Minute": "Fin du direct dans 1 min",
  "Stream Ends in {0} Minutes": "Fin du direct dans {0} min",
  "Needs You": "Vous attend",
- "Text to Speech": "Synthèse vocale",
- "Video Request": "Demande de vidéo",
  "Drawing": "Dessin",
  "Meme": "Mème",
- "Allow": "Autoriser"
+ "Allow": "Autoriser",
+ "Viewer Request": "Demande d'un viewer"
 }
