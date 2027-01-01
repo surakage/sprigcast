@@ -84,7 +84,7 @@ def when_text(stamp: float, now: float | None = None) -> str:
         return tt("Today {time}", time=clock)
     if days == 1:
         return tt("Yesterday {time}", time=clock)
-    return f"{then.strftime('%b')} {then.day} {clock}"
+    return f"{lang.day_words(then)} {clock}"
 
 
 def detail_text(path: Path, length: float | None) -> str:
