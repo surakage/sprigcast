@@ -14,11 +14,13 @@ import 'package:sprigcast_companion/api/client.dart';
 import 'package:sprigcast_companion/api/model.dart';
 import 'package:sprigcast_companion/golive/handoff.dart';
 import 'package:sprigcast_companion/golive/handoff_sheet.dart';
-import 'package:sprigcast_companion/golive/phone_live.dart' show GoSetup, goSetup;
+import 'package:sprigcast_companion/golive/phone_live.dart' show GoSetup, PhoneLive, goSetup;
+import 'package:sprigcast_companion/golive/titles.dart';
+import 'package:sprigcast_companion/ui/details_sheet.dart' show StreamDetails;
+import 'package:sprigcast_companion/ui/home_tab.dart' show showOnAir;
 import 'package:sprigcast_companion/i18n.dart';
 import 'package:sprigcast_companion/main.dart' show look;
 import 'package:sprigcast_companion/ui/home.dart';
-import 'package:sprigcast_companion/ui/kit.dart' show showKitSheet;
 import 'package:sprigcast_companion/ui/theme.dart';
 import 'package:sprigcast_companion/whats_new.dart';
 
@@ -53,7 +55,7 @@ class _Pc {
   Future<Map<String, dynamic>> ask(String action, [Map<String, dynamic> data = const {}, bool held = false]) async {
     asked.add((action, data, held));
     if (refuse != null && action == 'handoff.start') throw refuse!;
-    if (action == 'handoff.cancel') return {'cancelled': true};
+    if (action == 'handoff.cancel') return {'canceled': true};
     return {...answer, 'dry': data['dry'] == true};
   }
 }
@@ -214,6 +216,8 @@ void main() {
         'seconds': 3725,
         'places': [
           {'place': 'out-1', 'name': 'Twitch', 'service': 'twitch', 'state': 'live'},
+          {'place': 'out-2', 'name': 'Kick', 'service': 'kick', 'state': 'live'},
+          {'place': 'out-3', 'name': 'TikTok', 'service': 'tiktok', 'state': 'live'},
         ],
       };
     final model = CompanionModel(
@@ -253,39 +257,79 @@ void main() {
     ('320-dark-fr', const Size(320, 640), 'fr', true),
     ('tablet-dark-en', const Size(800, 1280), 'en', true),
   ]) {
-    testWidgets('Move To This Phone on screen ($name)', (tester) async {
+    testWidgets('Move to Phone on screen ($name)', (tester) async {
       final model = await open(tester, size: size, lang: lang, dark: dark);
       expect(model.live, isTrue);
       expect(canHandOff(model), isTrue);
       final s = _setup(), pc = _Pc();
-      final h = make(pc, s);
       final ctx = tester.element(find.byType(Home));
-      // the On Air sheet offers it
-      showHandoff(ctx, model, setup: s);
+      final nav = Navigator.of(ctx);
+
+      // On Air offers it above Hold To End Stream
+      showOnAir(ctx, model);
+      await settle(tester);
+      expect(find.byKey(const Key('openHandoff')), findsOneWidget);
+      await shot(tester, 'on-air-$name');
+      nav.pop();
+      await settle(tester);
+
+      // every place live on the PC; one that can't move says why
+      final titles = Titles((action, [data = const {}]) async => <String, dynamic>{})
+        ..read['twitch'] = StreamDetails({
+          'title': 'Cozy Sunday Stream',
+          'category': {'id': '1', 'name': 'Just Chatting'},
+        });
+      showHandoff(ctx, model, setup: s, titles: titles);
       await settle(tester);
       expect(find.byKey(const Key('handoffHold')), findsOneWidget);
       expect(find.byKey(const Key('handoffPlace-twitch')), findsOneWidget);
+      expect(find.byKey(const Key('handoffPlace-kick')), findsOneWidget);
+      expect(find.text(t('No stream key on this phone')), findsOneWidget);
+      expect(find.text(t('Can\'t move to a phone yet')), findsOneWidget);
       expect(tester.takeException(), isNull);
       await shot(tester, 'ready-$name');
-      Navigator.of(ctx).pop();
+      nav.pop();
       await settle(tester);
 
       // no keys on this phone
-      showHandoff(ctx, model, setup: GoSetup());
+      showHandoff(ctx, model, setup: GoSetup(), titles: titles);
       await settle(tester);
       expect(find.byKey(const Key('handoffHold')), findsNothing);
+      expect(find.text(t('Send Your Keys First')), findsOneWidget);
       await shot(tester, 'no-keys-$name');
-      Navigator.of(ctx).pop();
+      nav.pop();
       await settle(tester);
 
-      // moving: the countdown with Stay Live On My PC
-      showKitSheetFor(ctx, model, s, h);
-      await settle(tester);
-      await h.start();
-      await settle(tester);
+      Future<Handoff> page({bool practice = false, PhoneLive? live}) async {
+        final h = make(pc, s);
+        nav.push(
+          MaterialPageRoute<void>(
+            builder: (_) => HandoffPage(
+              model: model,
+              handoff: h,
+              setup: s,
+              live: live,
+              start: false,
+              stand: const ColoredBox(color: Color(0xFF3A6B8C)),
+            ),
+          ),
+        );
+        await settle(tester);
+        await h.start(practice: practice);
+        await settle(tester);
+        return h;
+      }
+
+      // moving: the picture with the count over it, one button back to the PC, no swipe away
+      await page();
+      expect(find.byKey(const Key('handoffCount')), findsOneWidget);
       expect(find.byKey(const Key('handoffCancel')), findsOneWidget);
+      expect(find.text(t('Cancel')), findsNothing);
       expect(tester.takeException(), isNull);
       await shot(tester, 'countdown-$name');
+      await nav.maybePop();
+      await settle(tester);
+      expect(find.byKey(const Key('handoffMoving')), findsOneWidget, reason: 'a running move stays on screen');
       await tester.pump(const Duration(seconds: 5));
       await settle(tester);
       await shot(tester, 'waiting-$name');
@@ -293,29 +337,40 @@ void main() {
       await settle(tester);
       expect(find.text(t('Nothing Moved')), findsOneWidget);
       await shot(tester, 'failed-$name');
-      Navigator.of(ctx).pop();
+      await tester.tap(find.byKey(const Key('handoffClose')));
       await settle(tester);
 
       // a test run, done
-      final h2 = make(pc, s);
-      showKitSheetFor(ctx, model, s, h2);
-      await settle(tester);
-      await h2.start(practice: true);
+      await page(practice: true);
       await tester.pump(const Duration(seconds: 5));
       await settle(tester);
       expect(find.text(t('Test Run Done')), findsOneWidget);
       await shot(tester, 'test-run-done-$name');
-      Navigator.of(ctx).pop();
+      await tester.tap(find.byKey(const Key('handoffClose')));
       await settle(tester);
 
-      h.dispose();
-      h2.dispose();
+      // the PC ended but this phone can't start: the stream is off, and Try Again
+      const ch = MethodChannel('test/handoff-live');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        ch,
+        (call) async => call.method == 'allow' ? {'camera': false, 'mic': true} : null,
+      );
+      await page(live: PhoneLive(channel: ch));
+      pc.live.value = false;
+      await settle(tester);
+      await settle(tester);
+      expect(find.text(t('Your Stream Is Off')), findsOneWidget);
+      expect(find.byKey(const Key('handoffAgain')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await shot(tester, 'stream-off-$name');
+      await tester.tap(find.byKey(const Key('handoffClose')));
+      await settle(tester);
+      pc.live.value = true;
+      goSetup.setMode('pc');
+
       model.client.close();
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 20));
     });
   }
 }
-
-void showKitSheetFor(BuildContext ctx, CompanionModel m, GoSetup s, Handoff h) =>
-    showKitSheet<void>(ctx, (_) => HandoffSheet(model: m, setup: s, handoff: h));

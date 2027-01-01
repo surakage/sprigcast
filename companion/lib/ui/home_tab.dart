@@ -1544,34 +1544,43 @@ Future<void> showOnAir(BuildContext context, CompanionModel m) {
           closeLabel: t('Done'),
           bottom: !m.live
               ? null
-              : HoldButton(
-                  key: const Key('endHold'),
-                  label: t('Hold To End Stream'),
-                  icon: Icons.stop_rounded,
-                  job: Canopy.remove,
-                  onHeld: m.link != Link.connected
-                      ? null
-                      : () {
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // the PC's stream moves to this phone: Be Right Back, the PC ends, the phone starts (handoff.dart)
+                    if (canHandOff(m)) ...[
+                      BigButton(
+                        key: const Key('openHandoff'),
+                        label: t('Move to Phone'),
+                        icon: Icons.swap_horiz_rounded,
+                        onTap: () {
                           Navigator.pop(context);
-                          m.client.ask('stream.stop', const {}, true).then((_) {}, onError: (Object e) => say('$e'));
+                          if (outer.mounted) showHandoff(outer, m);
                         },
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    HoldButton(
+                      key: const Key('endHold'),
+                      label: t('Hold To End Stream'),
+                      icon: Icons.stop_rounded,
+                      job: Canopy.remove,
+                      onHeld: m.link != Link.connected
+                          ? null
+                          : () {
+                              Navigator.pop(context);
+                              m.client
+                                  .ask('stream.stop', const {}, true)
+                                  .then((_) {}, onError: (Object e) => say('$e'));
+                            },
+                    ),
+                  ],
                 ),
           children: [
             if (m.live) ListCard(children: airRows(m)),
             ListCard(
               children: [
-                // the PC's stream moves to this phone: Be Right Back, the PC ends, the phone starts (handoff.dart)
-                if (canHandOff(m))
-                  KitRow(
-                    key: const Key('openHandoff'),
-                    leading: KitTile(Icons.phone_android_rounded, Canopy.apply.edge, size: 34),
-                    title: t('Move To This Phone'),
-                    sub: t('Keep streaming from here'),
-                    onTap: () {
-                      Navigator.pop(context);
-                      if (outer.mounted) showHandoff(outer, m);
-                    },
-                  ),
                 KitRow(
                   key: const Key('openDetails'),
                   leading: const KitTile(Icons.info_outline_rounded, Canopy.details, size: 34),
