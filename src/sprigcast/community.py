@@ -1374,7 +1374,7 @@ def _kick_account() -> str:
 def _account() -> str:
     from sprigcast.output import twitch_auth
 
-    return twitch_auth.kept_login()
+    return str(twitch_auth.remembered_login() or "")
 
 
 def _remembered(key: str, account: str | None = None) -> dict:

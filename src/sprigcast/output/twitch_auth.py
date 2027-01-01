@@ -339,31 +339,7 @@ def remembered_login() -> str | None:
     return None if value is None else str(value)
 
 
-# The login as last read, for callers that ask every half second (plugins' rewards, community._account): a
-# QSettings read on the window's thread held it 460 ms during the New Year live (user's PC, build 17, Streamer
-# Punishments' look_now). Kept LOGIN_KEPT_S, and replaced at once when the sign-in changes (_announce).
-LOGIN_KEPT_S = 30.0
-_login_kept: list = [None, -1e9]  # [login, read at (monotonic)]
-
-
-def kept_login() -> str:
-    """remembered_login() read at most once every LOGIN_KEPT_S ("" when not connected)."""
-    import time
-
-    now = time.monotonic()
-    if now - _login_kept[1] < LOGIN_KEPT_S:
-        return _login_kept[0]
-    began = time.perf_counter()
-    login = str(remembered_login() or "")
-    ms = 1000 * (time.perf_counter() - began)
-    if ms >= 50:
-        log.info("twitch: reading the signed-in login took %.0f ms", ms)
-    _login_kept[:] = [login, now]
-    return login
-
-
 def _announce(login: str) -> None:
-    _login_kept[:] = [str(login or ""), __import__("time").monotonic()]
     try:
         from PySide6.QtCore import QSettings
 
