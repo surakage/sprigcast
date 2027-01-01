@@ -488,6 +488,12 @@ def plugin_strings() -> list[str]:
                       "Same||small message", "Own||small message"))
     except Exception as exc:  # noqa: BLE001
         print(f"(Alerts' page left out: {type(exc).__name__})", file=sys.stderr)
+    try:  # the status word's why: matched and said in your language by health_cause.said()
+        from sprigcast.app import health_cause
+
+        found.update(health_cause.CAUSES)
+    except Exception as exc:  # noqa: BLE001
+        print(f"(status causes left out: {type(exc).__name__})", file=sys.stderr)
     try:  # a game's right-click entries: ACTIONS {id: (hotkey words, fn, menu label)}, tt()'d by the item menu
         import importlib
         import pkgutil
