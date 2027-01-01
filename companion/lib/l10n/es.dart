@@ -535,14 +535,14 @@ const es = <String, String>{
   'Go Live Here': 'Emitir aquí',
   'Go Live On': 'Emitir en',
   'Go Live On Phone': 'Directo desde el teléfono',
-  'Go Live On {0}?': '¿Transmitir en {0}?',
+  'Go Live On {0}?': '¿Emitir en {0}?',
   'Go Live?': '¿Iniciar directo?',
   'Go live first. Then this starts or stops {0} on its own.':
       'Primero sal en directo. Luego esto inicia o para {0} por separado.',
   'Goes To': 'Va a',
   'Goes to SprigCast': 'Va a SprigCast',
   'Goes to {0}': 'Va a {0}',
-  'Going live on {0}': 'Transmitiendo en {0}',
+  'Going live on {0}': 'Iniciando el directo en {0}',
   'Good': 'Bien',
   'Good. Chat Will Sound Like That': 'Bien. El chat sonará así',
   'Good|signal': 'Buena',
@@ -1004,7 +1004,7 @@ const es = <String, String>{
   'Nothing called that.': 'Nada se llama así.',
   'Nothing in that bloom.': 'No hay nada en ese bloom.',
   'Nothing is deleted before then.': 'No se borra nada antes.',
-  'Nothing moved. Try again.': 'No se movió nada. Vuelve a intentarlo.',
+  'Nothing moved. Try again.': 'No se ha pasado nada. Inténtalo de nuevo.',
   'Nothing to bring back yet': 'Aún no hay nada que recuperar',
   'Nothing to see here, and we worked hard on that.': 'Aquí no hay nada que ver, y nos costó mucho.',
   'Nothing to see here. Literally.': 'Aquí no hay nada que ver. Literalmente.',
@@ -1168,7 +1168,7 @@ const es = <String, String>{
       'Pip te enseña la app. Repítelo cuando quieras en Ayuda y registros.',
   'Pipe Clang': 'Tubo',
   'Pixie': 'Duendecillo',
-  'Place Disconnected': 'Destino desconectado',
+  'Place Disconnected': 'Sitio desconectado',
   'Place Names': 'Nombres de sitios',
   'Places': 'Sitios',
   'Places And Title': 'Sitios y título',
@@ -1528,7 +1528,7 @@ const es = <String, String>{
   'SprigCast may not use the camera. Paste the key instead.': 'SprigCast no puede usar la cámara. Pega la clave.',
   'SprigCast may not use the camera. Type the code instead.': 'SprigCast no puede usar la cámara. Escribe el código.',
   'SprigCast on your PC goes live there too, next time you go live.':
-      'SprigCast en tu PC también transmitirá ahí la próxima vez que estés en directo.',
+      'SprigCast en tu PC también emitirá ahí la próxima vez que inicies el directo.',
   'SprigCast on your PC isn\'t answering yet. Make sure it\'s open and Camera From Anywhere is on for this phone. Still waiting…':
       'SprigCast en tu PC aún no responde. Asegúrate de que esté abierto y de que Cámara a distancia esté activada para este teléfono. Seguimos esperando…',
   'SprigCast on your PC never answered, so the camera stopped to save your battery. Tap Send Again when it\'s open.':
@@ -2105,7 +2105,7 @@ const es = <String, String>{
   'Your PC didn\'t answer. Pause any VPN on the phone and the PC, and look in Tools > Phone Companion: it says if Windows keeps phones out.':
       'Tu PC no respondió. Pausa cualquier VPN en el teléfono y en el PC, y mira en Herramientas > Phone Companion: dice si Windows no deja entrar a los teléfonos.',
   'Your PC didn\'t get that. Answer it in SprigCast.': 'Tu PC no lo recibió. Respóndelo en SprigCast.',
-  'Your PC is live: this moves the stream here.': 'Tu PC está en directo: esto trae la emisión aquí.',
+  'Your PC is live: this moves the stream here.': 'Tu PC está en directo: esto pasa el directo aquí.',
   'Your PC is still live, so this iPad didn\'t start.': 'Tu PC sigue en directo, así que este iPad no ha iniciado.',
   'Your PC is still live, so this phone didn\'t start.':
       'Tu PC sigue en directo, así que este teléfono no ha iniciado.',

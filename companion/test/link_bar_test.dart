@@ -97,12 +97,25 @@ void main() {
     });
   }
 
+  // Home's picture area says it (Petal): the line shows on the other tabs
+  Future<void> tab(WidgetTester tester, String name) async {
+    await tester.tap(find.text(name).last);
+    await settle(tester);
+  }
+
+  Future<void> onDeck(WidgetTester tester, Finder words) async {
+    expect(find.byKey(const Key('linkBar')), findsNothing, reason: 'Home says it in the picture area');
+    await tab(tester, 'Deck');
+    expect(words, findsOneWidget);
+    await tab(tester, 'Home');
+  }
+
   for (final dark in [true, false]) {
     final look = dark ? 'dark' : 'light';
     testWidgets('off Wi-Fi in My PC mode the line is a calm needs-Wi-Fi note ($look)', (tester) async {
       final model = await open(tester, wifi: false, dark: dark);
       expect(model.link, Link.needsWifi);
-      expect(find.textContaining('PC link needs Wi-Fi'), findsOneWidget);
+      await onDeck(tester, find.textContaining('PC link needs Wi-Fi'));
       expect(find.textContaining("Can't reach"), findsNothing);
       // Petal's review 2: the picture says to join the PC's Wi-Fi, Go Live waits for the PC
       expect(find.text("Join Your PC's Wi-Fi"), findsOneWidget);
@@ -115,7 +128,7 @@ void main() {
   testWidgets('on Wi-Fi with the PC gone the line still says it can\'t reach SprigCast', (tester) async {
     final model = await open(tester, wifi: true);
     expect(model.link, Link.reconnecting);
-    expect(find.textContaining("Can't reach SprigCast"), findsOneWidget);
+    await onDeck(tester, find.textContaining("Can't reach SprigCast"));
     // Petal's review 2: the picture says to open SprigCast, with a way to go live from the phone
     expect(find.text('Open SprigCast On Your PC'), findsOneWidget);
     expect(tester.widget<BigButton>(find.byKey(const Key('homeGo'))).onTap, isNull, reason: 'dim until the PC answers');
@@ -131,19 +144,21 @@ void main() {
 
   testWidgets("on the PC's own Wi-Fi with SprigCast closed the line says to open it", (tester) async {
     final model = await open(tester, wifi: true, near: true);
-    expect(find.text('Reconnecting to SprigCast…'), findsOneWidget); // a restart or a short drop: nothing to do yet
+    await onDeck(tester, find.text('Reconnecting to SprigCast…')); // a restart or a short drop: nothing to do yet
     down = true;
     await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 3300)));
     await tester.pump(const Duration(seconds: 4));
     await settle(tester);
-    expect(find.text('Open SprigCast on your PC. This phone reconnects by itself.'), findsOneWidget);
+    await onDeck(tester, find.text('Open SprigCast on your PC. This phone reconnects by itself.'));
+    expect(find.text('Open SprigCast On Your PC'), findsOneWidget);
     await shot(tester, 'pc-closed');
     await close(tester, model);
   });
 
   testWidgets("on another Wi-Fi the line is calm: it reconnects back home", (tester) async {
     final model = await open(tester, wifi: true, near: false);
-    expect(find.textContaining('different network than SprigCast'), findsOneWidget);
+    await onDeck(tester, find.textContaining('different network than SprigCast'));
+    expect(find.text("Join Your PC's Wi-Fi"), findsOneWidget, reason: 'another network: join the PC\'s');
     await shot(tester, 'other-wifi');
     await close(tester, model);
   });

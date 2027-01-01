@@ -316,6 +316,7 @@ class GoSetup extends ChangeNotifier {
   }
 
   void setMode(String m) {
+    if (m != mode) PhoneLog.add('stream from: ${m == 'phone' ? 'this phone only' : 'my pc'}');
     mode = m;
     _keep('golive.mode', m);
     notifyListeners();

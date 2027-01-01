@@ -319,3 +319,8 @@ its `titles: saved on <place> (…)` lines, so a title that changed on more plac
 from the phone logs `chat: banned on <platform>, undo offered` (only when the PC lists chat.unban) and `chat: ban undone
 on <platform>`; never the chatter's name or id. Home with the PC not answering still logs only the link's own lines;
 Go Live there is dim, so a `go live:` line while the link is down means the phone streamed by itself.
+Face filters turned the phone's camera black (user, S26 trial 2666, 2027-01-01: "it goes black", also after flipping
+the camera). The face drawing left its vertex buffer bound, and LiveGl's vertices come from the app's memory, so every
+later picture was drawn from the wrong place, even with the filter off. Both sides now put the buffer back. If drawing
+the face leaves a GL error, the phone logs `face: drawing left GL error 0x… (WxH)`, at most every 3 s. A Stream From
+change logs `stream from: this phone only` or `stream from: my pc` (Dew).

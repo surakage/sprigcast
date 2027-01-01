@@ -290,6 +290,7 @@ struct Fx::State {
             glEnableVertexAttribArray(i);
         }
         glBindVertexArray(0);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);  // LiveGl's vertices come from the app's memory
         return true;
     }
 
@@ -324,6 +325,7 @@ struct Fx::State {
         glEnableVertexAttribArray(0);
         glEnableVertexAttribArray(1);
         glBindVertexArray(0);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);  // LiveGl's vertices come from the app's memory
         return true;
     }
 
@@ -347,6 +349,7 @@ struct Fx::State {
         glBufferData(GL_ARRAY_BUFFER, sizeof v, v, GL_STREAM_DRAW);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
         glBindVertexArray(0);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);  // LiveGl's vertices come from the app's memory
     }
 
     // A new look: steadied (One Euro, as the PC's Look.follow), or a fresh start when it jumped.
@@ -447,6 +450,7 @@ struct Fx::State {
                      shape.corners.data(), GL_STREAM_DRAW);
         glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(shape.corners.size()), GL_UNSIGNED_SHORT, nullptr);
         glBindVertexArray(0);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);  // LiveGl's vertices come from the app's memory
     }
 };
 
