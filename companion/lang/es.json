@@ -2304,5 +2304,6 @@
  "YouTube Stayed Off: It Couldn't Be Kept {0}": "YouTube no se ha iniciado: no se pudo dejar en «{0}»",
  "PC link needs Wi-Fi. It reconnects when this iPad is back on the same Wi-Fi as SprigCast.": "La conexión con el PC necesita Wi-Fi. Se reconecta cuando este iPad vuelve al mismo Wi-Fi que SprigCast.",
  "PC link needs Wi-Fi. It reconnects when this tablet is back on the same Wi-Fi as SprigCast.": "La conexión con el PC necesita Wi-Fi. Se reconecta cuando esta tableta vuelve al mismo Wi-Fi que SprigCast.",
- "Your PC is still live. Your YouTube stream is {0}. Sign in to YouTube on this phone to move it.": "Tu PC sigue en directo. Tu directo de YouTube está en «{0}». Inicia sesión en YouTube en este teléfono para pasarlo."
+ "Your PC is still live. Your YouTube stream is {0}. Sign in to YouTube on this phone to move it.": "Tu PC sigue en directo. Tu directo de YouTube está en «{0}». Inicia sesión en YouTube en este teléfono para pasarlo.",
+ "Local Network is off for this app, so your iPad keeps it from SprigCast. Tap to open Settings.": "Red local está desactivada para esta app, así que tu iPad no la deja llegar a SprigCast. Toca para abrir Ajustes."
 }

@@ -340,3 +340,9 @@ Build 18, the 24/7's Kick tags (Root's PR 3231): Stream Details' Kick page has t
 chip is shortened, whole in its tooltip: `tags: a N-letter tag is shown shortened`). When Kick read
 nothing back and the box was left empty and untouched, the save keeps Kick's own tags:
 `details: Kick's tags left as they are (none read back, the box untouched)`.
+Phone log and link start, trial 2679 (Dew, 2027-01-01): the log file took a line while it was flushing
+("StreamSink is bound to a stream", lines lost); lines written during a flush are now held and written after it. At app
+start off Wi-Fi the link said `link: not on Wi-Fi, waiting for it` and Needs Wi-Fi in the same millisecond it went
+through the room; it now waits quietly for the saved secret, then logs `link: not on Wi-Fi, going through Control From
+Anywhere with the saved secret` (or the Wi-Fi wait, when there is none). A Needs Wi-Fi line right before a room link
+at start is this fault again. Home's PC-off panel hides the link strip on tablets too.

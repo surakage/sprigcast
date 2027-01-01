@@ -109,9 +109,14 @@ class PhoneLog {
     }
     final sink = _sink;
     if (sink == null) return;
-    sink.writeln(line);
+    // an IOSink takes no writes while it flushes (Dew, trial 2679: "StreamSink is bound to a stream"): hold them
+    if (_flushing) {
+      _held.add(line);
+    } else {
+      sink.writeln(line);
+    }
     _bytes += line.length + 1;
-    if (_bytes > fileBytes) return _roll();
+    if (_bytes > fileBytes && !_flushing) return _roll();
     // to the file within a second, not when the buffer fills: an app closed from the switcher lost its last
     // minutes (Dew's run C, 2027-01-01: 12:47 to 12:50 gone, the only record of that fault)
     _flushSoon ??= Timer(const Duration(seconds: 1), _flush);
@@ -119,6 +124,7 @@ class PhoneLog {
 
   static Timer? _flushSoon;
   static bool _flushing = false;
+  static final List<String> _held = [];
 
   static Future<void> _flush() async {
     _flushSoon = null;
@@ -130,6 +136,16 @@ class PhoneLog {
     } catch (_) {
     } finally {
       _flushing = false;
+      if (_held.isNotEmpty) {
+        final now = _sink;
+        if (now != null) {
+          for (final l in _held) {
+            now.writeln(l);
+          }
+          _flushSoon ??= Timer(const Duration(seconds: 1), _flush);
+        }
+        _held.clear();
+      }
     }
   }
 

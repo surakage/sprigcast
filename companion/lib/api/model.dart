@@ -280,6 +280,7 @@ class CompanionModel extends ChangeNotifier {
     client.blocked = (host, port) => finder.blocked(host, port);
     client.onAnywhereOff = _anywhereTurnedOff;
     client.onPcHere = (_) => _gone ? null : notifyListeners();
+    client.awayReading = true; // (Needs Wi-Fi waits for this, so it isn't said for the moment it takes)
     unawaited(_anywhereFromStore());
     // a PC id kept from before: the PC can be found again even if its address changed while the app was closed
     if (pcId.isNotEmpty) {
@@ -1296,12 +1297,12 @@ class CompanionModel extends ChangeNotifier {
       viaAnywhere ? awayRule(action, hotkey: hotkey) : AwayRule.allowed;
 
   Future<void> _anywhereFromStore() async {
-    final kept = await anywhereKeeper.read();
-    if (kept == null || client.closed || _gone) return;
+    final kept = await anywhereKeeper.read().catchError((_) => null);
+    if (kept == null || client.closed || _gone) return client.awayRead();
     client.away = AwayNames(kept.secret);
     client.awayServer = kept.server;
     alertsKeep?.call(kept.secret);
-    client.awayReady();
+    client.awayRead();
     notifyListeners();
   }
 

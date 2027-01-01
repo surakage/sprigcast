@@ -764,7 +764,11 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
           key: const Key('homePcOff'),
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(wifi ? Icons.wifi_rounded : Icons.desktop_windows_outlined, size: 46, color: Canopy.warn),
+            Icon(
+              wifi ? Icons.wifi_rounded : Icons.desktop_windows_outlined,
+              size: 46,
+              color: const Color(0xFFF7C868), // the area is dark in Light too (Petal)
+            ), // Dark's amber: the area is dark in Light too
             const SizedBox(height: 8),
             Text(
               wifi ? t("Join Your PC's Wi-Fi") : t('Open SprigCast On Your PC'),

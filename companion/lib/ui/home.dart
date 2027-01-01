@@ -510,7 +510,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             !phoneOnly &&
             !((at == 0 || at == 4 || two) && AnywhereStatePage.showsFor(m)) &&
             // Home's picture area says it already (Petal)
-            !(at == 0 && !two && pcOffSays(m) != null);
+            !((at == 0 || two) && pcOffSays(m) != null);
         final page = two
             ? _twoSides(m, shape, at, bar: bar)
             : Scaffold(
@@ -623,8 +623,10 @@ class _LinkBar extends StatelessWidget {
   final CompanionModel model;
 
   static String _cantReach(CompanionModel m) => switch (m.client.why) {
-    Why.blocked => t(
-      'Local Network is off for this app, so your iPhone keeps it from SprigCast. Tap to open Settings.',
+    Why.blocked => onDevice(
+      t('Local Network is off for this app, so your iPhone keeps it from SprigCast. Tap to open Settings.'),
+      ipad: t('Local Network is off for this app, so your iPad keeps it from SprigCast. Tap to open Settings.'),
+      tablet: t('Local Network is off for this app, so your iPhone keeps it from SprigCast. Tap to open Settings.'),
     ),
     Why.pcOffline => t('Your PC Is Offline'),
     Why.anywhereOff => t('Control From Anywhere Is Off'),
