@@ -618,3 +618,30 @@ def test_a_lone_link_holding_the_bitrate_is_said_once(caplog):
         enc.steering_backlog([(tw.behind, tw), (kick.behind, kick)])
     said = [r.getMessage() for r in caplog.records if "alone is" in r.getMessage()]
     assert len(said) == 1 and "Twitch alone is 2.2 s behind; the bitrate stays at 4800 kbps (no step up)" in said[0]
+
+
+def test_a_bitrate_step_says_each_place_and_what_was_sent_in_all():
+    """New Year live (build 17): Kick took the shared bitrate to 1750 with Twitch fine, and the log couldn't say
+    whether one place was slow or the home upload was full."""
+    from sprigcast.output.shared_stream import places_now
+
+    tw, kick = _Link("Twitch", 0.1), _Link("Kick", 3.1)
+    tw.measure_kbps, kick.measure_kbps = (lambda: 4980.0), (lambda: 1210.0)
+    assert places_now([tw, kick]) == ("; each place: Twitch 0.1 s behind, sending 4,980 kbps; Kick 3.1 s behind, "
+                                      "sending 1,210 kbps (6,190 in all)")
+    assert places_now([]) == ""
+
+
+def test_every_bitrate_step_gets_past_the_log_flood_filter():
+    """New Year live (build 17): "(and 4 more like it held back)" hid four bitrate steps in one minute."""
+    import logging
+
+    from sprigcast.app.logbook import Floods
+
+    floods = Floods(clock=lambda: 0.0)
+    passed = 0
+    for kbps in range(1000, 1015):
+        record = logging.LogRecord("sprigcast.output.shared_stream", logging.INFO, __file__, 1,
+                                   f"shared stream s: auto-pilot bitrate {kbps} kbps", None, None)
+        passed += floods.filter(record)
+    assert passed == 15

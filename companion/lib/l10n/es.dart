@@ -106,6 +106,7 @@ const es = <String, String>{
   'Autos & Vehicles': 'Motor',
   'Average Speed': 'Velocidad media',
   'Away From Home?': '¿Fuera de casa?',
+  'Away from your PC': 'Lejos del PC',
   'BRB,': 'VUELVO,',
   'BRB, untangling cables.': 'Vuelvo enseguida, desenredando cables.',
   'BRB:': 'VUELVO:',
@@ -1267,6 +1268,7 @@ const es = <String, String>{
   'Send Your Camera To': 'Envía tu cámara a',
   'Send Your Screen To': 'Envía tu pantalla a',
   'Send a Critter': 'Enviar un critter',
+  'Send on your PC\'s Wi-Fi': 'Usa el Wi-Fi del PC',
   'Send to {0}': 'Enviar a {0}',
   'Send your camera or screen to your PC. Tap Goes To to pick the bloom.':
       'Envía tu cámara o pantalla a tu PC. Toca Va a para elegir el bloom.',
@@ -2100,6 +2102,7 @@ const es = <String, String>{
   '{0} at {1} fps · fits your upload': '{0} a {1} fps · cabe en tu subida',
   '{0} at {1} fps · the lightest there is': '{0} a {1} fps · la más ligera que hay',
   '{0} blooms': '{0} blooms',
+  '{0} chat needs SprigCast running on your PC': 'El chat de {0} necesita SprigCast abierto en tu PC',
   '{0} cheered {1} Kicks': '{0} animó con {1} Kicks',
   '{0} cheered {1} bits': '{0} animó con {1} bits',
   '{0} days ago': 'hace {0} días',
