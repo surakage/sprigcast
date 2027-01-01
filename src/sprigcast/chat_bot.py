@@ -1200,6 +1200,11 @@ def can_say(place: str) -> bool:
     """A line for `place` has somewhere to go now (signed in on Twitch, a YouTube live chat read, a Kick channel named,
     TikFinity sending): the API's chat.send leaves the others out instead of saying it sent there."""
     try:
+        if place == "tiktok":
+            from sprigcast.chat import tikfinity_send
+
+            if tikfinity_send.blocked():  # TikFinity is closed: it would be refused
+                return False
         return bool(_targets(place))
     except Exception:  # noqa: BLE001 (a look, never a failed send)
         return False
@@ -1256,6 +1261,8 @@ def _send_now(text: str, places, as_bot: bool = True, what: str = "", who: str =
             RUN.spoke = time.monotonic()
             sent[platform] = sent.get(platform, 0) + 1
             _refused(what, platform, "")
+    if sent.pop("tiktok", 0):  # TikFinity has yet to take it: "tiktok send:" says if it went (18 were dropped, 12-31)
+        log.info("chat bot: line queued for tiktok (%s)", who or what or "chat bot")
     if sent:  # one line per send (Maple 2026-12-26: two YouTube broadcasts logged every send twice); no words
         log.info("chat bot: line sent on %s (%s)", ", ".join(p if n == 1 else f"{p} x{n}" for p, n in sent.items()),
                  who or what or "chat bot")

@@ -82,6 +82,7 @@ const fr = <String, String>{
   'All Lights': 'Toutes les lumières',
   'All Places, From SprigCast': 'Toutes les plateformes, depuis SprigCast',
   'All paused right now.': 'Tout est en pause pour le moment.',
+  'Allow': 'Autoriser',
   'Allow "Display over other apps" for SprigCast Companion to show it.':
       'Autorisez « Superposition sur d\'autres applis » pour SprigCast Companion pour l\'afficher.',
   'Allow "Display over other apps" so your face bubble floats over your games, then tap Go Live again.':
@@ -167,6 +168,7 @@ const fr = <String, String>{
   'Both': 'Les deux',
   'Both Cameras': 'Les deux caméras',
   'Bravenut': 'Noix du brave',
+  'Break & End Guard is running.': 'Gardien pause et fin est en marche.',
   'Brighten': 'Illuminer',
   'Brighter': 'Plus fort',
   'Bring Back': 'Récupérer',
@@ -381,6 +383,7 @@ const fr = <String, String>{
       'Déplacez la bulle de votre visage où vous voulez · Utilisez Accueil pour sortir',
   'Drag, or double tap to reset': 'Faites glisser, ou touchez deux fois pour réinitialiser',
   'Dragon': 'Dragon',
+  'Drawing': 'Dessin',
   'Driving through a no-bars zone. Hang tight.': 'On traverse une zone sans réseau. Tenez bon.',
   'Dropped Frames': 'Images perdues',
   'Drowsy': 'Somnolent',
@@ -462,6 +465,7 @@ const fr = <String, String>{
   'Forget every unfollow?': 'Oublier tous les unfollows ?',
   'Fox': 'Renard',
   'Frames Dropped': 'Images perdues',
+  'Frames Dropping': 'Perte d\'images',
   'Frog Croak': 'Coassement',
   'From Start': 'Depuis le début',
   'Front Camera': 'Caméra avant',
@@ -774,6 +778,7 @@ const fr = <String, String>{
   'Me': 'Moi',
   'Meadow Balm': 'Baume des prés',
   'Megaphone': 'Mégaphone',
+  'Meme': 'Mème',
   'Menu': 'Menu',
   'Mermaid': 'Sirène',
   'Messages and pop-ups': 'Messages et notifications',
@@ -841,6 +846,7 @@ const fr = <String, String>{
   'Name it Phone Screen.': 'Nommez-la Phone Screen.',
   'Need Me Again?': 'Encore besoin de moi ?',
   'Needs Wi-Fi': 'Wi-Fi requis',
+  'Needs You': 'Vous attend',
   'Network Better · Back Up To {0}': 'Réseau meilleur · Retour à {0}',
   'Network Slow · {0} Until It Recovers': 'Réseau lent · {0} le temps qu\'il se rétablisse',
   'Never Grows': 'Ne grandit pas',
@@ -1103,6 +1109,7 @@ const fr = <String, String>{
   'Places': 'Plateformes',
   'Places And Title': 'Plateformes et titre',
   'Places, cards, titles and effects come back': 'Plateformes, cartes, titres et effets reviennent',
+  'Platform Disconnected': 'Plateforme déconnectée',
   'Play / Pause': 'Lecture / Pause',
   'Play Videos': 'Reprendre les vidéos',
   'Play a File': 'Lire un fichier',
@@ -1173,6 +1180,7 @@ const fr = <String, String>{
   'Record Off': 'Sans enregistrer',
   'Record On': 'Enregistrement activé',
   'Recording': 'Enregistrement',
+  'Recording Stopped': 'Enregistrement arrêté',
   'Record|disc': 'Enreg.',
   'Recovery Codes': 'Codes de récupération',
   'Red': 'Rouge',
@@ -1496,6 +1504,7 @@ const fr = <String, String>{
   'Step {0} of 4': 'Étape {0} sur 4',
   'Sticky: 1.5 times the catch chance.': 'Collant : 1,5 fois plus de chances d\'attraper.',
   'Still Paused': 'Toujours en pause',
+  'Still live on {0}.': 'Toujours en direct sur {0}.',
   'Still talking, just not showing. Trust us.': 'On parle toujours, on ne se montre juste pas. Faites-nous confiance.',
   'Stop': 'Arrêter',
   'Stop All': 'Tout arrêter',
@@ -1514,6 +1523,9 @@ const fr = <String, String>{
   'Stream Delay': 'Délai du stream',
   'Stream Details': 'Infos du stream',
   'Stream Ended': 'Stream terminé',
+  'Stream Ends Soon': 'Fin du direct proche',
+  'Stream Ends in 1 Minute': 'Fin du direct dans 1 min',
+  'Stream Ends in {0} Minutes': 'Fin du direct dans {0} min',
   'Stream From': 'Streamer depuis',
   'Stream Is Fine · Back Soon': 'Le stream va bien · De retour bientôt',
   'Stream Key': 'Clé de stream',
@@ -1647,6 +1659,7 @@ const fr = <String, String>{
   'The code from your sign-in app': 'Le code de votre appli d\'authentification',
   'The code is 6 digits.': 'Le code fait 6 chiffres.',
   'The connection dropped. Try again.': 'Connexion perdue. Réessayez.',
+  'The drive is almost full.': 'Le disque est presque plein.',
   'The file is saved and closed.': 'Le fichier est enregistré et fermé.',
   'The garden open in SprigCast has no Phone Camera sprig.':
       'Le garden ouvert dans SprigCast n\'a pas de sprig Caméra du téléphone.',
@@ -1840,6 +1853,7 @@ const fr = <String, String>{
   'Version {0} · Build {1} ({2})': 'Version {0} · Build {1} ({2})',
   'Vertical': 'Vertical',
   'Videos & Sound Files': 'Vidéos et sons',
+  'Viewer Request': 'Demande d\'un spectateur',
   'Viewers': 'Spectateurs',
   'Viewers Can\'t See Or Hear You': 'Les spectateurs ne vous voient ni ne vous entendent',
   'Viewers See Your Privacy Break Card': 'Les spectateurs voient votre carte de pause privée',
@@ -1847,6 +1861,7 @@ const fr = <String, String>{
   'Viewers Who Have It: {0}': 'Spectateurs qui l\'ont : {0}',
   'Viewers hear this voice. You hear your own.': 'Les spectateurs entendent cette voix. Vous entendez la vôtre.',
   'Viewers may see stutters unless you pick a fix.': 'Les viewers risquent de voir des saccades sans solution.',
+  'Viewers may see stutters.': 'Le direct peut saccader.',
   'Viewers pay with Chat Bot Points': 'Les spectateurs paient avec des points du Bot de chat',
   'Viewers see everything on your screen.': 'Les viewers voient tout votre écran.',
   'Viewers see this during Privacy Lock and when you leave the app.':
@@ -1930,6 +1945,7 @@ const fr = <String, String>{
   'You can switch to any critter you catch later.': 'Vous pourrez ensuite passer à tout critter attrapé.',
   'You carry nothing that heals yet.': 'Vous n\'avez encore rien qui soigne.',
   'You caught every one of them!': 'Vous les avez tous attrapés !',
+  'You didn\'t stop it.': 'Ce n\'est pas vous.',
   'You have no Baskets left. Free ones come with your first chat message each day.':
       'Plus de Paniers. Vous en recevez gratuitement avec votre premier message du jour dans le chat.',
   'You have {0}': 'Vous en avez {0}',
@@ -1943,6 +1959,7 @@ const fr = <String, String>{
   'You saw nothing. Good job.': 'Vous n\'avez rien vu. Bien joué.',
   'You set your title first. While live, Mute, Stand By, Privacy and Effects, with face looks, voices and sounds, are one tap away.':
       'Vous mettez d\'abord votre titre. En direct, Couper, En Attente, Vie privée et Effets, avec des filtres de visage, des voix et des sons, sont à un geste.',
+  'You were live.': 'Vous étiez en direct.',
   'You will need its code to pair again. Your places and cards stay on this phone.':
       'Il faudra son code pour l\'associer à nouveau. Vos plateformes et cartes restent sur ce téléphone.',
   'You\'re Live': 'Vous êtes en direct',
@@ -1955,6 +1972,7 @@ const fr = <String, String>{
   'You\'re not live yet. That\'s one more button, when you want it.':
       'Vous n\'êtes pas encore en direct. Encore un bouton, quand vous voulez.',
   'You\'re on. The streamer can see and hear you.': 'C\'est parti. Le streamer vous voit et vous entend.',
+  'You\'re still Away.': 'Absence est toujours activée.',
   'You, front or back camera': 'Vous, caméra avant ou arrière',
   'YouTube Didn\'t Answer: Check Studio If It Stays Off':
       'YouTube n\'a pas répondu : vérifiez Studio s\'il reste éteint',
@@ -1981,10 +1999,12 @@ const fr = <String, String>{
   'Your Critters': 'Vos critters',
   'Your Deck': 'Votre Deck',
   'Your Devices': 'Vos appareils',
+  'Your Mic Is On': 'Votre micro est activé',
   'Your Name': 'Votre nom',
   'Your PC Didn\'t Answer': 'Votre PC n\'a pas répondu',
   'Your PC Didn\'t Answer. Check SprigCast Is Open.': 'Votre PC n\'a pas répondu. Vérifiez que SprigCast est ouvert.',
   'Your PC Said No': 'Votre PC a refusé',
+  'Your PC Went Offline': 'Votre PC est hors ligne',
   'Your PC didn\'t answer. Pause any VPN on the phone and the PC, and look in Tools > Phone Companion: it says if Windows keeps phones out.':
       'Votre PC n\'a pas répondu. Mettez en pause tout VPN sur le téléphone et le PC, et regardez dans Outils > Companion mobile : on y voit si Windows bloque les téléphones.',
   'Your PC is there, but SprigCast isn\'t answering. Open Tools > Phone Companion again and scan the new code.':
@@ -2060,6 +2080,7 @@ const fr = <String, String>{
       'Vos plateformes, vos connexions aux chaînes et votre PC restent sur ce téléphone.',
   'Your places, channel sign-ins and PC stay on this tablet.':
       'Vos plateformes, vos connexions aux chaînes et votre PC restent sur cette tablette.',
+  'Your recording is losing frames.': 'Votre enregistrement perd des images.',
   'Your screen is going to SprigCast': 'Votre écran part vers SprigCast',
   'Your screen share sends at the size you pick (720p or 1080p).':
       'Votre partage d\'écran est envoyé à la taille choisie (720p ou 1080p).',
@@ -2098,6 +2119,7 @@ const fr = <String, String>{
   '{0} Blooms': '{0} blooms',
   '{0} Connecting…': '{0} connexion…',
   '{0} Dead Zones · Longest {1} · At {2}': '{0} zones blanches · La plus longue {1} · À {2}',
+  '{0} Disconnected': '{0} : déconnexion',
   '{0} GB': '{0} Go',
   '{0} Is On': '{0} est activé',
   '{0} Key': 'Clé {0}',

@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 import logging
 import sys
+import time
 
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QFont, QKeySequence, QShortcut
@@ -166,7 +167,13 @@ class Segment(QFrame):
         if self._dim:  # Let Twitch choose: the picks fade while Twitch decides
             style += (f"#streamSeg QPushButton {{ color: {t.MUTED}; }}"
                       f"#streamSeg QPushButton:checked {{ background: {t.RAISED}; color: {t.MUTED}; }}")
+        if style == self.styleSheet():  # (Dew, build 17 live: 1,148 ms here while the Stream window loaded) a
+            return  # pick changes :checked, which the sheet follows by itself; the same sheet set again polished
+        began = time.perf_counter()  # every button once more
         self.setStyleSheet(style)
+        took = 1000 * (time.perf_counter() - began)
+        if took >= 50:
+            log.info("stream: a quick pick's look took %.0f ms to set (%d choices)", took, len(self.buttons))
 
 LABEL_W = 104  # every card's labels share one column, so the fields line up down the page
 LABEL_W_MAX = 104  # longer labels wrap: a wider column pushed a French page past a 1024x768 window

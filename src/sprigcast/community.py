@@ -290,6 +290,14 @@ def say_on(platform: str, text: str) -> None:
         chat_bot.say(text, ("kick",), what="plugin")
 
 
+def tell(places, text: str, what: str = "a plugin's line") -> None:
+    """A line no viewer asked for, on these places (Twitch, Kick): only where you're still live."""
+    from sprigcast import chat_extras
+
+    for place in chat_extras.still_live(places, what) if text else ():
+        say_on(place, text)
+
+
 def viewer_key(event) -> str:
     """Who a board counts: a Twitch viewer's bare id, as boards always kept it; a Kick one's behind "kick:", since
     the two places hand out the same numbers to different people."""
@@ -1138,11 +1146,17 @@ def take_turn(who: str, seconds: float, settings: dict[str, Any] | None = None,
     starts TURN_GAP_S after whatever is on screen or booked there ends (another plugin's, or this one's own last
     card), and after a reward SprigCast didn't make has had its Wait for Other Apps' Rewards; the queue is then held
     until it ends. None, or a queue that isn't Blocking: now. The claim itself (points, chat, board) happens at once;
-    only the card waits. simulated: a Simulate press (Trial), booked like a real one so streamers can watch the queue
+    only the card waits. Hide, Chat Only has no card: no turn, and nobody waits for it. simulated: a Simulate press (Trial), booked like a real one so streamers can watch the queue
     work (Dew, 0.6 build 3: Roll Call and Fan Crown simulated together overlapped), but not counted as shown."""
     name = queue_of(settings) if settings is not None else MAIN_QUEUE
     now = time.monotonic() if now is None else now
     seconds = max(0.0, float(seconds))
+    from sprigcast.core import showing  # here: numpy comes with it, and the phone's critter pack reads this file
+
+    if settings is not None and showing.chat_only(settings):
+        # (user's live 2026-12-31) a chat-only Roll Call held the line 20 s for a card nobody saw
+        log.info("%s in chat only: %s, no turn on screen", "simulated redemption" if simulated else "redemption", who)
+        return now, now
     if not name:
         return now, now + seconds
     q = _QUEUES[name]

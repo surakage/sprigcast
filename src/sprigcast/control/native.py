@@ -53,6 +53,7 @@ FEATURES = (
     "youtube.viewers",     # youtube.viewers: how many watch on YouTube while live there
     "viewers.counts",      # viewers.counts: how many watch on YouTube, Twitch and Kick while live there
     "screenshot.source",   # screenshot.take with source or bloom
+    "phone.anywhere",      # Control From Anywhere: phone.anywhere gives a paired phone its secret (home network only)
     "plugins.enabled",     # plugins.list: id, enabled, store plugins not added
     "plugin.missing",      # plugin_missing error
     "effects.autoend",     # hide.*, roll.spin, freeze.* end by themselves after seconds (1-600); a new call restarts the time
@@ -103,6 +104,7 @@ FEATURES = (
     "app.optimize",        # app.optimize opens Optimize without holding the answer; optimize.finished when it closes
     "app.checkUpdates",    # app.checkUpdates: available, version, current; the update pop-up shows when one is out
     "sound.ducking",       # sounds.list ducking, sound.micFirst answers on, sound.ducking event {on}
+    "chat.batch",          # away from home (Control From Anywhere): chat events come together in chat.batch
     "chat.parts",          # chat.received parts (words and emote pictures), badgeInfo, first
     "chat.moderate",       # chat.delete, chat.timeout, chat.ban
     "chat.pin",            # chat.pin, chat.unpin; events chat.pinned, chat.unpinned (Pinned message plugin)
@@ -1390,7 +1392,8 @@ class NativeApi:
     def item_toggle_lock(self, data):
         return self.item_lock({k: v for k, v in data.items() if k != "locked"})
 
-    @action("item.remove", "Take something out of a bloom or sprig. Its source stays (source.remove removes that).",
+    @action("item.remove", "Take something out of a bloom or sprig. Its source stays (source.remove removes that); "
+            "a sprig put there goes with its last place.",
             item="name or id", bloom="?bloom it's in", sprig="?sprig it's in",
             shape="?both (default), horizontal or vertical")
     def item_remove(self, data):
@@ -1398,6 +1401,12 @@ class NativeApi:
         name = self._item_name(placed[0][1].source)
         for scene, item in placed:
             scene.items[:] = [i for i in scene.items if i is not item]
+        source = next((s for s in self.col.sources if s.id == placed[0][1].source), None)
+        if source is not None and source.kind == PART_KIND:
+            # A sprig's placement is its own entry, which only item.remove reaches: it goes with its last place
+            # (Dew 12-31: six were left behind, and source.remove can't see them)
+            if self.col.drop_unused_placements():
+                log.info("control: item.remove took a sprig out; its placement went too")
         self.host.commit("items")
         return {"removed": name, "shapes": sorted({scene.canvas for scene, _ in placed})}
 
@@ -4348,6 +4357,12 @@ class NativeApi:
             out["shuffle"] = bool(source.settings.get("shuffle"))
             out["loopList"] = playlist.loops(source.settings)
             out["crossfade"] = playlist.crossfade_seconds(source.settings)
+        if getattr(getattr(self, "caller", None), "anywhere", False):  # a phone away from home: names, never the
+            import os  # PC's folders (Cedar, 2027-01-01)
+
+            out["file"] = os.path.basename(out["file"])
+            if "playlist" in out:
+                out["playlist"] = [os.path.basename(str(t)) for t in out["playlist"]]
         from sprigcast.sources import media as media_files
 
         if media_files.is_sound_file(str(source.settings.get("path", ""))):  # how a sound file plays (Sound)

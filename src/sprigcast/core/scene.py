@@ -746,6 +746,7 @@ class TransitionRule(BaseModel):
 # no one used any more stayed (each edit sends the engine a copy, and its answers held on to it). Kept here, not on the model: a field or private attribute would count when two collections are
 # compared.
 _BY_ID: dict[int, tuple] = {}
+_SHAPES: dict[int, tuple] = {}  # collection -> (the scenes-by-id dict it was made for, main part id -> its other shapes)
 
 
 # (user 2026-12-22 "let it show the size it supposed to or what you set it, do not let it auto set to size anymore";
@@ -1293,7 +1294,17 @@ class SceneCollection(BaseModel):
     def shapes(self, part: Scene) -> list[Scene]:
         """A part's layouts: the main one first, then one per other canvas."""
         part = self.main_part(part)
-        return [part] + [s for s in self.scenes if s.shape_of == part.id]
+        # (Dew, build 17 live: the preview poll and the render thread were caught in here in four window holds)
+        # looked up, not searched for: made again with _by_id's look-ups, whenever a scene comes or goes
+        by_scene = self._by_id()[1]
+        kept = _SHAPES.get(id(self))
+        if kept is None or kept[0] is not by_scene:
+            others: dict[str, list[Scene]] = {}
+            for s in self.scenes:
+                if s.shape_of is not None:
+                    others.setdefault(s.shape_of, []).append(s)
+            kept = _SHAPES[id(self)] = (by_scene, others)
+        return [part, *kept[1].get(part.id, ())]
 
     def shape_for(self, part: Scene, canvas_id: str) -> Scene:
         """The layout of a part to use on a canvas: its shape for that canvas, else its main layout."""
@@ -1765,6 +1776,7 @@ class SceneCollection(BaseModel):
             own = self._own_copy(thing, part.canvas)
             made[thing.id] = item.source = own.id
         part.shape_of = None
+        _BY_ID.pop(id(self), None)  # (shapes() looks its shapes up: no longer one of them)
         if part.own_name:  # (Dew, build 13) its own name back, as it was before linking
             old, part.name, part.own_name = part.name, part.own_name, None
         else:
@@ -1858,7 +1870,7 @@ class SceneCollection(BaseModel):
         by_source = {s.id: s for s in reversed(sources)}
         by_scene = {s.id: s for s in reversed(scenes)}
         key = id(self)
-        link = weakref.ref(self, lambda _gone: _BY_ID.pop(key, None))
+        link = weakref.ref(self, lambda _gone: (_BY_ID.pop(key, None), _SHAPES.pop(key, None)))
         _BY_ID[key] = ((list(sources), list(scenes)), by_source, by_scene, link)
         return by_source, by_scene
 
@@ -3768,6 +3780,25 @@ class SceneCollection(BaseModel):
             self.sources = [s for s in self.sources
                             if s.id != source_id and s.settings.get("capture_of") != source_id]
 
+    def drop_unused_placements(self) -> int:
+        """Placed-sprig entries (kind "scene", one per place a sprig is put) that no bloom or sprig holds any more,
+        and that nothing else in the garden names, go. They draw nothing, and source.remove can't reach them (it
+        lists real sources only). The user's build 17 garden kept six after an app's item.remove (Dew, 12-31)."""
+        unused = [s for s in self.sources if s.kind == PART_KIND and s.id != OVERLAY_SOURCE]
+        if not unused:
+            return 0
+        held = {item.source for scene in self.scenes for item in scene.items}
+        unused = [s for s in unused if s.id not in held]
+        if not unused:
+            return 0
+        text = self.model_dump_json()
+        gone = {s.id for s in unused
+                if len(re.findall(r"(?<![\w-])" + re.escape(s.id) + r"(?![\w-])", text)) == 1}  # only its own id
+        if gone:
+            self.sources = [s for s in self.sources if s.id not in gone]
+            log.info("garden: %d placed-sprig entries nothing used were removed", len(gone))
+        return len(gone)
+
     # Files ---------------------------------------------------------------
 
     @classmethod
@@ -3782,6 +3813,7 @@ class SceneCollection(BaseModel):
         key = b'"sprigs_by_hand"' if isinstance(text, (bytes, bytearray)) else '"sprigs_by_hand"'
         if key not in text:
             collection.sprigs_by_hand = 0
+        collection.drop_unused_placements()
         for folder in collection.folders:  # (Petal, build 16 row 31) SprigCast's word: a bloom, not a scene
             if folder.name == OLD_NESTED:
                 folder.name = NESTED_FOLDER

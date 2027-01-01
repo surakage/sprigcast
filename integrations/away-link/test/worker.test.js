@@ -309,8 +309,9 @@ test("Apple straight: an ES256 token and the app's topic", async () => {
   try {
     forgetTokens();
     const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
-    const env = makeEnv({ APNS_KEY: privateKey.export({ type: "pkcs8", format: "pem" }), APNS_KEY_ID: "KEY1234567",
-      APNS_TEAM_ID: "TEAM123456", APNS_TOPIC: "com.slothbloom.sprigcastCompanion" });
+    // as piped in from PowerShell: a line break at the end of each
+    const env = makeEnv({ APNS_KEY: privateKey.export({ type: "pkcs8", format: "pem" }), APNS_KEY_ID: "KEY1234567\r\n",
+      APNS_TEAM_ID: "TEAM123456\r\n", APNS_TOPIC: "com.slothbloom.sprigcastCompanion" });
     await make(env);
     await join(env, "phone");
     const phone = serverSide(env).at(-1);
@@ -321,6 +322,10 @@ test("Apple straight: an ES256 token and the app's topic", async () => {
     assert.equal(sent[0].url, `https://api.sandbox.push.apple.com/3/device/${"ab".repeat(32)}`);
     assert.equal(sent[0].init.headers["apns-topic"], "com.slothbloom.sprigcastCompanion");
     assert.match(sent[0].init.headers.authorization, /^bearer [\w-]+\.[\w-]+\.[\w-]+$/);
+    const [head, claims] = sent[0].init.headers.authorization.slice(7).split(".").slice(0, 2)
+      .map((part) => JSON.parse(Buffer.from(part, "base64url").toString()));
+    assert.equal(head.kid, "KEY1234567");
+    assert.equal(claims.iss, "TEAM123456");
     const body = JSON.parse(sent[0].init.body);
     assert.equal(body.n, "bm90ZQ");
     assert.equal(body.aps.alert.body, "SprigCast alert", "no words in the clear");
