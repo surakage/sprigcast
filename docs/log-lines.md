@@ -88,3 +88,18 @@ a second): `letter race: drawing the board took N ms (answering, N of N parts pa
 (INFO at 50 ms or more, at most once a minute). While only the time runs down, 1 or 2 parts should be painted; a high
 number there means the board is painted whole again. The time includes waiting for Python's lock, so a slow line with
 few parts painted points at another thread.
+
+Phone Go Live reconnects (Briar, 12-31 live: after each drop Twitch and Kick refused 6 to 11 new tries with EOF for about
+30 s, still holding the dropped stream): a place the phone drops itself now closes with a reset so the server lets go at
+once. `<place>: the server still holds the dropped stream N ms after the drop; it refuses new ones until it lets go`
+(warning, once a drop) and `<place>: live again N ms after the drop (N refused)` (info). The streamer sees "<place> is
+letting go of the last connection. Back in about 30 s." instead of "Lost <place>. Trying again". Network rungs under
+1 Mbps are named in kbps, so a step up and a step down no longer read the same.
+Phone Go Live critters (Briar, 12-31: Sloth Face, Bunny, Bear Cub, Fox, Kitty and Lion had no ears on the phone):
+`face: critter <id> (N ears[, a mane])` (info) once when one is put on; `face: critter <id> not read: ...` (warning)
+when its faces.json entry can't be read, after `face: picture not read (...)` for a missing file.
+Build 17 last trial (Dew, Clip Player reopened from the inspector, middle 836 -> 568 -> 385 before it showed): the
+pop-up's scroll is read once, a turn later and only once it is on screen; `plugin steps: the pop-up would scroll …`
+lines then come at most once per change, never in a cascade.
+Build 17 last trial (Dew): a Hotkeys search on screen waits SEARCH_PAUSE_MS (220 ms) after the last letter; the
+`hotkeys: the search …` line now names the layout change correctly (the words are already new when it reads them).

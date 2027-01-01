@@ -99,7 +99,7 @@ List<TourStop> tourStops({
       'go',
       'with-sloth',
       t('Hold To Go Live'),
-      t('You set your title first. While live, Mute, Stand By, Privacy and Effects, with voices and sounds, are one tap away.'),
+      t('You set your title first. While live, Mute, Stand By, Privacy and Effects, with face looks, voices and sounds, are one tap away.'),
     ),
   ] else ...[
     TourStop(0, 'blooms', 'hello', t('Your Blooms'), t('Tap one to switch what viewers see. Swipe for more.')),

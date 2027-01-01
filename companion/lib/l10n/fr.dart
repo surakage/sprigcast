@@ -130,6 +130,7 @@ const fr = <String, String>{
   'Battery Saver': 'Économiseur de batterie',
   'Battery Saver is on, so sharing is lighter.': 'L\'économiseur de batterie est activé, le partage est donc allégé.',
   'Battle Royale': 'Battle Royale',
+  'Bear Cub': 'Ourson',
   'Bear Rumble': 'Bagarre d\'ours',
   'Beauty': 'Beauté',
   'Before You Go': 'Avant de commencer',
@@ -157,6 +158,7 @@ const fr = <String, String>{
   'Bubble Shown': 'Bulle affichée',
   'Bubbles': 'Bulles',
   'Build {0}': 'Build {0}',
+  'Bunny': 'Lapin',
   'Busy Bee': 'Abeille affairée',
   'Butterfly': 'Papillon',
   'Buttons for blooms, sounds and clips. Hold one to change it.':
@@ -423,6 +425,7 @@ const fr = <String, String>{
   'Forget This PC': 'Oublier ce PC',
   'Forget This PC?': 'Oublier ce PC ?',
   'Forget every unfollow?': 'Oublier tous les unfollows ?',
+  'Fox': 'Renard',
   'Frames Dropped': 'Images perdues',
   'Frog Croak': 'Coassement',
   'From Start': 'Depuis le début',
@@ -618,6 +621,7 @@ const fr = <String, String>{
       'Kick n\'a pas partagé la clé de stream. Reconnectez-vous et autorisez-le.',
   'Kid': 'Enfant',
   'Kind': 'Genre',
+  'Kitty': 'Chaton',
   'Knight in Armor': 'Chevalier en armure',
   'Knock Around': 'Tocs autour',
   'Knock Left': 'Toc gauche',
@@ -653,6 +657,7 @@ const fr = <String, String>{
   'Light|picture': 'Légère',
   'Light|theme': 'Clair',
   'Links to SprigCast on your PC': 'Se connecte à SprigCast sur votre PC',
+  'Lion': 'Lion',
   'Live': 'En direct',
   'Live Controls': 'Commandes du direct',
   'Live From Your Phone': 'En direct depuis votre téléphone',
@@ -1287,6 +1292,7 @@ const fr = <String, String>{
   'Skip {0} This Time': 'Sauter {0} cette fois',
   'Sleepy Sloth': 'Paresseux endormi',
   'Slide Whistle': 'Sifflet à coulisse',
+  'Sloth Face': 'Tête de paresseux',
   'Sloth Security': 'Sécurité Paresseux',
   'Sloth Yawn': 'Bâillement',
   'Slow Mode': 'Mode lent',
@@ -1807,8 +1813,8 @@ const fr = <String, String>{
       'Il vous manque {0} points pour {1}. Discutez pour en gagner, ou prenez-en moins.',
   'You need {0} more points. Chat to earn more.': 'Il vous manque {0} points. Discutez pour en gagner.',
   'You saw nothing. Good job.': 'Vous n\'avez rien vu. Bien joué.',
-  'You set your title first. While live, Mute, Stand By, Privacy and Effects, with voices and sounds, are one tap away.':
-      'Vous mettez d\'abord votre titre. En direct, Couper, En Attente, Vie privée et Effets, avec des voix et des sons, sont à un geste.',
+  'You set your title first. While live, Mute, Stand By, Privacy and Effects, with face looks, voices and sounds, are one tap away.':
+      'Vous mettez d\'abord votre titre. En direct, Couper, En Attente, Vie privée et Effets, avec des filtres de visage, des voix et des sons, sont à un geste.',
   'You will need its code to pair again. Your places and cards stay on this phone.':
       'Il faudra son code pour l\'associer à nouveau. Vos plateformes et cartes restent sur ce téléphone.',
   'You\'re Live': 'Vous êtes en direct',
@@ -1974,6 +1980,8 @@ const fr = <String, String>{
   '{0} hasn\'t turned on starter critters.': '{0} n\'a pas activé les critters de départ.',
   '{0} is already off.': '{0} est déjà arrêté.',
   '{0} is already on.': '{0} est déjà actif.',
+  '{0} is letting go of the last connection. Back in about 30 s.':
+      '{0} libère l\'ancienne connexion. De retour dans 30 s environ.',
   '{0} is live. One shows up every few minutes.': '{0} est en direct. Il en passe un toutes les quelques minutes.',
   '{0} is new in your critters': '{0} est nouveau dans vos critters',
   '{0} is now a Glimmer in your critters': '{0} est maintenant Glimmer dans vos critters',

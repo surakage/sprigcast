@@ -145,16 +145,48 @@ int main(int argc, char **argv) {
             wear(f, 1, paint(name));
             look(name, 0.002);
         }
+        NSDictionary *all = [NSJSONSerialization
+            JSONObjectWithData:[NSData dataWithContentsOfFile:[art stringByAppendingPathComponent:@"faces.json"]]
+                       options:0 error:nil];
+        const auto n = [](id v) { return [v floatValue]; };
+        const auto art_file = [&](NSDictionary *of) {  // (without "assets/face/")
+            return pixels([art stringByAppendingPathComponent:[of[@"file"] substringFromIndex:12]]);
+        };
+        for (const char *name : {"sloth", "bunny", "bear", "fox", "cat", "lion"}) {
+            NSDictionary *r = nil;
+            for (NSDictionary *one in all[@"filters"])
+                if ([one[@"id"] isEqual:@(name)]) r = one[@"critter"];
+            check(r != nil, "     a critter in faces.json");
+            wear(f, 1, paint(name));
+            sc_faces_critter(f, n(r[@"bounce"]), [r[@"flick"] boolValue]);
+            for (NSDictionary *e in r[@"ears"]) {
+                CGContextRef c = art_file(e);
+                if (!c) continue;
+                const float about[9] = {n(e[@"w"]), n(e[@"h"]), n(e[@"pivot"][0]), n(e[@"pivot"][1]), n(e[@"boxH"]),
+                                        n(e[@"side"]), n(e[@"size"]), n(e[@"spread"]), n(e[@"lift"])};
+                sc_faces_critter_ear(f, (const uint8_t *)CGBitmapContextGetData(c), (int)CGBitmapContextGetWidth(c),
+                                     (int)CGBitmapContextGetHeight(c), about);
+                CGContextRelease(c);
+            }
+            if (NSDictionary *m = r[@"mane"]) {
+                CGContextRef c = art_file(m);
+                const float about[6] = {n(m[@"w"]), n(m[@"h"]), n(m[@"eyes"][0]), n(m[@"eyes"][1]), n(m[@"gap"]),
+                                        n(m[@"snug"])};
+                if (c)
+                    sc_faces_critter_mane(f, (const uint8_t *)CGBitmapContextGetData(c),
+                                          (int)CGBitmapContextGetWidth(c), (int)CGBitmapContextGetHeight(c), about);
+                if (c) CGContextRelease(c);
+            }
+            sc_faces_critter_use(f, 1);
+            look(name, 0.01);
+        }
+        sc_faces_critter_use(f, 0);
         wear(f, 1, nil);
         for (NSString *name in @[ @"banana", @"pineapple" ]) {
-            NSDictionary *all = [NSJSONSerialization
-                JSONObjectWithData:[NSData dataWithContentsOfFile:[art stringByAppendingPathComponent:@"faces.json"]]
-                           options:0 error:nil];
             NSDictionary *r = nil;
             for (NSDictionary *one in all[@"filters"])
                 if ([one[@"id"] isEqual:name]) r = one[@"fruit"];
             check(r != nil, name.UTF8String);
-            const auto n = [&](id v) { return [v floatValue]; };
             unsigned skin = 0;
             [[NSScanner scannerWithString:[r[@"skin"] substringFromIndex:1]] scanHexInt:&skin];
             const float about[11] = {n(r[@"box"][0]), n(r[@"box"][1]), n(r[@"fit"]), n(r[@"tall"]), n(r[@"face"][0]),
@@ -162,7 +194,7 @@ int main(int argc, char **argv) {
                                      (skin >> 8 & 255) / 255.f, (skin & 255) / 255.f, n(r[@"turnMost"])};
             sc_faces_fruit(f, about);
             for (NSDictionary *p in r[@"pictures"]) {
-                CGContextRef c = pixels([art stringByAppendingPathComponent:[p[@"file"] substringFromIndex:12]]);
+                CGContextRef c = art_file(p);
                 if (!c) continue;
                 NSArray *row = p[@"row"];
                 sc_faces_fruit_picture(f, (const uint8_t *)CGBitmapContextGetData(c), (int)CGBitmapContextGetWidth(c),

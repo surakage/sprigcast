@@ -9,7 +9,7 @@ import re
 import sys
 import time
 
-from PySide6.QtCore import QEvent, QSize, Qt
+from PySide6.QtCore import QEvent, QSize, Qt, QTimer
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -41,6 +41,7 @@ from sprigcast.app.settings_parts import CardRow
 from sprigcast.core.lang import tr, tt
 from sprigcast.core.scene import SceneCollection
 
+SEARCH_PAUSE_MS = 220  # the pause in typing a Hotkeys search waits for
 KEY_W = 132  # every key box in a list, so the column reads straight down; a long combo widens its own
 LINE = 48
 KINDS = (("all", "All"), ("stream", "Stream"), ("blooms", "Blooms"), ("sound", "Sound"), ("plugins", "Plugins"))
@@ -297,7 +298,11 @@ class HotkeysPage(QWidget):
         self.search.setMinimumWidth(110)
         self.search.setMaximumWidth(280)
         self.search.setProperty("snug", True)
-        self.search.textChanged.connect(self._filter)
+        # (Dew, build 17 trial 3: each letter searched at once, "S" 257 ms then "Fr" 156 ms) on screen, the search waits
+        # for a short pause in typing; one typed while the page isn't shown still filters at once
+        self._typed = QTimer(self, singleShot=True, interval=SEARCH_PAUSE_MS)
+        self._typed.timeout.connect(self._filter)
+        self.search.textChanged.connect(lambda _t: self._typed.start() if self.isVisible() else self._filter())
         top.addWidget(self.search, 2)
         col.addLayout(top)
         if not heard_everywhere():  # (a Wayland desktop without the system's shortcuts feature)
@@ -625,16 +630,17 @@ class HotkeysPage(QWidget):
         from contextlib import ExitStack
 
         began = time.perf_counter()
-        was_list = self._as_list()
+        was_list = getattr(self, "_listed", False)  # (the search's words are already the new ones here)
         with ExitStack() as held:  # (each part laid out once at the end)
             for part in (self.top, self.side, self.more, self.below):
                 held.enter_context(part.held())
             self._filter_now()
         took = 1000 * (time.perf_counter() - began)
+        now_list, self._listed = self._as_list(), self._as_list()
         if took >= 100:  # (Dew, build 17 trial 2: "Sound check" held 392 ms, moving the cards into the one list)
             log.info("hotkeys: the search %r took %.0f ms (%s, %d cards shown, %d rows)", self.search.text(), took,
-                     "cards moved into the one list" if self._as_list() and not was_list else "cards moved back"
-                     if was_list and not self._as_list() else "the same layout",
+                     "cards moved into the one list" if now_list and not was_list else "cards moved back"
+                     if was_list and not now_list else "the same layout",
                      len(self._shown), sum(len(c.rows) for c in self.cards.values()))
 
     def _filter_now(self) -> None:
