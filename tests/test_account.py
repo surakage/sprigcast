@@ -430,10 +430,11 @@ def test_phone_code_steps_and_the_answer(made):
     made_code = acc.phone_code("123 456")
     assert made_code["code"] == "K7M4P2XD" and made_code["link"].endswith("#K7M4P2XD")
     service.answers[("GET", "/v1/me/phone-code/" + "c" * 22)] = (200, {"state": "asking", "kind": "iphone"})
-    assert acc.phone_code_state("c" * 22) == {"state": "asking", "kind": "iphone"}
-    service.answers[("POST", f"/v1/me/phone-code/{'c' * 22}/allow")] = (200, {"state": "allowed"})
+    assert acc.phone_code_state("c" * 22) == {"state": "asking", "kind": "iphone", "device": ""}
+    service.answers[("POST", f"/v1/me/phone-code/{'c' * 22}/allow")] = (
+        200, {"state": "allowed", "device": "p" * 22, "kind": "iphone"})
     service.answers[("GET", "/v1/me")] = (200, ME)
-    acc.phone_allow("c" * 22)
+    assert acc.phone_allow("c" * 22) == {"device": "p" * 22, "kind": "iphone"}
     service.answers[("POST", f"/v1/me/phone-code/{'c' * 22}/deny")] = (200, {"state": "denied"})
     acc.phone_deny("c" * 22)
     with pytest.raises(account.AccountError):
