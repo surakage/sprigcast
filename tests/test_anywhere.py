@@ -85,6 +85,19 @@ def test_refusals_cover_step_lists_and_the_hold():
     assert aw.refusal({"do": "stream.stop", "held": True}) is None
     steps = {"id": 4, "steps": [{"do": "sound.mute"}, {"do": "screenshot.take"}]}
     assert aw.refusal(steps)["error"]["code"] == "home_only"
+    both = {"do": "screenshot.take", "steps": [{"do": "bloom.show"}]}
+    nested = {"steps": [{"do": "bloom.show", "steps": [{"do": "screenshot.take"}]}]}
+    for bad in (both, nested, {"steps": {"do": "screenshot.take"}}, {"steps": ["screenshot.take"]}):
+        assert aw.refusal(bad)["error"]["code"] == "home_only"
+
+
+def test_hotkeys_are_judged_by_what_they_do():
+    assert aw.refusal({"do": "hotkey.run", "hotkey": "scene:bloom-2"}) is None
+    assert aw.refusal({"do": "hotkey.run", "hotkey": "toggle_stream"})["error"]["code"] == "needs_hold"
+    assert aw.refusal({"do": "hotkey.run", "hotkey": "toggle_stream", "held": True}) is None
+    for home in ("screenshot", "save_replay", "game:cap-1", "plugin:thing", None):
+        assert aw.refusal({"do": "hotkey.run", "hotkey": home})["error"]["code"] == "home_only"
+    assert aw.rule("sprouts.run") == aw.HOME_ONLY
 
 
 def test_the_room_name_comes_from_the_key():
