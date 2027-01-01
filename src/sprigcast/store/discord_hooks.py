@@ -27,6 +27,7 @@ A SprigCast store plugin: add it from Tools → Plugin store.
 
 from __future__ import annotations
 
+import calendar
 import json
 import logging
 import queue
@@ -67,7 +68,8 @@ FILE_MAX = 10 * 1024 * 1024  # what most servers take (a boosted one takes more:
 FILES_MAX = 10  # files a message
 CHAT_EVERY_S = 2.0  # one chat post at most this often (Discord: about 5 posts in 2 s for a webhook)
 LOOK_EVERY_MS = 1000
-UPDATE_EVERY_S = 120  # while live, how often the title and game are read again (Update the Post)
+UPDATE_EVERY_S = 120
+PICTURE_AFTER_S = 300  # Twitch's preview of a stream is grey for its first few minutes  # while live, how often the title and game are read again (Update the Post)
 CLIPS_EVERY_S = 60  # Twitch's clips read this often while live
 CLIPS_AFTER_S = 600  # and for this long after, for a clip made at the end
 LATE_S = 600  # turned on (or SprigCast opened) this long after going live: no going-live post
@@ -100,7 +102,7 @@ class DiscordHooks:
         "twitch_link": True, "youtube_link": True, "kick_link": True, "tiktok_link": True, "live_ended": True,
         "chat_on": False, "chat_live_only": True, "chat_skip_commands": True, "chat_skip_bots": True,
         "clips_on": True, "shots_on": True, "twitch_clips": True, "clip_words": "🎬 {clipper} clipped {title}",
-        "clips_skip_bots": True,
+        "clips_skip_bots": True, "twitch_picture": True,
         "alerts_on": False, "alerts_follows": False, "alerts_subs": True, "alerts_raids": True, "alerts_cheers": True,
         "recap_on": False, "mod_on": False,
     }
@@ -108,7 +110,7 @@ class DiscordHooks:
     labels = {"live_on": "Post When I Go Live", "live_hook": "Webhook", "live_words": "Message",
               "live_ping": "Ping", "live_role": "Role ID",
               "twitch_link": "Twitch Link", "youtube_link": "YouTube Link", "kick_link": "Kick Link",
-              "tiktok_link": "TikTok Link", "live_ended": "Say When It Ends", "live_update": "Update the Post",
+              "tiktok_link": "TikTok Link", "twitch_picture": "Stream Preview", "live_ended": "Say When It Ends", "live_update": "Update the Post",
               "chat_on": "Send Chat", "chat_hook": "Webhook", "chat_live_only": "Only While Live",
               "chat_skip_commands": "Skip Commands", "chat_skip_bots": "Skip Bots", "clips_skip_bots": "Skip Bots",
               "twitch_clips": "Send Viewers' Twitch Clips", "clip_words": "Clip Message",
@@ -125,13 +127,15 @@ class DiscordHooks:
              "live_update": "When the Title or Game Changes",
              "chat_skip_bots": "Nightbot, StreamElements, Your Chat Bot…", "clips_skip_bots": "Clips Made by Bots",
              "twitch_clips": "Clips Made While You're Live", "clip_words": "{clipper} {title} {name} {game}",
-             "recap_on": "Length, Chat, Follows, Subs, Raids, Cheers and Clips",
+             "recap_on": "Length, Chat, Follows, Subs, Raids, Cheers, Clips and the VOD",
+             "twitch_picture": "A Picture of Your Twitch Stream",
              "mod_on": "Use a Channel Only Your Mods See"}
     short_text = ("live_role",)
     # (user 2027-01-01 "so it does not become overwhelming", the UI review) each step opens on its one switch; its
     # channel and choices show once it's on, so a step you don't use is one line
     steps = (("Going Live", ("live_on", "live_pick", "live_hook", "live_words", "live_ping", "live_role",
-                             "twitch_link", "youtube_link", "kick_link", "tiktok_link", "live_update", "live_ended")),
+                             "twitch_link", "youtube_link", "kick_link", "tiktok_link", "twitch_picture", "live_update",
+                             "live_ended")),
              ("Clips", ("clips_on", "twitch_clips", "shots_on", "media_pick", "media_hook", "clip_words",
                         "clips_skip_bots")),
              ("Chat", ("chat_on", "chat_pick", "chat_hook", "chat_live_only", "chat_skip_commands", "chat_skip_bots")),
@@ -141,7 +145,8 @@ class DiscordHooks:
              ("Mod Log", ("mod_on", "mod_pick", "mod_hook")))
     shows_when = {
         **{k: ("live_on", (True,)) for k in ("live_pick", "live_hook", "live_words", "live_ping", "twitch_link",
-                                             "youtube_link", "kick_link", "tiktok_link", "live_update", "live_ended")},
+                                             "youtube_link", "kick_link", "tiktok_link", "twitch_picture", "live_update",
+                                             "live_ended")},
         "live_role": ("live_ping", ("role",)),
         **{k: (("clips_on", "twitch_clips", "shots_on"), (True,)) for k in ("media_pick", "media_hook")},
         **{k: (("clips_on", "twitch_clips"), (True,)) for k in ("clip_words", "clips_skip_bots")},
@@ -303,11 +308,12 @@ class Post:
     """One message for a webhook: words, files, who may be pinged; edit: the id of an earlier post to change."""
 
     def __init__(self, what: str, hook: str, text: str = "", files: list[Path] | None = None,
-                 mentions: dict | None = None, edit: str = "", done=None, make=None):
+                 mentions: dict | None = None, edit: str = "", done=None, make=None, embeds: list | None = None):
         self.what, self.hook, self.text, self.files = what, hook, text[:TEXT_MAX], list(files or ())[:FILES_MAX]
         self.make = make  # make() -> the words, on the sender's thread (it may read the network); None: not sent
         self.mentions = mentions if mentions is not None else {"parse": []}
         self.edit, self.done = edit, done
+        self.embeds = embeds  # None: left as they are (an edit keeps the post's picture)
 
 
 class Sender:
@@ -354,7 +360,7 @@ class Sender:
             made = post.make()
             if made is None:
                 return None
-            post = Post(post.what, post.hook, made, post.files, post.mentions, post.edit)
+            post = Post(post.what, post.hook, made, post.files, post.mentions, post.edit, embeds=post.embeds)
         for _ in range(tries):
             status, body, wait = _request(post)
             if status in (200, 204):
@@ -402,6 +408,8 @@ def _request(post: Post) -> tuple[int, Any, float]:
     hook_id, token = found.groups()
     base = f"https://discord.com/api/v10/webhooks/{hook_id}/{token}"
     payload = {"content": post.text, "allowed_mentions": post.mentions}
+    if post.embeds is not None:
+        payload["embeds"] = post.embeds
     headers = {"User-Agent": _user_agent()}
     if post.edit:
         url, method = f"{base}/messages/{post.edit}", "PATCH"
@@ -504,6 +512,16 @@ def live_text(values: dict[str, Any], links: dict[str, str] | None = None,
     return _joined(words, *lines), mentions
 
 
+def stream_picture(links: dict[str, str] | None = None) -> str:
+    """(user 2027-01-01 "All three") Twitch's live preview of your stream; a new address each time, or Discord
+    shows the picture it kept. "" without Twitch linked."""
+    links = channel_links() if links is None else links
+    login = str(links.get("twitch") or "").rstrip("/").rsplit("/", 1)[-1].lower()
+    if not re.fullmatch(r"\w{2,25}", login):
+        return ""
+    return f"https://static-cdn.jtvnw.net/previews-ttv/live_user_{login}-1280x720.jpg?t={int(time.time())}"
+
+
 def ended_words(seconds: float) -> str:
     seconds = max(0, round(seconds))
     hours, rest = divmod(seconds, 3600)
@@ -523,6 +541,7 @@ class Live:
         self.hook = ""
         self.checked_at = 0.0  # the last look for a new title or game
         self.checking = False
+        self.pictured = False
 
     def look(self, values: dict[str, Any], now: float | None = None) -> None:
         now = time.monotonic() if now is None else now
@@ -541,12 +560,18 @@ class Live:
                 SENDER.send(Post("the stream's end", self.hook, _joined(self.text, "", ended_words(now - began)),
                                  mentions={"parse": []}, edit=self.post_id))
             self.since, self.post_id = None, ""
+        elif (since is not None and self.post_id and not self.pictured and not self.checking and self.since == since
+              and now - since >= PICTURE_AFTER_S):
+            self.pictured = True
+            if values.get("twitch_picture") and (picture := stream_picture()):
+                SENDER.send(Post("the going-live post's picture", self.hook, self.text, mentions={"parse": []},
+                                 edit=self.post_id, embeds=[{"image": {"url": picture}, "color": 0x9146FF}]))
         elif (since is not None and self.post_id and values.get("live_update") and not self.checking
               and now - self.checked_at >= UPDATE_EVERY_S):
             self._update(values, now)
 
     def _announce(self, values: dict[str, Any], hook: str, since: float, now: float) -> None:
-        self.since, self.hook, self.post_id, self.checked_at = since, hook, "", now
+        self.since, self.hook, self.post_id, self.checked_at, self.pictured = since, hook, "", now, False
         _text, mentions = live_text(values, about={})  # who it pings: known now; the words are made as it goes
 
         def make(at=since):
@@ -781,7 +806,10 @@ class Recap:
             counts, self.counts, self.stream = self.counts, {}, None
         hook = webhook("recap_hook")
         if values.get("on") and values.get("recap_on") and hook:
-            SENDER.send(Post("the stream recap", hook, recap_text(counts, seconds, LAST_ABOUT.get("title", ""))))
+            text, began = recap_text(counts, seconds, LAST_ABOUT.get("title", "")), time.time() - seconds
+            twitch = "twitch" in channel_links()
+            SENDER.send(Post("the stream recap", hook, text,
+                             make=(lambda: _joined(text, last_vod(began))) if twitch else None))
 
 
 def recap_text(counts: dict[str, int], seconds: float, title: str = "") -> str:
@@ -794,6 +822,27 @@ def recap_text(counts: dict[str, int], seconds: float, title: str = "") -> str:
         ("subs", "sub", "subs"), ("raids", "raid", "raids"), ("cheers", "cheer", "cheers"),
         ("clips", "clip", "clips")) if counts.get(k)]
     return _joined(f"📋 **Stream recap** · {ran}", _MARKS.sub(r"\\\1", title), " · ".join(parts))
+
+
+def last_vod(began: float) -> str:
+    """(user 2027-01-01 "All three") the Twitch VOD of the stream that just ended, or "" (VODs off, not signed in).
+    Waits on the network: the sender's thread only."""
+    try:
+        from sprigcast.output import twitch_auth
+
+        rows = twitch_auth.helix_get(lambda uid: f"/videos?user_id={uid}&type=archive&first=1").get("data") or []
+    except Exception as exc:  # noqa: BLE001 (the recap still goes, without it)
+        log.info("discord: no VOD for the recap (%s)", type(exc).__name__)
+        return ""
+    for row in rows:
+        url, made = str(row.get("url") or ""), str(row.get("created_at") or "")
+        try:
+            when = calendar.timegm(time.strptime(made, "%Y-%m-%dT%H:%M:%SZ"))
+        except ValueError:
+            continue
+        if url.startswith("https://www.twitch.tv/videos/") and when >= began - 600:
+            return f"▶️ {url}"
+    return ""
 
 
 RECAP = Recap()
@@ -1041,8 +1090,39 @@ def _tell(dialog, words: str) -> None:
         log.info("discord: %s", words)
 
 
-DiscordHooks.row_buttons = {f"{step}_pick": ("Channel||discord", "Connect", lambda _values, dialog, k=f"{step}_hook": connect(k, dialog))
-                            for step in ("live", "chat", "media", "alerts", "recap", "mod")}
+STEP_NAMES = {"live": "Going Live", "chat": "Chat", "media": "Clips", "alerts": "Alerts", "recap": "Recap",
+              "mod": "Mod Log"}
+
+
+def send_test(key: str, dialog) -> None:
+    """(user 2027-01-01 "All three") a step's Test: one short post with the Webhook box as it is now, unsaved."""
+    from PySide6.QtCore import QTimer
+
+    box = getattr(dialog, "secret_fields", {}).get(key)
+    hook = box.text().strip() if box is not None else ""
+    if not WEBHOOK.match(hook):
+        _tell(dialog, tr("Connect a channel first."))
+        return
+    result: list = []
+    step = key.removesuffix("_hook")
+    SENDER.send(Post("a test post", hook, f"✅ SprigCast · {STEP_NAMES.get(step, 'Discord')} posts go here.",
+                     done=lambda found: result.append(found is not None)))
+
+    def check(left: int = 120) -> None:  # every half second, at most a minute
+        if not result:
+            if left > 0:
+                QTimer.singleShot(500, dialog, lambda: check(left - 1))
+            return
+        _tell(dialog, tr("Test sent.") if result[0] else tr("Discord turned it down. Connect the channel again."))
+
+    QTimer.singleShot(500, dialog, check)
+
+
+DiscordHooks.row_buttons = {
+    f"{step}_pick": ("Channel||discord", ("Test", "Connect"),
+                     (lambda _values, dialog, k=f"{step}_hook": send_test(k, dialog),
+                      lambda _values, dialog, k=f"{step}_hook": connect(k, dialog)))
+    for step in STEP_NAMES}
 
 
 # Timer and actions ------------------------------------------------------------------------------------------------

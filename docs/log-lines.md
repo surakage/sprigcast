@@ -131,3 +131,6 @@ be read (<error kind>)` (info, tried again a minute later).
 - `discord: the alerts or mod log check failed` (warning, with the error): the Discord plugin's Alerts or Mod Log batch broke; its posts stop until the next check.
 - `discord: no moderation log to follow` (debug): an older SprigCast without `mod_log.listen`; the Discord Mod Log step posts nothing.
 - `moderation log: a listener failed` (warning, with the error): a plugin that follows the moderation log (the Discord Mod Log) broke on one row; the row is still kept in the app's own log.
+- `discord: a test post sent` / `discord: a test post refused (404)…` (info / warning): a Discord step's Test button; a refusal means the webhook was deleted or mistyped.
+- `discord: the going-live post's picture sent` (info): Twitch's stream preview added to the going-live post five minutes in.
+- `discord: no VOD for the recap (…)` (info): the recap went without a VOD link (VODs off, or Twitch not signed in).

@@ -92,7 +92,7 @@ def test_link_rows_show_only_for_linked_platforms_even_with_none_signed_in(monke
     keys = list(dh.DiscordHooks.defaults)
     monkeypatch.setattr(dh, "channel_links", dict)
     assert shown_places.away(dh.DiscordHooks, keys) == {"twitch_link", "youtube_link", "kick_link", "tiktok_link",
-                                                         "twitch_clips"}  # (Twitch's clips: Twitch only)
+                                                         "twitch_clips", "twitch_picture"}  # (Twitch only)
     monkeypatch.setattr(dh, "channel_links", lambda: {"twitch": "https://twitch.tv/x"})
     assert shown_places.away(dh.DiscordHooks, keys) == {"youtube_link", "kick_link", "tiktok_link"}
     assert shown_places.sign_in_for(dh.DiscordHooks) == ()
@@ -226,7 +226,7 @@ def test_fill_ins_fill_and_an_unknown_one_goes_quietly():
 
 
 def test_a_new_title_or_game_updates_the_post_and_nothing_new_sends_nothing(plugin):
-    dh.save({"live_words": "{title}"})
+    dh.save({"live_words": "{title}", "twitch_picture": False})
     plugin.live["since"] = 100.0
     dh.LIVE.look(dh.settings(), now=100.0)
     plugin.sent[0].make()
@@ -354,3 +354,55 @@ def test_each_step_opens_on_one_switch_and_the_rest_waits_until_it_is_on():
         assert hidden, title
         assert all(k in rules or k.endswith("_on") or k in ("twitch_clips", "shots_on") for k in keys), title
     assert {k for k in dh.HOOKS} <= set(rules)
+
+
+def test_the_stream_preview_is_added_once_five_minutes_in(plugin):
+    plugin.live["since"] = 100.0
+    dh.LIVE.look(dh.settings(), now=100.0)
+    plugin.sent[0].make()
+    plugin.sent[0].done({"id": "55"})
+    dh.LIVE.look(dh.settings(), now=100.0 + 60)
+    assert len(plugin.sent) == 1  # grey on Twitch for the first minutes
+    dh.LIVE.look(dh.settings(), now=100.0 + dh.PICTURE_AFTER_S)
+    dh.LIVE.look(dh.settings(), now=100.0 + dh.PICTURE_AFTER_S + 1)
+    assert [p.what for p in plugin.sent][:2] == ["the going-live post", "the going-live post's picture"]
+    picture = plugin.sent[1]
+    assert picture.edit == "55" and picture.text == dh.LIVE.text
+    assert picture.embeds[0]["image"]["url"].startswith(
+        "https://static-cdn.jtvnw.net/previews-ttv/live_user_suraruisuh-1280x720.jpg?t=")
+    assert dh.stream_picture({"kick": "https://kick.com/x"}) == ""
+
+
+def test_the_recap_links_the_twitch_vod(plugin, monkeypatch):
+    from sprigcast.output import twitch_auth
+
+    began = 1_800_000_000
+    made = dh.time.strftime("%Y-%m-%dT%H:%M:%SZ", dh.time.gmtime(began + 5))
+    monkeypatch.setattr(twitch_auth, "helix_get", lambda path_for: {"data": [
+        {"url": "https://www.twitch.tv/videos/123", "created_at": made}]})
+    assert dh.last_vod(began) == "▶️ https://www.twitch.tv/videos/123"
+    assert dh.last_vod(began + 3600) == ""  # an older stream's
+    monkeypatch.setattr(twitch_auth, "helix_get", lambda path_for: (_ for _ in ()).throw(OSError()))
+    assert dh.last_vod(began) == ""
+    dh.RECAP.__init__()
+    dh.save({"recap_on": True})
+    dh.RECAP.finish(dh.settings(), 60)
+    assert plugin.sent[0].make is not None
+
+
+def test_each_channel_row_has_test_and_connect(plugin, qapp, monkeypatch):
+    from sprigcast.app.settings_dialog import SettingsDialog
+
+    tool = dh.DiscordHooks
+    dialog = SettingsDialog("Discord", tool.defaults, dict(tool.defaults), None, cls=tool)
+    told = []
+    monkeypatch.setattr(dh, "_tell", lambda _d, words: told.append(words))
+    try:
+        dh.send_test("live_hook", dialog)
+        assert told == ["Connect a channel first."] and plugin.sent == []
+        dialog.secret_fields["live_hook"].setText(HOOK)
+        dh.send_test("live_hook", dialog)
+        assert plugin.sent[0].hook == HOOK and "Going Live" in plugin.sent[0].text
+    finally:
+        dialog.deleteLater()
+    assert all(words == ("Test", "Connect") for _n, words, _f in tool.row_buttons.values())
