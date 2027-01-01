@@ -18,7 +18,7 @@ import time
 from collections.abc import Callable
 
 from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QStackedWidget, QVBoxLayout, QWidget
 
 from sprigcast.app import account_link as account
@@ -301,8 +301,32 @@ class PhonePopup(CardDialog):
         box.addWidget(self.ask_name)
         self.ask_note = self._words(tr("Only allow it if you just scanned the code."), 13, 700, theme.MUTED)
         box.addWidget(self.ask_note)  # (Poppy) wraps in French: the pop-up grows, never cuts it
+        box.addSpacing(4)
+        box.addWidget(self._anywhere_row())
         box.addStretch(1)
         return page
+
+    def _anywhere_row(self) -> QWidget:
+        """(Petal pc-08/link C1) Control From Anywhere for the phone being let in: off to start."""
+        from PySide6.QtWidgets import QHBoxLayout
+
+        from sprigcast.app.live_stage import Switch
+
+        row = QWidget()
+        row.setObjectName("anywhereRow")
+        row.setStyleSheet(f"#anywhereRow {{ background: {theme.RAISED}; border: 1px solid {theme.SECTION_EDGE};"
+                          " border-radius: 12px; }")
+        line = QHBoxLayout(row)
+        line.setContentsMargins(14, 10, 12, 10)
+        words = QLabel(tt("Control From Anywhere"))
+        words.setWordWrap(True)
+        words.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-size: 14px; font-weight: 700; background: transparent;")
+        line.addWidget(words, 1)
+        self.anywhere = Switch()
+        self.anywhere.setChecked(False)
+        self.anywhere.setAccessibleName(tt("Control From Anywhere"))
+        line.addWidget(self.anywhere)
+        return row
 
     def _done_page(self) -> QWidget:
         page = QWidget()
@@ -518,7 +542,13 @@ class PhonePopup(CardDialog):
     def _allow(self) -> None:
         from sprigcast.app.account_ui import _try
 
-        if self.made and _try(self, lambda: account.phone_allow(str(self.made.get("id") or ""))):
+        code_id = str((self.made or {}).get("id") or "")
+        said: dict = {}
+        if self.made and _try(self, lambda: said.update(account.phone_allow(code_id) or {})):
+            if self.anywhere.isChecked():
+                from sprigcast.app.phone_link import let_in_anywhere
+
+                let_in_anywhere(None, str(said.get("device") or ""))  # (the main window: this opens from Settings)
             self._signed_in(self.kind)
 
     def _signed_in(self, kind: str) -> None:

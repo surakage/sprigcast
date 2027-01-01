@@ -75,8 +75,10 @@ def test_your_phones_shows_each_phone_connected_first_with_forget_and_used_in():
         assert w.current_page() == "phones"
         w._show("phones")
         page = w._phones_page
-        cards = [c for c in page.findChildren(QLabel) if c.objectName() == "phoneStatus"]
-        assert cards[0].text().startswith("● Connected")
+        cards = w.cards.phone_cards  # (Petal pc-08/link) a Settings card per phone, the connected one first
+        assert cards[0].say.text().startswith("Connected") and cards[0].device_id == "d1"
+        assert cards[0].control_row.label.text() == "Control From Anywhere"  # the Companion app only
+        assert not hasattr(cards[1], "control_row")  # a phone's browser page: chat only
         chips = [c.text() for c in page.findChildren(QLabel) if c.objectName() == "usedChip"]
         assert chips == ["Phone Camera · Gameplay"]
         forget = [b for b in page.findChildren(QPushButton) if b.objectName() == "forgetPhone"]

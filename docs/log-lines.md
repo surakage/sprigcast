@@ -204,6 +204,14 @@ Build 18, Lichen's Linux build 17 notes on Random Clip Player: added from Tools 
 Sprig didn't list it and its search didn't find it; a loose one is filed at the next start). Its sprig (the player
 and its frame, which has no settings of its own) is one row with a gear and "Plugin Sprig" on its card, never
 "Group · 2 sprigs".
+Phone + PC link on the PC (Petal pc-08/link, Honeysuckle's link): `phone link: Control From Anywhere switched on|off
+from Your Phones|Let This Phone In?` (or `couldn't be switched … (the link isn't running)`), `phone link: N phone(s)
+linked from anywhere` (the top bar's phone mark, logged when the count changes), `phone link: Control From Anywhere
+switched on from Let This Phone In?` for the phone the service names at Allow, or `phone link: the phone was let in,
+but the service didn't name it: Control From Anywhere left off` (the code and the phone are never logged), `away
+mode: Now / Away's words are wider than their half (N px)` (a language too long for the preview's pick), and `away mode:
+settings saved (N cameras to hide, N mics to mute, guard paused|left, bloom shown|none, hotkey set|none)` (no names).
+Away started or ended from the top bar, Your Phones or a hotkey says where.
 Build 18, Dew's build 17 live pauses (New Year's stream): `preview: sprig sizes read N ms late, after a menu closed`
 (while a right-click menu or other pop-up is up, the once-a-second sprig sizes wait; they held menus 355 and 686 ms);
 `stream: a quick pick's look took N ms to set (N choices)` (a pick no longer sets the same look again: 1,148 ms

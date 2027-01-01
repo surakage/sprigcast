@@ -672,12 +672,15 @@ def phone_code_state(code_id: str) -> dict[str, Any]:
     return dict(_need().phone_code_state(code_id) or {})
 
 
-def phone_allow(code_id: str) -> None:
+def phone_allow(code_id: str) -> dict:
+    """The service's answer: {device, kind} where it names the phone (Myrtle, PR 3205), else {}."""
+    said: Any = None
     if not _faked:
         account = _need()
-        work(lambda: account.phone_allow(code_id))
+        said = work(lambda: account.phone_allow(code_id))
     log.info("account: the phone was allowed in")
     _refresh_soon()
+    return dict(said) if isinstance(said, dict) else {}
 
 
 def phone_deny(code_id: str, why: str = "denied") -> None:
