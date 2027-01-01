@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' show ln10, log, pow;
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
@@ -382,6 +383,7 @@ class CompanionModel extends ChangeNotifier {
     link = next;
     if (next == Link.connected || next == Link.needsWifi) notHome = false;
     if (next == Link.unpaired) {
+      unawaited(awayChannels.forget()); // its channel names go with the pairing
       // the PC forgot this phone: its rooms' secrets are no use any more, so the Send From Anywhere button goes too
       final known = {...away.keys};
       away.clear();
@@ -1142,11 +1144,25 @@ class CompanionModel extends ChangeNotifier {
 
   Map<String, dynamic> _places(List places) {
     _tiktokSend = null;
+    final named = <String, String>{};
     for (final p in places.whereType<Map>()) {
       if (p['platform'] == 'tiktok') _tiktokSend = p['send'] == true;
+      if (p['platform'] is String && p['channel'] is String && '${p['channel']}'.trim().isNotEmpty) {
+        named[p['platform'] as String] = '${p['channel']}'.trim();
+      }
     }
+    if (named.isNotEmpty) unawaited(awayChannels.keep(named));
     return readingFrom(places);
   }
+
+  /// The PC's public channel names, kept from chat.status on home Wi-Fi, so the Chat tab can read chat itself when the
+  /// PC can't be reached (user 2027-01-01: chat on mobile data while the PC is live).
+  AwayChannels awayChannels = AwayChannels();
+
+  /// This phone is away from the PC's network (mobile data, or another Wi-Fi), not just waiting for SprigCast to open.
+  bool get awayFromPc =>
+      link == Link.needsWifi ||
+      (link == Link.reconnecting && (client.why == Why.elsewhere || client.why == Why.offWifi || notHome));
 
   /// Whether chat.send takes this place: TikTok only while the PC writes there (Tools, TikFinity, Send TikTok Chat).
   bool canSendTo(String platform) =>
@@ -1396,4 +1412,44 @@ class BotLayout {
         }),
       )
       .catchError((_) {});
+}
+
+/// The channels the PC reads, by place ({'twitch': login, 'kick': slug, 'youtube': '@name'}): public names only,
+/// kept in the phone's secure storage with the pairing, gone when the PC forgets this phone.
+class AwayChannels {
+  AwayChannels({FlutterSecureStorage? store}) : _store = store ?? const FlutterSecureStorage();
+  final FlutterSecureStorage _store;
+  static const key = 'chat.channels';
+  Map<String, String>? _known;
+
+  Future<Map<String, String>> read() async {
+    if (_known case final k?) return k;
+    try {
+      final raw = await _store.read(key: key);
+      final m = raw == null ? const {} : jsonDecode(raw);
+      return _known = {
+        for (final e in (m is Map ? m : const {}).entries)
+          if (e.value is String && '${e.value}'.isNotEmpty) '${e.key}': '${e.value}',
+      };
+    } catch (_) {
+      return _known = {};
+    }
+  }
+
+  Future<void> keep(Map<String, String> names) async {
+    final had = await read();
+    if (mapEquals(had, names)) return;
+    _known = Map.of(names);
+    PhoneLog.add('chat: channels for away from home kept (${names.keys.join(', ')})'); // places only, never names
+    try {
+      await _store.write(key: key, value: jsonEncode(names));
+    } catch (_) {}
+  }
+
+  Future<void> forget() async {
+    _known = {};
+    try {
+      await _store.delete(key: key);
+    } catch (_) {}
+  }
 }

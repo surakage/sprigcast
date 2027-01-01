@@ -18,6 +18,7 @@ Logs name a phone by its paired name and never print the secret, tokens, the roo
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import logging
 import os
@@ -41,7 +42,7 @@ USED_KEY = "anywhere_used/"  # + the device's id: when the phone last sent a fra
 PING_S = 30
 FIRST_WAIT_S, MOST_WAIT_S = 2.0, 300.0
 IDLE_OFF_S = 12 * 3600
-ALERT_KINDS = ("frames", "platform", "mic_away", "ends_soon", "recording")
+ALERT_KINDS = ("frames", "platform", "mic_away", "ends_soon", "recording", "needs")
 
 
 def _settings():
@@ -173,6 +174,9 @@ class Link(QObject):
         super().__init__()
         self.device = device
         self.secret = secret
+        # Logs name a phone by a short number, never its typed name (Cedar: "Dana's iPhone" is personal data)
+        self.tag = hashlib.sha256(str(device.id).encode()).hexdigest()[:6]
+        self._used_saved = 0.0
         self.names = anywhere.names(secret)
         self._adopt = adopt
         self._factory = socket_factory
@@ -187,7 +191,7 @@ class Link(QObject):
         self._opener: anywhere.Opener | None = None
         self._sent = 0
         self._retry = QTimer(self, singleShot=True)
-        self._retry.timeout.connect(self._open)
+        self._retry.timeout.connect(self._make_room)  # each try makes sure the room is there (a 404 on open, Cypress)
         self._ping = QTimer(self, interval=PING_S * 1000)
         self._ping.timeout.connect(self._send_ping)
         self._called.connect(self._after_call)
@@ -214,7 +218,7 @@ class Link(QObject):
             self._open()
             return
         self.state = "taken over" if status == 409 else "no internet"
-        log.info("anywhere: %s's room couldn't be made (%s), trying again in %.0f s", self.device.name,
+        log.info("anywhere: phone %s's room couldn't be made (%s), trying again in %.0f s", self.tag,
                  status or "no answer", self._wait)
         self._again()
 
@@ -251,7 +255,10 @@ class Link(QObject):
         self.state = "ready"
         self._ping.start()
         self.alert_rules()
-        log.info("anywhere: %s's link is ready", self.device.name)
+        from sprigcast import anywhere_alerts
+
+        self.live(bool(anywhere_alerts._state.get("live")))  # the room's idea of live is never stale (Cypress)
+        log.info("anywhere: phone %s's link is ready", self.tag)
 
     def _down(self) -> None:
         self._ping.stop()
@@ -317,13 +324,16 @@ class Link(QObject):
             return
         note = anywhere.seal_alert(self.secret, kind, details, int(time.time()))
         self.socket.sendTextMessage(json.dumps({"t": "alert", "kind": kind, "note": note}))
-        log.info("anywhere: %s alert for %s", kind, self.device.name)
+        log.info("anywhere: %s alert for phone %s", kind, self.tag)
 
     # The phone's sealed stream ------------------------------------------------------------------------------
 
     def _frame(self, data) -> None:
         frame = bytes(data)
-        _settings().setValue(USED_KEY + self.device.id, int(time.time()))
+        now = time.time()
+        if now - self._used_saved >= 60:  # a disk write at most once a minute (Cypress)
+            self._used_saved = now
+            _settings().setValue(USED_KEY + self.device.id, int(now))
         if frame[4:5] == anywhere.HELLO:
             theirs = anywhere.open_hello(self.names.seal_key, anywhere.FROM_PHONE, frame)
             if theirs is None:
@@ -439,7 +449,7 @@ class Links(QObject):
         for device_id, link in list(self.links.items()):
             used = int(_settings().value(USED_KEY + device_id, now) or now)
             if not link.phones and now - used > IDLE_OFF_S:
-                log.info("anywhere: %s unused for 12 hours, Control From Anywhere turned off", link.device.name)
+                log.info("anywhere: phone %s unused for 12 hours, Control From Anywhere turned off", link.tag)
                 self.set_on(device_id, False)
 
     def stop(self) -> None:
@@ -457,6 +467,11 @@ def make_session(native, pairing, device):
 
     class AnywhereSession(NativeSession):
         anywhere = True
+
+        def wants(self, group: str) -> bool:
+            # Meters come ~15 a second: over the relay they'd crowd out replies (Cypress). Peek's peek.get carries
+            # the last peaks instead, every 2 seconds while its screen is open.
+            return group != "meters" and super().wants(group)
 
         def receive(self, text: str):
             if self.welcomed:

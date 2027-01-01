@@ -7,6 +7,7 @@ Needs You from the phone:
     {"do": "needs.allow", "id": 7}  -> the same as Allow in SprigCast's Waiting for You list (viewer_requests.approve)
     {"do": "needs.skip", "id": 7}   -> the same as Skip there (viewer_requests.decline: the points go back)
     event "needs.changed"           -> {"count", "waiting"} each time something comes in or is answered
+    alert "needs"                   -> each new one on the shared list, to a phone linked from anywhere (came_in)
 
 "items" is the shared waiting list (requests, memes, webcam snaps, drawings, Bingo squares), oldest first; a viewer
 who sent theirs anonymously has name "". "lists" are plugins' own waiting lists (Tier Vote ideas...), counts only:
@@ -79,6 +80,20 @@ def _answer(data: dict[str, Any], yes: bool) -> dict[str, Any]:
     log.info("needs you: a %s %s from an app", row.get("kind", "request") if row else "request",
              "allowed" if yes else "skipped")
     return needs_list()
+
+
+def came_in(row: dict[str, Any]) -> None:
+    """A new one on the shared waiting list: its alert for a phone linked from anywhere (anywhere_alerts.needs
+    does nothing while none is). what: request, meme, snap (a meme with a webcam snap), drawing or bingo."""
+    kind = str(row.get("kind", ""))
+    what = "snap" if kind == "meme" and row.get("snap") else kind
+    words = row.get("note") or " / ".join(str(row[k]) for k in ("top", "bottom") if row.get(k)) or row.get("what", "")
+    try:
+        from sprigcast import anywhere_alerts
+
+        anywhere_alerts.needs(str(row["n"]), what, "" if row.get("anon") else str(row.get("name", "")), str(words))
+    except Exception:  # noqa: BLE001 - a phone not told never stops the request itself
+        log.exception("needs you: the phone's alert for a %s failed", what)
 
 
 def changed() -> None:

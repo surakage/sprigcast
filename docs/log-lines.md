@@ -45,7 +45,7 @@ issues in the future so that it can be as accurate as possible".
 | 3125 | The News ticker stood still, then jumped, at each late frame (63 in half an hour on the 24/7 Mac, too few a minute for the late-frames line) | **New:** `engine: words that slide (such as the News ticker's) stood still for each late frame: N of M frames ran late in the last 1800 s (...); most of it <step> X ms` (at most once every half hour while words slide) |
 | 3131 | A captured screen that stood still was drawn again and again on Linux (60% of a core in the Ubuntu VM) | `capture: <id>: the last N min, X new pictures a second (...), read from X11 (or how else); ...` now for screens Python reads too; **new** at its end: `M more were the same as the one before and weren't drawn again` |
 | 3136 | The stream history called long 24/7 streams with a few short auto-pilot dips network trouble, and the Stream doctor then said the upload carried 3.3 Mbps and stopped going live (24/7 Mac, build 16) | **New**, at each stream's end: `upload: the stream history keeps this stream as clean|network trouble at N kbps (place 1: X% dropped, N reconnects, X% of the time lowered; ...)`; **new**, as Optimize runs: `optimize: <what the stream history says and any limit it puts on the plan>` |
-| (this PR) | Garden Check said "Encoder 59% busy · no room for more" with nothing live and only Clips running, though going live moves Clips onto the stream's encoder ("Same as stream") | **New:** `garden check: encoder N% busy with N encode(s), N of them Clips' own (they move onto the stream's when it goes live): room|no room` (once each time the verdict changes) |
+| 3207 | Garden Check said "Encoder 59% busy · no room for more" with nothing live and only Clips running, though going live moves Clips onto the stream's encoder ("Same as stream") | **New:** `garden check: encoder N% busy with N encode(s), N of them Clips' own (they move onto the stream's when it goes live): room|no room` (once each time the verdict changes) |
 | 3138 | The first third of a second of a clip or recording had no sound | **New:** `writer: a recording's or clip's sound starts N s after its picture` (once a file, only from 0.1 s up) |
 | 3151 | Critters jerked in fights: a sprig was drawn every 2nd frame though the frame had plenty of room | `source <id> (<kind>) takes N ms a frame: drawing it every 2 frames to keep the canvas on time (frames take A of B ms)`: **new** in it, how full a frame was. **New:** `source <id> takes N ms a frame: drawn every frame all the same, frames have room (A of B ms used)` (once in 30 min for each sprig) |
 | 3141 | A switch to Main held the window 840 ms: Clips restarted for the new path's shapes, the window waited for the old encoder, and the clips encoder's memory map held every thread | **New:** `clips restarted for new settings or a new path: held the window N ms` (from 100 ms); **new:** `memory map: <encoder> starts N s after a garden or path switch; no map now` |
@@ -63,8 +63,10 @@ issues in the future so that it can be as accurate as possible".
 | 3177 | An app's source.set over the Control API in a switch to Main packed the whole garden for Undo at once and held the window 396 ms, and the log couldn't say which app it was | **New:** `control: <app> asked <requests> and held the window N ms` (from 150 ms, once a minute per app; the app's paired name or its own word, never its key). A change from inside SprigCast through the API (a plugin) is said as `control: plugin <name> (<function>) changed <what> through the API and held the window N ms`. The Undo step of either now waits for the switch to settle, and `undo: a step for a change from ...` still names who made it |
 | 3177 | `nothing shows or sends the horizontal canvas; its sources rest after 10 s` read as if they had already rested | **Changed:** `nothing shows or sends the <canvas> canvas now; its sources rest in 10 s if that lasts` |
 | 3186 | Twitch alone 1 to 4 s behind on a shared encoder: the auto-pilot stepped the bitrate back up following Kick's empty buffer, and Twitch dropped 356 frames (24/7 Mac, build 16) | **New:** `shared stream <canvas>: <place> alone is N s behind; the bitrate stays at K kbps (no step up) while it skips frames` (once each time) |
-| (this PR) | Approve from the phone: a viewer's request, meme or drawing allowed or skipped from the phone left no line, so "it showed by itself" couldn't be told from a phone's Allow | **New:** `needs you: a <kind> allowed from an app` / `... skipped from an app` (the kind only, never the viewer's name or what they asked); an old list's second answer is refused `not_found` |
-| (this PR) | Hand-off to the phone: nothing said why the PC's stream ended | **New:** `hand-off: the stream ends in 5 s (Be Right Back on air / not set, details of N places asked)`, then `hand-off: ended the stream on the PC`, `hand-off: cancelled, the stream stays live on the PC`, `hand-off: the stream had already ended`, `hand-off: <platform>'s details didn't come (<error>)`, `hand-off: Be Right Back didn't go on air (<code>)` |
+| (this PR) | The status word said `Busy (the stream to TikTok dropped N frames ... (the encoder or this PC couldn't keep up))` at 22 to 39% CPU, as TikTok's connection skipped frames to catch up (New Year live, build 17) | **Changed:** `... (the connection: it fell behind and skips frames to catch up)` when the place losing frames was skipping them |
+| (this PR) | Kick took the horizontal bitrate to 1750 kbps and the log named only one place, so it couldn't say whether Twitch was behind too or the home upload was full; "and 4 more like it held back" hid four bitrate steps (New Year live) | **Changed:** `shared stream <canvas>: auto-pilot bitrate N kbps (...); each place: Twitch 0.1 s behind, sending 4,980 kbps; Kick 3.1 s behind, sending 1,210 kbps (6,190 in all)`, and every step is written |
+| 3207 | Approve from the phone: a viewer's request, meme or drawing allowed or skipped from the phone left no line, so "it showed by itself" couldn't be told from a phone's Allow | **New:** `needs you: a <kind> allowed from an app` / `... skipped from an app` (the kind only, never the viewer's name or what they asked); an old list's second answer is refused `not_found` |
+| 3207 | Hand-off to the phone: nothing said why the PC's stream ended | **New:** `hand-off: the stream ends in 5 s (Be Right Back on air / not set, details of N places asked)`, then `hand-off: ended the stream on the PC`, `hand-off: cancelled, the stream stays live on the PC`, `hand-off: the stream had already ended`, `hand-off: <platform>'s details didn't come (<error>)`, `hand-off: Be Right Back didn't go on air (<code>)` |
 
 Looks only, nothing for the log to say: 3098 and 3113 (Tier Board), 3105 (status pill), 3106 (Garden Check
 words), 3120 and 3121 (plugin settings, open).
@@ -80,6 +82,15 @@ garden loads, so `alert-sounds` in an `everything waited` line in the first 2 s 
 Build 17 (the user: Settings on Video Requests opened nothing): `settings: <id> is a group of things, so it opens in
 place, with no pop-up` when Settings is pressed on a sprig that holds several things. For a plugin's own sprig it should
 never show: the plugin's pop-up opens, also from a sprig that holds just that sprig.
+
+Build 18, the New Year live (Thyme, 2027-01-01): `break guard: a break started (its time came|by hand), N s, the
+Break bloom goes on air|no Break bloom found, with a Twitch ad|no ad` says why Be Right Back came on;
+`break guard: the break is over; what was on before goes back on air|the Back To bloom goes on air|no bloom to go back to`
+and `break guard: the Ending bloom goes on air` come just before the guard's other switches;
+`break guard: the stream limit is in N s (then the stream ends by itself|a note asks); a note offers One More Hour`;
+`break guard: One More Hour|Not Now|End the Break pressed on the note`. `plugin <kind> <id>: on (chat only: it plays in
+chat, with no picture and no sound)` replaces "asleep: not on screen" for a game set to Hide, Chat Only.
+`rewards: reading the Twitch sign-in from the settings took N ms` (only above 100 ms; read every 5 s at most).
 
 Still open when this was written: 3117 adds a pop-up's title to `pop-up <name> took N ms to come up` and timing lines
 for Sound strips. 3119's hold showed in the stall watch.
@@ -181,3 +192,8 @@ Build 18, Lichen's Linux build 17 notes on Random Clip Player: added from Tools 
 Sprig didn't list it and its search didn't find it; a loose one is filed at the next start). Its sprig (the player
 and its frame, which has no settings of its own) is one row with a gear and "Plugin Sprig" on its card, never
 "Group · 2 sprigs".
+Phone chat away from home (Briar, 2027-01-01, user: chat on mobile data while the PC is live): `chat: channels for
+away from home kept (twitch, kick)` (info) once when chat.status names new channels (places only, never names);
+`chat: away from the PC, reading twitch, kick here` and `chat: away reading stopped (the PC answers again | chat
+closed)`. YouTube on the phone (Cedar 2027-01-01, YouTube policy III.D.7/III.E.6): the youtubei reader is gone;
+`own chat: YouTube left to the PC (official API only)` says a phone stream or away reading skipped it.

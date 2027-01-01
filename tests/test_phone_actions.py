@@ -176,3 +176,17 @@ def test_hand_off_answers_each_platforms_details(hand, monkeypatch):
     future = Future()
     future.set_result(later.job())
     assert later.then(future)["details"] == [{"platform": "twitch", "title": "Cozy", "tags": ["chill"]}]
+
+
+def test_each_new_one_alerts_a_linked_phone_with_the_viewers_words(requests, monkeypatch):  # noqa: F811
+    from sprigcast import anywhere_alerts
+
+    told = []
+    monkeypatch.setattr(anywhere_alerts, "needs", lambda *args: told.append(args))
+    vr = requests[0]
+    vr.ask("meme", "twitch:1", "Fern", "Meme: Sleepy", 0, top="nap time", bottom="forever", snap="cam1")
+    vr.ask("drawing", "twitch:1", "Fern", "Drawing: Small Corner", 0, anon=True)
+    vr.ask("request", "twitch:1", "Moss", "Sing a song", 0, note="my favourite")
+    ids = [str(i["id"]) for i in phone_actions.needs_list()["items"]]
+    assert told == [(ids[0], "snap", "Fern", "nap time / forever"), (ids[1], "drawing", "", "Drawing: Small Corner"),
+                    (ids[2], "request", "Moss", "my favourite")]

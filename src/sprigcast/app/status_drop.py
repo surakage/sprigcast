@@ -17,7 +17,7 @@ from collections.abc import Callable
 from PySide6.QtCore import QPoint, Qt, QTimer
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
-from sprigcast.app import status_mark, theme
+from sprigcast.app import health_cause, status_mark, theme
 from sprigcast.core.lang import tr, tt
 
 WIDTH = 460  # (Petal set 6) the panel's width
@@ -277,7 +277,7 @@ class StatusDrop(QFrame):
         status_mark.show(self.dot, "live" if now.get("on_air") else level, colour, 12)
         self.word.setText(tt(word) if word in ("Smooth", "Busy", "Struggling") else word)
         self.clock.setText(now.get("clock") or "")
-        cause = now.get("cause") or ""
+        cause = health_cause.said(now.get("cause") or "")
         self.cause.setText(cause[:1].upper() + cause[1:] if cause else "")
         self.cause.setVisible(bool(cause))
         places = now.get("places") or []

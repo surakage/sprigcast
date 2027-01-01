@@ -69,7 +69,7 @@ from sprigcast.app.modal import modal
 from sprigcast.app.open_folder import open_folder
 from sprigcast.app.labels import literal
 from sprigcast.app import card as popups
-from sprigcast.app import custom_docks, doctor, icons, safe_zones, theme
+from sprigcast.app import custom_docks, doctor, health_cause, icons, safe_zones, theme
 # Imported with the window, not at the first engine second: the first start after an install froze the window for
 # 4.1-4.3 s on that import line, its thread idle (2-4% of a core) while it waited (PC, build 40 and V1 build 4,
 # 2026-12-04). Loading it here does any such wait before the window is up.
@@ -1348,6 +1348,9 @@ class MainWindow(QMainWindow):
             self.control.start_anywhere()  # Control From Anywhere: nothing runs while every phone's switch is off
             anywhere_alerts.attach(self.control)  # stream health alerts to those phones
             anywhere_alerts.register_actions()
+            from sprigcast import anywhere_peek
+
+            anywhere_peek.register_actions()
             from sprigcast import phone_actions
 
             phone_actions.register_actions()  # needs.list/allow/skip, handoff.start/cancel (phone_actions.py)
@@ -6169,6 +6172,7 @@ class MainWindow(QMainWindow):
                         levels[sid] = level
                 self.peak_watch.feed(event.levels)
                 self.control.meters(event.levels)  # only when a connected app asked for meters
+                anywhere_peek.remember(event.levels)  # a phone's Peek reads the last ones
                 if plugin_hooks._LEVEL_WATCHERS:  # plugins following sound levels (register_level_watcher)
                     plugin_hooks.levels_heard(self.api, event.levels)
             elif isinstance(event, SourceInfo):
@@ -16399,10 +16403,14 @@ class MainWindow(QMainWindow):
             # it said "the connection or the encoder" with no place)
             for st in streamers:
                 now[("dropped", id(st))] = int(getattr(st, "dropped", 0) or 0)
+                now[("skipping", id(st))] = bool(getattr(st, "_congested", False))
             losing = tuple(str(getattr(st, "name", "") or "") for st in streamers
                            if now[("dropped", id(st))] > before.get(("dropped", id(st)), now[("dropped", id(st))]))
             out.update(live=True,
                        stream_places=tuple(p for p in losing if p),
+                       # skipping now or at the last look: one that just caught up still lost them that way
+                       stream_congested=any(now[("skipping", id(st))] or before.get(("skipping", id(st)), False)
+                                            for st in streamers if str(getattr(st, "name", "") or "") in losing),
                        reconnecting_places=tuple(str(getattr(st, "name", "") or "") for st in streamers
                                                  if not getattr(st, "connected", True)
                                                  and float(getattr(st, "_connected_at", 0.0) or 0.0) > 0.0
@@ -16477,7 +16485,7 @@ class MainWindow(QMainWindow):
             # Struggling while live: a phone linked from anywhere buzzes
         self._render_word = word
         self.status.setText(f"<span style=\"color:{colour}\">●</span><span style=\"color:{theme.MUTED}\">&nbsp;&nbsp;{tr(word)}</span>")
-        why = tr("Why: {cause}", cause=cause) + "\n" if cause else ""
+        why = tr("Why: {cause}", cause=health_cause.said(cause)) + "\n" if cause else ""
         eased = int(getattr(event, "preview_fps", 0) or 0)
         if eased:  # the engine's frame budget at work: the stream keeps every frame (accurate, and not a problem)
             why += tr("Previews eased to {fps} pictures a second to keep the canvas frames on time", fps=eased) + "\n"

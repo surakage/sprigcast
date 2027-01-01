@@ -339,13 +339,19 @@ def remembered_login() -> str | None:
     return None if value is None else str(value)
 
 
+login_changes = 0  # counts sign-ins and sign-outs, so a reader that keeps the login knows when to read it again
+
+
 def _announce(login: str) -> None:
+    global login_changes
     try:
         from PySide6.QtCore import QSettings
 
         QSettings().setValue(LOGIN_SETTING, login)
     except Exception:
         return
+    finally:
+        login_changes += 1
     if _events is not None:
         _events.changed.emit(login)
 

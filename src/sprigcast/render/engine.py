@@ -34,6 +34,7 @@ from sprigcast.core.events import (
 )
 from sprigcast.core.filters import SOUND_LEVELS, AudioChain, video_effects, with_flips, with_item
 from sprigcast.core import drawn, pacing, retire, worn
+from sprigcast.core.showing import chat_only
 from sprigcast.core.painted import Clear as _Clear
 from sprigcast.core.mailbox import Mailbox
 from sprigcast.core.scene import (
@@ -1720,7 +1721,9 @@ class Engine:
                     self.events.put(EngineError(f"Source {config.name!r} failed to start: {exc}"))
                     continue
                 if _plugin_kind(source):  # (user 2026-12-25) every plugin in use shows in the log
-                    asleep = " (asleep: not on screen)" if getattr(source, "asleep", False) else ""
+                    # (user's live 2026-12-31) a game set to Hide, Chat Only read "asleep" while it was playing
+                    asleep = (" (chat only: it plays in chat, with no picture and no sound)" if chat_only(settings)
+                              else " (asleep: not on screen)" if getattr(source, "asleep", False) else "")
                     log.info(f"plugin {config.kind} {source_id}: on{asleep}")  # each its own message (Floods)
                 self._sources[source_id] = source
             elif existing.settings != settings and getattr(existing, "_given", None) != settings:
