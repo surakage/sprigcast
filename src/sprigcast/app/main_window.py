@@ -1348,6 +1348,9 @@ class MainWindow(QMainWindow):
             self.control.start_anywhere()  # Control From Anywhere: nothing runs while every phone's switch is off
             anywhere_alerts.attach(self.control)  # stream health alerts to those phones
             anywhere_alerts.register_actions()
+            from sprigcast import anywhere_peek
+
+            anywhere_peek.register_actions()
         except Exception:  # noqa: BLE001 - the link never stops the window opening
             log.exception("anywhere: couldn't start")
         self._chat_to_apps()  # (the chat panel was built before the server)
@@ -6171,6 +6174,7 @@ class MainWindow(QMainWindow):
                         levels[sid] = level
                 self.peak_watch.feed(event.levels)
                 self.control.meters(event.levels)  # only when a connected app asked for meters
+                anywhere_peek.remember(event.levels)  # a phone's Peek reads the last ones
                 if plugin_hooks._LEVEL_WATCHERS:  # plugins following sound levels (register_level_watcher)
                     plugin_hooks.levels_heard(self.api, event.levels)
             elif isinstance(event, SourceInfo):

@@ -4344,6 +4344,12 @@ class NativeApi:
             out["shuffle"] = bool(source.settings.get("shuffle"))
             out["loopList"] = playlist.loops(source.settings)
             out["crossfade"] = playlist.crossfade_seconds(source.settings)
+        if getattr(getattr(self, "caller", None), "anywhere", False):  # a phone away from home: names, never the
+            import os  # PC's folders (Cedar, 2027-01-01)
+
+            out["file"] = os.path.basename(out["file"])
+            if "playlist" in out:
+                out["playlist"] = [os.path.basename(str(t)) for t in out["playlist"]]
         from sprigcast.sources import media as media_files
 
         if media_files.is_sound_file(str(source.settings.get("path", ""))):  # how a sound file plays (Sound)

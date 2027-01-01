@@ -5,7 +5,10 @@ and details, never words: the phone writes the title and line from the approved 
 
     frames      the status word turns Struggling while live (the header's own judge): {"what": "stream"} when the
                 stream lost frames that second, else {"what": "recording"}
-    platform    a place that was live dropped and isn't back in PLATFORM_WAIT_S: {"name"} (may be "")
+    platform    a place that was live dropped and isn't back in PLATFORM_WAIT_S: {"name"} (may be ""), and "places":
+                the names still live
+    needs       something waits on the Needs You list: {"id", "what": "tts"|"video"|"drawing"|"meme"|..., "name",
+                "text"} (the viewer's words, cut to NEEDS_TEXT letters; the note is sealed); Allow and Skip answer it
     mic_away    a mic Away mode muted is turned back on while Away is still on: {"name"}
     ends_soon   Break & End Guard's end warning (End warning minutes before the limit, 15 to start): {"minutes"}
     recording   a recording stopped by itself, never one you stopped: {"why": "disk" | "error"}
@@ -27,10 +30,11 @@ from typing import Any
 log = logging.getLogger(__name__)
 
 PLATFORM_WAIT_S = 20
-KINDS = ("pc_offline", "frames", "platform", "recording", "mic_away", "ends_soon")
+NEEDS_TEXT = 200
+KINDS = ("pc_offline", "frames", "platform", "recording", "mic_away", "ends_soon", "needs")
 FILE = "phone-alerts.json"
 DEFAULTS: dict[str, Any] = {"on": True, "kinds": {kind: True for kind in KINDS}, "again_minutes": 5}
-_state: dict[str, Any] = {"word": "Smooth", "live": False, "down": {}, "server": None, "last": {}}
+_state: dict[str, Any] = {"word": "Smooth", "live": False, "down": {}, "up": {}, "server": None, "last": {}}
 _LOCK = threading.RLock()
 _DATA: dict[str, Any] = {}
 
@@ -146,6 +150,9 @@ def event(name: str, data: dict[str, Any]) -> None:
     """Every SprigCast API event (control_server.listen)."""
     if name == "stream.changed":
         live_changed(bool(data.get("on")))
+        if not data.get("on"):
+            _state["up"].clear()
+            _state["down"].clear()
     elif name == "place.changed":
         place = str(data.get("place", ""))
         if data.get("dropped") and data.get("state") != "live":
@@ -153,8 +160,13 @@ def event(name: str, data: dict[str, Any]) -> None:
             from PySide6.QtCore import QTimer
 
             QTimer.singleShot(PLATFORM_WAIT_S * 1000, lambda p=place: _still_down(p))
+            _state["up"].pop(place, None)
         elif data.get("state") in ("live", "stopped"):
             _state["down"].pop(place, None)
+            if data.get("state") == "live":
+                _state["up"][place] = str(data.get("name") or "")
+            else:
+                _state["up"].pop(place, None)
     elif name == "sound.changed" and data.get("muted") is False:
         from sprigcast import away_mode
 
@@ -171,9 +183,20 @@ def _still_down(place: str) -> None:
     name = _state["down"].get(place)
     if name is None or not _state["live"]:
         return
-    _send("platform", {"name": name})
+    _send("platform", {"name": name, "places": [n for n in _state["up"].values() if n]})
 
 
 def recording_stopped_by_itself(why: str) -> None:
     """why: "disk" (the drive is almost full) or "error"."""
     _send("recording", {"why": why if why in ("disk", "error") else "error"})
+
+
+def needs(item_id: str, what: str, name: str = "", text: str = "") -> None:
+    """Something new on the Needs You list (Root's needs.* actions call this): one alert each, so the same-kind
+    wait doesn't apply; the phone's Allow and Skip buttons answer with needs.allow / needs.skip {id}."""
+    links = _links()
+    now = settings()
+    if links is None or not now["on"] or not now["kinds"]["needs"]:
+        return
+    links.alert("needs", {"id": str(item_id), "what": str(what), "name": str(name)[:60],
+                          "text": str(text)[:NEEDS_TEXT]})

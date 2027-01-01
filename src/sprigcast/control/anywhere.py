@@ -18,7 +18,7 @@ uses CryptoKit's ChaChaPoly or package:cryptography). A standard cipher, so no e
     hello  "SCA2" "H" dir | nonce (12 random) | sealed 16 random bytes        key: the seal key
     data   "SCA2" "D" dir | counter (8, big end) | sealed text               key: the session key
            session key = HKDF(seal key, "session" | the PC's random | the phone's random), nonce = dir x4 | counter
-    alert  base64url(nonce (12 random) | sealed {"k", "w", "at"})            key: HKDF(secret, "alert")
+    alert  base64url(nonce (12 random) | sealed {"k", "d", "at"})            key: HKDF(secret, "alert")
 
 Each connection starts with both sides' hellos, so each has its own key and counts from 1 safely. The opener
 refuses a counter it has seen (a window of the last 64) and anything older, so a frame can't be played again.
@@ -52,7 +52,7 @@ _ALLOWED_PREFIXES = ("break.", "end.", "timer.", "countdown.", "wordbloom.", "wa
 _ALLOWED = frozenset({
     "bloom.show", "bloom.shown", "bloom.current", "blooms.list",
     "sound.mute", "sound.toggle", "sound.volume", "sounds.list",
-    "hotkey.run", "hotkey.list", "stream.marker", "stream.status", "record.status", "record.pause",
+    "hotkey.list", "stream.marker", "stream.status", "record.status", "record.pause",
     "record.resume", "record.togglePause", "record.toggle_pause", "record.chapter", "record.start",
     "item.show", "item.hide", "item.toggle", "items.list", "item.status",
     "sprig.state", "sprigs.list", "group.state", "groups.list",
@@ -60,11 +60,17 @@ _ALLOWED = frozenset({
     "app.info", "app.stats", "app.protocol", "app.actions",
     "places.list", "places.status", "places.names", "places.ready",
     "reward.pause", "reward.resume", "reward.toggle", "rewards.list",
-    "sprouts.run", "sprouts.list", "sprouts.stop",
+    "sprouts.list", "sprouts.stop",
     "plugins.enabled", "plugins.list", "viewers.counts", "details.get", "details.categories",
+    # Phase 2, full chat through the PC (the phone never holds platform sign-ins; YouTube sends use the shared allowance)
+    "chat.send", "chat.recent", "chat.status", "chat.parts", "chat.delete", "chat.timeout", "chat.pin",
+    "chat.unpin", "chat.polls",
+    # Phase 2, approvals (Needs You) and what plays
+    "memes.show", "memes.skip", "tts.skip", "tts.pause", "tts.resume", "bingo.get", "bingo.mark",
+    "needs.list", "needs.allow", "needs.skip", "peek.get",
 })
 _NEEDS_HOLD = frozenset({"stream.start", "stream.stop", "stream.toggle", "record.stop", "record.toggle",
-                         "place.bandwidth_test"})
+                         "place.bandwidth_test", "chat.ban", "chat.clear", "handoff.start"})
 # Never away, even when a list above would match (files or pictures leaving the PC, secrets, setup)
 _NEVER_PREFIXES = ("screenshot.", "away.settings", "phone.streamKeys", "phone.cameraKey", "phone.link", "phone.away",
                    "phone.anywhere", "automod.", "chatbot.", "places.", "place.set", "app.broadcast",
@@ -87,20 +93,51 @@ def rule(name: object) -> str:
     return HOME_ONLY
 
 
+# A hotkey does what its id says (app/hotkeys.py): each is judged like the action it stands for (Cedar: a hotkey
+# for Start Stream or Screenshot must not slip past the hold or the home-only list). Sprouts run scripts: home only.
+_HOTKEY_HOLD = frozenset({"toggle_stream", "toggle_record"})
+_HOTKEY_ALLOWED = frozenset({"pause_record", "chapter_mark", "mute_all", "away_toggle"})
+_HOTKEY_ALLOWED_PREFIXES = ("scene:", "sound:", "media:", "state:", "stand-by:")
+
+
+def hotkey_rule(hotkey: object) -> str:
+    if not isinstance(hotkey, str) or not hotkey:
+        return HOME_ONLY
+    if hotkey in _HOTKEY_HOLD:
+        return NEEDS_HOLD
+    if hotkey in _HOTKEY_ALLOWED or hotkey.startswith(_HOTKEY_ALLOWED_PREFIXES):
+        return ALLOWED
+    return HOME_ONLY  # screenshot, save_replay, toggle_clips, toggle_mode, game:, plugins' own
+
+
+def _ask_rule(ask: dict) -> str:
+    if ask.get("do") == "hotkey.run":
+        return hotkey_rule(ask.get("hotkey"))
+    return rule(ask.get("do"))
+
+
+def _no(message: dict, code: str, words: str) -> dict:
+    return {"id": message.get("id"), "ok": False, "error": {"code": code, "message": words}}
+
+
 def refusal(message: dict) -> dict | None:
-    """The answer to a message an away phone may not run (None when every action in it may run)."""
-    steps = message.get("steps") if isinstance(message.get("steps"), list) else None
-    asks = [step for step in steps if isinstance(step, dict) and "do" in step] if steps is not None else [message]
+    """The answer to a message an away phone may not run (None when every action in it may run). A message is one
+    action ("do") or a flat list of steps, never both, and a step can't hold steps of its own (Cedar)."""
+    home = "That only works on your home network."
+    if "steps" in message:
+        steps = message.get("steps")
+        if "do" in message or not isinstance(steps, list) or \
+                any(not isinstance(step, dict) or "steps" in step for step in steps):
+            return _no(message, "home_only", home)
+        asks = [step for step in steps if "do" in step]
+    else:
+        asks = [message] if "do" in message else []
     for ask in asks:
-        if "do" not in ask:
-            continue
-        kind = rule(ask.get("do"))
+        kind = _ask_rule(ask)
         if kind == HOME_ONLY:
-            return {"id": message.get("id"), "ok": False,
-                    "error": {"code": "home_only", "message": "That only works on your home network."}}
+            return _no(message, "home_only", home)
         if kind == NEEDS_HOLD and ask.get("held") is not True:
-            return {"id": message.get("id"), "ok": False,
-                    "error": {"code": "needs_hold", "message": "Hold the button to do that."}}
+            return _no(message, "needs_hold", "Hold the button to do that.")
     return None
 
 
