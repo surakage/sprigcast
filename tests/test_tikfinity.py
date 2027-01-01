@@ -458,3 +458,31 @@ def test_gifts_heard_join_the_gift_list(reader):
     assert ("Space Dog", 7) in tikfinity.gift_choices()
     assert str(QSettings().value(tikfinity.GIFTS_SEEN)) == "Space Dog=7"
     QSettings().remove(tikfinity.GIFTS_SEEN)
+
+
+def test_a_closed_tikfinity_is_tried_less_often_and_at_once_when_looked_at(reader, monkeypatch):
+    """(Dew 12-31) closed all day it was tried every minute: the wait grows to a few minutes, and opening Tools →
+    TikFinity or going live tries again at once."""
+    from sprigcast import plugin_hooks
+
+    r, _got, _lines = reader
+    opened = []
+    monkeypatch.setattr(r, "_open", lambda: opened.append(1))
+    r._wanted = True
+    for _ in range(12):
+        r._retry.stop()
+        r._failed("TikFinity isn't open")
+    assert r._retry.interval() == 180_000 and max(tikfinity.BACKOFF) <= 300
+    plugin_hooks.output_changed("stream", 5.0)
+    plugin_hooks.output_changed("stream", None)
+    assert opened == [1] and r._tries == 0 and not r._retry.isActive()
+    r._reading = True  # reading already: nothing to try
+    tikfinity.poke()
+    assert opened == [1]
+
+
+def test_a_gift_picked_under_an_old_name_still_plays():
+    """(Canopy Climb thread 12-31) TikTok calls the 100-coin gift "Hand Heart"; the list said "Hand Hearts"."""
+    assert ("Hand Heart", 100) in tikfinity.GIFTS and all(name != "Hand Hearts" for name, _c in tikfinity.GIFTS)
+    assert tikfinity.gift_key("Hand Hearts") == tikfinity.gift_key("Hand Heart ×3") == "hand heart"
+    assert tikfinity.gift_key("  Money   Gun ") == "money gun"

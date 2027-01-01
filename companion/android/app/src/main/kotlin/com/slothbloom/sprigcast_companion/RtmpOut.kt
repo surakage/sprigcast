@@ -67,6 +67,9 @@ class RtmpOut(
     fun kick(why: String) {
         val s = socket ?: return
         AppLog.i(TAG, "$name: reconnecting ($why)")
+        // closed with a reset, not a goodbye queued behind the stuck upload: a server that hears it lets go of the
+        // stream at once. Twitch and Kick otherwise held it ~30 s and refused every new try meanwhile (log 12-31)
+        try { s.setSoLinger(true, 0) } catch (_: Exception) {}
         try { s.close() } catch (_: Exception) {}
     }
 
@@ -134,19 +137,35 @@ class RtmpOut(
 
     private fun loop() {
         var tries = 0
+        var lostNs = 0L // when this place last dropped while live (0: it hasn't)
+        var heldSaid = false
         while (running) {
             try {
                 say("connecting", Tr.t("Connecting"))
                 connect()
                 step = ""
+                if (lostNs != 0L) {
+                    AppLog.i(TAG, "$name: live again ${(System.nanoTime() - lostNs) / 1_000_000} ms after the drop ($tries refused)")
+                    lostNs = 0L
+                }
+                heldSaid = false
                 tries = 0
                 everLive = true
                 say("live", Tr.t("Live"))
                 send()
             } catch (e: Exception) {
+                val wasLive = live
                 live = false
                 if (!running) break
-                val words = refusal(e)
+                if (wasLive) lostNs = System.nanoTime()
+                // the server still holds the stream that dropped: it closes each new one as it starts publishing
+                val stillHeld = everLive && lostNs != 0L && e is java.io.EOFException && step == "starting the stream" &&
+                    System.nanoTime() - lostNs < 90_000_000_000L
+                if (stillHeld && !heldSaid) {
+                    heldSaid = true
+                    AppLog.w(TAG, "$name: the server still holds the dropped stream ${(System.nanoTime() - lostNs) / 1_000_000} ms after the drop; it refuses new ones until it lets go")
+                }
+                val words = if (stillHeld) Tr.t("{0} is letting go of the last connection. Back in about 30 s.", name) else refusal(e)
                 AppLog.w(TAG, "$name: $e${if (step.isEmpty()) "" else " (while $step)"}")
                 // once live, the key was right: a server that still holds the dropped connection answers "already
                 // publishing" (BadName) for a while, so it is tried again like any other drop
@@ -163,7 +182,7 @@ class RtmpOut(
                         continue
                     }
                     tries++
-                    say("retrying", Tr.t("{0} Trying again", words))
+                    say("retrying", if (stillHeld) words else Tr.t("{0} Trying again", words))
                     if (!NetWatch.nap(if (tries <= 3) 1_000L shl (tries - 1) else 5_000L)) break
                     continue
                 }

@@ -150,8 +150,11 @@ def gift(event, settings: dict[str, Any] | None = None) -> str | None:
     if not settings["on"]:  # (Petal) the switch above the gift boxes stops them too
         return None
     sent = str(getattr(event, "reward", "") or "").rsplit(" ×", 1)[0].strip()
-    names = [v.id for v in offered() if sent and settings["gifts"].get(v.id) == sent.lower()]  # (Peony: a paid gift
-    # is never left to chance) the first voice on the page that names it
+    from sprigcast.chat import tikfinity
+
+    key = tikfinity.gift_key(sent)
+    # (Peony: a paid gift is never left to chance) the first voice on the page that names it
+    names = [v.id for v in offered() if key and tikfinity.gift_key(settings["gifts"].get(v.id, "")) == key]
     if not names:
         return None
     from sprigcast import community

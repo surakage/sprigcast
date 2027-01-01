@@ -119,10 +119,51 @@ class FaceFx {
         AppLog.i(TAG, "face: fruit ${want.id} (${want.pictures.size} pictures)")
     }
 
-    /** Anything to draw: a touch-up, a paint or a fruit. */
+    /**
+     * A critter's ears and mane (the PC's _ears and _prop), drawn under its paint. earMeta: w, h, pivot x, y, box h,
+     * side, size, spread, lift for each ear; maneMeta: w, h, eye x, eye y, gap, snug (nativeCritter).
+     */
+    class CritterLook(
+        val id: String, val ears: List<Bitmap>, val earMeta: FloatArray, val mane: Bitmap?, val maneMeta: FloatArray?,
+        val bounce: Float, val flick: Boolean,
+    )
+
+    @Volatile var critter: CritterLook? = null
+    private var critterShown: CritterLook? = null
+    private var critterTex = IntArray(0)
+
+    private fun upload(tex: Int, bitmap: Bitmap) {
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        if (!bitmap.isRecycled) GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
+    }
+
+    private fun swapCritter() {
+        val want = critter
+        if (want === critterShown) return
+        critterShown = want
+        if (critterTex.isNotEmpty()) GLES20.glDeleteTextures(critterTex.size, critterTex, 0)
+        critterTex = IntArray(0)
+        if (want == null) {
+            nativeCritter(handle, null, null, 0, null, 0f, false)
+            return
+        }
+        val all = want.ears + listOfNotNull(want.mane)
+        critterTex = IntArray(all.size).also { GLES20.glGenTextures(it.size, it, 0) }
+        all.forEachIndexed { i, b -> upload(critterTex[i], b) }
+        val ears = critterTex.copyOf(want.ears.size)
+        val mane = if (want.mane != null) critterTex.last() else 0
+        nativeCritter(handle, ears, want.earMeta, mane, want.maneMeta, want.bounce, want.flick)
+        AppLog.i(TAG, "face: critter ${want.id} (${want.ears.size} ears${if (want.mane != null) ", a mane" else ""})")
+    }
+
+    /** Anything to draw: a touch-up, a paint, a critter or a fruit. */
     val wanted: Boolean
         get() = smooth > 0f || eyes > 0f || under > 0f || glow > 0f ||
-            makeup.wanted.first != null || filter.wanted.first != null || fruit != null
+            makeup.wanted.first != null || filter.wanted.first != null || fruit != null || critter != null
 
     // ---- LiveGl's thread
     private var handle = 0L
@@ -173,6 +214,7 @@ class FaceFx {
         makeup.swap(skin)
         filter.swap(skin)
         swapFruit()
+        swapCritter()
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, outFbo)
         GLES20.glViewport(0, 0, w, h)
         copy(camTex)
@@ -212,6 +254,9 @@ class FaceFx {
         if (fruitTex.isNotEmpty()) GLES20.glDeleteTextures(fruitTex.size, fruitTex, 0)
         fruitTex = IntArray(0)
         fruitShown = null
+        if (critterTex.isNotEmpty()) GLES20.glDeleteTextures(critterTex.size, critterTex, 0)
+        critterTex = IntArray(0)
+        critterShown = null
         camTex = 0; outTex = 0; lookTex = 0; camFbo = 0; outFbo = 0; lookFbo = 0; blit = 0; w = 0; h = 0
     }
 
@@ -337,6 +382,9 @@ class FaceFx {
             fx: Long, camera: Int, w: Int, h: Int, smooth: Float, eyes: Float, under: Float, glow: Float,
             makeup: Int, makeupOpacity: Float, paint: Int, opacity: Float, light: Float,
         ): Int
+        @JvmStatic private external fun nativeCritter(
+            fx: Long, ears: IntArray?, earMeta: FloatArray?, mane: Int, maneMeta: FloatArray?, bounce: Float, flick: Boolean,
+        )
         @JvmStatic private external fun nativeFruit(fx: Long, textures: IntArray, meta: FloatArray?, pictures: FloatArray?)
         @JvmStatic private external fun nativeSkin(fx: Long): Float
         @JvmStatic private external fun nativeLookMs(fx: Long): Double

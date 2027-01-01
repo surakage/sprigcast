@@ -1220,6 +1220,73 @@ def test_letter_race_a_larger_slip_never_shows_less_of_an_answer():
         p.end()
 
 
+def _race_moments(lr):
+    names = [(n, "twitch") for n in ("Budling", "Hootlet", "Kettlekit", "Moplet", "Fernbeetle", "Ivy")]
+    asked = {"state": "answering", "letter": "B", "category": "Something you find at the beach", "left": "0:24",
+             "mode": "classic", "count": 6, "names": names, "bar": 0.63}
+    slips = [("Bioluminescent jellyfish in the deep sea", "a_very_long_viewer_name", "kick", kind, 100, 3)
+             for kind in ("gold", "plain", "out")]
+    done = lr.sample_view()
+    return {"answering": asked, "spinning": {**asked, "names": [], "count": 0, "spin": 0.4}, "low": {**asked, "bar": 0.1},
+            "done": done, "long": {**done, "rows": slips}, "review": {**done, "state": "review", "left": "0:08", "more": 3},
+            "none": {**done, "state": "waiting", "rows": []},
+            "over": {"state": "over", "letter": "B", "next": "0:08", "winners": [("Moplet", "kick", 120)]},
+            "stopped": {"state": "stopped", "letter": ""}, "paused": {"state": "paused", "letter": "T"}}
+
+
+def test_letter_race_the_engines_board_looks_like_the_painted_one():
+    """The board handed to the engine as kept parts (Maple's 24/7 Mac, 2026-12-31) is the board painted whole."""
+    pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.core import drawn, painted
+    from sprigcast.store import letter_race as lr
+
+    _app = QApplication.instance() or QApplication([])
+    settings, parts = dict(lr.LetterRaceSource.defaults), drawn.Parts()
+    for name, view in _race_moments(lr).items():
+        whole = painted.Frame()(lr.paint(view, settings, 1.0)).astype(int)
+        assert np.abs(whole - lr.listed(parts, view, settings, 1.0).picture()).max() <= 3, name
+
+
+def test_letter_race_a_tick_of_the_ring_paints_only_the_ring(monkeypatch, caplog):
+    pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.core import drawn
+    from sprigcast.store import letter_race as lr
+
+    _app = QApplication.instance() or QApplication([])
+    settings, parts = dict(lr.LetterRaceSource.defaults), drawn.Parts()
+    asked = _race_moments(lr)["answering"]
+
+    def art(view):
+        return {p.key for p in lr.listed(parts, view, settings, 1.0).places}
+
+    first = art(asked)
+    assert {k.split(":")[0] for k in art({**asked, "bar": 0.62}) - first} == {"ring"}
+    assert {k.split(":")[0] for k in art({**asked, "bar": 0.62, "left": "0:23"}) - first} == {"ring", "right"}
+    one_more = {**asked, "bar": 0.62, "left": "0:23", "count": 7, "names": [*asked["names"], ("Willow", "kick")]}
+    before = art({**one_more, "count": 6, "names": asked["names"]})
+    assert {k.split(":")[0] for k in art(one_more) - before} == {"answers so far", "name 6"}
+
+    source = lr.LetterRaceSource("race", {})  # the engine gets the list; without it, a picture as before
+    monkeypatch.setattr(lr, "view", lambda now: dict(asked))
+    monkeypatch.setattr("sprigcast.core.painted.DRAW_ASIDE", False)
+    monkeypatch.setattr(drawn, "ENGINE", True)
+    assert isinstance(source.video_frame(), drawn.Drawn) and source.video_frame() is None
+    monkeypatch.setattr(drawn, "ENGINE", False)
+    assert isinstance(source.video_frame(), np.ndarray)
+
+    monkeypatch.setattr(lr, "_SLOW", {"at": float("-inf"), "more": 0})  # a slow board says so, once a minute
+    with caplog.at_level("INFO"):
+        lr._slow(0.01, 1, 12, asked)
+        lr._slow(0.12, 2, 12, asked)
+        lr._slow(0.12, 2, 12, asked)
+    said = [r.getMessage() for r in caplog.records if "letter race" in r.getMessage()]
+    assert said == ["letter race: drawing the board took 120 ms (answering, 2 of 12 parts painted)"]
+
+
 # Pond Cast --------------------------------------------------------------------------------------------------
 
 def _no_fights(settings):

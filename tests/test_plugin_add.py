@@ -1,5 +1,6 @@
 """Adding plugin sources from + → Plugins (soak 2026-11-15)."""
 
+import time
 import os
 
 import pytest
@@ -241,3 +242,21 @@ def test_a_loose_plugin_sprig_has_a_layout_on_each_canvas_and_no_placement():
     assert all(s.items and s.items[0].source == "clock-1" for s in col.shapes(part))
     assert not any(s.kind == PART_KIND for s in col.sources)
     assert not col.scene("a").items
+
+
+def test_the_look_after_a_garden_switch_says_how_long_ago_it_was(window, monkeypatch, caplog):
+    """(Dew, build 16 PC log) "after the garden switch: looked through everything" came 16 min after the switch and
+    read as if the switch had just happened: the line says how long after."""
+    import logging
+
+    from sprigcast.core import pacing
+
+    w, _col = window
+    w.recording = None
+    monkeypatch.setattr(pacing, "trim_working_set_later", lambda done=None, compact=False: None)
+    monkeypatch.setattr(pacing, "settle", lambda: 12.0)
+    monkeypatch.setattr(pacing, "private_mb", lambda: 300.0)
+    w._garden_left, w._garden_left_at = True, time.monotonic() - 16 * 60
+    with caplog.at_level(logging.INFO, logger="sprigcast.app.main_window"):
+        w._rest_if_idle()
+    assert "at rest 16 min after a garden switch: looked through everything in 12 ms" in caplog.text

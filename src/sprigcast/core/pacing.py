@@ -279,8 +279,12 @@ def _note_kept(kinds: list[type], now: float | None = None) -> str | None:
     """Count the kinds of the objects about to be frozen; once an hour, log what piled up. Returns the line."""
     global _kept_since
     now = time.monotonic() if now is None else now
-    for kind in kinds:
-        _kept_kinds[kind] = _kept_kinds.get(kind, 0) + 1
+    # Counted in C (Counter's own loop): a Python loop over every object held the window 427 ms at rest after a
+    # python cleanup on the PC (Dew, build 16 trial 4: pacing._note_kept <- tidy <- housekeeping)
+    from collections import Counter
+
+    for kind, n in Counter(kinds).items():
+        _kept_kinds[kind] = _kept_kinds.get(kind, 0) + n
     count = gc.get_freeze_count()
     if _kept_since is None:
         _kept_since = (now, count)
@@ -313,7 +317,7 @@ _frame_at = 0.0  # perf_counter time of the last frame
 # the window's thread: when the frame's end didn't come in time (the new engine's render tick, a busy moment), the
 # window stood still the whole 50 ms and then did its work on top (71 ms as Settings opened, PC 2026-11-19).
 FRAME_WAIT_S = 0.02
-HOUSEKEEPING_SLOW_MS = 16.0  # a frame at 60 fps (5 ms wrote 2,264 lines in two days on the PC, Dew 2026-12-12)
+HOUSEKEEPING_SLOW_MS = 50.0  # three frames at 60 fps: 16 ms wrote "tidy took" 918 times in a day (Dew, build 16)
 _housekeeping_logged = float("-inf")
 
 
@@ -994,7 +998,9 @@ STALL_EVERY_S = 10.0
 # SprigCast is ending anyway. (thread_stacks holds the lock while the lines are written: no thread runs Python then.)
 STALL_DUMPS_ENV = ("SPRIGCAST_STALL_DUMPS", "SPRIGCAST_STALL_DUMP_MS")  # no longer read: said once at start
 _IDLE_CALLS = {"_write_lines",  # (the stream report's writer waiting for a line: it was in every stall line)
-               "wait", "sleep", "get", "select", "_wait_for_tstate_lock", "join", "acquire", "run_forever",
+               "wait", "sleep", "get", "select",
+               "_select",  # (a local page only listening, on Windows: Video Requests' was named in 16 waits, 12-31)
+               "_wait_for_tstate_lock", "join", "acquire", "run_forever",
                "_run_once", "_poll", "accept", "recv", "read", "readinto", "wait_for", "exec", "_worker",
                "_next_chunk",  # (Linux sound's reader waiting on parec / pw-record, sources/pulse.py)
                "_x11_packets"}  # (X11 screen capture waiting for its next picture, sources/capture.py)

@@ -39,16 +39,23 @@ def test_a_sound_over_0_db_is_said_and_not_every_minute(caplog):
 
 
 def test_an_open_input_that_gives_only_silence_is_said_once(caplog):
+    """A capture card while the console is off is silent after every bloom switch: one INFO line a run (Dew, build
+    16: a WARNING 13 times in a day)."""
     log = LevelLog(now=0.0, inputs=lambda: {"sound-1": "Digital Audio Interface (fifine Audio Capture)", "mic": "Mic"})
-    with caplog.at_level("WARNING"):
+    with caplog.at_level("INFO"):
         for minute in range(1, 7):
             log.feed({"sound-1": (-60.0, -60.0), "mic": (-20.0, -30.0)}, now=minute * 60.0 - 1)
             log.feed({"mic": (-70.0, -80.0)}, now=minute * 60.0 - 0.5)  # quiet between words
             log.feed({}, now=minute * 60.0 + 1)
-    said = [r.getMessage() for r in caplog.records]
-    assert len(said) == 1 and said[0].startswith(
+        log.feed({"sound-1": (-20.0, -30.0)}, now=420.0)  # heard once (the console on), then silent again
+        log.feed({}, now=421.0)
+        for minute in range(8, 13):
+            log.feed({"sound-1": (-60.0, -60.0)}, now=minute * 60.0 - 1)
+            log.feed({}, now=minute * 60.0 + 1)
+    said = [r for r in caplog.records if "only silence" in r.getMessage()]
+    assert len(said) == 1 and said[0].getMessage().startswith(
         "sound sound-1: only silence from Digital Audio Interface (fifine Audio Capture) for 3 min")
-    assert "console" in said[0]
+    assert "console" in said[0].getMessage() and said[0].levelname == "INFO"
 
 
 def test_nvidia_broadcast_silence_is_said_as_normal(caplog):
