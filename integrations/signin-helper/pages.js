@@ -430,12 +430,13 @@ no name, email or payment details. We don't store your roles or the pass, and pa
 sign-in stays on your PC like the others, and <strong>Sign out</strong> deletes it.</p>
 
 <h2>Linking a Discord channel (Discord plugin)</h2>
-<p>SprigCast's Discord plugin can post your going-live message, chat, clips and screenshots in channels of your own
+<p>SprigCast's Discord plugin can post your going-live message, chat (chat messages from your stream, with the chatters' names), clips and screenshots in channels of your own
 Discord server. Its <strong>Connect</strong> button asks Discord for one permission, <code>webhook.incoming</code>:
 Discord shows its own page where you pick the server and channel, and makes a webhook there. The sign-in helper passes
 that webhook's address back to SprigCast and keeps nothing; it isn't logged. SprigCast keeps the address encrypted on
 your PC (never in a backup) and throws the Discord sign-in away. To stop it, delete the webhook in the channel's
-settings (Integrations › Webhooks).</p>
+settings (Integrations › Webhooks). What the plugin posts is then on Discord, under Discord's own privacy policy
+(<a href="https://discord.com/privacy">https://discord.com/privacy</a>).</p>
 
 <h2>Signing in as a viewer (SprigCast phone app)</h2>
 <p>In the SprigCast phone app, viewers can sign in with Twitch or Kick to play a streamer's Critter Catch from their
