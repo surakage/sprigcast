@@ -279,7 +279,7 @@ class CompanionModel extends ChangeNotifier {
     client.note = PhoneLog.add;
     client.blocked = (host, port) => finder.blocked(host, port);
     client.onAnywhereOff = _anywhereTurnedOff;
-    client.onPcHere = (_) => notifyListeners();
+    client.onPcHere = (_) => _gone ? null : notifyListeners();
     unawaited(_anywhereFromStore());
     // a PC id kept from before: the PC can be found again even if its address changed while the app was closed
     if (pcId.isNotEmpty) {
@@ -1202,7 +1202,7 @@ class CompanionModel extends ChangeNotifier {
 
   Future<void> _anywhereFromStore() async {
     final kept = await anywhereKeeper.read();
-    if (kept == null || client.closed) return;
+    if (kept == null || client.closed || _gone) return;
     client.away = AwayNames(kept.secret);
     client.awayServer = kept.server;
     hawthornKeep?.call(kept.secret);
@@ -1211,8 +1211,9 @@ class CompanionModel extends ChangeNotifier {
 
   /// On the home link: the PC says whether Control From Anywhere is on for this phone, with its secret.
   Future<void> _anywhereAsk() async {
+    // (a PC that has Control From Anywhere says so in app.info's features; an older one isn't asked)
+    if (!features.contains('phone.anywhere') || _gone) return;
     try {
-      // (an older PC answers not_found: nothing changes)
       final a = await client.ask('phone.anywhere');
       final secret = a['on'] == true && a['secret'] is String ? AwayNames.secretFrom('${a['secret']}') : null;
       if (secret == null) {
@@ -1232,7 +1233,7 @@ class CompanionModel extends ChangeNotifier {
         PhoneLog.add('link: Control From Anywhere is on for this phone'); // never the secret or the room
         hawthornKeep?.call(secret);
       }
-      notifyListeners();
+      if (!_gone) notifyListeners();
     } catch (_) {}
   }
 
@@ -1241,8 +1242,10 @@ class CompanionModel extends ChangeNotifier {
     client.away = null;
     await anywhereKeeper.forget();
     if (had) hawthornForget?.call();
-    notifyListeners();
+    if (!_gone) notifyListeners();
   }
+
+  bool _gone = false; // disposed: late answers change nothing
 
   void _anywhereTurnedOff() {
     anywhereSwitchedOff = true;
@@ -1306,6 +1309,7 @@ class CompanionModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    _gone = true;
     PhoneLog.away.removeListener(_sightChanged);
     PcFinder.unwatch(this);
     _restTimer?.cancel();

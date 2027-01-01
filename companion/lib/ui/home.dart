@@ -492,7 +492,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         // "on the road this warning makes no sense"). Deck, Bot and Share still need the PC, so they keep the line.
         final phoneOnly = GoSetup.supported && goSetup.mode == 'phone' && (at == 0 || at == 1 || at == 6);
         // PC Offline and Switched Off fill Home (and the tablet's sides) with their own words: no bar over them
-        final bar = m.link != Link.connected && !phoneOnly && !((at == 0 || at == 4 || two) && AnywhereStatePage.showsFor(m));
+        final bar =
+            m.link != Link.connected && !phoneOnly && !((at == 0 || at == 4 || two) && AnywhereStatePage.showsFor(m));
         final page = two
             ? _twoSides(m, shape, at, bar: bar)
             : Scaffold(
