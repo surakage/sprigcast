@@ -27,6 +27,7 @@
 		64E612A87BC0396101097E89 /* Nunito-ExtraBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 689F5BFFA2E5CA2EA3752320 /* Nunito-ExtraBold.ttf */; };
 		6B15C3F02B4131BD11DF2AD3 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 7B8B0FD15A548C93C48E7614 /* PrivacyInfo.xcprivacy */; };
 		74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74858FAE1ED2DC5600515810 /* AppDelegate.swift */; };
+		766EAFE0C4AF09A05E363528 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 078AC8A7F07C93A6D0EE1FD3 /* NotificationService.swift */; };
 		7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */; };
 		78A318202AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage in Frameworks */ = {isa = PBXBuildFile; productRef = 78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */; };
 		7CEE8EE44AD54579E8448178 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 04DBE6500929F123928CB51C /* PrivacyInfo.xcprivacy */; };
@@ -681,6 +682,7 @@
 				FCD88DB0C7C8ED1E4EE0F5B7 /* AlertNote.swift in Sources */,
 				0FE6959AEDCEAEC426F99864 /* PhoneLog.swift in Sources */,
 				B7F6026AE0FC2E567ABC94A5 /* AlertsChannel.swift in Sources */,
+				766EAFE0C4AF09A05E363528 /* NotificationService.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

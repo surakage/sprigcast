@@ -58,6 +58,14 @@ final class AlertsChannel: NSObject, UNUserNotificationCenterDelegate {
         if #available(iOS 16.0, *) { page = UIApplication.openNotificationSettingsURLString }
         if let url = URL(string: page) { UIApplication.shared.open(url) }
         result(nil)
+      case "demo":
+        let c = UNMutableNotificationContent(); c.title = "SprigCast alert"; c.userInfo = args["info"] as? [String: Any] ?? [:]
+        let svc = NotificationService()
+        svc.didReceive(UNNotificationRequest(identifier: "x", content: c, trigger: nil)) { out in
+          self.center.add(UNNotificationRequest(identifier: UUID().uuidString, content: out,
+            trigger: UNTimeIntervalNotificationTrigger(timeInterval: args["after"] as! Double, repeats: false)))
+        }
+        result(nil)
       case "ready":
         self.ready = true
         result(nil)
