@@ -36,7 +36,9 @@ def plugin(monkeypatch, tmp_path):
     monkeypatch.setattr(dh, "live_for_viewers", lambda: live["since"])
     monkeypatch.setattr(dh, "channel_links", lambda: {"twitch": "https://twitch.tv/suraruisuh",
                                                       "kick": "https://kick.com/suraruisuh"})
-    yield SimpleNamespace(sent=sent, live=live, path=tmp_path / "discord.json")
+    about = {"name": "Suraruisuh", "title": "Cozy garden day", "game": "Stardew Valley"}
+    monkeypatch.setattr(dh, "stream_about", lambda links=None: dict(about))
+    yield SimpleNamespace(sent=sent, live=live, path=tmp_path / "discord.json", about=about)
     dh.SECRET_CACHE.clear()
 
 
@@ -57,13 +59,14 @@ def test_only_a_discord_webhook_address_is_used():
 
 
 def test_going_live_posts_once_with_the_linked_channels_and_says_when_it_ends(plugin):
-    dh.save({"live_words": "Live now!", "live_ping": "role", "live_role": "987654321"})
+    dh.save({"live_words": "{name} is live: {title} ({game})", "live_ping": "role", "live_role": "987654321"})
     plugin.live["since"] = 100.0
     dh.LIVE.look(dh.settings(), now=105.0)
     dh.LIVE.look(dh.settings(), now=106.0)  # still the same stream: no second post
     assert len(plugin.sent) == 1
     post = plugin.sent[0]
-    assert post.text == "<@&987654321> Live now!\nTwitch: https://twitch.tv/suraruisuh\nKick: https://kick.com/suraruisuh"
+    assert post.make() == ("<@&987654321> Suraruisuh is live: Cozy garden day (Stardew Valley)\n"
+                           "Twitch: https://twitch.tv/suraruisuh\nKick: https://kick.com/suraruisuh")
     assert post.mentions == {"parse": [], "roles": ["987654321"]}
     post.done({"id": "55"})
     plugin.live["since"] = None
@@ -88,7 +91,8 @@ def test_link_rows_show_only_for_linked_platforms_even_with_none_signed_in(monke
 
     keys = list(dh.DiscordHooks.defaults)
     monkeypatch.setattr(dh, "channel_links", dict)
-    assert shown_places.away(dh.DiscordHooks, keys) == {"twitch_link", "youtube_link", "kick_link", "tiktok_link"}
+    assert shown_places.away(dh.DiscordHooks, keys) == {"twitch_link", "youtube_link", "kick_link", "tiktok_link",
+                                                         "twitch_clips"}  # (Twitch's clips: Twitch only)
     monkeypatch.setattr(dh, "channel_links", lambda: {"twitch": "https://twitch.tv/x"})
     assert shown_places.away(dh.DiscordHooks, keys) == {"youtube_link", "kick_link", "tiktok_link"}
     assert shown_places.sign_in_for(dh.DiscordHooks) == ()
@@ -212,3 +216,74 @@ def test_the_channel_links_come_from_the_sign_ins(monkeypatch):
     accounts.clear()
     assert dh.channel_links() == {}
 
+
+
+def test_fill_ins_fill_and_an_unknown_one_goes_quietly():
+    assert dh.fill("{name} is live! {title}", {"name": "Sura"}) == "Sura is live!"
+    assert dh.fill("Live: {title}", {}) == "Live"
+    assert dh.fill("{nope} stays", {}) == "{nope} stays"
+    assert dh.fill("🎬 {clipper} clipped {title}", {"clipper": "Bob", "title": "GG"}) == "🎬 Bob clipped GG"
+
+
+def test_a_new_title_or_game_updates_the_post_and_nothing_new_sends_nothing(plugin):
+    dh.save({"live_words": "{title}"})
+    plugin.live["since"] = 100.0
+    dh.LIVE.look(dh.settings(), now=100.0)
+    plugin.sent[0].make()
+    plugin.sent[0].done({"id": "77"})
+    dh.LIVE.look(dh.settings(), now=100.0 + dh.UPDATE_EVERY_S + 1)
+    same = plugin.sent[1]
+    assert same.edit == "77" and same.make() is None
+    same.done(None)
+    plugin.about["title"] = "Boss fight!"
+    dh.LIVE.look(dh.settings(), now=100.0 + 2 * dh.UPDATE_EVERY_S + 2)
+    assert plugin.sent[2].make().startswith("Boss fight!")
+    dh.save({"live_update": False})
+    plugin.sent[2].done(None)
+    dh.LIVE.look(dh.settings(), now=100.0 + 4 * dh.UPDATE_EVERY_S)
+    assert len(plugin.sent) == 3
+
+
+def test_bots_are_left_out_of_chat(plugin, monkeypatch):
+    from sprigcast import ignored
+
+    monkeypatch.setattr(ignored, "bot_names", lambda now=None: {"twitch": "sprigbot"})
+    values = {**dh.DiscordHooks.defaults}
+    line = lambda user, **more: ChatMessage(platform="twitch", user=user, text="hello", **more)  # noqa: E731
+    assert not dh.Chat.wanted(line("Nightbot"), values)
+    assert not dh.Chat.wanted(line("SprigBot"), values)
+    assert not dh.Chat.wanted(line("someone", ignored="listed"), values)
+    assert dh.Chat.wanted(line("me", ignored="own"), values)
+    assert dh.Chat.wanted(line("Nightbot"), {**values, "chat_skip_bots": False})
+
+
+def test_viewers_twitch_clips_made_while_live_post_once_with_who_made_them(plugin, monkeypatch):
+    from sprigcast.output import twitch_auth
+
+    rows = [{"id": "a", "url": "https://clips.twitch.tv/a", "creator_name": "LeafFan", "title": "What a catch",
+             "created_at": "2027-01-01T02:00:00Z"},
+            {"id": "b", "url": "https://clips.twitch.tv/b", "creator_name": "Nightbot", "title": "auto",
+             "created_at": "2027-01-01T02:01:00Z"}]
+    asked = []
+    monkeypatch.setattr(twitch_auth, "helix_get", lambda path_for, **k: asked.append(path_for("42")) or {"data": rows})
+    clips = dh.TwitchClips()
+    clips._ask(dh.settings(), HOOK, 1_798_768_800.0)
+    clips._ask(dh.settings(), HOOK, 1_798_768_800.0)  # asked again: nothing twice
+    assert [p.text for p in plugin.sent] == ["🎬 LeafFan clipped What a catch\nhttps://clips.twitch.tv/a"]
+    assert asked[0].startswith("/clips?broadcaster_id=42&started_at=2027-01-01T")
+
+
+def test_twitch_clips_are_only_looked_for_while_live_and_with_twitch_linked(plugin, monkeypatch):
+    started = []
+    monkeypatch.setattr(dh.threading, "Thread", lambda **k: SimpleNamespace(start=lambda: started.append(k)))
+    clips = dh.TwitchClips()
+    clips.look(dh.settings(), now=50.0)
+    assert started == []
+    plugin.live["since"] = 40.0
+    clips.look(dh.settings(), now=50.0)
+    clips.look(dh.settings(), now=60.0)  # once a minute
+    assert len(started) == 1
+    monkeypatch.setattr(dh, "channel_links", lambda: {"kick": "https://kick.com/x"})
+    clips.asking = False
+    clips.look(dh.settings(), now=200.0)
+    assert len(started) == 1

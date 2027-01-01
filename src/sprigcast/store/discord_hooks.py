@@ -67,6 +67,9 @@ FILE_MAX = 10 * 1024 * 1024  # what most servers take (a boosted one takes more:
 FILES_MAX = 10  # files a message
 CHAT_EVERY_S = 2.0  # one chat post at most this often (Discord: about 5 posts in 2 s for a webhook)
 LOOK_EVERY_MS = 1000
+UPDATE_EVERY_S = 120  # while live, how often the title and game are read again (Update the Post)
+CLIPS_EVERY_S = 60  # Twitch's clips read this often while live
+CLIPS_AFTER_S = 600  # and for this long after, for a clip made at the end
 LATE_S = 600  # turned on (or SprigCast opened) this long after going live: no going-live post
 TIMEOUT = 20
 CLIENT_ID = "1584379315246731380"  # the "SprigCast" Discord app (the sign-in's own), public
@@ -93,30 +96,37 @@ class DiscordHooks:
     unshown = ("on",)  # the On switch at the pop-up's top right and on its card
     defaults = {
         "on": True,
-        "live_on": True, "live_words": "I'm live! Come hang out.", "live_ping": "", "live_role": "",
+        "live_on": True, "live_words": "{name} is live! {title}", "live_ping": "", "live_role": "", "live_update": True,
         "twitch_link": True, "youtube_link": True, "kick_link": True, "tiktok_link": True, "live_ended": True,
-        "chat_on": False, "chat_live_only": True, "chat_skip_commands": True,
-        "clips_on": True, "shots_on": True,
+        "chat_on": False, "chat_live_only": True, "chat_skip_commands": True, "chat_skip_bots": True,
+        "clips_on": True, "shots_on": True, "twitch_clips": True, "clip_words": "🎬 {clipper} clipped {title}",
+        "clips_skip_bots": True,
     }
     secrets = dict(SECRETS)
     labels = {"live_on": "Post When I Go Live", "live_hook": "Webhook", "live_words": "Message",
               "live_ping": "Ping", "live_role": "Role ID",
               "twitch_link": "Twitch Link", "youtube_link": "YouTube Link", "kick_link": "Kick Link",
-              "tiktok_link": "TikTok Link", "live_ended": "Say When It Ends",
+              "tiktok_link": "TikTok Link", "live_ended": "Say When It Ends", "live_update": "Update the Post",
               "chat_on": "Send Chat", "chat_hook": "Webhook", "chat_live_only": "Only While Live",
-              "chat_skip_commands": "Skip Commands",
+              "chat_skip_commands": "Skip Commands", "chat_skip_bots": "Skip Bots", "clips_skip_bots": "Skip Bots",
+              "twitch_clips": "Send Viewers' Twitch Clips", "clip_words": "Clip Message",
               "clips_on": "Send Clips", "shots_on": "Send Screenshots", "media_hook": "Webhook"}
     choices = {"live_ping": (("", "No One"), ("here", "@here"), ("everyone", "@everyone"), ("role", "A Role"))}
     placeholders = {"live_hook": "https://discord.com/api/webhooks/…", "chat_hook": "https://discord.com/api/webhooks/…",
                     "media_hook": "https://discord.com/api/webhooks/…", "live_role": "123456789012345678"}
     hints = {"live_role": "Server Settings › Roles › right-click the role › Copy Role ID",
-             "chat_skip_commands": "Lines Starting With !"}
+             "chat_skip_commands": "Lines Starting With !",
+             "live_words": "{name} {title} {game} {link} {twitch} {youtube} {kick} {tiktok}",
+             "live_update": "When the Title or Game Changes",
+             "chat_skip_bots": "Nightbot, StreamElements, Your Chat Bot…", "clips_skip_bots": "Clips Made by Bots",
+             "twitch_clips": "Clips Made While You're Live", "clip_words": "{clipper} {title} {name} {game}"}
     short_text = ("live_role",)
     shows_when = {"live_role": ("live_ping", ("role",))}
     steps = (("Going Live", ("live_on", "live_pick", "live_hook", "live_words", "live_ping", "live_role",
-                             "twitch_link", "youtube_link", "kick_link", "tiktok_link", "live_ended")),
-             ("Chat", ("chat_on", "chat_pick", "chat_hook", "chat_live_only", "chat_skip_commands")),
-             ("Clips", ("clips_on", "shots_on", "media_pick", "media_hook")))
+                             "twitch_link", "youtube_link", "kick_link", "tiktok_link", "live_update", "live_ended")),
+             ("Chat", ("chat_on", "chat_pick", "chat_hook", "chat_live_only", "chat_skip_commands", "chat_skip_bots")),
+             ("Clips", ("clips_on", "twitch_clips", "shots_on", "media_pick", "media_hook", "clip_words",
+                        "clips_skip_bots")))
 
     @staticmethod
     def linked_places() -> set[str]:
@@ -268,8 +278,9 @@ class Post:
     """One message for a webhook: words, files, who may be pinged; edit: the id of an earlier post to change."""
 
     def __init__(self, what: str, hook: str, text: str = "", files: list[Path] | None = None,
-                 mentions: dict | None = None, edit: str = "", done=None):
+                 mentions: dict | None = None, edit: str = "", done=None, make=None):
         self.what, self.hook, self.text, self.files = what, hook, text[:TEXT_MAX], list(files or ())[:FILES_MAX]
+        self.make = make  # make() -> the words, on the sender's thread (it may read the network); None: not sent
         self.mentions = mentions if mentions is not None else {"parse": []}
         self.edit, self.done = edit, done
 
@@ -314,6 +325,11 @@ class Sender:
 
     def deliver(self, post: Post, tries: int = 3) -> dict | None:
         """The post sent (its message, with id) or None. A file too big for the channel goes as its name and size."""
+        if post.make is not None:
+            made = post.make()
+            if made is None:
+                return None
+            post = Post(post.what, post.hook, made, post.files, post.mentions, post.edit)
         for _ in range(tries):
             status, body, wait = _request(post)
             if status in (200, 204):
@@ -405,16 +421,60 @@ SENDER = Sender()
 
 # Going live -------------------------------------------------------------------------------------------------------
 
-def live_text(values: dict[str, Any], links: dict[str, str] | None = None) -> tuple[str, dict]:
+FILL_INS = ("name", "title", "game", "link", "twitch", "youtube", "kick", "tiktok")
+CLIP_FILL_INS = ("clipper", "title", "name", "game", "url")
+LAST_ABOUT: dict[str, str] = {}  # what stream_about() read last: a saved clip's words use it (no wait)
+
+
+def fill(words: str, about: dict[str, str]) -> str:
+    """{name}, {title}... filled in; one not known now is left out, with the spaces and marks around it."""
+    def one(found):
+        key = found.group(1).lower()
+        return str(about.get(key) or "") if key in about or key in FILL_INS or key in CLIP_FILL_INS else found.group(0)
+
+    text = re.sub(r"\{(\w+)\}", one, str(words or ""))
+    text = re.sub(r"[ \t]*([:\-·|])[ \t]*$", "", re.sub(r"[ \t]{2,}", " ", text), flags=re.M)  # "Live: " with no title
+    return text.strip()
+
+
+def stream_about(links: dict[str, str] | None = None) -> dict[str, str]:
+    """What the fill-ins say now: your name, the stream's title and game (Twitch, else Kick), your links.
+    Waits on the network: the sender's thread only."""
+    links = channel_links() if links is None else links
+    about = {p: links[p] for p in PLACES if p in links}
+    about["link"] = next((links[p] for p in PLACES if p in links), "")
+    try:
+        from sprigcast.output import stream_details
+
+        for place in ("twitch", "kick", "youtube", "tiktok"):
+            name = stream_details.account(place) if place in links else ""
+            if name:
+                about["name"] = re.sub(r"\s*\(@[\w.]+\)$", "", name)  # TikTok's "Name (@handle)"
+                break
+        for place in ("twitch", "kick"):
+            if place in links:
+                details = stream_details.load(place)
+                about.update(title=str(details.title or "").strip(), game=str(details.category or "").strip())
+                break
+    except Exception as exc:  # noqa: BLE001 (the post still goes, without the title)
+        log.info("discord: the stream's title couldn't be read (%s)", type(exc).__name__)
+    LAST_ABOUT.clear()
+    LAST_ABOUT.update(about)
+    return about
+
+
+def live_text(values: dict[str, Any], links: dict[str, str] | None = None,
+              about: dict[str, str] | None = None) -> tuple[str, dict]:
     """The going-live post's words and who it may ping."""
     links = channel_links() if links is None else links
+    about = {**{p: links[p] for p in PLACES if p in links}, **(about or {})}
     ping, mentions = "", {"parse": []}
     role = str(values.get("live_role") or "").strip()
     if values.get("live_ping") in ("here", "everyone"):
         ping, mentions = f"@{values['live_ping']}", {"parse": ["everyone"]}
     elif values.get("live_ping") == "role" and re.fullmatch(r"\d{5,25}", role):
         ping, mentions = f"<@&{role}>", {"parse": [], "roles": [role]}
-    words = " ".join(p for p in (ping, str(values.get("live_words") or "").strip()) if p)
+    words = " ".join(p for p in (ping, fill(str(values.get("live_words") or ""), about)) if p)
     lines = [f"{PLACE_NAMES[p]}: {links[p]}" for p in PLACES if p in links and values.get(f"{p}_link", True)]
     return _joined(words, *lines), mentions
 
@@ -436,6 +496,8 @@ class Live:
         self.post_id = ""
         self.text = ""
         self.hook = ""
+        self.checked_at = 0.0  # the last look for a new title or game
+        self.checking = False
 
     def look(self, values: dict[str, Any], now: float | None = None) -> None:
         now = time.monotonic() if now is None else now
@@ -444,7 +506,7 @@ class Live:
             self.seen = since
             if values.get("on") and values.get("live_on") and (hook := webhook("live_hook")):
                 if now - since <= LATE_S:
-                    self._announce(values, hook, since)
+                    self._announce(values, hook, since, now)
                 else:
                     log.info("discord: live for %d min already: no going-live post", (now - since) // 60)
         elif since is None and self.seen is not None:
@@ -453,16 +515,44 @@ class Live:
                 SENDER.send(Post("the stream's end", self.hook, _joined(self.text, "", ended_words(now - began)),
                                  mentions={"parse": []}, edit=self.post_id))
             self.since, self.post_id = None, ""
+        elif (since is not None and self.post_id and values.get("live_update") and not self.checking
+              and now - self.checked_at >= UPDATE_EVERY_S):
+            self._update(values, now)
 
-    def _announce(self, values: dict[str, Any], hook: str, since: float) -> None:
-        self.text, mentions = live_text(values)
-        self.since, self.hook, self.post_id = since, hook, ""
+    def _announce(self, values: dict[str, Any], hook: str, since: float, now: float) -> None:
+        self.since, self.hook, self.post_id, self.checked_at = since, hook, "", now
+        _text, mentions = live_text(values, about={})  # who it pings: known now; the words are made as it goes
+
+        def make(at=since):
+            text, _m = live_text(values, about=stream_about())
+            if self.since == at:
+                self.text = text
+            return text
 
         def keep(found, at=since):
             if found and self.since == at:
                 self.post_id = str(found.get("id") or "")
 
-        SENDER.send(Post("the going-live post", hook, self.text, mentions=mentions, done=keep))
+        SENDER.send(Post("the going-live post", hook, "", mentions=mentions, done=keep, make=make))
+
+    def _update(self, values: dict[str, Any], now: float) -> None:
+        """(user 2027-01-01 "update the message for going live") a new title or game changes the post too."""
+        self.checked_at, self.checking = now, True
+        post_id, at = self.post_id, self.since
+
+        def make():
+            text, _m = live_text(values, about=stream_about())
+            if text == self.text or self.since != at:
+                return None  # nothing new: nothing sent
+            self.text = text
+            return text
+
+        def done(_found):
+            self.checking = False
+
+        if not SENDER.send(Post("the going-live post's new title", self.hook, "", mentions={"parse": []},
+                                edit=post_id, make=make, done=done)):
+            self.checking = False
 
 
 LIVE = Live()
@@ -514,8 +604,12 @@ class Chat:
 
     @staticmethod
     def wanted(message, values: dict[str, Any]) -> bool:
-        if getattr(message, "notice", False) or getattr(message, "kind", "") or getattr(message, "ignored", ""):
-            return False  # events, and bots the Ignore List leaves out
+        if getattr(message, "notice", False) or getattr(message, "kind", ""):
+            return False  # events
+        if getattr(message, "ignored", "") not in ("", "own"):  # the Ignore List (your own lines still go)
+            return False
+        if values.get("chat_skip_bots") and is_bot(getattr(message, "user", "")):
+            return False
         text = str(getattr(message, "text", "") or "").strip()
         return bool(text) and not (values.get("chat_skip_commands") and text.startswith("!"))
 
@@ -538,12 +632,16 @@ def look_now() -> None:
     values = settings()
     try:
         LIVE.look(values)
-    except Exception:
+    except Exception:  # noqa: BLE001
         log.warning("discord: the going-live check failed", exc_info=True)
     try:
         CHAT.look(values)
-    except Exception:
+    except Exception:  # noqa: BLE001
         log.warning("discord: the chat check failed", exc_info=True)
+    try:
+        TWITCH_CLIPS.look(values)
+    except Exception:  # noqa: BLE001
+        log.warning("discord: the Twitch clips check failed", exc_info=True)
 
 
 def _chat_wanted(_collection) -> bool:
@@ -573,7 +671,8 @@ def on_clip(_api, paths: list) -> None:
         return
     fits, big = _files_fit([Path(p) for p in paths][:1])  # the first canvas's clip (horizontal)
     note = f"Too big for Discord: {', '.join(f'{p.name} ({_size(p)})' for p in big)}" if big else ""
-    SENDER.send(Post("a clip", hook, _joined("🎬 New clip", note), files=fits))
+    about = {**LAST_ABOUT, "clipper": LAST_ABOUT.get("name") or my_name(), "url": ""}
+    SENDER.send(Post("a clip", hook, _joined(fill(str(values.get("clip_words") or ""), about), note), files=fits))
 
 
 def on_screenshot(_api, shots: list[dict]) -> None:
@@ -584,6 +683,96 @@ def on_screenshot(_api, shots: list[dict]) -> None:
     fits, _big = _files_fit([Path(s["path"]) for s in shots if s.get("path")])
     if fits:
         SENDER.send(Post("a screenshot", hook, "📸", files=fits))
+
+
+def is_bot(name: str) -> bool:
+    """(user 2027-01-01 "ignore bot accounts for chat and clips") a known chat bot or one of your own Chat Bots."""
+    try:
+        from sprigcast import ignored
+
+        who = ignored.clean(name)
+        return bool(who) and (who in ignored.KNOWN_BOTS or who in ignored.bot_names().values())
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def my_name() -> str:
+    """Your name on the first platform you're linked to (no network)."""
+    try:
+        from sprigcast.output import stream_details
+
+        for place in PLACES:
+            if name := stream_details.account(place):
+                return re.sub(r"\s*\(@[\w.]+\)$", "", name)
+    except Exception:  # noqa: BLE001
+        pass
+    return ""
+
+
+class TwitchClips:
+    """(user 2027-01-01 "a auto check for clips taken during live ... twitch only") the clips anyone makes of your
+    Twitch stream while you're live, posted by their link (Discord plays it). Twitch is read once a minute while
+    live and for 10 minutes after. Kick and YouTube have no way for an app to list a channel's clips."""
+
+    def __init__(self):
+        self.started: float | None = None  # time.time() the stream started
+        self.until = 0.0  # time.monotonic() to stop looking (10 minutes after the stream)
+        self.seen: set[str] = set()
+        self.asked_at = -1e9
+        self.asking = False
+
+    def look(self, values: dict[str, Any], now: float | None = None) -> None:
+        now = time.monotonic() if now is None else now
+        since = live_for_viewers()
+        if since is not None:
+            started = time.time() - (now - since)
+            if self.started is None or abs(started - self.started) > 30:  # a new stream
+                self.started, self.seen = started, set()
+            self.until = now + CLIPS_AFTER_S
+        elif self.started is None or now > self.until:
+            self.started = None
+            return
+        hook = webhook("media_hook")
+        if not (values.get("on") and values.get("twitch_clips") and hook and "twitch" in channel_links()):
+            return
+        if self.asking or now - self.asked_at < CLIPS_EVERY_S:
+            return
+        self.asked_at, self.asking = now, True
+        threading.Thread(target=self._ask, args=(dict(values), hook, self.started), name="discord-clips",
+                         daemon=True).start()
+
+    def _ask(self, values: dict[str, Any], hook: str, started: float) -> None:
+        try:
+            for clip in self.fresh(started):
+                creator = str(clip.get("creator_name") or "")
+                if values.get("clips_skip_bots") and is_bot(creator):
+                    log.info("discord: a Twitch clip by a bot left out")
+                    continue
+                about = {**LAST_ABOUT, "clipper": creator or "Someone", "title": str(clip.get("title") or "").strip(),
+                         "url": str(clip.get("url") or "")}
+                words = fill(str(values.get("clip_words") or ""), about)
+                SENDER.send(Post("a Twitch clip", hook, _joined(words, about["url"])))
+        except Exception as exc:  # noqa: BLE001
+            log.info("discord: Twitch's clips couldn't be read (%s)", type(exc).__name__)
+        finally:
+            self.asking = False
+
+    def fresh(self, started: float) -> list[dict]:
+        """Clips of this stream not sent yet, oldest first (Twitch's answer, read as the signed-in account)."""
+        from sprigcast.output import twitch_auth
+
+        since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(started - 60))
+        rows = twitch_auth.helix_get(lambda uid: f"/clips?broadcaster_id={uid}&started_at={since}&first=20")
+        out = []
+        for row in sorted(rows.get("data") or [], key=lambda r: str(r.get("created_at") or "")):
+            key = str(row.get("id") or "")
+            if key and key not in self.seen and str(row.get("url") or "").startswith("https://"):
+                self.seen.add(key)
+                out.append(row)
+        return out
+
+
+TWITCH_CLIPS = TwitchClips()
 
 
 register_on_clip(on_clip)

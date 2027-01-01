@@ -124,3 +124,7 @@ the webhook was deleted or its address is wrong` and `discord: <what> not sent (
 `discord: <what> too big for the channel (name (N MB)); sending its name instead` (info); `discord: live for N min
 already: no going-live post` (info); `discord: the <step> webhook isn't a Discord webhook address` (warning);
 `discord: Connect came back without a webhook (the sign-in helper needs its update)` (warning).
+Discord plugin, round 2 (2027-01-01): `discord: the going-live post's new title sent` (info) when Update the Post
+edits it; `discord: the stream's title couldn't be read (<error kind>)` (info, the post goes without it);
+`discord: a Twitch clip sent` / `discord: a Twitch clip by a bot left out` (info); `discord: Twitch's clips couldn't
+be read (<error kind>)` (info, tried again a minute later).
