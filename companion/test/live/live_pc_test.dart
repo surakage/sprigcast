@@ -75,8 +75,8 @@ class Watched extends SprigCastClient {
   Watched({required super.host, required super.port, super.code, super.key, required super.events, super.onKey});
   final asked = <String, String>{};
   @override
-  Future<Map<String, dynamic>> ask(String action, [Map<String, dynamic> data = const {}]) {
-    final f = super.ask(action, data);
+  Future<Map<String, dynamic>> ask(String action, [Map<String, dynamic> data = const {}, bool held = false]) {
+    final f = super.ask(action, data, held);
     f.then(
       (_) => asked[action] = 'ok',
       onError: (Object e) => asked[action] = e is ApiError ? '${e.code}: ${e.message}' : '$e',
