@@ -237,3 +237,24 @@ def test_cancel_puts_the_bloom_before_be_right_back_back(hand, caplog):
     assert phone_actions.handoff_cancel(api, {}) == {"canceled": True, "bloom": "Main"}
     assert api.shown == ["BRB", "Main"] and api.host.stopped == 0
     assert "hand-off: canceled, the stream stays live on the PC (bloom back)" in caplog.text
+
+
+@pytest.mark.parametrize("dry", [False, True])
+def test_each_canvas_gets_its_own_bloom_back(hand, dry):
+    """(Dew, PC trial of 407b7c6c) after Cancel, the vertical canvas got the horizontal canvas's bloom."""
+    from test_control_api import FakeHost, _collection
+
+    from sprigcast.control.native import NativeApi
+
+    col = _collection()
+    col.active_scenes = {"horizontal": "chat-h", "vertical": "solo-v"}  # Chatting wide, its own Shorts tall
+    api = NativeApi(FakeHost(col))
+    api.host.stream_status = lambda: {"on": True}
+    api.host.stop_stream = lambda: None
+    phone_actions.handoff_start(api, {"dry": dry})
+    assert col.active_scenes == {"horizontal": "brb-h", "vertical": "brb-v"}
+    if dry:
+        _wait(lambda: col.active_scenes.get("vertical") == "solo-v")
+    else:
+        assert phone_actions.handoff_cancel(api, {}) == {"canceled": True, "bloom": "Chatting"}
+    assert col.active_scenes == {"horizontal": "chat-h", "vertical": "solo-v"}

@@ -187,13 +187,14 @@ def handoff_start(api, data: dict[str, Any]) -> Any:
         raise ApiError("not_allowed", "The stream is already moving to the phone.", reason="busy")
     dry = data.get("dry") is True
     bloom = _brb_bloom(api)
-    before = ""
+    before: dict[str, dict[str, str]] = {}  # each canvas's own bloom (Dew 01-01: vertical got horizontal's)
     if bloom:  # kept for a dry run and for Cancel, which both put it back (Dew 01-01: Cancel left BRB up)
         try:
             on_air = (api.run("bloom.current", {}) or {}).get("onAir") or {}
-            before = str((next((b for b in on_air.values() if b), None) or {}).get("name") or "")
+            before = {shape: {"id": str(b.get("id") or ""), "name": str(b.get("name") or "")}
+                      for shape, b in on_air.items() if isinstance(b, dict) and (b.get("id") or b.get("name"))}
         except ApiError:
-            before = ""
+            before = {}
     shown = False
     if bloom:
         try:
@@ -203,7 +204,7 @@ def handoff_start(api, data: dict[str, Any]) -> Any:
             log.info("hand-off: Be Right Back didn't go on air (%s)", exc.code)
     timer = QTimer()
     timer.setSingleShot(True)
-    _state["handoff"] = {"api": api, "timer": timer, "dry": dry, "before": before if shown else "",
+    _state["handoff"] = {"api": api, "timer": timer, "dry": dry, "before": before if shown else {},
                          "at": time.monotonic()}
     timer.timeout.connect(_end)
     timer.start(ENDS_IN_S * 1000)
@@ -237,15 +238,22 @@ def handoff_start(api, data: dict[str, Any]) -> Any:
     return Later(job, then)
 
 
-def _put_back(api, before: str) -> bool:
-    """The bloom that was on air before Be Right Back, on air again. False when it couldn't be."""
-    try:
-        api.run("bloom.show", {"bloom": before})
-        return True
-    except Exception as exc:  # noqa: BLE001 - it may have been removed meanwhile
-        log.info("hand-off: the bloom before Be Right Back couldn't come back (%s)",
-                 getattr(exc, "code", type(exc).__name__))
-        return False
+def _put_back(api, before: dict[str, dict[str, str]]) -> bool:
+    """Each canvas's bloom from before Be Right Back, on air again in that canvas only. False when one couldn't be."""
+    back = True
+    for shape, was in before.items():
+        try:
+            api.run("bloom.show", {"bloom": was["id"] or was["name"], "shape": shape})
+        except Exception as exc:  # noqa: BLE001 - it may have been removed meanwhile
+            log.info("hand-off: the %s bloom before Be Right Back couldn't come back (%s)", shape,
+                     getattr(exc, "code", type(exc).__name__))
+            back = False
+    return back
+
+
+def _first_name(before: dict[str, dict[str, str]]) -> str | None:
+    was = before.get("horizontal") or next(iter(before.values()), None)
+    return was["name"] if was else None
 
 
 def _end() -> None:
@@ -276,7 +284,7 @@ def handoff_cancel(api, data: dict[str, Any]) -> dict[str, Any]:
     back = bool(run["before"]) and _put_back(run["api"], run["before"])
     log.info("hand-off: canceled, the stream stays live on the PC (bloom %s)",
              "back" if back else "left" if not run["before"] else "not back")
-    return {"canceled": True, "bloom": run["before"] if back else None}
+    return {"canceled": True, "bloom": _first_name(run["before"]) if back else None}
 
 
 def register_actions() -> None:
