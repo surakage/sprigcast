@@ -14,12 +14,13 @@ const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const PLAIN_TITLE = "SprigCast";
 const PLAIN_BODY = "SprigCast alert";
 
-const cache = { fcm: null, apns: null };
+const cache = { fcm: null, apns: null, apns_sandbox: null };
 
 /** Only for tests: forget the cached sign-in tokens. */
 export function forgetTokens() {
   cache.fcm = null;
   cache.apns = null;
+  cache.apns_sandbox = null;
 }
 
 function b64url(bytes) {
@@ -52,7 +53,33 @@ function serviceAccount(env) {
 
 /** Which kinds of phone this Worker can notify, from the secrets it has. */
 export function pushReady(env) {
-  return { fcm: !!serviceAccount(env), apns: !!(env.APNS_KEY && env.APNS_KEY_ID && env.APNS_TEAM_ID && env.APNS_TOPIC) };
+  return { fcm: !!serviceAccount(env), apns: !!apnsKey(env, false), apns_sandbox: !!apnsKey(env, true) };
+}
+
+/** The Apple key for this kind of build: one "Sandbox & Production" key, or a sandbox-only one beside it. */
+function apnsKey(env, sandbox) {
+  if (!env.APNS_TEAM_ID || !env.APNS_TOPIC) return null;
+  if (sandbox && env.APNS_KEY_SANDBOX && env.APNS_KEY_ID_SANDBOX) {
+    return { pem: env.APNS_KEY_SANDBOX, id: env.APNS_KEY_ID_SANDBOX, slot: "apns_sandbox" };
+  }
+  return env.APNS_KEY && env.APNS_KEY_ID ? { pem: env.APNS_KEY, id: env.APNS_KEY_ID, slot: "apns" } : null;
+}
+
+// Apple's and Google's answers that mean the PHONE's token is no longer good (forget it). Anything else, such as
+// BadEnvironmentKeyInToken or ExpiredProviderToken, is our key's fault and keeps the phone's token.
+const APPLE_GONE = ["BadDeviceToken", "DeviceTokenNotForTopic", "Unregistered"];
+const GOOGLE_GONE = ["UNREGISTERED"];
+
+async function reason(reply) {
+  try {
+    const body = await reply.json();
+    if (body.reason) return String(body.reason);
+    const details = (body.error && body.error.details) || [];
+    const code = details.map((d) => d.errorCode).find(Boolean);
+    return String(code || (body.error && body.error.status) || "");
+  } catch {
+    return "";
+  }
 }
 
 async function fcmToken(env, account) {
@@ -75,13 +102,14 @@ async function fcmToken(env, account) {
   return token;
 }
 
-async function apnsToken(env) {
-  if (cache.apns && cache.apns.until > Date.now()) return cache.apns.token;
-  const key = await crypto.subtle.importKey("pkcs8", pemBytes(env.APNS_KEY), { name: "ECDSA", namedCurve: "P-256" },
+async function apnsToken(env, apple) {
+  const held = cache[apple.slot];
+  if (held && held.until > Date.now()) return held.token;
+  const key = await crypto.subtle.importKey("pkcs8", pemBytes(apple.pem), { name: "ECDSA", namedCurve: "P-256" },
     false, ["sign"]);
-  const token = await signJwt({ alg: "ES256", kid: env.APNS_KEY_ID },
+  const token = await signJwt({ alg: "ES256", kid: apple.id },
     { iss: env.APNS_TEAM_ID, iat: Math.floor(Date.now() / 1000) }, key, { name: "ECDSA", hash: "SHA-256" });
-  cache.apns = { token, until: Date.now() + TOKEN_LIFE_MS };
+  cache[apple.slot] = { token, until: Date.now() + TOKEN_LIFE_MS };
   return token;
 }
 
@@ -108,17 +136,19 @@ export async function sendPush(env, target, data) {
         body: JSON.stringify({ message }),
       });
       if (reply.ok) return "sent";
-      if (reply.status === 404 || reply.status === 400) return "gone"; // UNREGISTERED / bad token
       if (reply.status === 401) cache.fcm = null;
+      const why = await reason(reply);
+      if (reply.status === 404 || GOOGLE_GONE.includes(why)) return "gone";
       return "failed";
     }
     if (target.apns) {
-      if (!pushReady(env).apns) return "off";
+      const apple = apnsKey(env, target.sandbox);
+      if (!apple) return "off";
       const host = target.sandbox ? "api.sandbox.push.apple.com" : "api.push.apple.com";
       const reply = await fetch(`https://${host}/3/device/${target.apns}`, {
         method: "POST",
         headers: {
-          authorization: `bearer ${await apnsToken(env)}`,
+          authorization: `bearer ${await apnsToken(env, apple)}`,
           "apns-topic": env.APNS_TOPIC,
           "apns-push-type": "alert",
           "apns-priority": "10",
@@ -128,8 +158,9 @@ export async function sendPush(env, target, data) {
         body: JSON.stringify({ aps: { alert: { title: PLAIN_TITLE, body: PLAIN_BODY }, "mutable-content": 1 }, ...data }),
       });
       if (reply.ok) return "sent";
-      if (reply.status === 410 || reply.status === 400) return "gone"; // Unregistered / BadDeviceToken
-      if (reply.status === 403) cache.apns = null;
+      if (reply.status === 403) cache[apple.slot] = null; // ExpiredProviderToken and the like: a new one next time
+      const why = await reason(reply);
+      if (reply.status === 410 || APPLE_GONE.includes(why)) return "gone";
       return "failed";
     }
     return "off";

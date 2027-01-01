@@ -26,7 +26,7 @@ makes a new secret, so a new room. The old one ends by itself after 14 days (or 
 
 | Call | Who | Answer |
 |---|---|---|
-| `GET /v1/health` | anyone | `{"ok": true, "push": {"fcm", "apns"}}` (which notification keys are set) |
+| `GET /v1/health` | anyone | `{"ok": true, "push": {"fcm", "apns", "apns_sandbox"}}` (which notification keys are set) |
 | `PUT /v1/rooms/<room>` `{"pc_hash", "phone_hash"}` (hex SHA-256 of each token), Bearer pc token | PC, when the Control From Anywhere switch goes on, and at each start | `201` made, `200` renewed; `409 taken` (another PC's room), `400` |
 | `DELETE /v1/rooms/<room>`, Bearer pc token | PC, when the phone is removed or signed out | `200`; everything in the room goes at once |
 | `GET /v1/rooms/<room>/pc` (WebSocket), Bearer pc token | PC, while the switch is on | `101`; `403` wrong token, `404 no_room` (make it again) |
@@ -48,7 +48,7 @@ At most 30 of these a minute from one address (`429 slow_down`).
 | room → phone | `{"t":"hello","pc":bool}` on connect, then `{"t":"pc","on":bool}` | the link bar: Anywhere / PC Offline |
 | PC → room | `{"t":"live","on":bool}` when going live and ending | kept (written only on a change); PC Offline alerts only go out while live |
 | PC → room | `{"t":"alerts","pc_offline":bool,"again_s":60..3600}` each time the link is ready and when Phone Alerts settings change | kept (written only on a change). `pc_offline: false` turns PC Offline off; `again_s` replaces the 5 minutes between two of the same kind (clamped to 60..3600) |
-| PC → room | `{"t":"alert","kind","note"}` | a notification, if no phone is open and none of that kind went out in `again_s` (default 5 minutes). `kind`: `frames`, `platform`, `mic_away`, `ends_soon`, `recording`. `note`: base64url, at most 2,048 letters, the alert's words sealed with the `seal` key |
+| PC → room | `{"t":"alert","kind","note"}` | a notification, if no phone is open and none of that kind went out in `again_s` (default 5 minutes). `kind`: `frames`, `platform`, `mic_away`, `ends_soon`, `recording`, `needs` (Needs You: each item goes out, with only a 5 s floor; `again_s` doesn't apply). `note`: base64url, at most 2,048 letters, the alert's words sealed with the `seal` key |
 | phone → room | `{"t":"push","fcm":"<token>","ios":bool}` or `{"t":"push","apns":"<hex token>","sandbox":bool}` | the phone's notification token (written only on a change); `{"t":"push"}` removes it |
 
 Anything else is ignored. The room closes a socket with `4001` when the same side connects again (at most 2 phone
@@ -91,7 +91,12 @@ only while a phone is open, so the room sleeps most of a stream.
 Notifications need the user's OK for new secrets, each optional:
 
 - `FCM_SERVICE_ACCOUNT`: the Firebase service account JSON (Android, and iPhone if its app uses Firebase).
-- `APNS_KEY` (the `.p8` text), `APNS_KEY_ID`, `APNS_TEAM_ID`: for iPhones sent straight to Apple. `APNS_TOPIC` in
-  wrangler.toml is the iPhone app's bundle id.
+- `APNS_KEY` (the `.p8` text), `APNS_KEY_ID`, `APNS_TEAM_ID`: for iPhones sent straight to Apple. Make the key
+  "Sandbox & Production". If Apple's page offers only one environment, also set `APNS_KEY_SANDBOX` and
+  `APNS_KEY_ID_SANDBOX` for Xcode builds. `APNS_TOPIC` in wrangler.toml is the iPhone app's bundle id.
+
+A phone's notification token is forgotten only when Apple or Google says it is no longer good (`Unregistered`,
+`BadDeviceToken`, `DeviceTokenNotForTopic`, `UNREGISTERED`). Faults of our own key (`BadEnvironmentKeyInToken`,
+`ExpiredProviderToken`, ...) keep it.
 
 Without them the link works, and only notifications are off (`/v1/health` says which are on).

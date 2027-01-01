@@ -28,3 +28,6 @@ packaging/out/
 
 # Written by the installer build for test builds (sprigcast.build_label)
 src/sprigcast/build.json
+
+# Wrangler's local dev state (wrangler dev)
+.wrangler/

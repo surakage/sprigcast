@@ -163,7 +163,7 @@ async function linked(more = {}) {
 test("health, and only well-formed rooms", async () => {
   const env = makeEnv();
   const health = await worker.fetch(new Request(`${BASE}/v1/health`), env);
-  assert.deepEqual(await health.json(), { ok: true, push: { fcm: false, apns: false } });
+  assert.deepEqual(await health.json(), { ok: true, push: { fcm: false, apns: false, apns_sandbox: false } });
   assert.equal((await worker.fetch(new Request(`${BASE}/v1/rooms/short`), env)).status, 400);
   assert.equal((await worker.fetch(new Request(`${BASE}/nope`), env)).status, 404);
   assert.equal((await worker.fetch(new Request(`${BASE}/v1/rooms/${ROOM}/pc`), env)).status, 426);
@@ -447,4 +447,42 @@ test("the PC's Phone Alerts settings: PC Offline can be off, and 'same kind agai
   r.ctx.store.delete("sent:pc_offline");
   await r.room.webSocketMessage(pc, JSON.stringify({ t: "alert", kind: "pc_offline" }));
   assert.equal(r.ctx.store.get("sent:pc_offline"), undefined);
+});
+
+test("Needs You goes out for each item (a 5 s floor only); Apple's key faults keep the phone's token", async () => {
+  const realFetch = globalThis.fetch;
+  let answer = { status: 200, body: "" };
+  const urls = [];
+  globalThis.fetch = async (url) => {
+    urls.push(String(url));
+    return new RealResponse(answer.body, { status: answer.status });
+  };
+  try {
+    forgetTokens();
+    const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+    const sandbox = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey;
+    const env = makeEnv({ APNS_KEY: privateKey.export({ type: "pkcs8", format: "pem" }), APNS_KEY_ID: "PROD",
+      APNS_KEY_SANDBOX: sandbox.export({ type: "pkcs8", format: "pem" }), APNS_KEY_ID_SANDBOX: "SBOX",
+      APNS_TEAM_ID: "T", APNS_TOPIC: "t" });
+    assert.deepEqual(pushReady(env), { fcm: false, apns: true, apns_sandbox: true });
+    await make(env);
+    await join(env, "phone");
+    const phone = serverSide(env).at(-1);
+    const r = room(env);
+    await r.room.webSocketMessage(phone, JSON.stringify({ t: "push", apns: "aa".repeat(32), sandbox: true }));
+    await r.room.webSocketClose(phone);
+    assert.equal(await r.room.alert("needs", "b25l"), "sent");
+    assert.equal(await r.room.alert("needs", "dHdv"), "too_soon");
+    clock.at += 5000;
+    answer = { status: 403, body: JSON.stringify({ reason: "BadEnvironmentKeyInToken" }) };
+    assert.equal(await r.room.alert("needs", "dHdv"), "failed");
+    assert.ok(r.ctx.store.get("push"), "our key's fault: the phone's token stays");
+    assert.ok(urls.every((u) => u.includes("api.sandbox.push.apple.com")));
+    clock.at += 5000;
+    answer = { status: 400, body: JSON.stringify({ reason: "BadDeviceToken" }) };
+    assert.equal(await r.room.alert("needs", "dGhyZWU"), "gone");
+    assert.equal(r.ctx.store.get("push"), undefined);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });
