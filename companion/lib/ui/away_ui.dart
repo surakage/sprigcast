@@ -15,6 +15,9 @@ const _awayInk = Color(0xFF2A2208);
 String awayTime(BuildContext context, DateTime at) => MaterialLocalizations.of(context)
     .formatTimeOfDay(TimeOfDay.fromDateTime(at), alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context));
 
+/// The mic-on warning's red: white words on it read 6.5 to 1.
+const awayRed = Color(0xFFB3261E);
+
 /// The amber bar while away: Away Since 10:42 PM, and Back.
 class AwayBar extends StatefulWidget {
   const AwayBar(this.model, {super.key});
@@ -67,23 +70,34 @@ class _AwayBarState extends State<AwayBar> {
                       style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: _awayInk),
                     ),
                     // the most private thing here (Petal): a mic that is on while away says so on the bar itself
+                    // a solid red pill the size of the time line, white words (Petal: it must not be missed)
                     if (m.awayMicOn)
-                      Row(
-                        key: const Key('awayMicOn'),
-                        children: [
-                          const Icon(Icons.mic_rounded, size: 16, color: Color(0xFFB3261E)),
-                          const SizedBox(width: 4),
-                          Flexible(
-                            child: Text(
-                              t('Mic On While Away'),
-                              style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w800,
-                                color: Color(0xFFB3261E),
-                              ),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: DecoratedBox(
+                          key: const Key('awayMicOn'),
+                          decoration: BoxDecoration(color: awayRed, borderRadius: BorderRadius.circular(999)),
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(8, 3, 12, 3),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.mic_rounded, size: 18, color: Colors.white),
+                                const SizedBox(width: 4),
+                                Flexible(
+                                  child: Text(
+                                    t('Mic On While Away'),
+                                    style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w800,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                        ],
+                        ),
                       ),
                   ],
                 ),

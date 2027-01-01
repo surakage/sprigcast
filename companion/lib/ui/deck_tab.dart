@@ -395,7 +395,15 @@ class _DeckTabState extends State<DeckTab> {
         await m.client
             .ask(j.does, j.data)
             .then(
-              (r) => _say('${r['note'] ?? ''}'.isNotEmpty ? '${r['note']}' : t('{0}: done.', [k.title])),
+              // Away and Back: the amber bar coming or going says it worked, so only a failure shows (Petal)
+              (r) => j.id == 'away'
+                  ? null
+                  : _say(
+                      '${r['note'] ?? ''}'.isNotEmpty
+                          ? '${r['note']}'
+                          // Away and Back says which of the two happened (Poppy)
+                          : t('{0}: done.', [k.title]),
+                    ),
               onError: (Object e) => _say(_jobError(e, j)),
             );
     }
@@ -958,10 +966,7 @@ class _Key extends StatelessWidget {
           ring = const Color(0xFFE5343E);
           under = t('Paused');
         }
-        if (k.id == 'away' && m.awayMode) {
-          ring = awayAmber;
-          under = t('Away|mode');
-        }
+        if (k.id == 'away' && m.awayMode) ring = awayAmber;
     }
     // an Add a Button tile is a choice, not the key at work: no running time or state line under its name, so the
     // name keeps both its lines (Hawthorn: "Iniciar dire…" while live at 86 px)
@@ -971,6 +976,9 @@ class _Key extends StatelessWidget {
         ? t('End Stream')
         : k.kind == KeyKind.record && m.recording && (k.title == t('Record') || k.title == 'Record')
         ? t('Recording|deck key')
+        // Away and Back names what a tap does (Petal): Away, then Back while away
+        : k.kind == KeyKind.job && k.id == 'away' && k.label.isEmpty
+        ? (m.awayMode ? t('Back|away') : t('Away|mode'))
         : k.title;
     if (sending) under = t('Sending…');
     if (small) under = null;

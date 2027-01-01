@@ -184,14 +184,32 @@ void main() {
     await close(tester, model);
   });
 
-  testWidgets('a mic Away muted, on again: the bar says so', (tester) async {
-    final (model, _) = await open(tester, size: const Size(412, 892), lang: 'en', dark: true, micBackOn: true);
-    await tester.tap(find.byKey(const Key('homeAway')));
-    await settle(tester);
-    expect(find.byKey(const Key('awayMicOn')), findsOneWidget);
-    await shot(tester, 'bar-mic-on-412-dark-en');
-    await close(tester, model);
-  });
+  for (final (name, size, lang, dark) in [
+    ('412-dark-en', const Size(412, 892), 'en', true),
+    ('412-light-en', const Size(412, 892), 'en', false),
+    ('320-dark-es', const Size(320, 640), 'es', true),
+    ('320-dark-fr', const Size(320, 640), 'fr', true),
+    ('tablet-dark-en', const Size(800, 1280), 'en', true),
+  ]) {
+    testWidgets('a mic Away muted, on again: the bar says so ($name)', (tester) async {
+      final (model, _) = await open(tester, size: size, lang: lang, dark: dark, micBackOn: true);
+      await tester.tap(find.byKey(const Key('homeAway')));
+      await settle(tester);
+      expect(find.byKey(const Key('awayMicOn')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await shot(tester, 'bar-mic-on-$name');
+      expect(tester.getRect(find.byKey(const Key('awayBack')).first).right, lessThanOrEqualTo(size.width));
+      await tester.tap(find.text(t('Chat')).last);
+      await settle(tester);
+      expect(find.byKey(const Key('awayMicOn')), findsOneWidget);
+      await shot(tester, 'bar-mic-on-chat-$name');
+      await tester.tap(find.text(t('Deck')).last);
+      await settle(tester);
+      expect(find.byKey(const Key('awayMicOn')), findsOneWidget);
+      await shot(tester, 'bar-mic-on-deck-$name');
+      await close(tester, model);
+    });
+  }
 
   for (final (name, size, lang, dark) in [
     ('412-dark-en', const Size(412, 892), 'en', true),
@@ -250,7 +268,8 @@ void main() {
       await tester.tap(find.text(t('Deck')).last);
       await settle(tester);
       await shot(tester, 'deck-key-off-$name');
-      await tester.tap(find.text(t('Away and Back')).first);
+      await tester.tap(find.text(t('Away|mode')).first);
+      expect(find.text(t('Away and Back')), findsNothing);
       await settle(tester);
       pc.event('away.changed', {'away': true}); // as the PC tells every app
       await settle(tester);
