@@ -13891,7 +13891,7 @@ class MainWindow(QMainWindow):
 
         sprouts.clip_made()
         self.control.replay_saved(paths)
-        plugin_hooks.clip_saved(self.api, paths)  # (Discord plugin, 2027-01-01) posts it to a channel
+        plugin_hooks.clip_saved(getattr(self, "api", None), paths)  # (Discord plugin, 2027-01-01) posts it to a channel
 
     def _stop_for_space(self) -> None:
         """The recordings drive is nearly full: stop now, files closed properly, rather than let it fill."""
