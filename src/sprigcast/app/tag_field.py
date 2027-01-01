@@ -356,7 +356,8 @@ class TagBox(QWidget):
     def _show(self) -> None:
         used, limit = self._used(self.tags()), self._limit()
         self.count.setText(f"{used} / {limit}")
-        full = used >= limit if self.service in COUNTED else used > limit - 3
+        # (Petal: a full list isn't a fault) red only past the limit where tags are counted; YouTube's near its end
+        full = used > limit if self.service in COUNTED else used > limit - 3
         self.count.setStyleSheet(f"color: {theme.BAD if full else theme.TEXT_BRIGHT}; font-weight: 700;"
                                  " background: transparent;")
         self.box.setEnabled(not (self.service in COUNTED and used >= limit))
