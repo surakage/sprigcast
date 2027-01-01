@@ -156,6 +156,8 @@ test("sign out one device: the lost phone learns it was signed out elsewhere; th
   assert.equal(gone.status, 401);
   assert.equal((await gone.json()).error, "signed_out_elsewhere");
   assert.equal((await call(e, "GET", "/v1/me", { session })).status, 200);
+  // only a bare note stays: no kind
+  assert.equal(Buffer.from(e.DB.raw.prepare("SELECT kind FROM sessions WHERE id = ?").get(lost.id).kind).length, 0);
   // Sign Out Everywhere: everyone is told it was elsewhere
   const again = await signInPhone(e, session, "iphone");
   await call(e, "POST", "/v1/me/sign-out-everywhere", { session, body: {} });

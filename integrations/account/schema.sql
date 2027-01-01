@@ -49,7 +49,8 @@ CREATE TABLE IF NOT EXISTS recovery (
 CREATE INDEX IF NOT EXISTS recovery_account ON recovery (account);
 -- Signed-in devices (the device list). One row per session; the session's sid names it. kind = sealed
 -- {kind}: android, iphone, ipad, windows, mac, linux or unknown (never a model or the name the owner gave it).
--- ended = 1 when it was signed out from another device, so that device can clear its own sign-ins.
+-- ended = 1 when it was signed out from another device (the kind is emptied then), so that device can clear its own
+-- sign-ins; that bare row goes 30 days after it was last used.
 CREATE TABLE IF NOT EXISTS sessions (
   id TEXT PRIMARY KEY,
   account TEXT NOT NULL,

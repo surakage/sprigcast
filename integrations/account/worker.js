@@ -231,7 +231,7 @@ async function newDevice(env, account, kind) {
   const { results } = await env.DB.prepare(
     "SELECT id FROM sessions WHERE account = ? AND ended = 0 ORDER BY seen_day DESC, made DESC").bind(account.id).all();
   const extra = (results || []).slice(MAX_DEVICES).map((row) => row.id);
-  for (const old of extra) await env.DB.prepare("UPDATE sessions SET ended = 1 WHERE id = ?").bind(old).run();
+  for (const old of extra) await env.DB.prepare("UPDATE sessions SET ended = 1, kind = X'' WHERE id = ?").bind(old).run();
   account.sid = id;
   return id;
 }
@@ -615,7 +615,7 @@ async function recoveryCodes(env, account, fields) {
 
 async function signOutEverywhere(env, account) {
   await env.DB.batch([
-    env.DB.prepare("UPDATE sessions SET ended = 1 WHERE account = ?").bind(account.id),
+    env.DB.prepare("UPDATE sessions SET ended = 1, kind = X'' WHERE account = ?").bind(account.id),
     env.DB.prepare("UPDATE accounts SET gen = gen + 1 WHERE id = ?").bind(account.id),
   ]);
   return json({ ok: true });
@@ -624,8 +624,9 @@ async function signOutEverywhere(env, account) {
 // DELETE /v1/me/devices/<id>: sign out one device (a lost phone). It learns "signed_out_elsewhere" the next time it
 // calls, and clears its own sign-ins. This device's own id signs this one out.
 async function signOutDevice(env, account, id) {
-  const done = await env.DB.prepare("UPDATE sessions SET ended = 1 WHERE id = ? AND account = ? AND ended = 0")
-    .bind(id, account.id).run();
+  // the kind goes too: only a bare "signed out" note stays (up to 30 days) so that device learns it
+  const done = await env.DB.prepare(
+    "UPDATE sessions SET ended = 1, kind = X'' WHERE id = ? AND account = ? AND ended = 0").bind(id, account.id).run();
   if (!(done.meta && done.meta.changes)) return fail("not_found", 404);
   if (id === account.sid) return json({ ok: true });
   return me(env, account);
