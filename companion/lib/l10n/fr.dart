@@ -1068,6 +1068,7 @@ const fr = <String, String>{
   'Only you see it. Pick A Single App (your game) when you share.':
       'Vous seul la voyez. Choisissez Une seule appli (votre jeu) au partage.',
   'Open': 'Ouvrir',
+  'Open Settings': 'Ouvrir Réglages',
   'Open SprigCast On Your PC': 'Ouvrez SprigCast sur votre PC',
   'Open SprigCast on your PC to send this camera.': 'Ouvrez SprigCast sur votre PC pour envoyer cette caméra.',
   'Open SprigCast on your PC. This phone reconnects by itself.':
@@ -1263,7 +1264,7 @@ const fr = <String, String>{
   'Replace {0}\'s Own Title?': 'Remplacer le titre propre à {0} ?',
   'Replay The Tour': 'Revoir la visite',
   'Replay the tour any time from Me, then App Settings and Help And Logs. My Critters As A Viewer is in App Settings too, for when you watch.':
-      "Revoyez la visite quand vous voulez dans Moi, puis Réglages de l'appli et Aide et journaux. Mes critters de spectateur est aussi dans Réglages de l'appli, pour quand vous regardez.",
+      'Revoyez la visite quand vous voulez dans Moi, puis Réglages de l\'appli et Aide et journaux. Mes critters de spectateur est aussi dans Réglages de l\'appli, pour quand vous regardez.',
   'Reply': 'Répondre',
   'Report A Problem': 'Signaler un problème',
   'Reset Countdown': 'Décompte à zéro',
@@ -1658,8 +1659,6 @@ const fr = <String, String>{
   'Talk with chat almost live. Most likely to stall on slow mobile data.':
       'Parlez au chat presque en temps réel. Le plus susceptible de couper sur des données mobiles lentes.',
   'Tangled': 'Emmêlé',
-  'Tap Stream From, then My PC, to link SprigCast. This phone becomes its remote.':
-      'Touchez Streamer depuis, puis Mon PC, pour relier SprigCast. Ce téléphone devient sa télécommande.',
   'Tap Copy beside Primary Stream Key, then come back.': 'Touchez Copier à côté de Primary Stream Key, puis revenez.',
   'Tap Copy beside Stream Key, then come back.': 'Touchez Copier à côté de Stream Key, puis revenez.',
   'Tap Leave or close the app': 'Touchez Quitter ou fermez l\'appli',
@@ -1667,6 +1666,8 @@ const fr = <String, String>{
       'Touchez Verrouiller (ou Verrou privé dans la notification) pour tout masquer d\'un coup',
   'Tap Lock to hide it all at once': 'Touchez Verrouiller pour tout masquer d\'un coup',
   'Tap Start Broadcast when your iPhone asks.': 'Touchez Démarrer la diffusion quand votre iPhone le demande.',
+  'Tap Stream From, then My PC, to link SprigCast. This phone becomes its remote.':
+      'Touchez Streamer depuis, puis Mon PC, pour relier SprigCast. Ce téléphone devient sa télécommande.',
   'Tap To Send To Your PC': 'Touchez pour envoyer à votre PC',
   'Tap a place for its own key or to sign out.': 'Touchez une plateforme pour sa propre clé ou vous déconnecter.',
   'Tap any you caught to make it your partner.': 'Touchez un critter attrapé pour en faire votre partenaire.',
@@ -1869,6 +1870,7 @@ const fr = <String, String>{
   'Trying Another Way. Listen Again': 'Autre méthode en cours. Écoutez à nouveau',
   'Tunnel, hill, or a very thick tree. Nearly through.': 'Tunnel, colline ou arbre très épais. Presque passé.',
   'Turn On': 'Activer',
+  'Turn On Local Network': 'Activez Réseau local',
   'Turn On {0}': 'Activer {0}',
   'Turn Your Phone Sideways For A Wide Picture': 'Tournez votre téléphone pour une image large',
   'Turn it on for this iPad in SprigCast on your PC.': 'Activez-le pour cet iPad dans SprigCast, sur le PC.',
@@ -2166,8 +2168,10 @@ const fr = <String, String>{
   'Your friend opens Tools > Phone & Guests > Guest Link in SprigCast and shows you its code.':
       'Votre ami ouvre Outils > Téléphone et invités > Lien invité dans SprigCast et vous montre son code.',
   'Your game or any app': 'Votre jeu ou n\'importe quelle appli',
+  'Your iPad needs it to find SprigCast.': 'Votre iPad en a besoin pour trouver SprigCast.',
   'Your iPhone keeps this app off your home network. In Settings, open this app and turn on Local Network, then scan the code again.':
       'Votre iPhone empêche cette app d\'accéder à votre réseau domestique. Dans Réglages, ouvrez cette app et activez Réseau local, puis scannez à nouveau le code.',
+  'Your iPhone needs it to find SprigCast.': 'Votre iPhone en a besoin pour trouver SprigCast.',
   'Your iPhone\'s sound goes too. Hear it twice? Turn off Monitor for this sprig in SprigCast. Apple Music can\'t be shared.':
       'Le son de l\'iPhone part aussi. Vous l\'entendez en double ? Désactivez Écoute pour ce sprig dans SprigCast. Apple Music ne peut pas être partagé.',
   'Your line, like "Back in a leaf"': 'Votre phrase, comme « De retour bientôt »',
@@ -2184,16 +2188,6 @@ const fr = <String, String>{
       'Votre nom, votre image, vos comptes liés et toutes les sauvegardes sont supprimés maintenant. Le contenu du téléphone et du PC reste.',
   'Your name, picture, linked sign-ins and every backup are deleted now. What’s on this tablet and your PC stays.':
       'Votre nom, votre image, vos comptes liés et toutes les sauvegardes sont supprimés maintenant. Le contenu de la tablette et du PC reste.',
-  'Your places, your own stream and cards, Critter Catch, and friends to stream with.':
-      'Vos plateformes, votre propre stream et vos cartes, Critter Catch et des amis avec qui streamer.',
-  'Your places, your own stream and cards, and friends to stream with.':
-      'Vos plateformes, votre propre stream et vos cartes, et des amis avec qui streamer.',
-  'Your places, Critter Catch, and friends to stream with.':
-      'Vos plateformes, Critter Catch et des amis avec qui streamer.',
-  'Your places and friends to stream with.':
-      'Vos plateformes et des amis avec qui streamer.',
-  'Your places, your own stream and cards, streaming with friends, and App Settings, where Help And Logs replays this tour.':
-      "Vos plateformes, votre propre stream et vos cartes, le stream entre amis, et Réglages de l'appli, où Aide et journaux permet de refaire la visite.",
   'Your partner, critters and items are deleted for every streamer in this app. This can\'t be undone.':
       'Votre partenaire, vos critters et vos objets sont supprimés pour chaque streamer de cette appli. C\'est définitif.',
   'Your phone is on 2.4 GHz Wi-Fi. A 5 GHz network gives a smoother picture.':
@@ -2205,13 +2199,22 @@ const fr = <String, String>{
   'Your phone screen': 'L\'écran de votre téléphone',
   'Your phone setup is back.': 'La configuration de votre téléphone est revenue.',
   'Your phone shows up as a sprig in this bloom.': 'Votre téléphone apparaît comme un sprig dans ce bloom.',
+  'Your places and friends to stream with.': 'Vos plateformes et des amis avec qui streamer.',
   'Your places show here when SprigCast is open.': 'Vos plateformes s\'affichent ici quand SprigCast est ouvert.',
+  'Your places, Critter Catch, and friends to stream with.':
+      'Vos plateformes, Critter Catch et des amis avec qui streamer.',
   'Your places, channel sign-ins and PC stay on this iPad.':
       'Vos plateformes, vos connexions aux chaînes et votre PC restent sur cet iPad.',
   'Your places, channel sign-ins and PC stay on this phone.':
       'Vos plateformes, vos connexions aux chaînes et votre PC restent sur ce téléphone.',
   'Your places, channel sign-ins and PC stay on this tablet.':
       'Vos plateformes, vos connexions aux chaînes et votre PC restent sur cette tablette.',
+  'Your places, your own stream and cards, Critter Catch, and friends to stream with.':
+      'Vos plateformes, votre propre stream et vos cartes, Critter Catch et des amis avec qui streamer.',
+  'Your places, your own stream and cards, and friends to stream with.':
+      'Vos plateformes, votre propre stream et vos cartes, et des amis avec qui streamer.',
+  'Your places, your own stream and cards, streaming with friends, and App Settings, where Help And Logs replays this tour.':
+      'Vos plateformes, votre propre stream et vos cartes, le stream entre amis, et Réglages de l\'appli, où Aide et journaux permet de refaire la visite.',
   'Your recording is losing frames.': 'Votre enregistrement perd des images.',
   'Your screen is going to SprigCast': 'Votre écran part vers SprigCast',
   'Your screen share sends at the size you pick (720p or 1080p).':

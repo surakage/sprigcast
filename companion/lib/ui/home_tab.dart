@@ -8,6 +8,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/client.dart';
+import '../api/finder.dart';
 import '../api/anywhere_rules.dart';
 import '../api/model.dart';
 import '../feel.dart';
@@ -755,7 +756,7 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
   Widget? _pcOff() {
     final off = pcOffSays(m);
     if (off == null) return null;
-    final wifi = off == PcOff.joinWifi;
+    final blocked = off == PcOff.localNetwork;
     return FittedBox(
       fit: BoxFit.scaleDown,
       child: Padding(
@@ -764,23 +765,45 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
           key: const Key('homePcOff'),
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(wifi ? Icons.wifi_rounded : Icons.desktop_windows_outlined, size: 46, color: Canopy.warn),
+            Icon(
+              off == PcOff.openSprigCast ? Icons.desktop_windows_outlined : Icons.wifi_rounded,
+              size: 46,
+              color: blocked ? const Color(0xFFF7C868) : Canopy.warn,
+            ),
             const SizedBox(height: 8),
             Text(
-              wifi ? t("Join Your PC's Wi-Fi") : t('Open SprigCast On Your PC'),
+              switch (off) {
+                PcOff.joinWifi => t("Join Your PC's Wi-Fi"),
+                PcOff.localNetwork => t('Turn On Local Network'),
+                PcOff.openSprigCast => t('Open SprigCast On Your PC'),
+              },
               // the picture area is dark in either look (Petal)
               style: const TextStyle(color: Color(0xFFE9F2EC), fontWeight: FontWeight.w900, fontSize: 17),
             ),
             const SizedBox(height: 4),
             Text(
-              onDevice(
-                t('This phone connects by itself.'),
-                ipad: t('This iPad connects by itself.'),
-                tablet: t('This tablet connects by itself.'),
-              ),
+              blocked
+                  ? onDevice(
+                      t('Your iPhone needs it to find SprigCast.'),
+                      ipad: t('Your iPad needs it to find SprigCast.'),
+                      tablet: t('Your iPad needs it to find SprigCast.'),
+                    )
+                  : onDevice(
+                      t('This phone connects by itself.'),
+                      ipad: t('This iPad connects by itself.'),
+                      tablet: t('This tablet connects by itself.'),
+                    ),
               style: const TextStyle(color: Color(0xFFB4C7BC), fontSize: 13),
             ),
-            if (GoSetup.supported) ...[
+            if (blocked) ...[
+              const SizedBox(height: 12),
+              SmallButton(
+                key: const Key('homeOpenSettings'),
+                icon: Icons.settings_rounded,
+                label: t('Open Settings'),
+                onTap: PcFinder.openSettings,
+              ),
+            ] else if (GoSetup.supported) ...[
               const SizedBox(height: 12),
               SmallButton(
                 key: const Key('homeFromPhone'),
@@ -2190,7 +2213,7 @@ class _PhoneHomeState extends State<PhoneHome> with WidgetsBindingObserver {
   }
 }
 
-enum PcOff { openSprigCast, joinWifi }
+enum PcOff { openSprigCast, joinWifi, localNetwork }
 
 /// What Home's picture area says while the PC doesn't answer (Petal's review 2), or null (connecting, or an away
 /// page says it): join the PC's Wi-Fi when this phone is off it (or on another network) and can't reach it from
@@ -2198,6 +2221,8 @@ enum PcOff { openSprigCast, joinWifi }
 PcOff? pcOffSays(CompanionModel m) {
   if (m.link == Link.needsWifi && !m.anywhereOn) return PcOff.joinWifi;
   if (m.link != Link.reconnecting || m.pcOffline || m.anywhereSwitchedOff && m.awayFromPc) return null;
+  // iPhone with Local Network off: opening SprigCast won't help, so it offers Settings (Petal)
+  if (m.client.why == Why.blocked) return PcOff.localNetwork;
   if (m.client.why == Why.elsewhere && !m.client.tryingAnywhere) return PcOff.joinWifi;
   return PcOff.openSprigCast;
 }

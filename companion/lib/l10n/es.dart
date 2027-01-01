@@ -1062,6 +1062,7 @@ const es = <String, String>{
   'Only you see it. Pick A Single App (your game) when you share.':
       'Solo tú la ves. Elige Una sola app (tu juego) al compartir.',
   'Open': 'Abrir',
+  'Open Settings': 'Abrir Ajustes',
   'Open SprigCast On Your PC': 'Abre SprigCast en tu PC',
   'Open SprigCast on your PC to send this camera.': 'Abre SprigCast en tu PC para enviar esta cámara.',
   'Open SprigCast on your PC. This phone reconnects by itself.':
@@ -1647,8 +1648,6 @@ const es = <String, String>{
   'Talk with chat almost live. Most likely to stall on slow mobile data.':
       'Habla con el chat casi en tiempo real. Es lo que más se corta con datos móviles lentos.',
   'Tangled': 'Enredado',
-  'Tap Stream From, then My PC, to link SprigCast. This phone becomes its remote.':
-      'Toca Emitir desde y luego Mi PC para conectar SprigCast. Este teléfono será su control remoto.',
   'Tap Copy beside Primary Stream Key, then come back.': 'Toca Copiar junto a Primary Stream Key y vuelve.',
   'Tap Copy beside Stream Key, then come back.': 'Toca Copiar junto a Stream Key y vuelve.',
   'Tap Leave or close the app': 'Toca Salir o cierra la app',
@@ -1656,6 +1655,8 @@ const es = <String, String>{
       'Toca Bloquear (o Bloqueo de privacidad en la notificación) para ocultarlo todo de golpe',
   'Tap Lock to hide it all at once': 'Toca Bloquear para ocultarlo todo de golpe',
   'Tap Start Broadcast when your iPhone asks.': 'Toca Iniciar emisión cuando tu iPhone pregunte.',
+  'Tap Stream From, then My PC, to link SprigCast. This phone becomes its remote.':
+      'Toca Emitir desde y luego Mi PC para conectar SprigCast. Este teléfono será su control remoto.',
   'Tap To Send To Your PC': 'Toca para enviar a tu PC',
   'Tap a place for its own key or to sign out.': 'Toca un sitio para su propia clave o cerrar sesión.',
   'Tap any you caught to make it your partner.': 'Toca cualquiera que hayas atrapado para hacerlo tu compañero.',
@@ -1857,6 +1858,7 @@ const es = <String, String>{
   'Trying Another Way. Listen Again': 'Probando de otra forma. Escucha otra vez',
   'Tunnel, hill, or a very thick tree. Nearly through.': 'Túnel, colina o un árbol muy gordo. Ya casi.',
   'Turn On': 'Activar',
+  'Turn On Local Network': 'Activa Red local',
   'Turn On {0}': 'Activar {0}',
   'Turn Your Phone Sideways For A Wide Picture': 'Gira el teléfono para una imagen panorámica',
   'Turn it on for this iPad in SprigCast on your PC.': 'Actívalo para este iPad en SprigCast, en tu PC.',
@@ -2152,8 +2154,10 @@ const es = <String, String>{
   'Your friend opens Tools > Phone & Guests > Guest Link in SprigCast and shows you its code.':
       'Tu amigo abre Herramientas > Teléfono e invitados > Enlace de invitado en SprigCast y te enseña su código.',
   'Your game or any app': 'Tu juego o cualquier app',
+  'Your iPad needs it to find SprigCast.': 'Tu iPad la necesita para encontrar SprigCast.',
   'Your iPhone keeps this app off your home network. In Settings, open this app and turn on Local Network, then scan the code again.':
       'Tu iPhone no deja que esta app use tu red de casa. En Ajustes, abre esta app y activa Red local; luego vuelve a escanear el código.',
+  'Your iPhone needs it to find SprigCast.': 'Tu iPhone la necesita para encontrar SprigCast.',
   'Your iPhone\'s sound goes too. Hear it twice? Turn off Monitor for this sprig in SprigCast. Apple Music can\'t be shared.':
       'El sonido del iPhone también va. ¿Lo oyes dos veces? Desactiva Monitor para este sprig en SprigCast. Apple Music no se puede compartir.',
   'Your line, like "Back in a leaf"': 'Tu frase, como "Vuelvo en una hoja"',
@@ -2170,16 +2174,6 @@ const es = <String, String>{
       'Tu nombre, tu imagen, tus cuentas vinculadas y todas las copias se borran ahora. Lo que hay en el teléfono y el PC se queda.',
   'Your name, picture, linked sign-ins and every backup are deleted now. What’s on this tablet and your PC stays.':
       'Tu nombre, tu imagen, tus cuentas vinculadas y todas las copias se borran ahora. Lo que hay en la tableta y el PC se queda.',
-  'Your places, your own stream and cards, Critter Catch, and friends to stream with.':
-      'Tus sitios, tu propio directo y tus tarjetas, Critter Catch y amigos con quienes transmitir.',
-  'Your places, your own stream and cards, and friends to stream with.':
-      'Tus sitios, tu propio directo y tus tarjetas, y amigos con quienes transmitir.',
-  'Your places, Critter Catch, and friends to stream with.':
-      'Tus sitios, Critter Catch y amigos con quienes transmitir.',
-  'Your places and friends to stream with.':
-      'Tus sitios y amigos con quienes transmitir.',
-  'Your places, your own stream and cards, streaming with friends, and App Settings, where Help And Logs replays this tour.':
-      'Tus sitios, tu propio directo y tus tarjetas, transmitir con amigos, y Ajustes de la app, donde Ayuda y registros te deja repetir esta visita.',
   'Your partner, critters and items are deleted for every streamer in this app. This can\'t be undone.':
       'Se borran tu compañero, tus critters y tus objetos con cada streamer de esta app. No se puede deshacer.',
   'Your phone is on 2.4 GHz Wi-Fi. A 5 GHz network gives a smoother picture.':
@@ -2191,13 +2185,22 @@ const es = <String, String>{
   'Your phone screen': 'La pantalla de tu teléfono',
   'Your phone setup is back.': 'Tu configuración del teléfono ha vuelto.',
   'Your phone shows up as a sprig in this bloom.': 'Tu teléfono aparece como un sprig en este bloom.',
+  'Your places and friends to stream with.': 'Tus sitios y amigos con quienes transmitir.',
   'Your places show here when SprigCast is open.': 'Tus sitios aparecen aquí cuando SprigCast está abierto.',
+  'Your places, Critter Catch, and friends to stream with.':
+      'Tus sitios, Critter Catch y amigos con quienes transmitir.',
   'Your places, channel sign-ins and PC stay on this iPad.':
       'Tus sitios, las sesiones de canales y tu PC se quedan en este iPad.',
   'Your places, channel sign-ins and PC stay on this phone.':
       'Tus sitios, las sesiones de canales y tu PC se quedan en este teléfono.',
   'Your places, channel sign-ins and PC stay on this tablet.':
       'Tus sitios, las sesiones de canales y tu PC se quedan en esta tableta.',
+  'Your places, your own stream and cards, Critter Catch, and friends to stream with.':
+      'Tus sitios, tu propio directo y tus tarjetas, Critter Catch y amigos con quienes transmitir.',
+  'Your places, your own stream and cards, and friends to stream with.':
+      'Tus sitios, tu propio directo y tus tarjetas, y amigos con quienes transmitir.',
+  'Your places, your own stream and cards, streaming with friends, and App Settings, where Help And Logs replays this tour.':
+      'Tus sitios, tu propio directo y tus tarjetas, transmitir con amigos, y Ajustes de la app, donde Ayuda y registros te deja repetir esta visita.',
   'Your recording is losing frames.': 'Tu grabación pierde fotogramas.',
   'Your screen is going to SprigCast': 'Tu pantalla va a SprigCast',
   'Your screen share sends at the size you pick (720p or 1080p).':

@@ -347,3 +347,6 @@ Critter Faces 86 (the user on 01-01: ears and hats "still float off"; nothing in
 `critter faces: on a moving head the filter was led to N% of its width off, N% at worst (N looks, N a second)` (info,
 after 150 looks at a moving head, once in 5 minutes for each face). A few looks a second with a large N = the face
 finder is too slow for the move; many looks with a large N = the following itself is off.
+iPhone's Local Network switch (Hawthorn, 2027-01-01): with it off, Home said "Open SprigCast On Your PC" and hid the line
+that opens Settings (now Home says Turn On Local Network, with Open Settings), and that line's words also changed back between checks. The phone log says it once each way:
+`link: Local Network is off for this app`, `link: Local Network is on again for this app`.
