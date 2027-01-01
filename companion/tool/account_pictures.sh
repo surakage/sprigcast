@@ -25,6 +25,5 @@ one() {
 }
 ALL="en:me-out en:intro en:scan en:wait en:me-in en:account en:backup en:pcbackups en:security en:devices en:privacy en:delete-two en:delete-typed en:deleting en:deleted"
 LIGHT="en:me-in en:scan en:account en:backup en:devices en:delete-two"
-one small "fr:account fr:deleting fr:deleting-end es:devices en:intro en:deleted" "fr:account" iPhone-SE-3rd-generation iPhone-16e
-one big "en:scan fr:scan" "en:scan" iPhone-17-Pro-Max iPhone-16-Pro-Max
+one small "fr:deleting fr:deleting-end fr:account en:account" "" iPhone-SE-3rd-generation iPhone-16e
 ls "$OUT"

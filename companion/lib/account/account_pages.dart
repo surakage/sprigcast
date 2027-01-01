@@ -705,6 +705,8 @@ class _AccountPageState extends State<AccountPage> {
       final newest = a.pcBackups.firstOrNull;
       // Sign Out and Delete Account: pinned in thumb reach, but on a short screen at the end of the list, so they
       // never cover a row (spaceBetween still puts them at the foot when it all fits)
+      // a short screen (any phone under 780 high: an iPhone SE is 667, not small()), where the list can reach it
+      final short = tight || MediaQuery.sizeOf(context).height < 780;
       final foot = Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -730,7 +732,7 @@ class _AccountPageState extends State<AccountPage> {
       );
       return KitPage(
         title: t('Account'),
-        bottom: tight ? null : foot,
+        bottom: short ? null : foot,
         child: EvenPage(
           children: [
             Column(
@@ -792,7 +794,11 @@ class _AccountPageState extends State<AccountPage> {
                 ),
               ],
             ),
-            if (tight) Padding(padding: const EdgeInsets.only(top: 4), child: foot),
+            if (short)
+              Padding(
+                padding: EdgeInsets.only(top: tight ? 4 : 0),
+                child: foot,
+              ),
           ],
         ),
       );
