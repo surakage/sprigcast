@@ -1308,8 +1308,11 @@ def say(text: str, places=("twitch",), as_bot: bool = True, what: str = "") -> N
     if not text or previews.on():  # (a Preview's line is made up: never in the real chat)
         return
 
-    workers.run(_send_now, text, tuple(p for p in places if p.partition("@")[0] in SAY_PLACES), as_bot, what,
-                what or sender_name(), name="chat-bot")
+    # "chat game" and "plugin" say what kind of line it is, not whose: the log names the plugin itself (Dew, 01-01: a
+    # Pond Cast catch was said, but its "(chat game)" line read as if the pond had said nothing)
+    who = sender_name(_SPEND_PATHS) if what in ("", "chat game", "plugin") else what
+    workers.run(_send_now, text, tuple(p for p in places if p.partition("@")[0] in SAY_PLACES), as_bot, what, who,
+                name="chat-bot")
 
 
 # Takes Over (Tools > AI, off until turned on): hellos, thank-yous, level-ups and shoutouts, worded a new way each
@@ -1669,7 +1672,7 @@ def spends(key: str) -> list[dict[str, Any]]:
         return [{"at": at, "amount": amount, "why": why} for at, amount, why in reversed(row.get("spent", []))]
 
 
-_SPEND_PATHS = ("sprigcast.stream_games",)  # passes a plugin's spend on: the plugin is what it was for
+_SPEND_PATHS = ("sprigcast.stream_games",)  # passes a plugin's spend or chat line on: the plugin is whose it was
 
 
 # The points games' board (chat_games !bigwins): kept in the same rows, only once a viewer has played. win_best: the

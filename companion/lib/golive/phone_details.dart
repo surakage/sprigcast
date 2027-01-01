@@ -112,6 +112,18 @@ class PhoneDetails {
     }
   }
 
+  /// YouTube's access token for reading a phone stream's chat (OwnChat), from the Go Live sign-in; null when there is
+  /// none or it ran out. [fresh]: YouTube turned the last one down, so a new one is asked for.
+  Future<String?> youtubeChatToken({bool fresh = false}) async {
+    if (setup.youtubeSignIn == null) return null;
+    if (fresh) setup.tokens.remove('youtube');
+    try {
+      return await _token('youtube');
+    } on SignInRanOut {
+      return null;
+    }
+  }
+
   Future<String> _token(String place) async {
     final kept = setup.tokens[place];
     if (kept != null && DateTime.now().isBefore(kept.$2)) return kept.$1;

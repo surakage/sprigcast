@@ -409,11 +409,14 @@ def test_the_engine_tells_a_video_when_its_eye_goes_off_and_on(tmp_path):
         assert told == [False]  # inside a sprig on air: showing
         col = engine._collection  # the engine's own copy, as Build's edits reach it
         col.scenes[1].items[0].visible = False
+        engine._walks_of = None  # (edited in place: the app sends a new collection)
         engine._show_hidden()
         engine._show_hidden()
         col.scenes[1].items[0].visible = True
+        engine._walks_of = None  # (edited in place: the app sends a new collection)
         engine._show_hidden()
         col.scenes[0].items[0].visible = False  # the sprig itself hidden hides what's in it
+        engine._walks_of = None  # (edited in place: the app sends a new collection)
         engine._show_hidden()
         assert told == [False, True, False, True]
     finally:
@@ -829,12 +832,14 @@ def test_an_eye_off_source_sleeps_after_a_moment(tmp_path):
     try:
         a = engine._sources["a"]
         engine._collection.scenes[0].items[0].visible = False
+        engine._walks_of = None  # (edited in place: the app sends a new collection)
         engine._rest_sources(pictures, 1.0)
         engine._show_hidden(engine._visible)
         assert not a.asleep and a.state == "paused"  # a quick hide and show stays instant
         engine._rest_sources(pictures, 1.0 + SLEEP_AFTER + 0.1)
         assert a.asleep  # then it lets everything go
         engine._collection.scenes[0].items[0].visible = True
+        engine._walks_of = None  # (edited in place: the app sends a new collection)
         engine._rest_sources(pictures, 10.0)
         assert not a.asleep
     finally:

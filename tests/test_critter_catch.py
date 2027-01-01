@@ -365,6 +365,35 @@ def test_a_chat_whose_stream_has_ended_is_not_told_of_critters(cc, monkeypatch):
     assert told == ["twitch"]
 
 
+def test_nothing_about_the_critter_is_told_once_the_whole_stream_has_stopped(cc, monkeypatch):
+    """(the same live, its end) only the recap goes out then: news held for a move's end is dropped, and a viewer's
+    own answer is still given."""
+    from sprigcast import chat_bot, chat_extras
+
+    told = []
+    monkeypatch.setattr(cc, "_places", lambda settings: ["twitch", "kick"])
+    monkeypatch.setattr(cc, "_say", lambda settings, text, place="twitch": told.append((place, text)))
+    monkeypatch.setattr(chat_bot, "_tiktok_live", lambda: False)
+    on = {"twitch", "kick"}
+    monkeypatch.setattr(chat_extras, "live_places", lambda: on)
+    s = dict(cc._SETTINGS)
+    cc.live(True, s, 0.0)
+    cc.live(True, s, 0.0)
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    cc.STATE.session["caught"] = ["Moplet"]
+    told.clear()
+    for where in ("twitch", "kick"):
+        cc._say_later(s, 2.0, "the critter is worn out", where, news=True)
+    cc._say_later(s, 2.0, "your Basket missed", "kick")
+    on = set()
+    cc.live(False, s, 1.0)
+    assert told == [("twitch", cc.recap_line()), ("kick", cc.recap_line())]
+    told.clear()
+    cc.say_due(s, 3.0)
+    cc.live(False, s, 4.0)
+    assert told == [("kick", "your Basket missed")]
+
+
 def test_chat_message_only_keeps_the_stage_and_its_sounds_off(cc, monkeypatch):
     """(user 2026-12-13) "if you dont have the space for the overlay you can still have the message work"."""
     cc.STATE.live = True  # (on air: spawns are said in chat)

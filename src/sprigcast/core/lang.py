@@ -151,6 +151,9 @@ def _pc_word(text: str, m: re.Match, title: bool) -> str:
     return word
 
 
+_ONE_OCLOCK = re.compile(r"\b(a |hasta |desde |hacia )las (0?1:\d\d)(?![:\d])")
+
+
 def tr(text: str, /, **values) -> str:
     """text in the chosen language, with {names} filled in from values."""
     if not isinstance(text, str):  # a None or a number shown as it is
@@ -158,7 +161,9 @@ def tr(text: str, /, **values) -> str:
     out = _plain(text, chosen()) if _chosen != ENGLISH else machine_words(_bare(text))
     if values:
         try:
-            return out.format(**values)
+            out = out.format(**values)
+            # Spanish one o'clock is singular: "a las 2:00" but "a la 1:00" (the line can't know the time it gets)
+            return _ONE_OCLOCK.sub(r"\1la \2", out) if "las " in out and chosen() == "es" else out
         except (KeyError, IndexError, ValueError):  # a translation that names something else: the English
             return text.format(**values)
     return out
@@ -188,6 +193,18 @@ def clock(at) -> str:
     if code == "fr":
         return f"{when.hour}\u00a0h\u00a0{when.minute:02d}"
     return when.strftime("%I:%M %p").lstrip("0")
+
+
+def day_words(at, year: bool = False) -> str:
+    """A day the way the chosen language writes it: "Dec 12", es "12 dic", fr "12 déc."; with the year, "Dec 12, 2026",
+    es "12 dic 2026". at: seconds since 1970, a date or a datetime. (Never strftime("%-d"): Windows has no such code.)"""
+    import datetime
+
+    day = at if isinstance(at, datetime.date) else datetime.datetime.fromtimestamp(at)
+    month = tt(day.strftime("%b"))
+    if year:
+        return tt("{month} {day}, {year}||date", month=month, day=day.day, year=day.year)
+    return tt("{month} {day}||date", month=month, day=day.day)
 
 
 def title_case(text: str) -> str:
