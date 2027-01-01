@@ -415,8 +415,8 @@ void main() {
       nav.pop();
       await settle(tester);
 
-      Future<Handoff> page({bool practice = false, PhoneLive? live}) async {
-        final h = make(pc, s);
+      Future<Handoff> page({bool practice = false, PhoneLive? live, Set<String>? moving}) async {
+        final h = moving == null ? make(pc, s) : make(pc, s, moving: moving);
         nav.push(
           MaterialPageRoute<void>(
             builder: (_) => HandoffPage(
@@ -466,6 +466,25 @@ void main() {
       await tester.tap(find.byKey(const Key('handoffClose')));
       await settle(tester);
       s.youtubeSignIn = 'refresh';
+
+      // the longest countdown line: three places, YouTube unlisted
+      s.saveKey('kick', 'sk_1', null);
+      s.setOn('kick', true);
+      pc.answer = {...pc.answer, 'live': ['twitch', 'youtube', 'kick']};
+      await page(moving: {'twitch', 'youtube', 'kick'});
+      expect(find.byKey(const Key('handoffWhere')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await shot(tester, 'countdown-three-$name');
+      await nav.maybePop();
+      await tester.pump(const Duration(seconds: 30));
+      await settle(tester);
+      if (find.byKey(const Key('handoffClose')).evaluate().isNotEmpty) {
+        await tester.tap(find.byKey(const Key('handoffClose')));
+        await settle(tester);
+      }
+      pc.answer = {...pc.answer, 'live': ['twitch', 'youtube']};
+      s.saveKey('kick', '', null);
+      s.setOn('kick', false);
 
       // a test run, done
       await page(practice: true);
