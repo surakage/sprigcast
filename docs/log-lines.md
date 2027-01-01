@@ -49,7 +49,7 @@ issues in the future so that it can be as accurate as possible".
 | 3138 | The first third of a second of a clip or recording had no sound | **New:** `writer: a recording's or clip's sound starts N s after its picture` (once a file, only from 0.1 s up) |
 | 3151 | Critters jerked in fights: a sprig was drawn every 2nd frame though the frame had plenty of room | `source <id> (<kind>) takes N ms a frame: drawing it every 2 frames to keep the canvas on time (frames take A of B ms)`: **new** in it, how full a frame was. **New:** `source <id> takes N ms a frame: drawn every frame all the same, frames have room (A of B ms used)` (once in 30 min for each sprig) |
 | 3141 | A switch to Main held the window 840 ms: Clips restarted for the new path's shapes, the window waited for the old encoder, and the clips encoder's memory map held every thread | **New:** `clips restarted for new settings or a new path: held the window N ms` (from 100 ms); **new:** `memory map: <encoder> starts N s after a garden or path switch; no map now` |
-| 3148 | The first load of Main read every alert's sound back to back, and every thread waited 865 ms | **New:** `alert sounds: N read ahead in X s, one at a time (M asked for by an alert first)` (once per load) |
+| 3148 | The first load of Main read every alert's sound back to back, and every thread waited 865 ms | **New:** `alert sounds: N read ahead in X s, one at a time, from 2 s after the garden loaded (M asked for by an alert first)` (once per load) |
 | 3168 | A capture card in Custom device mode was asked for 60 a second, which it doesn't have (59.9999), at every opening | `media: the camera refused <mode>: <why>` (right after `media: a camera opened with <mode>`): already there, now gone for such a card. Many a day for one card = a mode asked first that its list doesn't have |
 | 3160 | A Control API refusal (Kick rewards off) logged an ERROR with a whole traceback (24/7 Mac, build 16) | **Now:** `background job <name>: refused (<kind> [code])`, one INFO line without the refusal's words; a real fault still logs `background job <name> failed` with its traceback |
 | 3165 | Plugin settings sent again on every garden send were applied again each time (Picture Peek, Critter Bingo on the 24/7 Mac), held the main loop | The engine keeps what it was last given and skips the same settings; an update still logs as before |
@@ -58,8 +58,9 @@ issues in the future so that it can be as accurate as possible".
 | 3165 | A capture card's silence (the console off) was a WARNING 13 times a day, after every bloom switch | **Changed:** `sound <id>: only silence from ... Is the console sending sound over HDMI` is INFO for a capture card and said once a run per input |
 | 3165 | `community: a plugin reward picked` 114 times named nothing | **Changed:** `community: <plugin key>'s reward picked` (the key, never the reward's title or id) |
 | 3165 | `housekeeping: tidy took N ms` 918 times a day at 16 ms | **Changed:** said only from 50 ms (three frames), once a minute at most |
-| (this PR) | An app's source.set over the Control API in a switch to Main packed the whole garden for Undo at once and held the window 396 ms, and the log couldn't say which app it was | **New:** `control: <app> asked <requests> and held the window N ms` (from 150 ms, once a minute per app; the app's paired name or its own word, never its key). A change from inside SprigCast through the API (a plugin) is said as `control: plugin <name> (<function>) changed <what> through the API and held the window N ms`. The Undo step of either now waits for the switch to settle, and `undo: a step for a change from ...` still names who made it |
-| (this PR) | `nothing shows or sends the horizontal canvas; its sources rest after 10 s` read as if they had already rested | **Changed:** `nothing shows or sends the <canvas> canvas now; its sources rest in 10 s if that lasts` |
+| 3185 | Switching to a big garden made everything wait 470 to 750 ms, and no line could name what held it | `everything waited N ms` now goes on: **new** `only Python waited: in its last M ms <thread> used X ms of CPU (Y in the system itself), now at ...`, or `... no Python thread worked ...: one held Python's lock while it waited for something else`, or `the whole of SprigCast was kept from running for N ms of it` (the PC, not Python) |
+| 3177 | An app's source.set over the Control API in a switch to Main packed the whole garden for Undo at once and held the window 396 ms, and the log couldn't say which app it was | **New:** `control: <app> asked <requests> and held the window N ms` (from 150 ms, once a minute per app; the app's paired name or its own word, never its key). A change from inside SprigCast through the API (a plugin) is said as `control: plugin <name> (<function>) changed <what> through the API and held the window N ms`. The Undo step of either now waits for the switch to settle, and `undo: a step for a change from ...` still names who made it |
+| 3177 | `nothing shows or sends the horizontal canvas; its sources rest after 10 s` read as if they had already rested | **Changed:** `nothing shows or sends the <canvas> canvas now; its sources rest in 10 s if that lasts` |
 
 Looks only, nothing for the log to say: 3098 and 3113 (Tier Board), 3105 (status pill), 3106 (Garden Check
 words), 3120 and 3121 (plugin settings, open).
@@ -67,6 +68,10 @@ words), 3120 and 3121 (plugin settings, open).
 From the build 14 logs, already logged: 3076 (`writer: N% of its sound ... was encoded once ...`), 3086 (`... was
 dark for a moment as it started; it stays open`), 3088 (`blink: a stray window shows: ...`), 3089 (`start: the window
 was made in N ms (...)`).
+
+Build 17 check (Dew, the switch to Main): `video requests: the player has this run's page address (<id>), with no Undo
+step` once a run; seeing it at every switch means the page's port changes again. Alert sounds are read from 2 s after a
+garden loads, so `alert-sounds` in an `everything waited` line in the first 2 s would be an alert's own sound.
 
 Still open when this was written: 3117 adds a pop-up's title to `pop-up <name> took N ms to come up` and timing lines
 for Sound strips. 3119's hold showed in the stall watch.
@@ -117,3 +122,15 @@ pop-up's scroll is read once, a turn later and only once it is on screen; `plugi
 lines then come at most once per change, never in a cascade.
 Build 17 last trial (Dew): a Hotkeys search on screen waits SEARCH_PAUSE_MS (220 ms) after the last letter; the
 `hotkeys: the search …` line now names the layout change correctly (the words are already new when it reads them).
+Build 18, Dew's build 17 PC list: `settings: Enter stayed in <box> (Save not pressed)` (Enter in a search box, which
+used to press Save and close Settings; Hotkeys' search runs at once on Enter); `plugins: <id>'s card made again
+after it was added (N ms)` (only that card, not all of them); `undo: a step of N KB took N ms to pack (on a worker)`
+(an Undo step is packed off the window's thread); plugin number boxes take their setting's name, so `pop-up …: N
+controls have no name for screen readers` no longer lists CountBox.
+Build 18 first openings (Dew, build 17 last trial): `settings: putting the <page> page in its place took N ms` (50 ms
+or more) shows a page moved into Settings slowly (its own page now, no holder: one move, not two); the Plugins
+window reads the store on a worker after a save (`background job plugin store failed` if that read fails).
+Build 18, the third Main switch pause (Dew, build 17 PC, 340 ms with 156-299 ms between strips' turns): while strips
+are made a turn at a time the row's layout rests and is laid out once with the last; `sound: N strips shown together
+in N ms (the row rested N ms while they were made)` shows it, and `sound: N ms between two strips' turns` should
+now stay under 100 ms.

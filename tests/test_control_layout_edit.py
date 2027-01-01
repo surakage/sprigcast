@@ -225,7 +225,14 @@ def test_in_the_real_window_a_batch_is_one_ctrl_z(tmp_path, monkeypatch, caplog)
         assert (cam().x, cam().y) == (150, 50)  # exactly the batch is taken back
         assert next(i for i in w.collection.scene("main-h").items if i.source == "chat").x == 1500
         assert api.run("edit.redo", {}) == {"redone": True} and cam().x == 5
-        # Kept small: an unattended garden's bloom switches add a step each (up to 50 whole gardens).
+        # Kept small: an unattended garden's bloom switches add a step each (up to 50 whole gardens). Each is packed on
+        # a worker (Dew, build 17 PC: 396 ms on the window's thread), so it is packed a moment later
+        import time as _time
+
+        end = _time.time() + 5
+        while any(isinstance(step, str) for step in w._undo) and _time.time() < end:
+            QApplication.processEvents()  # the packed step is put back on the window's thread
+            _time.sleep(0.01)
         assert all(isinstance(step, bytes) and len(step) * 3 < len(w.collection.to_text()) for step in w._undo)
         assert "undo: a step for a change from " in caplog.text and "from main_window.py _changed" not in caplog.text
         before = w.collection.to_text()

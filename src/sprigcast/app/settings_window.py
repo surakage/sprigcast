@@ -926,6 +926,9 @@ class SettingsWindow(SimplePages, QDialog):
             # (Dew, PC build 14) Enter in the search goes to what it found and stays there: the search had moved
             # the keyboard to that setting by the time the key reached the window, which pressed Save and closed
             event.accept()  # (user 2026-12-17) Enter stays in a box that takes it, the window stays open
+            focus = self.focusWidget()
+            log.info("settings: Enter stayed in %s (Save not pressed)",
+                     (focus.accessibleName() or focus.placeholderText()) if isinstance(focus, QLineEdit) else "the search")
             return
         super().keyPressEvent(event)
 
@@ -1225,14 +1228,11 @@ class SettingsWindow(SimplePages, QDialog):
 
     @staticmethod
     def _titled(name: str, page: QWidget) -> QWidget:
-        """A page with its title and a one-line note about what it holds."""
-        holder = QWidget()
-        holder.setAccessibleDescription(tr(ABOUT.get(name, "")))  # the title sits in the window's top row now
-        col = QVBoxLayout(holder)
-        col.setContentsMargins(0, 0, 0, 0)
-        col.setSpacing(0)
-        col.addWidget(page, 1)
-        return holder
+        """A page with a one-line note about what it holds (the title sits in the window's top row now). The page
+        itself, not in a holder of its own: (Dew, build 17 last trial, Settings held 517 ms here) each move to a new
+        parent sends every part of a page its new font and colours, and a holder made two moves of one."""
+        page.setAccessibleDescription(tr(ABOUT.get(name, "")))
+        return page
 
     # Opening a page ----------------------------------------------------------------
 
@@ -1545,7 +1545,11 @@ class SettingsWindow(SimplePages, QDialog):
             index = TABS.index(name)
             current = self.stack.currentIndex()
             placeholder = self.stack.widget(index)
+            placing = time.perf_counter()
             self.stack.insertWidget(index, self._titled(name, page))
+            moved = 1000 * (time.perf_counter() - placing)
+            if moved >= 50:  # (Dew, build 17 last trial: 517 ms in a holder's move)
+                log.info("settings: putting the %s page in its place took %.0f ms", name, moved)
             self.stack.removeWidget(placeholder)
             placeholder.deleteLater()
             self.stack.setCurrentIndex(current)

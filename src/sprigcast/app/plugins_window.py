@@ -174,7 +174,15 @@ class PluginsWindow(RailWindow):
     def _refresh(self, read: bool = True) -> None:
         """A plugin added or removed in the Store: Your Plugins follows at once."""
         if read:
-            self._known = self._psp.read_store(getattr(self.window_, "plugins_dir", None))
+            # (Dew, build 17 last trial: 311 ms after a save) the store is read again on a worker, as on the way in:
+            # a file read per plugin on the window's thread; the cards follow once it's back
+            from sprigcast.core import workers
+
+            read_back = self._psp._StoreRead()  # no parent: the worker may finish after this window closed
+            read_back.done.connect(self._read_back, Qt.ConnectionType.QueuedConnection)
+            plugins_dir = getattr(self.window_, "plugins_dir", None)
+            workers.run(lambda: read_back.done.emit(self._psp.read_store(plugins_dir)), name="plugin store")
+            return
         if "yours" in self._built:
             self._fill_yours()
 
@@ -589,7 +597,31 @@ class PluginsWindow(RailWindow):
         add(plugin_kind(plugin.id), tt(plugin.name), bloom)
         if len(self.leaves_of(plugin.id)) != before:  # added: its card says where now, and offers Settings
             self.changed_any = True
+            self._refresh_card(plugin)
+
+    def _refresh_card(self, plugin) -> None:
+        """(Dew, build 17 PC: saving a new Random Clip Player held the window 441 ms making every card again) only
+        that plugin's card is made again, in its place; all of them only if it isn't there."""
+        at = next((i for i, c in enumerate(self._cards) if c.property("plugin") == plugin.id), None)
+        if at is None or "yours" not in self._built:
             self._refresh(read=False)
+            return
+        began = time.perf_counter()
+        self._where = self._placed = None  # (the garden changed: walked again for this card)
+        self._sort_leaves()
+        try:
+            new = self._card(plugin)
+        finally:
+            self._placed = self._by_module = None
+        old = self._cards[at]
+        self._cards[at] = new
+        new.setParent(old.parentWidget())  # (in its page before it shows: never a window of its own)
+        self._lay_cards()
+        old.hide()
+        old.setParent(None)
+        old.deleteLater()
+        log.info("plugins: %s's card made again after it was added (%.0f ms)", plugin.id,
+                 1000 * (time.perf_counter() - began))
 
     def _run_after(self, fn) -> None:
         """A plugin's own window: opened once this one has closed (never a second window from a first)."""

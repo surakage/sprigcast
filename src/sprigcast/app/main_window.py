@@ -842,10 +842,6 @@ def _settings_elsewhere(config) -> bool:
     return bool(cls is not None and getattr(cls, "menu_hidden", False) and not getattr(cls, "defaults", None))
 
 
-_WATCHED_EVENTS = frozenset((QEvent.Type.Show, QEvent.Type.Hide, QEvent.Type.ParentChange,
-                             QEvent.Type.WindowStateChange))
-
-
 class _ShownThen(QObject):
     """Runs `then` as the widget it watches is shown."""
 
@@ -866,21 +862,44 @@ class StartWatch(QObject):
       flashes it ("a stray window"), with what showed it and, once it is put in place or hidden, for how long;
     - SprigCast's own window hidden, shown or minimized and back;
     - for the first 20 s, every window that shows.
-    Each event of the app passes here (about 3 µs each, ~150 a second at rest); one line a kind per 10 s at most."""
+    One line a kind per 10 s at most.
+
+    Never an event filter on the whole app: Qt then asks Python about every event of every widget, and each ask waits
+    its turn for Python's lock while helper threads run. A sound's settings took 11.6 s to open on Mikedog151's PC
+    while live (report SC-5RJ2HK); in the cloud, with one thread busy, 3.9 s with that filter and 0.6 s without. So the
+    calls that show a widget are looked at instead, and only the window's own and a stray's events."""
 
     _one: "StartWatch | None" = None
     START_S = 20.0
 
     @classmethod
-    def begin(cls) -> None:
+    def begin(cls, window: QWidget) -> None:
         app = QApplication.instance()
-        if cls._one is not None or app is None:
+        if app is None:
             return
-        watch = cls._one = cls(app)
-        watch.started = time.perf_counter()
-        watch.stray: dict[int, tuple[float, str]] = {}
-        watch.said: dict[str, float] = {}
-        app.installEventFilter(watch)
+        if cls._one is None:
+            watch = cls._one = cls(app)
+            watch.started = time.perf_counter()
+            watch.stray: dict[int, tuple[float, str]] = {}
+            watch.said: dict[str, float] = {}
+            cls._look_at_shows(watch)
+        window.installEventFilter(cls._one)
+
+    @staticmethod
+    def _look_at_shows(watch: "StartWatch") -> None:
+        """QWidget.show() and setVisible() called from Python, where every stray so far came from."""
+        show, set_visible = QWidget.show, QWidget.setVisible
+
+        def seen_show(widget) -> None:
+            show(widget)
+            watch.shown(widget)
+
+        def seen_set_visible(widget, visible) -> None:
+            set_visible(widget, visible)
+            if visible:
+                watch.shown(widget)
+
+        QWidget.show, QWidget.setVisible = seen_show, seen_set_visible
 
     def _say(self, kind: str, text: str, *args) -> None:
         now = time.perf_counter()
@@ -893,49 +912,56 @@ class StartWatch(QObject):
     def _caller() -> str:
         import traceback
 
-        frames = [f for f in traceback.extract_stack(limit=9)[:-3] if "PySide6" not in f.filename]
+        frames = [f for f in traceback.extract_stack(limit=12)[:-1] if "PySide6" not in f.filename
+                  and f.name not in ("seen_show", "seen_set_visible", "shown", "eventFilter", "_seen")]
         return " < ".join(f"{Path(f.filename).stem}.{f.name}:{f.lineno}" for f in reversed(frames[-5:]))
 
-    def eventFilter(self, obj, event) -> bool:  # noqa: N802
-        kind = event.type()
-        if kind not in _WATCHED_EVENTS:  # (every event in the app comes through here: kept as light as it can be)
-            return False
-        if not isinstance(obj, QWidget):
-            return False
+    def shown(self, obj: QWidget) -> None:
+        """A widget was just shown by a call from Python."""
         try:
-            self._seen(obj, kind)
+            if not obj.isWindow() or id(obj) in self.stray or isinstance(obj, (QMainWindow, QMenu)):
+                return
+            now = time.perf_counter()
+            name = f"{type(obj).__name__} {obj.objectName()}".strip()
+            # (a widget shown with no parent takes the plain Window type then: real windows have a title)
+            if (obj.isVisible() and obj.parentWidget() is None and not obj.windowTitle()
+                    and obj.windowType() in (Qt.WindowType.Widget, Qt.WindowType.Window)
+                    and not obj.inherits("QDialog")):
+                self.stray[id(obj)] = (now, name)
+                obj.installEventFilter(self)  # until it is put in place or hidden
+                self._say("stray " + name, "blink: a stray window shows: %s %dx%d, from %s", name, obj.width(),
+                          obj.height(), self._caller())
+            if now - self.started < self.START_S:
+                log.info("start: %.2f s, a window shows: %s %s %dx%d", now - self.started, name,
+                         obj.windowTitle()[:40], obj.width(), obj.height())
+        except Exception:  # noqa: BLE001 (a log line must never break the app)
+            pass
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802
+        """SprigCast's own window, and a stray until it is gone."""
+        try:
+            self._seen(obj, event.type())
         except Exception:  # noqa: BLE001 (a log line must never break the app)
             pass
         return False
 
     def _seen(self, obj: QWidget, kind) -> None:
-        now = time.perf_counter()
-        name = f"{type(obj).__name__} {obj.objectName()}".strip()
-        if kind == QEvent.Type.Show:
-            # (a widget shown with no parent takes the plain Window type then: real windows have a title)
-            if (obj.isWindow() and obj.parentWidget() is None and not obj.windowTitle()
-                    and obj.windowType() in (Qt.WindowType.Widget, Qt.WindowType.Window)
-                    and not isinstance(obj, (QMainWindow, QMenu)) and not obj.inherits("QDialog")):
-                self.stray[id(obj)] = (now, name)
-                self._say("stray " + name, "blink: a stray window shows: %s %dx%d, from %s", name, obj.width(),
-                          obj.height(), self._caller())
-            elif isinstance(obj, MainWindow):
+        if isinstance(obj, MainWindow):
+            if kind == QEvent.Type.Show:
                 if getattr(self, "main_seen", False):  # (its first show is the start itself, not a blink: Dew, b15)
                     self._say("main shown", "blink: SprigCast's window shows again, from %s", self._caller())
                 self.main_seen = True
-            if obj.isWindow() and now - self.started < self.START_S:
-                log.info("start: %.2f s, a window shows: %s %s %dx%d", now - self.started, name,
-                         obj.windowTitle()[:40], obj.width(), obj.height())
-        elif kind in (QEvent.Type.Hide, QEvent.Type.ParentChange):
-            shown = self.stray.pop(id(obj), None)
-            if shown is not None:
-                self._say("stray gone " + name, "blink: the stray %s was a window for %d ms", name,
-                          round(1000 * (now - shown[0])))
-            elif kind == QEvent.Type.Hide and isinstance(obj, MainWindow) and not obj.isMinimized():
+            elif kind == QEvent.Type.Hide and not obj.isMinimized():
                 self._say("main hidden", "blink: SprigCast's window hides, from %s", self._caller())
-        elif kind == QEvent.Type.WindowStateChange and isinstance(obj, MainWindow):
-            self._say("main state", "blink: SprigCast's window is now %s", "minimized" if obj.isMinimized()
-                      else "full screen" if obj.isFullScreen() else "maximized" if obj.isMaximized() else "normal")
+            elif kind == QEvent.Type.WindowStateChange:
+                self._say("main state", "blink: SprigCast's window is now %s", "minimized" if obj.isMinimized()
+                          else "full screen" if obj.isFullScreen() else "maximized" if obj.isMaximized() else "normal")
+        elif kind in (QEvent.Type.Hide, QEvent.Type.ParentChange):
+            began, name = self.stray.pop(id(obj), (None, ""))
+            obj.removeEventFilter(self)
+            if began is not None:
+                self._say("stray gone " + name, "blink: the stray %s was a window for %d ms", name,
+                          round(1000 * (time.perf_counter() - began)))
 
 
 MODE_SLOW_MS = 120  # a switch between Main and Build slower than this is logged, part by part
@@ -976,6 +1002,23 @@ class _SwitchWatch(QObject):
         self.deleteLater()
 
 
+
+class _PackedBack(QObject):
+    """Brings an Undo step packed on a worker back to the window's thread."""
+
+    done = Signal(object, object, object)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.done.connect(self.put)  # a slot of this window-thread object: the worker's emit is queued to it
+
+    def put(self, steps: list, text: str, packed: bytes) -> None:
+        for i, step in enumerate(steps):  # by identity: steps may have been trimmed or popped while it was packed
+            if step is text:
+                steps[i] = packed
+                return
+
+
 class MainWindow(QMainWindow):
     _record_finished = Signal(object, bool)  # a recording's files are closed (from the thread that waited)
     _phone_turn_wake = Signal()  # a phone's stream changed size (render thread): refit its leaf now
@@ -988,7 +1031,7 @@ class MainWindow(QMainWindow):
                  shelf=None):
         super().__init__()
         self._laps = [("", time.perf_counter())]  # (Dew, build 14: making the window took 1.8 s, unsplit) its parts
-        StartWatch.begin()
+        StartWatch.begin(self)
         name_plugin_leaves(collection)  # (user 2026-12-05) "Back in" -> "Break & End Guard"
         self.collection = collection
         self.scenes_path = scenes_path
@@ -1006,8 +1049,8 @@ class MainWindow(QMainWindow):
         self.last_bloom_id = self.selected_scene_id  # where a sprig's ← Back goes
         self.selected_sound_id: str | None = None  # a sound picked in Build's library
         self._leaf_clipboard: list = []  # (item, its source) pairs copied from the Leaves list (Ctrl+C)
-        self._undo: list[bytes] = []  # earlier collections (_packed), oldest first (Edit → Undo, Ctrl+Z)
-        self._redo: list[bytes] = []
+        self._undo: list[bytes | str] = []  # earlier collections (_packed), oldest first (Edit → Undo, Ctrl+Z)
+        self._redo: list[bytes | str] = []
         self._undo_current: str | None = collection.to_text()
         self._undo_at = 0.0
         # Hints and tips show for your first few sessions, then get out of the way.
@@ -6693,8 +6736,33 @@ class MainWindow(QMainWindow):
         return zlib.compress(text.encode("utf-8", "surrogatepass"), 1)
 
     @staticmethod
-    def _unpacked(step: bytes) -> str:
+    def _unpacked(step: bytes | str) -> str:
+        if isinstance(step, str):  # (not packed yet: its worker hasn't come back)
+            return step
         return zlib.decompress(step).decode("utf-8", "surrogatepass")
+
+    def _keep_step(self, steps: list, text: str) -> None:
+        """(Dew, build 17 PC: an app's change landed during a switch to Main and packing it for Undo held the window
+        396 ms) the step goes in as it is, and is packed on a worker (zlib lets the window's thread run meanwhile).
+        The packed copy is put back on the window's thread, so a trim or a pop can't land between finding it and
+        writing it (Dew's review of 3178)."""
+        steps.append(text)
+        from sprigcast.core import workers
+
+        back = getattr(self, "_pack_back", None)
+        if back is None:
+            back = self._pack_back = _PackedBack()  # made on the window's thread, kept with the window
+        packed_by = self._packed
+
+        def pack() -> None:
+            began = time.perf_counter()
+            packed = packed_by(text)
+            took = 1000 * (time.perf_counter() - began)
+            if took >= 100:
+                log.info("undo: a step of %d KB took %.0f ms to pack (on a worker)", len(text) // 1024, took)
+            back.done.emit(steps, text, packed)
+
+        workers.run(pack, name="undo pack")
 
     def _remember_for_undo(self, now_json: str | None = None) -> None:
         timer = getattr(self, "_undo_timer", None)
@@ -6706,7 +6774,7 @@ class MainWindow(QMainWindow):
             return
         at = time.monotonic()
         if not (self._undo and at - self._undo_at < self.UNDO_MERGE_S):
-            self._undo.append(self._packed(self._undo_current))
+            self._keep_step(self._undo, self._undo_current)
             del self._undo[:-self.UNDO_STEPS]
             self._say_who_changed()
         self._undo_at = at
@@ -6749,7 +6817,7 @@ class MainWindow(QMainWindow):
         if not self._undo:
             self.statusBar().showMessage(tr("Nothing to undo."), 3000)
             return
-        self._redo.append(self._packed(self._undo_current))
+        self._keep_step(self._redo, self._undo_current)
         self._restore_state(self._unpacked(self._undo.pop()))
         self.statusBar().showMessage(tr("Undone. Ctrl+Y puts it back."), 3000)
 
@@ -6758,7 +6826,7 @@ class MainWindow(QMainWindow):
         if not self._redo:
             self.statusBar().showMessage(tr("Nothing to redo."), 3000)
             return
-        self._undo.append(self._packed(self._undo_current))
+        self._keep_step(self._undo, self._undo_current)
         self._restore_state(self._unpacked(self._redo.pop()))
 
     def _restore_state(self, text: str, saved: bool = True, another_garden: bool = False) -> None:

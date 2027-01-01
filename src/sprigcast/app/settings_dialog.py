@@ -1849,7 +1849,20 @@ class SettingsDialog(CardDialog):
             QTimer.singleShot(40, self, self._no_squeeze)  # once the pick's layout pass is done
         self._focus_preview()
 
+    def name_fields(self) -> int:
+        """(Dew, build 17 PC: "3 controls have no name for screen readers: CountBox x3", Clip Player) every number box
+        with no name of its own takes its setting's name, as on its row. Returns how many were named."""
+        from PySide6.QtWidgets import QAbstractSpinBox
+
+        named = 0
+        for key, field in getattr(self, "fields", {}).items():
+            if isinstance(field, QAbstractSpinBox) and not field.accessibleName():
+                field.setAccessibleName(tt(self.labels.get(key) or "") or _title_label(key))
+                named += 1
+        return named
+
     def showEvent(self, event) -> None:  # noqa: N802
+        self.name_fields()  # (before modal's check, a turn after it shows)
         super().showEvent(event)
         self._align_sliders()
         QTimer.singleShot(0, self, self._align_sliders)  # once the boxes are polished too
