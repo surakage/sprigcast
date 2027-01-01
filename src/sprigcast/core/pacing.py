@@ -1182,6 +1182,9 @@ def stall_look():
         return None
 
 
+SHARED_MS = 250.0  # the watch's own work taking this long is said: many threads took turns, no one held Python
+
+
 def watch_stalls(clock=time.perf_counter, interval: float = 0.05) -> None:
     """Start the stall watch (once). Logs at most one line every STALL_EVERY_S."""
     import threading
@@ -1195,17 +1198,21 @@ def watch_stalls(clock=time.perf_counter, interval: float = 0.05) -> None:
         me = {threading.get_ident()}
         thread_stacks()  # its file made now, not in the middle of the first stall
         logged = float("-inf")
-        last = clock()
-        failed_at = float("-inf")
+        shared_at = failed_at = float("-inf")
         look = stall_look()
         while True:
+            # From here, not from the last look: what this thread does itself (every thread's stack for "the window
+            # didn't answer", the log) takes long while many threads share Python, and was told as a wait of
+            # everything's. The three switches to Main on the PC (build 17, 2026-12-31: 571, 748 and 472 ms) each came
+            # right after such a line, and the window wrote two lines of its own during the last one.
+            last = clock()
             time.sleep(interval)
             try:  # nothing here may ever stop the watch
                 if _freeze_beat[0] is not None:
                     _freeze_beat[0]()
                 now = clock()
                 late = 1000 * (now - last - interval)
-                last = now
+                worked = time.thread_time()
                 if late >= LONG_WAIT_MS:
                     note_stall(late)
                 if late >= STALL_MS and now - logged >= STALL_EVERY_S:
@@ -1213,11 +1220,18 @@ def watch_stalls(clock=time.perf_counter, interval: float = 0.05) -> None:
                     who = look.words(late) if look is not None else ""
                     log.info("everything waited %.0f ms%s; busy then: %s%s%s%s", late, who, busy_stacks(me),
                              memory_pressure(), work_meanwhile(now) if late >= LONG_WAIT_MS else "", screens_note())
-                if look is not None:
-                    look.beat()
                 note_work(now)
                 _check_window(now)
                 _check_busy(now)
+                took = 1000 * (clock() - now)
+                if took >= SHARED_MS and now - max(shared_at, logged) >= STALL_EVERY_S:
+                    shared_at = now
+                    _only, who, rest = (look.words(took) if look is not None else "").partition("; only Python waited: in")
+                    who = f"; in{rest}" if who else ""
+                    log.info("Python was shared by many: this watch's own %.0f ms of work took %.0f ms%s",
+                             1000 * (time.thread_time() - worked), took, who)
+                if look is not None:
+                    look.beat()
             except Exception:  # noqa: BLE001
                 if time.monotonic() - failed_at >= STALL_EVERY_S:  # said once in a while, never a flood
                     failed_at = time.monotonic()

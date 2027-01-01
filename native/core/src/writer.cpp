@@ -1604,7 +1604,7 @@ void Link::session(AVFormatContext *&ctx) {
             const bool off = check.backwards || check.not_fresh || skipped != skipped_summed ||
                              check.longest_gap > std::max(2 * key_every, key_every + 1.0);
             if (done_at - summed_at >= (off ? SUM_EVERY_S : SUM_QUIET_S)) {
-                sum_up(off ? "in the last 5 minutes" : "in the last 30 minutes");
+                sum_up(sc::last_minutes(done_at - summed_at).c_str());
                 summed_at = done_at;
             }
         }
@@ -1935,7 +1935,7 @@ void ESend::session(AVFormatContext *&flv) {
             }
         }
         if (began - summed_at >= 300) {
-            sum_up("in the last 5 minutes");
+            sum_up(sc::last_minutes(began - summed_at).c_str());
             summed_at = began;
         }
     }

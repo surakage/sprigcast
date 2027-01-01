@@ -107,6 +107,14 @@ def _rewards_on_any_account(monkeypatch, request):
 
 
 @pytest.fixture(autouse=True)
+def _linux_sound_tools_looked_up_afresh():
+    """Which sound tools a Linux has is kept a few seconds (sources/pulse.py): one test's pretend ones aren't the next's."""
+    pulse = sys.modules.get("sprigcast.sources.pulse")
+    if pulse is not None:
+        pulse._tools = None
+
+
+@pytest.fixture(autouse=True)
 def _keys_kept_in_memory(monkeypatch):
     """Stream keys and sign-ins saved by tests stay in memory, never in Windows Credential Manager (entries
     like "sprigcast/out-1@SprigCast" outlived a test run on the PC). A test can still patch keyring itself."""
