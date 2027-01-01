@@ -100,7 +100,26 @@ def status() -> dict[str, Any]:
     return {"away": bool(state), "since": state.get("since"),
             "did": {"hidden": len(state.get("hidden", [])), "muted": len(state.get("muted", [])),
                     "guard": bool(state.get("guard")), "bloom": bool(state.get("bloom_before"))},
-            "off": list(state.get("off", []))}
+            "off": list(state.get("off", [])), "names": _names(), "micOn": bool(_MIC_ON)}
+
+
+_MIC_ON: set[str] = set()
+
+
+def _names() -> dict[str, Any]:
+    """What Away is set to change, by name (Petal Phone's Away list shows them under each row; away.settings is
+    home only, so an away phone reads them here)."""
+    conf = settings()
+    return {"hide": [entry.get("item", "") for entry in conf["hide"] if entry.get("item")],
+            "mute": list(conf["mute"]), "guard": bool(conf["guard"]), "bloom": conf["bloom"]}
+
+
+def note_sound(name: str, muted: bool) -> None:
+    """A sound's mute changed (anywhere_alerts hears sound.changed): micOn says a mic Away muted is on again."""
+    if not muted and name in muted_by_away():
+        _MIC_ON.add(name)
+    else:
+        _MIC_ON.discard(name)
 
 
 def muted_by_away() -> list[str]:
@@ -239,6 +258,7 @@ def back(api) -> dict[str, Any]:
             _undo(api, part, state)
         load()["state"] = None
         _save()
+        _MIC_ON.clear()
     log.info("away mode: back after %.0f min", (time.time() - state.get("since", time.time())) / 60)
     _told(api, False)
     return status()

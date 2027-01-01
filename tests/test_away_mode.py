@@ -110,3 +110,17 @@ def test_one_part_off_and_on_while_away(fresh):
     away_mode.back(api)
     assert api.sounds["Mic"] is False and api.items["Facecam"] is True
     assert away_mode.settings()["mute"] == ["Mic"]  # the next Away is unchanged
+
+
+def test_status_names_what_away_changes_and_a_mic_back_on(fresh):
+    api = FakeApi()
+    away_mode.set_settings({"hide": [{"item": "Facecam"}], "mute": ["Mic"], "bloom": "BRB"})
+    assert away_mode.status()["names"] == {"hide": ["Facecam"], "mute": ["Mic"], "guard": True, "bloom": "BRB"}
+    away_mode.start(api)
+    away_mode.note_sound("Mic", False)
+    assert away_mode.status()["micOn"] is True
+    away_mode.note_sound("Mic", True)
+    assert away_mode.status()["micOn"] is False
+    away_mode.note_sound("Mic", False)
+    away_mode.back(api)
+    assert away_mode.status()["micOn"] is False
