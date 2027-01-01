@@ -67,7 +67,7 @@ _ALLOWED = frozenset({
     "chat.unpin", "chat.checkNow", "chat.modes.get", "chat.modes.set",
     # Phase 2, approvals (Needs You) and what plays
     "memes.show", "memes.skip", "tts.skip", "tts.pause", "tts.resume", "bingo.get", "bingo.mark",
-    "needs.list", "needs.allow", "needs.skip", "peek.get",
+    "needs.list", "needs.allow", "needs.skip", "peek.get", "handoff.cancel",
     # Key lights (Petal Phone's approved README: "Lights works from anywhere")
     "lights.list", "lights.set", "lights.color",
 })

@@ -1361,6 +1361,10 @@ class MainWindow(QMainWindow):
             from sprigcast import anywhere_peek
 
             anywhere_peek.register_actions()
+            from sprigcast import phone_actions
+
+            phone_actions.register_actions()  # needs.list/allow/skip, handoff.start/cancel (phone_actions.py)
+            phone_actions.attach(self.control)
         except Exception:  # noqa: BLE001 - the link never stops the window opening
             log.exception("anywhere: couldn't start")
         self._chat_to_apps()  # (the chat panel was built before the server)

@@ -54,6 +54,8 @@ FEATURES = (
     "viewers.counts",      # viewers.counts: how many watch on YouTube, Twitch and Kick while live there
     "screenshot.source",   # screenshot.take with source or bloom
     "phone.anywhere",      # Control From Anywhere: phone.anywhere gives a paired phone its secret (home network only)
+    "phone.needs",         # Needs You from a phone: needs.list, needs.allow, needs.skip and the needs.changed event
+    "phone.handoff",       # move the stream to the phone: handoff.start (held; dry: true tests it) and handoff.cancel
     "plugins.enabled",     # plugins.list: id, enabled, store plugins not added
     "plugin.missing",      # plugin_missing error
     "effects.autoend",     # hide.*, roll.spin, freeze.* end by themselves after seconds (1-600); a new call restarts the time
