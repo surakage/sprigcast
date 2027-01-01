@@ -121,7 +121,8 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
     await tester.pump(const Duration(seconds: 21));
     expect(h.step, HandoffStep.failed);
-    expect(h.problem, t('Your PC is still live, so this phone didn\'t start.'));
+    // (the test's own screen is tablet-sized)
+    expect(h.problem, t('Your PC is still live, so this tablet didn\'t start.'));
     pc.live.value = false; // too late: still nothing
     expect(h.step, HandoffStep.failed);
     h.dispose();
@@ -261,6 +262,7 @@ void main() {
       final model = await open(tester, size: size, lang: lang, dark: dark);
       expect(model.live, isTrue);
       expect(canHandOff(model), isTrue);
+      final big = name.startsWith('tablet'); // a tablet never calls itself a phone
       final s = _setup(), pc = _Pc();
       final ctx = tester.element(find.byType(Home));
       final nav = Navigator.of(ctx);
@@ -284,8 +286,8 @@ void main() {
       expect(find.byKey(const Key('handoffHold')), findsOneWidget);
       expect(find.byKey(const Key('handoffPlace-twitch')), findsOneWidget);
       expect(find.byKey(const Key('handoffPlace-kick')), findsOneWidget);
-      expect(find.text(t('No stream key on this phone')), findsOneWidget);
-      expect(find.text(t('Can\'t move to a phone yet')), findsOneWidget);
+      expect(find.text(big ? t('No stream key on this tablet') : t('No stream key on this phone')), findsOneWidget);
+      expect(find.text(big ? t('Can\'t move to a tablet yet') : t('Can\'t move to a phone yet')), findsOneWidget);
       expect(find.byKey(const Key('handoffPlace-youtube')), findsNothing, reason: 'not live on the PC: no new stream');
       expect(find.byKey(const Key('handoffEnding')), findsOneWidget);
       expect(tester.takeException(), isNull);

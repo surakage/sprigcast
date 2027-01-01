@@ -163,6 +163,12 @@ String thisDevice() {
   return defaultTargetPlatform == TargetPlatform.iOS ? t('This iPad') : t('This Tablet');
 }
 
+/// The same words for what the app runs on: a phone, an iPad or an Android tablet.
+String onDevice(String phone, {required String ipad, required String tablet}) {
+  if (!tabletScreen()) return phone;
+  return defaultTargetPlatform == TargetPlatform.iOS ? ipad : tablet;
+}
+
 /// "This Phone Only": the stream runs on this device with no PC.
 String thisDeviceOnly() {
   if (!tabletScreen()) return t('This Phone Only');

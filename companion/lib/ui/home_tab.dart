@@ -26,7 +26,7 @@ import '../log.dart';
 import 'chat_tab.dart' show PlatformMark;
 import 'deck_tab.dart' show Dashed;
 import 'details_sheet.dart';
-import 'form.dart' show tabletScreen, thisDevice;
+import 'form.dart' show onDevice, tabletScreen, thisDevice;
 import 'kit.dart';
 import 'me_tab.dart' show linkWords, showStreamFrom;
 import 'my_buttons.dart';
@@ -1581,7 +1581,7 @@ Future<void> showOnAir(BuildContext context, CompanionModel m) {
                     if (canHandOff(m)) ...[
                       BigButton(
                         key: const Key('openHandoff'),
-                        label: t('Move to Phone'),
+                        label: onDevice(t('Move to Phone'), ipad: t('Move to iPad'), tablet: t('Move to Tablet')),
                         icon: Icons.swap_horiz_rounded,
                         onTap: () {
                           Navigator.pop(context);
