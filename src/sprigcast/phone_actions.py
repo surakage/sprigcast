@@ -15,7 +15,7 @@ those are answered in SprigCast. Only what the phone shows goes out, never a fil
 
 Hand-off, the stream moves to the phone:
     {"do": "handoff.start", "held": true}  -> {"endsIn": 5, "bloom", "details": [...]}
-    {"do": "handoff.cancel"}               -> {"cancelled"}: stay live on the PC (only before the end)
+    {"do": "handoff.cancel"}               -> {"canceled"}: stay live on the PC (only before the end)
     {"do": "handoff.start", "held": true, "dry": true}  -> the same, but the stream never ends: ENDS_IN_S later the
                                            bloom that was on air comes back (a test nobody notices but the BRB)
 
@@ -261,10 +261,10 @@ def handoff_cancel(api, data: dict[str, Any]) -> dict[str, Any]:
     run = _state["handoff"]
     _state["handoff"] = None
     if run is None:
-        return {"cancelled": False}
+        return {"canceled": False}
     run["timer"].stop()
-    log.info("hand-off: cancelled, the stream stays live on the PC")
-    return {"cancelled": True}
+    log.info("hand-off: canceled, the stream stays live on the PC")
+    return {"canceled": True}
 
 
 def register_actions() -> None:

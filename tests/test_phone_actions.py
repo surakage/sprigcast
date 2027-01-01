@@ -156,10 +156,10 @@ def test_cancel_keeps_the_pc_live_and_not_live_is_refused(hand, caplog):
     caplog.set_level(logging.INFO, logger="sprigcast.phone_actions")
     api = HandApi(blooms=("Main",))
     assert phone_actions.handoff_start(api, {})["bloom"] is None  # no Be Right Back: what's on air stays
-    assert phone_actions.handoff_cancel(api, {}) == {"cancelled": True}
+    assert phone_actions.handoff_cancel(api, {}) == {"canceled": True}
     _wait(lambda: False)
     assert api.host.stopped == 0
-    assert "hand-off: cancelled" in caplog.text
+    assert "hand-off: canceled" in caplog.text
     api.host.live = False
     with pytest.raises(ApiError):
         phone_actions.handoff_start(api, {})
