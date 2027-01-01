@@ -183,3 +183,21 @@ def test_phone_alerts_has_a_switch_for_every_kind_the_link_sends():
     page._fill_phones = lambda: None
     card = alerts_card(page)
     assert [row.kind for row in card.alert_rows] == list(anywhere_alerts.KINDS)
+
+
+def test_the_away_chip_gives_way_on_the_tightest_header():
+    _app()
+    from sprigcast import away_mode
+    from sprigcast.app.phone_link import LinkMarks
+
+    win = _window()
+    marks = LinkMarks(win)
+    away_mode.load()["state"] = {"since": 0, "hidden": [], "muted": [], "guard": False, "bloom_before": ""}
+    marks.look()
+    marks.set_compact(1)
+    assert marks.away_word.isHidden() and not marks.minutes.isHidden()
+    marks.set_compact(2)  # the minutes move to the tooltip, so the account picture keeps its place
+    assert marks.minutes.isHidden() and ":" in marks.chip.toolTip()
+    marks.set_compact(0)
+    assert not marks.away_word.isHidden() and not marks.minutes.isHidden()
+    away_mode.load()["state"] = None

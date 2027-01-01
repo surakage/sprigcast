@@ -11692,7 +11692,7 @@
  "Hide These Cameras": "Ocultar estas cámaras",
  "Mute These Mics": "Silenciar estos micros",
  "Show Another Bloom": "Mostrar otro bloom",
- "Timer and Plugins": "Temporizador y plugins",
+ "Timer and Plugins": "Tiempo y plugins",
  "Pause Break & End Guard": "Pausar Guardián de pausa y final",
  "Keep Running": "Dejar en marcha",
  "Away and Back": "Ausente y Ya volví",
@@ -11757,5 +11757,12 @@
  "timer paused": "temporizador en pausa",
  "shows {bloom}": "muestra {bloom}",
  "Chat Only": "Solo el chat",
- "For its camera or screen, or to control this PC from anywhere, use the Companion app.": "Para su cámara o pantalla, o para controlar este equipo a distancia, usa la app Companion."
+ "For its camera or screen, or to control this PC from anywhere, use the Companion app.": "Para su cámara o pantalla, o para controlar este equipo a distancia, usa la app Companion.",
+ "Add a Phone Camera sprig first.": "Añade antes un sprig de cámara del teléfono.",
+ "Then pick it in the app's Camera tab once, and switch this on.": "Luego elígelo una vez en la pestaña Cámara de la app y activa esto.",
+ "No cameras or mics in this garden.": "No hay cámaras ni micros en este garden.",
+ "While you're away, viewers see this bloom": "En tu ausencia, el público ve este bloom",
+ "Something waits for you to allow or skip it, from the phone": "Algo espera que lo permitas o lo saltes desde el teléfono",
+ "Only when the stream or recording really loses frames over several seconds": "Solo si el directo o la grabación pierde fotogramas de verdad durante varios segundos",
+ "Only when it stopped by itself": "Solo si se detuvo sola"
 }

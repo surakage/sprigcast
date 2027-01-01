@@ -14591,7 +14591,7 @@ class MainWindow(QMainWindow):
                 # Last, for a 1024-wide screen: "Offline" without its note.
                 self._header_short(level >= 6)
                 if getattr(self, "link_marks", None) is not None:
-                    self.link_marks.set_compact(level >= 6)
+                    self.link_marks.set_compact(0 if level < 6 else 1 if level < 9 else 2)
                 self._header_tight(level - 6 if level > 6 else 0)
                 if getattr(self, "_side_parts", None) and hasattr(self, "_clock_html"):
                     self.mode_clock.setText(self._clock_html + ("" if level >= 1 else self._clock_details))

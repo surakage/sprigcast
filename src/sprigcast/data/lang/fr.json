@@ -11741,5 +11741,12 @@
  "timer paused": "minuteur en pause",
  "shows {bloom}": "affiche {bloom}",
  "Chat Only": "Chat seulement",
- "For its camera or screen, or to control this PC from anywhere, use the Companion app.": "Pour sa caméra ou son écran, ou pour contrôler cet ordinateur à distance, utilisez l'appli Companion."
+ "For its camera or screen, or to control this PC from anywhere, use the Companion app.": "Pour sa caméra ou son écran, ou pour contrôler cet ordinateur à distance, utilisez l'appli Companion.",
+ "Add a Phone Camera sprig first.": "Ajoutez d'abord un sprig Caméra du téléphone.",
+ "Then pick it in the app's Camera tab once, and switch this on.": "Choisissez-le ensuite une fois dans l'onglet Caméra de l'appli, puis activez ceci.",
+ "No cameras or mics in this garden.": "Aucune caméra ni micro dans ce garden.",
+ "While you're away, viewers see this bloom": "En votre absence, les spectateurs voient ce bloom",
+ "Something waits for you to allow or skip it, from the phone": "Quelque chose attend que vous l'autorisiez ou le passiez, depuis le téléphone",
+ "Only when the stream or recording really loses frames over several seconds": "Seulement si le stream ou l'enregistrement perd vraiment des images pendant plusieurs secondes",
+ "Only when it stopped by itself": "Seulement s'il s'est arrêté tout seul"
 }

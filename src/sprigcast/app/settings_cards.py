@@ -513,7 +513,8 @@ class PageCards(QWidget):
 
     @staticmethod
     def _height(card: SetCard, height: int) -> float:
-        return HEAD + FOOT + sum(max(int(height * r.units), r.minimumSizeHint().height())
+        # (a card whose head grew for a wrapped second line: Away Mode in Spanish) its own head's height
+        return getattr(card, "HEAD", HEAD) + FOOT + sum(max(int(height * r.units), r.minimumSizeHint().height())
                                  for r in card.rows if not hidden(r))
 
     def _above(self) -> int:
@@ -537,7 +538,7 @@ class PageCards(QWidget):
         for column in columns:
             need = sum(card.lines() for card in column)
             if need:
-                fixed = sum(HEAD + FOOT + card.block() for card in column) + GAP * (len(column) - 1)
+                fixed = sum(getattr(card, "HEAD", HEAD) + FOOT + card.block() for card in column) + GAP * (len(column) - 1)
                 heights.append((room - fixed) / need)
         return int(max(ROW_LEAST, min(heights)))
 

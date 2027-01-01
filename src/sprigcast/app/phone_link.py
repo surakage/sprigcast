@@ -13,7 +13,7 @@ import logging
 import time
 from collections.abc import Callable
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer
 from PySide6.QtWidgets import QLabel, QWidget
 
 from sprigcast.app import theme
@@ -184,7 +184,35 @@ def _wrap_say(card) -> None:
     card.say.setWordWrap(True)
     card.say.setText(getattr(card, "_words", card.say.text()))
     card.say.setToolTip("")
-    card._fit = lambda: None
+    base = type(card).HEAD
+
+    def fit() -> None:  # (Poppy) the head grows by the second line, so neither line touches an edge
+        width = card.say.width()
+        if width <= 0:
+            return
+        metrics = card.say.fontMetrics()
+        lines = max(1, metrics.boundingRect(0, 0, width, 10_000, Qt.TextFlag.TextWordWrap, card.say.text())
+                    .height() // max(1, metrics.lineSpacing()))
+        high = base + (lines - 1) * metrics.lineSpacing()
+        if high != card.HEAD:
+            card.HEAD = high
+            card.head.setFixedHeight(high)
+            card.updateGeometry()
+            card.update()
+            told = getattr(card, "changed", None)  # (PageCards places the cards: it lays them out again)
+            if callable(told):
+                told()
+
+    card._fit = fit
+
+    class _Watch(QObject):  # the words' own width settles after the card's: measure again then
+        def eventFilter(self, _watched, event) -> bool:  # noqa: N802
+            if event.type() == QEvent.Type.Resize:
+                fit()
+            return False
+
+    card._say_watch = _Watch(card)
+    card.say.installEventFilter(card._say_watch)
 
 
 def _phone_kind(device) -> str:
@@ -490,10 +518,14 @@ class LinkMarks(QWidget):
         chip.hide()
         return chip
 
-    def set_compact(self, compact: bool) -> None:
-        """(the header's fit, a 1024-wide window) the chip keeps its moon, minutes and Back; the word goes, and the
-        chip's name still says Away for a screen reader."""
-        self.away_word.setVisible(not compact)
+    def set_compact(self, level: int) -> None:
+        """(the header's fit, a 1024-wide window) 1: the chip drops its word; 2: its minutes too (they move to its
+        tooltip), so the account picture and Record keep their place (Petal, French at 1024). Its moon and Back stay,
+        and its name still says Away for a screen reader."""
+        level = int(level)
+        self.away_word.setVisible(level < 1)
+        self.minutes.setVisible(level < 2)
+        self.chip.setToolTip(tt("Away {time}||mode", time=self.minutes.text()) if level >= 2 else "")
 
     def linked(self) -> list[str]:
         """The phones linked from anywhere right now, by kind."""
@@ -521,6 +553,8 @@ class LinkMarks(QWidget):
         self._shown = shown
         self.chip.setVisible(away["away"])
         self.minutes.setText(shown[1])
+        if self.minutes.isHidden() and away["away"]:  # (the tightest header: its minutes live in the tooltip)
+            self.chip.setToolTip(tt("Away {time}||mode", time=shown[1]))
         self.chip.setAccessibleName(tt("Away {time}||mode", time=shown[1]) if away["away"] else "")
         self.phone.setVisible(bool(phones))
         words = "\n".join(tr("{phone}, Connected From Anywhere", phone=p) for p in phones)
