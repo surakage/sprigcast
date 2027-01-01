@@ -531,7 +531,7 @@ const fr = <String, String>{
   'Go Live From This Tablet': 'Direct depuis cette tablette',
   'Go Live From This iPad': 'Direct depuis cet iPad',
   'Go Live Here': 'Diffuser ici',
-  'Go Live Or Share': 'Diffuser ou partager',
+  'Go Live Or Share': 'Diffuser ou envoyer',
   'Go Live On': 'Diffuser sur',
   'Go Live On {0}?': 'Diffuser sur {0} ?',
   'Go Live?': 'Passer en direct ?',
@@ -1356,7 +1356,7 @@ const fr = <String, String>{
   'Send this tablet\'s camera to SprigCast': 'Envoyer la caméra de cette tablette à SprigCast',
   'Send to {0}': 'Envoyer sur {0}',
   'Pick your places and go live, Record, or send your camera to your PC with Share To My PC.':
-      'Choisissez vos plateformes et passez en direct, Enreg., ou envoyez votre caméra à votre PC avec Envoyer à mon PC.',
+      'Choisissez vos plateformes et passez en direct, enregistrez ou envoyez votre caméra à votre PC avec Envoyer à mon PC.',
   'Send {0}': 'Envoyer {0}',
   'Send {0} In': 'Envoyer {0}',
   'Sending': 'Envoi',
@@ -2052,7 +2052,7 @@ const fr = <String, String>{
   'You need {0} more points. Chat to earn more.': 'Il vous manque {0} points. Discutez pour en gagner.',
   'You saw nothing. Good job.': 'Vous n\'avez rien vu. Bien joué.',
   'A line above it warns you about your upload, battery or heat. While live, Mute, Stand By, Privacy and Effects, with face looks, voices and sounds, are one tap away.':
-      'Une ligne au-dessus vous prévient pour votre envoi, batterie ou chaleur. En direct, Couper, En Attente, Vie privée et Effets, avec des filtres de visage, des voix et des sons, sont à un geste.',
+      "Une ligne au-dessus vous prévient pour l'envoi, la batterie ou la chaleur. En direct, Couper, En Attente, Vie privée et Effets, avec des filtres de visage, des voix et des sons, sont accessibles d'un geste.",
   'You were live.': 'Vous étiez en direct.',
   'You will need its code to pair again. Your places and cards stay on this phone.':
       'Il faudra son code pour l\'associer à nouveau. Vos plateformes et cartes restent sur ce téléphone.',

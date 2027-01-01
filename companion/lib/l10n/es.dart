@@ -530,7 +530,7 @@ const es = <String, String>{
   'Go Live From This Tablet': 'Transmitir desde esta tableta',
   'Go Live From This iPad': 'Transmitir desde este iPad',
   'Go Live Here': 'Emitir aquí',
-  'Go Live Or Share': 'Emitir o compartir',
+  'Go Live Or Share': 'Emitir o enviar',
   'Go Live On': 'Emitir en',
   'Go Live On {0}?': '¿Emitir en {0}?',
   'Go Live?': '¿Iniciar directo?',
@@ -1352,7 +1352,7 @@ const es = <String, String>{
   'Send this tablet\'s camera to SprigCast': 'Envía la cámara de esta tableta a SprigCast',
   'Send to {0}': 'Enviar a {0}',
   'Pick your places and go live, Record, or send your camera to your PC with Share To My PC.':
-      'Elige tus sitios y sal en directo, Grabar, o envía tu cámara a tu PC con Enviar a mi PC.',
+      'Elige tus sitios y sal en directo, graba o envía tu cámara a tu PC con Enviar a mi PC.',
   'Send {0}': 'Enviar {0}',
   'Send {0} In': 'Enviar a {0}',
   'Sending': 'Enviando',
@@ -2044,7 +2044,7 @@ const es = <String, String>{
   'You need {0} more points. Chat to earn more.': 'Te faltan {0} puntos. Chatea para ganar más.',
   'You saw nothing. Good job.': 'No viste nada. Buen trabajo.',
   'A line above it warns you about your upload, battery or heat. While live, Mute, Stand By, Privacy and Effects, with face looks, voices and sounds, are one tap away.':
-      'Una línea encima te avisa de tu subida, batería o calor. En directo, Silenciar, En Espera, Privacidad y Efectos, con filtros de cara, voces y sonidos, están a un toque.',
+      'Una línea encima te avisa sobre la subida, la batería o el calor. En directo, Silenciar, En Espera, Privacidad y Efectos, con filtros de cara, voces y sonidos, están a un toque.',
   'You were live.': 'Estabas en directo.',
   'You will need its code to pair again. Your places and cards stay on this phone.':
       'Necesitarás su código para emparejar otra vez. Tus sitios y tarjetas se quedan en este teléfono.',
