@@ -345,9 +345,17 @@ class SharedStreamEncoder(FileTap, ReplayBuffer):
         so the worst one. One link alone behind: that service's own path (PC soak 2026-11-19: Kick at 0.41 s
         with YouTube at 0), so it may lower the bitrate to LONE_LOWERS of what's set and no further; past that
         the bitrate follows the next link, and the slow one skips frames until it catches up."""
-        from sprigcast.output.autopilot import BEHIND_S, FAR_BEHIND_S
+        from sprigcast.output.autopilot import BEHIND_S, CLEAR_S, FAR_BEHIND_S
 
         ranked = sorted(backlogs, key=lambda b: -b[0])
+        held = self._held_for(ranked)
+        if held != getattr(self, "_held_said", None):
+            self._held_said = held
+            if held is not None:
+                log.info("shared stream %s: %s alone is %.1f s behind; the bitrate stays at %d kbps (no step up) "
+                         "while it skips frames", self.label, held, ranked[0][0], self.autopilot.current_kbps)
+        if held is not None:
+            return max(ranked[1][0], (CLEAR_S + BEHIND_S) / 2), ranked[0][1]
         if len(ranked) < 2:
             return ranked[0]
         if ranked[1][0] > BEHIND_S:
@@ -358,6 +366,19 @@ class SharedStreamEncoder(FileTap, ReplayBuffer):
         if self.autopilot.current_kbps > self.autopilot.target_kbps * LONE_LOWERS:
             return min(ranked[0][0], FAR_BEHIND_S), ranked[0][1]  # a small step, never a big one, for one link
         return ranked[1]
+
+    def _held_for(self, ranked) -> str | None:
+        """The link that alone is behind once the bitrate is as low as one link may take it: the bitrate is held
+        there, never stepped up by the others' clear buffers while that link is still behind (24/7 Mac, build 16:
+        Twitch 1 to 4 s behind, the bitrate went back up from 3200 to 4000 following Kick's empty buffer, and
+        Twitch dropped 356 frames)."""
+        from sprigcast.output.autopilot import BEHIND_S, CLEAR_S
+
+        if len(ranked) < 2 or ranked[1][0] > BEHIND_S or ranked[0][0] <= CLEAR_S or self.autopilot is None:
+            return None
+        if self.autopilot.current_kbps > self.autopilot.target_kbps * LONE_LOWERS:
+            return None
+        return getattr(ranked[0][1], "name", "a link")
 
     def _python_wants_packets(self) -> bool:
         return super()._python_wants_packets() or any(not link._engine_may_send() for link in self.links)
