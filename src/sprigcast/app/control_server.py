@@ -67,6 +67,7 @@ FULL_EVERY = 6  # every this many watches (3 s) the settings are written out and
 # SPRIGCAST_LOG_CONTROL=1: every LOG_EVERY_S, one line per app with what it asked (how often, and the ms spent
 # answering) and one with the time spent looking for changes, to see what a connected app costs while live.
 CONTROL_LOG = os.environ.get("SPRIGCAST_LOG_CONTROL", "") == "1"
+SLOW_ANSWER_MS = 150.0  # a request answered this slowly held the window: said with the app's name
 LOG_EVERY_S = 10.0
 WATCH_MS = 500  # how often stream and record states are compared while an app is connected
 
@@ -173,6 +174,35 @@ def _outcome(out: dict | None) -> str | dict | None:
     return None
 
 
+_SLOW_INSIDE_SAID: dict[str, float] = {}
+
+
+def caller_outside_api() -> str:
+    """Who in SprigCast called the API (a plugin's api.source_set): "plugin video_requests (_keep_player)", or the
+    file and function for the rest of SprigCast. Never an app: those come over the socket."""
+    frame = sys._getframe(1)
+    skip = (f"{os.sep}control{os.sep}", "control_server.py", "main_window.py", "contextlib.py")
+    while frame is not None and any(part in frame.f_code.co_filename for part in skip):
+        frame = frame.f_back
+    if frame is None:
+        return "SprigCast"
+    path = Path(frame.f_code.co_filename)
+    if path.parent.name == "store" or "plugins" in path.parts:
+        return f"plugin {path.stem} ({frame.f_code.co_name})"
+    return f"{path.name} {frame.f_code.co_name}"
+
+
+def _say_slow_inside(what: str, ms: float) -> None:
+    """A change made inside SprigCast through the API (a plugin) that held the window (Dew, build 17: Video
+    Requests' player address after a switch to Main, 396 ms). Once a minute per caller."""
+    who = caller_outside_api()
+    now = time.monotonic()
+    if now - _SLOW_INSIDE_SAID.get(who, -1e9) < 60.0:
+        return
+    _SLOW_INSIDE_SAID[who] = now
+    log.info("control: %s changed %s through the API and held the window %.0f ms", who, what, ms)
+
+
 class WindowHost:
     """ControlApi's view of the main window (see control/api.py Host)."""
 
@@ -193,9 +223,22 @@ class WindowHost:
         self.w._settings_changed(sources)
 
     def commit(self, what: str) -> None:
+        began = time.perf_counter()
+        try:
+            self._commit(what)
+        finally:
+            ms = 1000 * (time.perf_counter() - began)
+            if ms >= SLOW_ANSWER_MS:
+                from sprigcast.control import who
+
+                if not who._asking:  # an app over the socket is said by _say_slow, with its name
+                    _say_slow_inside(what, ms)
+
+    def _commit(self, what: str) -> None:
         w = self.w
         before = dict(getattr(w, "_audio_on_air", None) or {})  # on air before this change (the last Sound refresh)
-        w._changed()
+        own_step, self._own_step = getattr(self, "_own_step", False), False
+        w._changed(undo_later=not own_step)  # a batch's own step is taken at once: an app may undo it next
         if what == "program":
             self._follow_program(before)
         elif what == "items":
@@ -464,9 +507,14 @@ class WindowHost:
         after an undo."""
         self.w._refresh_all()
 
+    def undo_now(self) -> None:
+        """An earlier change still waiting for its Undo step (an app's) gets it now, before a batch changes things."""
+        self.w._undo_now()
+
     def new_undo_step(self) -> None:
         """The next change is an undo step of its own, however soon after the last (a batch from an app)."""
         self.w._undo_at = 0.0
+        self._own_step = True
 
     def bloom_screenshot(self, scene_id: str, name: str, width: int | None, save: bool,
                          as_data: bool) -> dict[str, Any] | None:
@@ -1316,15 +1364,30 @@ class ControlServer(QObject):
             self.__dict__.setdefault("_held", []).append((socket, text))  # asked before the window was there: answered once it is
             return
         if session is not None:
-            began = time.perf_counter() if CONTROL_LOG else 0.0
+            began = time.perf_counter()
             self._pump(socket, session.receive(text))
+            ms = 1000 * (time.perf_counter() - began)
             if CONTROL_LOG:
-                self._count_asked(socket, session, 1000 * (time.perf_counter() - began))
+                self._count_asked(socket, session, ms)
+            if ms >= SLOW_ANSWER_MS:
+                self._say_slow(socket, session, ms)
             self._mark_seen(session)
             if '"events"' in text:
                 self._check_chat()
             if getattr(session, "may_change", True):
                 self.soon()  # a request may have changed something: tell everyone (and the asker) once it settles
+
+    def _say_slow(self, socket: QWebSocket, session, ms: float) -> None:
+        """A request that held the window, by the app that asked and what it asked (Dew, build 17: a source.set held
+        a switch to Main 396 ms and the log couldn't say which app sent it). Once a minute per app at most."""
+        who = self._who(socket)
+        said = self.__dict__.setdefault("_slow_said", {})
+        now = time.monotonic()
+        if now - said.get(who, -1e9) < 60.0:
+            return
+        said[who] = now
+        kinds = ", ".join(getattr(session, "asked", None) or ["(no request)"])
+        log.info("control: %s asked %s and held the window %.0f ms", who, kinds, ms)
 
     def _count_asked(self, socket: QWebSocket, session, ms: float) -> None:
         """The control log (CONTROL_LOG): what each app asked and the time its answers took, added up."""
