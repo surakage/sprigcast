@@ -11,6 +11,7 @@
 #include "late_steps.h"
 #include "power.h"
 #include "internal.h"
+#include "compose_math.h"  // after internal.h, as compositor.cpp
 #include "marquee.h"
 #include "still_pack.h"  // after internal.h: it says the library is being built (SC_API exports)
 #include "phone_turn.h"  // after internal.h, as turn_hold.h
@@ -36,6 +37,8 @@
 #include <unordered_set>
 #include <stdexcept>
 #include <string>
+#include <system_error>
+#include <thread>
 
 #ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
 #  define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
@@ -492,6 +495,8 @@ struct sc_engine {
     uint64_t budget_late = 0;  // stats.late when the budget was last fed
     sc::LateSteps late_steps;  // the frame thread's (late_steps.h): where late frames' time went, once a minute
     int64_t frame_due_at = 0, frame_began = 0;  // this frame's time on the grid and when its drawing began
+    int64_t frame_every = 0;                    // and the time from one to the next
+    sc::SlideClock slide;                       // what marquees slide by (frame thread only)
     std::unordered_map<uint64_t, HoldWant> holds;  // still copies asked for (sc_engine_source_hold), by their id
     uint64_t hold_serial = 0;
     int read_asks[SC_ENGINE_CANVASES] = {};  // frames each canvas is still drawn for a sc_engine_canvas_read
@@ -1439,6 +1444,7 @@ void draw_frame(sc_engine &e, double seconds, int64_t now, uint64_t &presented, 
     }
     if (fault == 3) throw Gone("a pretend lost graphics card (crash gate check)");
     if (fault == 4) Sleep(3000);  // a stuck frame: the watchdog reports it
+    if (fault == 5) Sleep(8000);  // one that outlasts sc_engine_destroy's wait
 
     at(e, "making the graphics device");
     if (!e.dev && !build(e)) {
@@ -1994,6 +2000,7 @@ DWORD WINAPI frame_main(void *arg) {
                 if (!timer) continue;  // no timer at all: 1 ms naps until the frame is due
             }
             e.frame_due_at = due;
+            e.frame_every = frame_due(start, n + 1, num, den) - due;
             tick(e);
             now = qpc();
             const int64_t at = frame_at(start, now, num, den);
@@ -2076,6 +2083,20 @@ DWORD WINAPI watchdog_main(void *arg) {
 
 void wake(sc_engine *e) { SetEvent(e->wake); }
 
+// Everything an engine holds, once its frame thread has ended.
+void free_stopped(sc_engine *engine) {
+    WaitForSingleObject(engine->threads[1], 2000);
+    for (HANDLE t : engine->threads) CloseHandle(t);
+    drop_gpu(*engine);
+    CloseHandle(engine->quit);
+    CloseHandle(engine->wake);
+    {
+        std::lock_guard<std::mutex> hold(engine->alive->m);  // a writer giving a texture back finds no engine
+        engine->alive->engine = nullptr;
+    }
+    delete engine;
+}
+
 }  // namespace
 
 extern "C" {
@@ -2131,25 +2152,21 @@ SC_API void sc_engine_destroy(sc_engine *engine) {
         SetEvent(engine->quit);
         engine->changed.notify_all();
         if (WaitForSingleObject(engine->threads[0], 5000) != WAIT_OBJECT_0) {
-            // Stuck inside a driver: waiting would freeze SprigCast too. Leave the thread and what it uses.
-            log_line(SC_LOG_ERROR, "engine: the frame thread didn't stop in 5 s; it is left behind");
+            // Stuck inside a driver: waiting here would freeze SprigCast too. It goes once its frame ends.
+            leave_behind([engine] {
+                WaitForSingleObject(engine->threads[0], INFINITE);
+                free_stopped(engine);
+            });
             return;
         }
-        WaitForSingleObject(engine->threads[1], 2000);
-        for (HANDLE t : engine->threads) CloseHandle(t);
-        drop_gpu(*engine);
-        CloseHandle(engine->quit);
-        CloseHandle(engine->wake);
-        {
-            std::lock_guard<std::mutex> hold(engine->alive->m);  // a writer giving a texture back finds no engine
-            engine->alive->engine = nullptr;
-        }
-        delete engine;
+        free_stopped(engine);
         log_line(SC_LOG_INFO, "engine: stopped");
     } catch (...) {
         log_line(SC_LOG_ERROR, "engine: a fault while stopping");
     }
 }
+
+SC_API int sc_engines_left_behind(void) { return g_left_behind.load(); }
 
 #include "engine_calls.h"
 

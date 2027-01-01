@@ -482,7 +482,7 @@ class StreamSetup(CardDialog):
         for output, service in zip(streams, services):
             label = tr(SERVICES.get(service, SERVICES["custom"]).label)
             if services.count(service) > 1:
-                label += " · " + (tt("Portrait") if output.canvas == "vertical" else tt("Landscape"))
+                label += " · " + (tt("Vertical") if output.canvas == "vertical" else tt("Horizontal"))
             out.append((service, output, label))
         return out + [(s, None, tr(SERVICES[s].label)) for s in FIRST if s not in services]
 
@@ -824,7 +824,7 @@ class StreamSetup(CardDialog):
         shape, line = _row()
         line.addWidget(words(tt("Shape"), 14, 700, theme.TEXT_BRIGHT))
         line.addStretch(1)
-        self.shape = Segmented([("horizontal", "Landscape"), ("vertical", "Portrait"), ("both", "Both")], self.host.canvas_choice())
+        self.shape = Segmented([("horizontal", "Horizontal"), ("vertical", "Vertical"), ("both", "Both")], self.host.canvas_choice())
         line.addWidget(self.shape)
         shape.setVisible({c.id for c in self.collection.canvases} >= {"horizontal", "vertical"})
         self.shape_row = shape
@@ -1055,8 +1055,8 @@ class StreamSetup(CardDialog):
                             (lambda s=service: self.sign_in(s)) if signs
                             else (lambda s=service, o=output: self.open_channel(s, o))))
             elif not self._shape_allows(output):
-                text = tr("{place} Needs the Portrait Shape", place=label) if output.canvas == "vertical" \
-                    else tr("{place} Needs the Landscape Shape", place=label)
+                text = tr("{place} Needs the Vertical Shape", place=label) if output.canvas == "vertical" \
+                    else tr("{place} Needs the Horizontal Shape", place=label)
                 out.append((text, False, "Picture", lambda: self.go(PICTURE)))
         panel = getattr(self.host, "chat_panel", None)
         for service, (why, signs) in (panel.needs() if panel is not None else {}).items():

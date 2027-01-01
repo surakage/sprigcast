@@ -42,10 +42,11 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "live_count", "name": "Live Count", "version": 72, "adds": "Source",
+PLUGIN = {"id": "live_count", "name": "Live Count", "version": 73, "adds": "Source",
           "works_with": "YouTube, Twitch, Kick and more",
           "about": "How many are watching right now, across YouTube, Twitch, Kick and more, in a small card.",
-          "new": "Simpler settings: one Quick Start with what you set first, the rest under More."}
+          "new": "Its switches say what they do. "
+                 "Before: two names were hard to understand."}
 
 KIND = "live_count"
 H = cards.H
@@ -205,7 +206,8 @@ class LiveCountSource(Source):
     # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start holds what you set first; the rest is under More
     joined = {"twitch": ("Count From", (("twitch", "Twitch"), ("youtube", "YouTube"), ("kick", "Kick")))}
     steps = (("Quick Start", ("twitch", "label")),)
-    labels = {"twitch": "Count From", "label": "Words After the Number", "other_apps": "Other Apps", "each_platform": "Each Place on Its Own"}
+    labels = {"twitch": "Count From", "label": "Words After the Number", "other_apps": "Viewers From Other Apps",
+              "each_platform": "A Number for Each Place"}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
         ("Count", ("label", "hide_when_offline", "blink")),

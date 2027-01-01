@@ -314,6 +314,7 @@ class PictureCard:
 
     def __new__(cls, settings: dict[str, Any], blooms: list[tuple[str, str]],
                 parent: QWidget | None = None):
+        from sprigcast.app.card import CardDialog
         from sprigcast.app.leaf_shell import LeafShell, leaf_name
 
         dialog = CardDialog(tt("Picture"), parent, width=600)

@@ -8,6 +8,7 @@ The card pieces are the shared ones (app/list_cards.py), so it looks like every 
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
@@ -20,7 +21,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QMenu,
     QPlainTextEdit,
     QPushButton,
     QVBoxLayout,
@@ -32,6 +32,8 @@ from sprigcast.app import icons, theme
 from sprigcast.app.card import FIELD_STYLE
 from sprigcast.app.list_cards import ACROSS, LIST_CARD_H, Card, ListCard, _rule
 from sprigcast.core.lang import tr, tt
+
+log = logging.getLogger(__name__)
 
 FIELD_W = 300
 TILE_H = 64
@@ -455,9 +457,11 @@ class PackCards(QWidget):
         self._changed()
 
     def _menu(self, pack: dict, where) -> None:
-        menu = QMenu(self)
+        from sprigcast.app.menu_look import V1Menu, danger
+
+        menu = V1Menu("", self)  # (Petal, build 16 row 22) the shared menu: line icons, a red Delete
         menu.addAction(tt("Export CSV"), lambda: self._ask_export(pack))
-        menu.addAction(tt("Delete"), lambda: self.delete(pack))
+        danger(menu.addAction(tt("Delete"), lambda: self.delete(pack, ask=True)))
         menu.exec(where)
 
     def _free(self, wanted: str, taken: list[dict]) -> str:
@@ -497,7 +501,16 @@ class PackCards(QWidget):
         self._changed()
         self._show()
 
-    def delete(self, pack: dict | bool | None = None) -> None:
+    def delete(self, pack: dict | bool | None = None, ask: bool = False) -> None:
+        if ask and isinstance(pack, dict):  # (Petal, build 16 row 23) a whole pack goes only once you say so
+            from sprigcast.app.message import confirm
+
+            name = str(pack.get("name", ""))
+            count = sum(1 for c in pack.get("cats", []) for s in c.get("slots", []) if str(s.get("text", "")).strip())
+            if not confirm(self, tr("Delete Pack"), tr("Delete {name} and its {count} clues?", name=name,
+                                                        count=count), tr("Delete"), tr("Keep")):
+                return
+            log.info("quiz packs: %r deleted (%d clues)", name, count)
         if isinstance(pack, dict):
             self.model.remove(pack)
             if self.pack is pack:

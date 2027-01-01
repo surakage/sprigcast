@@ -225,11 +225,13 @@ def test_a_fetched_picture_tells_the_screens_and_is_kept_for_the_next_start(monk
 
     import urllib.request
 
-    monkeypatch.setattr(urllib.request, "urlopen", lambda address, timeout: Answer())
+    asked = []
+    monkeypatch.setattr(urllib.request, "urlopen", lambda ask, timeout: asked.append(ask) or Answer())
     heard = []
     monkeypatch.setattr(account, "_changed", lambda: heard.append(1))
     account.fetch_pictures()
     assert heard and account.state()["picture"]
+    assert asked[0].get_header("User-agent", "").startswith("SprigCast")  # (Dew, build 15) Discord's CDN
     assert kept["picture"] == b"\x89PNG picture"  # shown at the next start
     monkeypatch.setattr(account, "_pictures", {})
     from pathlib import Path

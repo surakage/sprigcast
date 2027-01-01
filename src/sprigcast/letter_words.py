@@ -1,7 +1,9 @@
 """Letter Race's right answers: what counts for each built-in category, and which letters a category can be asked with.
 
-The lists are one small packed file beside the plugin (store/assets/letter_race/answers.txt.gz, read once, the first
-time a round needs it): twenty-one categories from WordNet 3.0, nine written by hand (tools/letter_race). A category
+The lists are one small packed file beside the plugin (store/assets/letter_race/answers.txt.gz, read once, by a worker
+before the first game): twenty-one categories from WordNet 3.0, nine written by hand (tools/letter_race). Its words are
+packed as they're compared, and only the category being asked is made into a set: cleaning all 48,000 of them when the
+first game started held the window for 329 ms (Maple, the 24/7 Mac, 2026-12-31). A category
 the streamer wrote themselves has no list unless they give one, and then every answer with the right letter counts,
 as before.
 """
@@ -10,6 +12,7 @@ from __future__ import annotations
 
 import gzip
 import logging
+import zlib
 from pathlib import Path
 
 from sprigcast import stream_games as sg
@@ -18,7 +21,7 @@ log = logging.getLogger(__name__)
 
 FILE = Path(__file__).resolve().parent / "store" / "assets" / "letter_race" / "answers.txt.gz"
 ENOUGH = 5  # a letter is only asked when a category has at least this many right answers starting with it
-_LISTS: dict[str, frozenset[str]] | None = None
+_LISTS: dict[str, str] | None = None  # category as compared -> its answers, apart by "|"
 
 
 def key(text: str) -> str:
@@ -26,26 +29,36 @@ def key(text: str) -> str:
     return sg.plain(text)
 
 
-def _lists() -> dict[str, frozenset[str]]:
+def load() -> dict[str, str]:
+    """The packed lists, read once. Safe on any thread: two at once read the same file twice, nothing worse."""
     global _LISTS
     if _LISTS is None:
-        lists: dict[str, frozenset[str]] = {}
+        lists: dict[str, str] = {}
         try:
             with gzip.open(FILE, "rt", encoding="utf-8") as f:
                 for line in f:
                     name, _tab, words = line.rstrip("\n").partition("\t")
-                    lists[key(name)] = frozenset(key(w) for w in words.split("|") if w)
-        except OSError:
+                    lists[key(name)] = words
+        except (OSError, EOFError, zlib.error, UnicodeDecodeError):
+            lists = {}
             log.warning("letter race: the answer lists could not be read, so every answer with the right letter counts")
         _LISTS = lists
     return _LISTS
+
+
+def ready() -> bool:
+    """The lists have been read (or can't be), so a round can start without waiting for them."""
+    return _LISTS is not None
 
 
 def answers(category: str, own: str = "") -> frozenset[str] | None:
     """The right answers for a category: the streamer's own (apart by commas), else the built-in list, else None
     (nothing to check against)."""
     mine = frozenset(k for k in (key(w) for w in str(own or "").split(",")) if k)
-    return mine or _lists().get(key(category))
+    if mine:
+        return mine
+    words = load().get(key(category))
+    return None if words is None else frozenset(w for w in words.split("|") if w)
 
 
 def same(answer: str) -> tuple[str, ...]:

@@ -195,7 +195,7 @@ def test_each_kind_opens_to_new_and_what_you_have(tmp_path, monkeypatch):
         from sprigcast.app.capture_dialog import DisplayCaptureDialog
 
         dialog = DisplayCaptureDialog({"monitor": 1}, [])
-        assert dialog.screen.accessibleName() == "Screen" and dialog.cursor.accessibleName() == "Mouse pointer"
+        assert dialog.screens.accessibleName() == "Screen" and dialog.cursor.accessibleName() == "Mouse pointer"
     finally:
         w.close()
 

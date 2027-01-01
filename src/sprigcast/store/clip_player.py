@@ -48,18 +48,20 @@ import numpy as np
 from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import cards, moments, painted
 from sprigcast.core.source import Source, register
+from sprigcast.core.style import qcolor
 from sprigcast.plugin_hooks import output_since
 from sprigcast.sources.media import MediaSource
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "clip_player", "name": "Random Clip Player", "version": 75, "adds": "Source",
+PLUGIN = {"id": "clip_player", "name": "Random Clip Player", "version": 78, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch clips (your own channel)",
           "needs": ("The internet, to fetch your clips",),
           "about": "Your own Twitch clips, played one after another by SprigCast, in a border joined with the "
                    "game's cover art, with a title card.",
-          "new": "Simpler settings: one Quick Start with what you set first, the rest under More."}
+          "new": "The clip's title stays readable when the clip is shown small. "
+                 "Before: its words shrank with the clip."}
 
 KIND = "clip_player"
 TITLE_KIND = "clip_title"
@@ -353,10 +355,17 @@ class ClipPlayerSource(MediaSource):
     units = {"shortest": "s", "longest": "s", "gap": "s", "speed": "×", "title_seconds": "s"}
     labels = {"title_style": "Title Style", "title_seconds": "Show Title For", "count": "Clips to Pick From",
               "shortest": "Shortest Clip", "longest": "Longest Clip", "gap": "Gap Between Clips",
-              "raid_clips": "Play a Raider's Clip", "only_live": "Only While Live", "border": "Border"}
+              "raid_clips": "Play a Raider's Clip", "only_live": "Only While Live", "border": "Show Border",
+              "cover_at": "Corner", "monitor": "You Hear It Too"}
     # (user 2026-12-22 "with this style") the 3-step page; file path and decoding stay under More
     # (user 2026-12-27 "Looks good" on Petal's plugins12) Quick Start holds what you set first; the rest is under More
-    steps = (("Quick Start", ("count", "gap")),)
+    steps = (("Quick Start", ("count", "shortest", "longest", "gap", "raid_clips", "only_live")),
+             ("Title and Cover", ("title_style", "title_seconds", "cover_at", "cover_place", "cover_size", "border",
+                                  "border_width", "border_color")),
+             ("Playing", ("speed", "monitor")))
+    step_bars = {"title_style": "Title", "cover_at": "Cover Art", "border": "Border"}
+    # (Petal 12-31) a clip player picks its own file and always plays it once: these do nothing here, kept as saved
+    unshown = ("path", "loop", "restart_on_show", "clear_on_end", "play_on_start", "hw_decode")
     step_platforms = {"Quick Start": "twitch"}
     hints = {"count": "Picked From Your Most Watched Clips", "raid_clips": "When Someone Raids, One of Their Clips Plays"}
     place_new = staticmethod(lambda collection, scene, config: place_clip_player(collection, scene, config))
@@ -590,13 +599,13 @@ def _fit_font(text: str, px: float, weight, room: float, least: float):
 def _chip(p, x: float, y: float, h: float, word: str, fill, ink):
     """The small CLIP / RAID chip; returns its width."""
     from PySide6.QtCore import QRectF, Qt
-    from PySide6.QtGui import QColor, QFont, QFontMetricsF
+    from PySide6.QtGui import QColor, QFont
 
     font = QFont(cards.FAMILIES)
     font.setWeight(QFont.Weight.Black)
     font.setPixelSize(round(h * 0.62))
     font.setLetterSpacing(QFont.SpacingType.PercentageSpacing, 112)
-    w = QFontMetricsF(font).horizontalAdvance(word) + h * 0.9
+    w = _wide_chip(word, h)
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(QColor(fill))
     p.drawRoundedRect(QRectF(x, y, w, h), h * 0.3, h * 0.3)
@@ -606,15 +615,84 @@ def _chip(p, x: float, y: float, h: float, word: str, fill, ink):
     return w
 
 
-def _paint_title(p, look: dict[str, Any], title: tuple[str, str, bool], cover_box, art, edge: float) -> None:
-    """The clip's title on the clip itself, in the picked style (mockup 175)."""
+def _wide_chip(word: str, h: float) -> float:
+    """How wide _chip draws it."""
+    from PySide6.QtGui import QFont, QFontMetricsF
+
+    font = QFont(cards.FAMILIES)
+    font.setWeight(QFont.Weight.Black)
+    font.setPixelSize(round(h * 0.62))
+    font.setLetterSpacing(QFont.SpacingType.PercentageSpacing, 112)
+    return QFontMetricsF(font).horizontalAdvance(word) + h * 0.9
+
+
+def _wide(words: str, size: int, weight) -> float:
+    from PySide6.QtGui import QFont, QFontMetricsF
+
+    font = QFont(cards.FAMILIES)
+    font.setWeight(weight)
+    font.setPixelSize(size)
+    return QFontMetricsF(font).horizontalAdvance(words) if words else 0.0
+
+
+def _ink_for(colour):
+    """White or near-black, whichever reads better on the border's colour (white on Twitch's purple is 3.3 to 1)."""
+    from PySide6.QtGui import QColor
+
+    def light(c) -> float:
+        r, g, b = (v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+                   for v in (c.redF(), c.greenF(), c.blueF()))
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    dark, white = QColor("#100b1a"), QColor("#ffffff")
+    on = light(colour)
+    return white if 1.05 / (on + 0.05) >= (on + 0.05) / (light(dark) + 0.05) else dark
+
+
+def _one_line(words: str, font, room: float) -> str:
+    """Who clipped it, on one line: two long names end with "…" instead of a second line cut at the edge."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QFontMetricsF
+
+    return QFontMetricsF(font).elidedText(words, Qt.TextElideMode.ElideRight, room)
+
+
+def _two_lines(words: str, font, room: float) -> tuple[str, int]:
+    """The title on one line or two, a longer one ended with "…" (it ran over the strip's edges)."""
+    from PySide6.QtGui import QFontMetricsF
+
+    from sprigcast.core.people_card import wrap_words
+
+    metrics = QFontMetricsF(font)
+    if metrics.horizontalAdvance(words) <= room:
+        return words, 1
+    rows = wrap_words(words, metrics, room, 2)
+    return "\n".join(rows), len(rows)
+
+
+def title_grow(detail: float, style: str) -> float:
+    """(Petal 12-31) how much bigger the title is drawn on a clip shown small: its words were 29 px of a 960 px clip
+    at any size, 14 px on one half as big. They stay near 24 px on the canvas until they'd take too much of the clip."""
+    most = 1.4 if style == "caption" else 1.7  # (a caption hangs under the clip: two lines still fit there)
+    return round(max(1.0, min(most, 24.0 / (29.0 * max(0.1, detail)))), 2)
+
+
+def _paint_title(p, look: dict[str, Any], title: tuple[str, str, bool], cover_box, art, edge: float,
+                 grow: float = 1.0) -> None:
+    """The clip's title on the clip itself, in the picked style (mockup 175). grow: title_grow; everything below is
+    laid out in units that much bigger."""
     from PySide6.QtCore import QRectF, Qt
     from PySide6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QLinearGradient, QPainterPath
 
     big, small, raid = title
     style = look.get("title_style", "strip")
     chip_word = "RAID" if raid else "CLIP"
-    left, top, right, bottom = MARGIN, MARGIN, MARGIN + VIDEO_W, MARGIN + VIDEO_H
+    p.scale(grow, grow)
+    wide, tall, edge = VIDEO_W / grow, VIDEO_H / grow, edge / grow
+    cover_box = tuple(v / grow for v in cover_box) if cover_box else cover_box
+    left = top = MARGIN / grow
+    right, bottom = left + wide, top + tall
+    turn = 12 / grow  # the clip's rounded corner
     flags = Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
     if style == "strip":
         x0, x1 = left, right
@@ -624,21 +702,26 @@ def _paint_title(p, look: dict[str, Any], title: tuple[str, str, bool], cover_bo
             else:
                 x0 = max(x0, cover_box[0] + cover_box[2] + 10)
         pad = 22
-        small_font = _fit_font(small, 22, QFont.Weight.ExtraBold, 300, 16)
+        # who clipped it goes under the title on a small clip, or when the two don't fit beside each other
+        beside = x1 - x0 - 2 * pad - 26 * 3 - 24 - min(300.0, _wide(small, 22, QFont.Weight.ExtraBold))
+        under = bool(small) and (grow > 1.1 or _wide(big, 22, QFont.Weight.Black) > beside)
+        small_font = _fit_font(small, 20 if under else 22, QFont.Weight.ExtraBold,
+                               x1 - x0 - 2 * pad - 92 if under else 300, 18 if grow > 1.1 else 16)
+        small = _one_line(small, small_font, x1 - x0 - 2 * pad - 92 if under else 300)
         small_w = QFontMetricsF(small_font).horizontalAdvance(small) if small else 0.0
         chip_h = 26
-        room = x1 - x0 - 2 * pad - chip_h * 3 - small_w - 24
+        room = x1 - x0 - 2 * pad - chip_h * 3 - (12 if under else small_w + 24)
         title_font = _fit_font(big, 29, QFont.Weight.Black, room, 22)
-        lines = 1 if QFontMetricsF(title_font).horizontalAdvance(big) <= room else 2
-        h = 62 + (lines - 1) * 34
+        big, lines = _two_lines(big, title_font, room)
+        h = 62 + (lines - 1) * 34 + (24 if under else 0)
         shade = QLinearGradient(0, bottom - h - 26, 0, bottom)
         shade.setColorAt(0, QColor(10, 14, 12, 0))
         shade.setColorAt(0.45, QColor(10, 14, 12, 204))
         shade.setColorAt(1, QColor(10, 14, 12, 240))
         area = QPainterPath()
-        area.addRect(QRectF(x0, bottom - h - 26, x1 - x0, h + 26))
+        area.addRect(QRectF(left, bottom - h - 26, wide, h + 26))  # the whole width: a cover is drawn over it
         clip = QPainterPath()
-        clip.addRoundedRect(QRectF(left, top, VIDEO_W, VIDEO_H), 12, 12)
+        clip.addRoundedRect(QRectF(left, top, wide, tall), turn, turn)
         p.fillPath(area.intersected(clip), QBrush(shade))
         mid = bottom - h / 2 - 2
         cw = _chip(p, x0 + pad, mid - chip_h / 2, chip_h, chip_word, "#f4cc63" if raid else "#4fd88f",
@@ -646,8 +729,12 @@ def _paint_title(p, look: dict[str, Any], title: tuple[str, str, bool], cover_bo
         tx = x0 + pad + cw + 14
         p.setFont(title_font)
         p.setPen(QColor("#f2f7f3"))
-        p.drawText(QRectF(tx, mid - h / 2 + 6, room + 4, h - 12), flags, big)
-        if small:
+        p.drawText(QRectF(tx, mid - h / 2 + 6, room + 4, h - (36 if under else 12)), flags, big)
+        if under:
+            p.setFont(small_font)
+            p.setPen(QColor("#bfd8cb"))
+            p.drawText(QRectF(tx, mid + h / 2 - 36, room + 4, 26), flags, small)
+        elif small:
             p.setFont(small_font)
             p.setPen(QColor("#bfd8cb"))
             p.drawText(QRectF(x1 - pad - small_w - 2, mid - 20, small_w + 4, 40),
@@ -655,12 +742,13 @@ def _paint_title(p, look: dict[str, Any], title: tuple[str, str, bool], cover_bo
         return
     if style == "corner":
         on_right = look["cover_at"] == "top_left" and cover_box is not None
-        most = VIDEO_W * 0.7
+        most = wide * 0.7
         title_font = _fit_font(big, 25, QFont.Weight.Black, most - 120, 19)
         small_font = _fit_font(small, 19, QFont.Weight.ExtraBold, most - 120, 15)
+        small = _one_line(small, small_font, most - 102)
         tm, sm = QFontMetricsF(title_font), QFontMetricsF(small_font)
         text_w = min(most - 100, max(tm.horizontalAdvance(big), sm.horizontalAdvance(small)) + 2)
-        lines = 1 if tm.horizontalAdvance(big) <= text_w else 2
+        big, lines = _two_lines(big, title_font, text_w)
         box_w, box_h = 50, 66
         h = max(box_h + 20, 22 + lines * tm.height() + (sm.height() if small else 0))
         w = 10 + box_w + 14 + text_w + 20
@@ -681,7 +769,7 @@ def _paint_title(p, look: dict[str, Any], title: tuple[str, str, bool], cover_bo
                                art.width() * k, art.height() * k), art)
             p.restore()
         else:
-            colour = QColor(look.get("border_color") or "#a970ff")
+            colour = qcolor(look.get("border_color") or "#a970ff")
             p.setBrush(colour if colour.isValid() else QColor("#a970ff"))
             p.drawRoundedRect(art_box, 8, 8)
             c = art_box.center()  # no box art (a raider's clip): a play mark in the clip's colour
@@ -703,7 +791,7 @@ def _paint_title(p, look: dict[str, Any], title: tuple[str, str, bool], cover_bo
             p.drawText(QRectF(tx, ty + lines * tm.height(), text_w + 4, sm.height() + 2), flags, small)
         return
     if style == "caption":  # a tab grown out of the clip's own border
-        colour = QColor(look.get("border_color") or "#a970ff")
+        colour = qcolor(look.get("border_color") or "#a970ff")
         if not colour.isValid() or not look["border"]:
             colour = QColor("#a970ff")
         on_right = look["cover_at"] == "bottom_left" and cover_box is not None and look.get("cover_place") != "inside"
@@ -712,17 +800,31 @@ def _paint_title(p, look: dict[str, Any], title: tuple[str, str, bool], cover_bo
         elif on_right:
             most = right - (cover_box[0] + cover_box[2]) - 16
         else:
-            most = VIDEO_W
-        title_font = _fit_font(big, 26, QFont.Weight.Black, most - 260, 19)
-        small_font = _fit_font(("· " + small) if small else "", 20, QFont.Weight.ExtraBold, 300, 15)
-        tm, sm = QFontMetricsF(title_font), QFontMetricsF(small_font)
-        small_text = ("· " + small) if small else ""
+            most = wide
         chip_h = 26
-        small_w = sm.horizontalAdvance(small_text) if small else 0.0
-        title_w = min(tm.horizontalAdvance(big) + 2, most - 70 - small_w - chip_h * 3)
-        lines = 1 if tm.horizontalAdvance(big) <= title_w + 1 else 2
-        h = 48 + (lines - 1) * tm.height()
-        w = 18 + chip_h * 2.6 + 14 + title_w + 12 + small_w + 22
+        full = most + (edge if most == wide else edge / 2)  # the tab's most: right to the clip's own border
+        around = 18 + _wide_chip(chip_word, chip_h) + 14 + 22  # what isn't words
+        # who clipped it goes under the title on a small clip or beside a long title, as on the strip
+        under = bool(small) and (grow > 1.1 or _wide(big, 22, QFont.Weight.Black) > full - around - 12 - min(
+            300, most * 0.4, _wide("· " + small, 20, QFont.Weight.ExtraBold)))
+        beside = 0.0 if under else min(300, most * 0.4)  # else beside it; the title keeps the larger part
+        small_font = _fit_font(small if under else "· " + small, 20, QFont.Weight.ExtraBold,
+                               full - around if under else beside, 18 if grow > 1.1 else 15)
+        small_text = "" if not small else _one_line(small, small_font, full - around) if under else \
+            _one_line("· " + small, small_font, beside)
+        title_font = _fit_font(big, 26, QFont.Weight.Black, full - around if under else max(120, most - 260), 19)
+        tm, sm = QFontMetricsF(title_font), QFontMetricsF(small_font)
+        small_w = sm.horizontalAdvance(small_text) + 2 if small else 0.0
+        gap = 12 + small_w if small and not under else 0.0
+        title_w = min(tm.horizontalAdvance(big) + 2, full - around - gap)
+        if under and 44 + 2 * tm.height() + sm.height() - tm.height() > MARGIN / grow - edge / 2:
+            # one line each: a third wouldn't stay in the room under the clip
+            big, lines = _one_line(big, title_font, title_w + 1), 1
+        else:
+            big, lines = _two_lines(big, title_font, title_w + 1)
+        text_w = max(title_w, small_w) if under else title_w + gap
+        h = 48 + (lines - 1) * tm.height() + (sm.height() - 4 if under else 0)
+        w = min(full, around + text_w)
         x = right + edge / 2 - w if on_right else left - edge / 2
         y = bottom + edge / 2 - 1
         tab = QPainterPath()
@@ -730,24 +832,30 @@ def _paint_title(p, look: dict[str, Any], title: tuple[str, str, bool], cover_bo
         cut = QPainterPath()
         cut.addRect(QRectF(x - 2, y - 16, w + 4, 16))
         inside = QPainterPath()
-        inside.addRoundedRect(QRectF(left + edge / 2, top + edge / 2, VIDEO_W - edge, VIDEO_H - edge),
-                              max(0, 12 - edge / 2), max(0, 12 - edge / 2))
-        corner = QPainterPath()  # the clip's rounded corner over the tab: filled, so frame and tab read as one
-        corner.addRect(QRectF(x, bottom - 14, 14 + edge, 14 + edge / 2) if not on_right
-                       else QRectF(x + w - 14 - edge, bottom - 14, 14 + edge, 14 + edge / 2))
-        shape = tab.subtracted(cut).united(corner.subtracted(inside))
+        inside.addRoundedRect(QRectF(left + edge / 2, top + edge / 2, wide - edge, tall - edge),
+                              max(0, turn - edge / 2), max(0, turn - edge / 2))
+        shape = tab.subtracted(cut)
+        for at_left in (True, False):  # the clip's rounded corners over the tab: filled, so frame and tab read as one
+            if (x if at_left else -x - w) > (left if at_left else -right):
+                continue  # the tab doesn't reach this corner
+            corner = QPainterPath()
+            corner.addRect(QRectF(x if at_left else x + w - 14 - edge, bottom - 14, 14 + edge, 14 + edge / 2))
+            shape = shape.united(corner.subtracted(inside))
         p.fillPath(shape, colour)
+        ink = _ink_for(colour)
         mid = y + h / 2
-        cw = _chip(p, x + 18, mid - chip_h / 2, chip_h, chip_word, "#ffffff", "#3d1f7a")
+        cw = _chip(p, x + 18, mid - chip_h / 2, chip_h, chip_word, ink, colour)
         tx = x + 18 + cw + 14
         p.setFont(title_font)
-        p.setPen(QColor("#ffffff"))
-        p.drawText(QRectF(tx, y + 4, title_w + 2, h - 8), flags, big)
+        p.setPen(ink)
+        p.drawText(QRectF(tx, y + 4, title_w + 2, h - 8 - (sm.height() - 4 if under else 0)), flags, big)
         if small:
             p.setFont(small_font)
-            p.setPen(QColor("#efe6ff"))
-            p.drawText(QRectF(tx + title_w + 12, y, small_w + 4, h), Qt.AlignmentFlag.AlignLeft |
-                       Qt.AlignmentFlag.AlignVCenter, small_text)
+            if under:
+                p.drawText(QRectF(tx, y + h - sm.height() - 8, small_w + 2, sm.height()), flags, small_text)
+            else:
+                p.drawText(QRectF(tx + title_w + 12, y, small_w + 2, h), Qt.AlignmentFlag.AlignLeft |
+                           Qt.AlignmentFlag.AlignVCenter, small_text)
 
 
 def paint_frame(look: dict[str, Any], cover: str, detail: float = 1.0, title: tuple | None = None,
@@ -768,7 +876,8 @@ def paint_frame(look: dict[str, Any], cover: str, detail: float = 1.0, title: tu
         if title is not None and look.get("title_style", "strip") != "off":
             p.save()
             p.setOpacity(max(0.0, min(1.0, fade)))
-            _paint_title(p, look, title, box if box and not art.isNull() else None, art if cover else None, edge)
+            _paint_title(p, look, title, box if box and not art.isNull() else None, art if cover else None, edge,
+                         title_grow(detail, look.get("title_style", "strip")))
             p.restore()
         art_shape = QPainterPath()
         if box and not art.isNull():
@@ -781,7 +890,7 @@ def paint_frame(look: dict[str, Any], cover: str, detail: float = 1.0, title: tu
             p.drawImage(QRectF(box[0] + (box[2] - w) / 2, box[1] + (box[3] - h) / 2, w, h), art)
             p.restore()
         if edge > 0:
-            colour = QColor(look["border_color"])
+            colour = qcolor(look["border_color"])
             pen = QPen(colour if colour.isValid() else QColor("#a970ff"), edge)
             pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
             p.setPen(pen)
@@ -818,6 +927,7 @@ class ClipFrameSource(Source):
     label = "Clip Frame"
     menu_hidden = True  # the clip player adds it; it isn't added by itself
     defaults: dict[str, Any] = {}
+    settings_in = KIND  # (Petal 12-31) its Settings opens the clip player's, not "no settings to edit"
     sleeps = True
     keeps_picture = True
     sharp = True
@@ -834,6 +944,12 @@ class ClipFrameSource(Source):
     @property
     def size(self) -> tuple[int, int]:
         return FRAME_W, FRAME_H
+
+    def set_detail(self, detail: float) -> None:
+        super().set_detail(detail)
+        grow = title_grow(detail, FRAME.get("title_style", "strip"))
+        if grow != 1.0:
+            log.info("clip player: shown at %.2f of its size, its title is drawn %.2f times as big", detail, grow)
 
     def sleep(self) -> None:
         self._frame.release()

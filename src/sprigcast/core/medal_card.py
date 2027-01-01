@@ -11,12 +11,15 @@ paint(..., pop, grow, drop) are the entrance's three steps, each 0..1 (store/ale
 """
 from __future__ import annotations
 
+import logging
 import re
 import threading
 from dataclasses import dataclass, replace
 from typing import Any
 
 from sprigcast.core import painted, style
+
+log = logging.getLogger(__name__)
 
 MARK = "\u2063"  # cards.MARK
 EDGE = 2.0  # the card's box keeps this much round it
@@ -52,6 +55,7 @@ class Spec:
     badge: str = ""  # else the card's own mark (cards._badge)
     openness: float = 1.0  # (the Live count's eye)
     title_px: float = 50.0  # the big words' size when there is room
+    title_least: float = 0.0  # over 0: they shrink to this before they go on a second line
 
 
 def wanted(look: style.Style | None) -> bool:
@@ -256,6 +260,35 @@ def _inks(look: style.Style) -> dict[str, Any]:
             "eye": _q(look.eyebrow or look.accent)}
 
 
+def _one_line(text: str, font, room: float, least: float) -> None:
+    """The font made smaller, down to `least` px, until the words fit on one line."""
+    from PySide6.QtGui import QFontMetricsF
+
+    plain = text.replace(MARK, "")
+    size, least = font.pixelSize(), max(16, int(least))
+    while size > least and QFontMetricsF(font).horizontalAdvance(plain) > room:
+        size -= 1
+        font.setPixelSize(size)
+
+
+_NOTED: set[tuple[int, int]] = set()  # (letters, room) already in the log
+
+
+def _note_fit(text: str, lines, room: float) -> None:
+    """A line in the log when a card's big words were cut, or broken inside a word: how long and how wide, never
+    the words (they can be a viewer's name). Once each, and only the first few."""
+    plain = text.replace(MARK, "")
+    shown = ["".join(t for t, _ in line).strip() for line in lines]
+    cut = bool(shown) and shown[-1].endswith("\u2026") and not plain.rstrip().endswith("\u2026")
+    broken = not cut and len(" ".join(shown).split()) > len(plain.split())
+    key = (len(plain), int(room))
+    if not (cut or broken) or key in _NOTED or len(_NOTED) >= 20:
+        return
+    _NOTED.add(key)
+    log.info("card words %s: %d letters in %d px, on %d lines", "cut" if cut else "broken inside a word", len(plain),
+             int(room), len(shown))
+
+
 @dataclass
 class _Words:
     """The words, measured for their room: drawn after the scene, which keeps clear of them."""
@@ -289,15 +322,24 @@ def _lay_words(x: float, y: float, w: float, h: float, spec: Spec, look: style.S
     tf.setPixelSize(max(16, round(spec.title_px)))
     if "Press Start" not in tf.family():  # (the pixel font's spaces close up when it is drawn snug)
         cards._snug(tf, look)
+    if spec.title and spec.title_least:  # (Petal 12-31: "Startin / g Now") smaller on one line before it wraps
+        _one_line(spec.title, tf, w, spec.title_least)
     tl, tm, ts, th = [], None, 0.0, 0.0
     if spec.title:
         tl, tf, tm, ts = fit(spec.title, tf, w, max(12.0, room - lh - gap), 2, 16, 1.12)
+        if len(tl) > 1 and gap and spec.line_on_top:  # (Petal 12-31, Playing Now) a small row and two lines of a long
+            # name filled the bar from edge to edge: the name a step smaller, air over the row and under its tails
+            tl, tf, tm, ts = fit(spec.title, tf, w, max(12.0, room - lh - gap - 18.0), 2, 16, 1.12)
+        _note_fit(spec.title, tl, w)
         th = block_height(tl, tm, ts)
         if gap and not spec.line_on_top:  # the line under big words stays clear of their tails (g, y, @)
             gap = min(max(gap, tm.descent() * 0.8), max(gap, h - lab_h - th - lh))
     if lab_h + th + gap + lh > h:  # a short bar (a long message under it): the gaps give way, not the words
         gap = max(3.0, min(gap, h - lab_h - th - lh))
     at = y + max(0.0, (h - (lab_h + th + gap + lh)) / 2)
+    if tl and (spec.line_on_top or not spec.line):  # the last line's tails (g, y) keep clear of the bar's edge
+        tail = tm.tightBoundingRect("".join(t for t, _ in tl[-1])).bottom()
+        at -= max(0.0, min(at + lab_h + th + gap + lh + tail - (y + h + 6), at - (y - 8)))
     label_w = em.horizontalAdvance(label)
     tag_at = x + (label_w + 26 if label else 12)
     if tag and tag_at + em.horizontalAdvance(tag) > x + w:  # the place's name gives way before the row is cut
@@ -781,7 +823,8 @@ def from_words(words, look: style.Style) -> Spec:
                 line_on_top=words.small_on_top if not look.small_position else look.small_position == "top",
                 meter=words.vine if look.shows("vine") else None, art=words.art, badge=words.badge,
                 openness=words.openness,
-                title_px=cards._big_size(words, look) * words.shrink * (0.8 if (words.eyebrow or small) else 1.0))
+                title_px=cards._big_size(words, look) * (0.8 if (words.eyebrow or small) else 1.0),
+                title_least=cards._big_size(words, look) * words.shrink * 0.8 if words.shrink < 1 else 0.0)
 
 
 __all__ = ["Spec", "paint", "paint_podium", "from_words", "wanted", "kind_of", "shape", "side_room", "fit", "draw_lines", "replace"]

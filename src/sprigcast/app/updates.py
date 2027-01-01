@@ -289,6 +289,7 @@ class UpdatePrompt(QWidget):
         self.go_button.setObjectName("updateGo")
         self.go_button.setStyleSheet(pop_look.GO_PILL)
         self.go_button.setDefault(True)
+        self.go_button.setProperty("enterPresses", True)  # (card.EnterRule: Enter presses it)
         buttons.addWidget(self.go_button)
         for button in (self.skip_button, self.later_button, self.go_button):
             button.setCursor(Qt.CursorShape.PointingHandCursor)

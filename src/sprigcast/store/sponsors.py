@@ -29,10 +29,11 @@ import numpy as np
 
 from sprigcast.core.source import Source, register
 
-PLUGIN = {"id": "sponsors", "name": "Sponsors", "version": 72, "adds": "Source",
+PLUGIN = {"id": "sponsors", "name": "Sponsors", "version": 73, "adds": "Source",
           "works_with": "Your sponsors' banners",
           "about": "Your sponsor banners in a corner, one after another, all the same size, with a soft fade.",
-          "new": "Simpler settings: one Quick Start with what you set first, the rest under More."}
+          "new": "Pick a size by name. "
+                 "Before: it was a width and a height in px."}
 
 log = logging.getLogger(__name__)
 
@@ -104,12 +105,14 @@ class SponsorsSource(Source):
         ("Banners", ("folder", "seconds", "every_minutes", "transition", "shuffle")),
         ("Size", ("width", "height")),
     )
-    units = {"seconds": "s", "every_minutes": "min", "width": "px", "height": "px"}
+    units = {"seconds": "s", "every_minutes": "min"}
     ranges = {"seconds": (1.0, 60.0, 0.5, "s")}  # (user 2026-12-24) decimal sliders
     # (user 2026-12-22 "with this style") the step page
     # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start holds what you set first; the rest is under More
     number_only = ("seconds",)
-    steps = (("Quick Start", ("folder", "seconds", "transition")),)
+    size_picks = {"width": ("height", "Banner Size", (("Small", 600, 160), ("Medium", 900, 240),
+                                                      ("Large", 1200, 320), ("Square", 480, 480)))}
+    steps = (("Quick Start", ("folder", "seconds", "transition", "width", "height", "shuffle", "every_minutes")),)
     labels = {"folder": "Banner Folder", "seconds": "Each Banner For", "every_minutes": "Rest For"}
     off_at_zero = {"every_minutes": ("Rest Between Rounds", 5)}
     sleeps = True

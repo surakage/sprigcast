@@ -48,6 +48,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <time.h>
 #include <unordered_map>
@@ -479,6 +480,8 @@ struct sc_engine {
     uint64_t budget_late = 0;  // stats.late when the budget was last fed
     sc::LateSteps late_steps;  // the frame thread's (late_steps.h): where late frames' time went, once a minute
     int64_t frame_due_at = 0, frame_began = 0;  // this frame's time on the grid and when its drawing began
+    int64_t frame_every = 0;                    // and the time from one to the next
+    sc::SlideClock slide;                       // what marquees slide by (frame thread only)
     std::unordered_map<uint64_t, HoldWant> holds;  // still copies asked for (sc_engine_source_hold), by their id
     uint64_t hold_serial = 0;
     int read_asks[SC_ENGINE_CANVASES] = {};  // frames each canvas is still drawn for a sc_engine_canvas_read
@@ -1122,6 +1125,7 @@ void draw_frame(sc_engine &e, double seconds, int64_t now) {
     if (fault == 1 || fault == 2) throw std::runtime_error("a deliberate fault (crash gate check)");
     if (fault == 3) throw Gone("a pretend broken device (crash gate check)");
     if (fault == 4) std::this_thread::sleep_for(std::chrono::seconds(3));  // a stuck frame: the watchdog says it
+    if (fault == 5) std::this_thread::sleep_for(std::chrono::seconds(8));  // outlasts sc_engine_destroy's wait
 
     at(e, "making the OpenGL device");
     if (!e.dev && !build(e)) return;
@@ -1531,6 +1535,7 @@ void frame_main(sc_engine *engine) {
             const int64_t due = frame_due(start, n, num, den);
             if (due > qpc() && nap(e, due)) continue;  // stop, or a change: look again
             e.frame_due_at = due;
+            e.frame_every = frame_due(start, n + 1, num, den) - due;
             tick(e);
             const int64_t now = qpc();
             const int64_t at_frame = frame_at(start, now, num, den);
@@ -1706,9 +1711,11 @@ SC_API void sc_engine_destroy(sc_engine *engine) {
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
         if (!stopped) {
-            log_line(SC_LOG_ERROR, "engine: the frame thread didn't stop in 5 s; it is left behind");
-            for (std::thread &t : engine->threads)
-                if (t.joinable()) t.detach();
+            leave_behind([engine] {
+                for (std::thread &t : engine->threads)
+                    if (t.joinable()) t.join();
+                delete engine;
+            });
             return;
         }
         for (std::thread &t : engine->threads)
@@ -1719,6 +1726,8 @@ SC_API void sc_engine_destroy(sc_engine *engine) {
         log_line(SC_LOG_ERROR, "engine: a fault while stopping");
     }
 }
+
+SC_API int sc_engines_left_behind(void) { return g_left_behind.load(); }
 
 #include "engine_calls.h"
 

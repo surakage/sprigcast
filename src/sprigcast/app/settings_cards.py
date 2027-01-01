@@ -6,6 +6,7 @@ down to 45."""
 from __future__ import annotations
 
 from collections.abc import Callable
+import logging
 
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
@@ -25,6 +26,8 @@ from PySide6.QtWidgets import (
 from sprigcast.app import theme
 from sprigcast.app.settings_parts import CardRow, PictureCard
 from sprigcast.core.lang import tr, tt
+
+log = logging.getLogger(__name__)
 
 HEAD = 62
 ROW_LEAST, ROW_MOST = 45, 60
@@ -327,7 +330,8 @@ class PageCards(QWidget):
         self.most, self.even = most, even
         self.columns = [[card for card in column if card is not None] for column in columns]
         self.count = 0
-        self._waiting = False
+        self._waiting = self._settle_waits = self._owed = False
+        self._held = 0
         page = QVBoxLayout(self)
         page.setContentsMargins(0, 0, 0, 0)
         page.setSpacing(GAP)
@@ -386,7 +390,8 @@ class PageCards(QWidget):
             if event.type() == QEvent.Type.Resize:
                 self._later()
         elif event.type() in (QEvent.Type.ShowToParent, QEvent.Type.HideToParent):
-            self._later()
+            if watched.parentWidget() is self.band:  # (a card moved on to another part: that part lays it out)
+                self._later()
         return False
 
     def _fits(self, width: int) -> int:
@@ -416,7 +421,41 @@ class PageCards(QWidget):
         page = self._port.parentWidget().widget() if self._port is not None else None
         return self.width() - (max(0, page.width() - self._port.width()) if page is not None else 0)
 
+    def held(self):
+        """Lays put off while this runs, then one: a page that moves its cards about lays each part once, not at every
+        width it passes on the way (Dew, build 16: 26 lays for one Hotkeys search)."""
+        from contextlib import contextmanager
+
+        @contextmanager
+        def hold():
+            self._held += 1
+            try:
+                yield
+            finally:
+                self._held -= 1
+                if not self._held and self._owed:
+                    self._owed = False
+                    self._lay()
+
+        return hold()
+
     def _lay(self) -> None:
+        if self._held:
+            self._owed = True
+            return
+        import time
+
+        began = time.perf_counter()
+        try:
+            self._lay_cards()
+        finally:
+            took = 1000 * (time.perf_counter() - began)
+            if took >= 50:  # (Dew, build 15: a search held 345 ms in here; how often, and how many cards, says why)
+                self.__dict__["_slow_lays"] = self.__dict__.get("_slow_lays", 0) + 1
+                log.info("settings: laying out %d cards took %.0f ms (slow %d times on this page)",
+                         len(self.cards()), took, self._slow_lays)
+
+    def _lay_cards(self) -> None:
         width = self._room() if self.isVisible() else 1200
         columns = self._shared(self._fits(width))
         while self.across.count():  # last time's columns: their cards come out, they go
@@ -445,7 +484,13 @@ class PageCards(QWidget):
                 self.across.addLayout(box, 1)
         empty = sum(1 for column in columns if not column)  # its room stays open: the others are no wider for it
         self.across.setContentsMargins(0, 0, empty * round((width + GAP) / len(columns)) if empty else 0, 0)
-        QTimer.singleShot(0, self, self._settle)
+        if not self._settle_waits:  # (Dew, build 16: one a lay, 32 for one Hotkeys search, each laying out every
+            self._settle_waits = True  # card again: once a tick is enough)
+            QTimer.singleShot(0, self, self._settle_soon)
+
+    def _settle_soon(self) -> None:
+        self._settle_waits = False
+        self._settle()
 
     def _settle(self) -> None:
         """The page as tall as its cards are now: lines made shorter while it was being shown left the old height (the

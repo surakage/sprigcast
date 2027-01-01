@@ -70,15 +70,15 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_bingo", "name": "Critter Bingo", "version": 79, "adds": "Source",
+PLUGIN = {"id": "critter_bingo", "name": "Critter Bingo", "version": 81, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "The SprigCast Twitch extension, or chat on Twitch, YouTube and Kick",
           "needs": ("The SprigCast Twitch extension, for cards under the video (optional: cards also work in chat)",
                     "Chat Bot points (Leaves), for prizes (optional)",),
           "about": "Free critter bingo cards in the Twitch extension and in chat: SprigCast calls critters, the first "
                    "Bingo wins points.",
-          "new": "A Preview no longer starts a real game or says one in your chat. "
-                 "Before: !bingo says so when a card has no Bingo yet."}
+          "new": "An empty Blocked Words box says how to fill it. "
+                 "Before: it was a bare box."}
 
 KIND = "critter_bingo"
 CHAT_READERS.add(KIND)
@@ -1003,6 +1003,7 @@ class CritterBingoSource(Source):
               "winners": (1, 20, 1, ""), "again_s": (15, 3600, 5, "s"), "sound_level": (0, 200, 5, "%")}
     choices = {"size": SIZES, "win": WINS, "deck": DECKS, "on_screen": showing.OVERLAY}
     long_text = ("squares",)
+    placeholders = {"blocked": "Words, split by commas"}  # (Petal 12-31) never a bare box
     labels = {"play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick", "command": "Chat Command",
               "deck": "On the Cards", "squares": "Your Squares", "folder": "Square Pictures",
               "chat_cards": "Cards in Chat", "viewer_squares": "Viewers Can Add Squares", "blocked": "Blocked Words",
@@ -1045,8 +1046,9 @@ class CritterBingoSource(Source):
     channel_order = painted.Frame.channel_order
 
     @classmethod
-    def sample(cls, settings: dict[str, Any], detail: float = 1.0):
-        return paint_board(SAMPLE_VIEW, {**cls.defaults, **settings}, detail)
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0, simulation: str | None = None):
+        view = {**SAMPLE_VIEW, "banner": SAMPLE_VIEW["winners"][-1]} if simulation else SAMPLE_VIEW
+        return paint_board(view, {**cls.defaults, **settings}, detail)
 
     @classmethod
     def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:

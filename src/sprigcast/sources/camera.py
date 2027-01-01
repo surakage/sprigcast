@@ -607,8 +607,12 @@ def custom_modes(settings: dict[str, Any], modes) -> list[dict[str, str]]:
     for f in formats:
         near = [m for m in listed if m[1] == f]
         # The rate asked when the device's range covers it, else its own nearest (59.9999 as its exact interval).
-        rates = [str(fps)] if not near or any(m[4] - 0.01 <= fps <= m[5] + 0.01 for m in near) else []
+        # Its own comes first: a card listing 59.9999 has no 60, and the PC's was asked for 60 and said no at every
+        # opening, 27 times in a day (2026-12-31).
+        rates = [str(fps)] if not near or any(m[4] <= fps <= m[5] for m in near) else []
         rates += [r for r in dict.fromkeys(_rate(min(max(fps, m[4]), m[5])) for m in near) if r not in rates]
+        if str(fps) not in rates and any(m[4] - 0.01 <= fps <= m[5] + 0.01 for m in near):
+            rates.append(str(fps))
         for rate in rates:
             option = {"video_size": f"{w}x{h}", "framerate": rate}
             if f:

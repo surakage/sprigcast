@@ -93,23 +93,34 @@ NO_CHAMPS_ALL = "No wins yet. Be the first!"
 PICK_MOVES = "Type a move's number (1 to 4) to pick your critter's move each turn, or let it choose. !moves lists yours."
 
 
+POINTS_LOOK_S = 1.0  # the chat bot's Points (on, and their name) are read again after this
+_POINTS: list = [float("-inf"), None, "points"]  # [read at (time.monotonic()), chat_bot or None, their name]
+
+
+def _points() -> list:
+    """(Maple, 24/7 Mac build 16) a fight's banner asked for the Points twice a frame, each a copy of all the chat
+    bot's settings under its lock: read once a second instead."""
+    at = time.monotonic()
+    if at - _POINTS[0] >= POINTS_LOOK_S or at < _POINTS[0]:
+        bank, word = None, "points"
+        try:
+            from sprigcast import chat_bot
+
+            points = chat_bot.load()["points"]
+            bank, word = (chat_bot if points["enabled"] else None), str(points["name"] or "points")
+        except Exception:  # noqa: BLE001 (no chat bot: friendly duels only)
+            pass
+        _POINTS[:] = [at, bank, word]
+    return _POINTS
+
+
 def _bank():
     """The chat bot's Points (sprigcast.chat_bot), or None while Points are off."""
-    try:
-        from sprigcast import chat_bot
-
-        return chat_bot if chat_bot.load()["points"]["enabled"] else None
-    except Exception:  # noqa: BLE001 (no chat bot: friendly duels only)
-        return None
+    return _points()[1]
 
 
 def _points_word() -> str:
-    try:
-        from sprigcast import chat_bot
-
-        return str(chat_bot.load()["points"]["name"] or "points")
-    except Exception:  # noqa: BLE001
-        return "points"
+    return _points()[2]
 
 
 def _bonus(bank, settings: dict[str, Any]) -> int:

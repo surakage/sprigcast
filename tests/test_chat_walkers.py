@@ -384,7 +384,7 @@ def test_the_settings_only_say_where_the_extension_pairs(monkeypatch):
 
 def test_the_settings_are_steps_as_tabs_and_keep_every_choice(monkeypatch):
     """(user 2026-12-27 22:10Z, Petal's card drawing) Quick Start: the command, how many walk, then where chat plays
-    as place cards; Walkers and Fights are switch cards with their numbers in panels under them; then House Walkers,
+    as place cards; Walkers and Fights are switch cards with their numbers in panels under them, House Walkers in Walkers; then
     Leaderboard and Pick a Look. Every setting has one place, none is lost, no row has a grey line, and what's set
     comes back as it was."""
     from PySide6.QtWidgets import QApplication
@@ -399,7 +399,7 @@ def test_the_settings_are_steps_as_tabs_and_keep_every_choice(monkeypatch):
     monkeypatch.setattr("sprigcast.app.shown_places.signed_in", set)  # (nowhere: every platform shows)
     cls = chat_walkers.ChatWalkersSource
     steps = dict(plugin_steps.plan(cls, [k for k in cls.defaults if k not in cls.unshown]))
-    assert list(steps) == ["Quick Start", "Walkers", "Fights", "House Walkers", "Leaderboard", "Pick a Look"]
+    assert list(steps) == ["Quick Start", "Walkers", "Fights", "Leaderboard", "Pick a Look"]
     assert steps["Quick Start"] == ["who_walks", "command", "most_walkers", "idle_minutes", "play_twitch", "play_youtube",
                                     "play_kick", "play_tiktok"]
     assert not getattr(cls, "hints", None)  # (no grey lines under rows)
@@ -1534,3 +1534,32 @@ def test_chat_lines_go_out_off_the_canvas_thread_in_order(monkeypatch):
             break
         time.sleep(0.01)
     assert [n for n, _ in got] == [0, 1, 2, 3, 4] and all(t != here for _, t in got)
+
+
+def test_a_chat_bubble_is_as_dark_as_its_card_color(caplog):
+    """(Petal 12-31) Qt reads "#151c19e0" see-through first, so bubbles came out about 8% blue."""
+    from sprigcast.store import chat_walkers
+
+    with caplog.at_level("INFO", logger=chat_walkers.__name__):
+        image = chat_walkers._Pictures().label("Hello there", 20, True, ("#f2f7f3", "#151c19e0"))
+    at = image.pixelColor(image.width() // 2, 2)
+    assert at.alpha() == pytest.approx(0xE0, abs=2)
+    assert (at.red(), at.green(), at.blue()) == pytest.approx((0x15, 0x1C, 0x19), abs=2)
+    assert "bubbles in #151c19, 88% solid" in caplog.text
+
+
+def test_frames_are_placed_on_the_canvas_row_and_drawn_at_an_even_share(monkeypatch):
+    # (Maple, 24/7 Mac build 16: placed by the moment asked, and 20 a second on a 30 fps canvas, steps came uneven)
+    import random
+
+    from sprigcast.store import chat_walkers as cw
+
+    monkeypatch.setattr(cw, "WEAK", [False])
+    clock, rnd = cw.FrameClock(), random.Random(3)
+    times = [clock.at(50.0 + i / 30 + rnd.uniform(-0.006, 0.006), 30) for i in range(300)]
+    steps = [b - a for a, b in zip(times, times[1:])]
+    assert all(abs(d - 1 / 30) < 1e-9 for d in steps[1:])
+    late = [clock.at(60.0 + i / 30 + 0.012, 30) for i in range(400)]  # a canvas whose frames all come late
+    assert abs(late[-1] - late[-2] - 1 / 30) < 1e-9
+    assert [cw.frames_apart(m, f) for m, f in ((False, 30), (True, 30), (False, 60), (True, 60), (False, 25))] == [
+        2, 1, 3, 2, 2]

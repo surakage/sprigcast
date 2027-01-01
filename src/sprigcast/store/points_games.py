@@ -36,12 +36,13 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "points_games", "name": "Points Games Card", "version": 6, "adds": "Source",
+PLUGIN = {"id": "points_games", "name": "Points Games Card", "version": 7, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "The Chat Bot's points games (Twitch, YouTube and Kick chat)",
           "needs": ("The Chat Bot with Points and Games on (Tools › Chat Bot)",),
           "about": "Jackpots, big wins, duels and pots from the Chat Bot's points games, on stream for a moment.",
-          "new": "Heists and Emote Bingo from the Chat Bot show on the card too."}
+          "new": "What the card shows is picked with cards. "
+                 "Before: each one was a line that began with Show."}
 
 KIND = "points_games"
 H = cards.H
@@ -195,8 +196,9 @@ class PointsGamesSource(Source):
     # the card shows, then the four Show switches in their own What Shows panel, since they decide what the card does
     steps = (("Quick Start", ("card_seconds", "show_wins", "show_duels", "show_pots", "show_partners")),)
     step_bars = {"show_wins": "What Shows"}
-    labels = {"show_wins": "Show Big Wins", "show_duels": "Show Duels", "show_pots": "Show Pots",
-              "show_partners": "Show Partner Critters", "card_seconds": "Show Card For"}
+    switch_cards = {"show_wins": "trophy", "show_duels": "swords", "show_pots": "cup", "show_partners": "bug"}
+    labels = {"show_wins": "Big Wins", "show_duels": "Duels", "show_pots": "Pots", "show_partners": "Partner Critters",
+              "card_seconds": "Show Card For"}
     hints = {"show_wins": "Jackpots, Wins Of 500 Or More And Emote Bingo",
              "show_pots": "Pots And Heists With A Timer, Then Who Won",
              "show_partners": "A Viewer's Partner Critter Cheers Beside Their Win"}

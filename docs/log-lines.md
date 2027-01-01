@@ -1,0 +1,117 @@
+# What the log says for each fix
+
+The day log (`Documents\SprigCast\Logs\sprigcast YYYY-MM-DD.log`) should show every fault we have fixed, so that if it
+comes back, or something like it shows up, the log already says so. This page lists the faults from the 0.7 test
+builds, the line that shows each one, and what was added where the log said nothing.
+
+## The rule for every fix
+
+The user asked for this on 2026-12-31: "for every fix we done make sure the log is updated to track it and similar
+issues in the future so that it can be as accurate as possible".
+
+1. Before you fix a fault, find the line that showed it. If nothing in the log showed it, the fix adds one.
+2. The line should catch the kind of fault, not only this one case. For example, a key that names a sprig the garden
+   no longer has is logged whatever removed the sprig.
+3. Say what is so, in plain words, with numbers where they help: what happened, how many, how long. A warning means
+   something is wrong. A normal event is `info`. Nothing guesses.
+4. Keep it light. Log a line once, or when what it says changes, never every frame or every tick. Don't put a check
+   in a hot path just to log it.
+5. Nothing personal goes in: ids such as `part-43` are fine, but no sprig or bloom names, chat, channel names or
+   keys. `core/privacy.py` scrubs the rest, but don't lean on it.
+6. Add a test that reads the line (`caplog`), and add the fault to the list below.
+
+## Faults from builds 15 and 16
+
+| PR | The fault | The line that shows it |
+|---|---|---|
+| 3091 | Alerts showed a Points card for a redeem its plugin refunded (a second Roll Call in one day) | **New:** `rewards: a redeem of <reward id> was given back by its plugin; Alerts leaves out its card` |
+| 3092 | A first Control API request held the window 354 ms | `the window didn't answer for N ms; it was at ...` (stall watch) |
+| 3093 | Account links said nothing when they worked | `account: linked <service>`, `account: <place>'s picture didn't come (...)` |
+| 3094 | Settings froze 2.4 s; stray windows while it opened | stall watch; `blink: a stray window shows: ...` |
+| 3095 | A linked vertical sprig's own keys went from Hotkeys | **New:** `link: <id> lends N key(s) on itself to <id> while linked`, `unlink: <id> takes back N key(s) it lent to <id>` |
+| 3096 | Tier Vote handed a late painting to the wrong side | the `TypeError` / `AttributeError` traceback and `native engine: <why>; starting it again` |
+| 3097 | Critter Bingo's Test went blank | `pop-up preview: <kind>'s <event> could not be played` with its traceback |
+| 3099 | Settings search and Hotkeys held the window | `settings: laying out N cards took X ms (slow K times on this page)` |
+| 3101 | Clips leaving a stream started a third set of encoders (1,909 frames lost) | `clips of <canvas> moving to ...` / `now from ...`; the count of encodes counts every one now |
+| 3102 | A removed sprig's keys stayed saved and kept their combos | **New:** `remove: N hotkey(s) on <id> went with it`; **new**, for keys left behind by any other way: `hotkeys: N saved key(s) name a sprig or thing the garden no longer has: ...` (once, when that list changes) |
+| 3103 | A stuck Sapwood was never freed | `engine: the frame thread didn't stop in 5 s; ...`, `engine: the one left behind ended its frame; ...`, `native engine: N stuck ones are left behind; ...` |
+| 3104 | A recording's first 3 s said Struggling | `status word: ...` |
+| 3107, 3108 | Random Clip Player's pop-up opened as "Steps" over nothing | **New:** `settings: <kind>'s pop-up has no step to show (nothing in it can be set)` (once per kind, for any plugin) |
+| 3111 | A recording's first second said the PC is behind | `<file>: written by the engine (..., opened in N ms ...)` |
+| 3112 | Picture sprig settings didn't open (`NameError`) | the traceback (`sys.excepthook` writes it to the log) |
+| 3114 | A lent key fired the old action ("That hotkey's plugin isn't added any more") until Settings was applied | **New:** `hotkeys: the listener follows the garden's keys (N new, N gone, N changed)`; **new:** `plugin hotkey <id>: no added plugin has it (...)`; **new**, for one combo on two keys: `hotkeys: <combo> is set for N keys; only <key> fires, not <keys>` (once, when that changes) |
+| 3115 | Going live lost a recording's first frames | `NVENC: a graphics device of their own for the stream's encoders, ...` (or the warning when there is none) |
+| 3116 | Ending a stream with Clips on slowed drawing | `clips of <canvas>: the stream's encoder rests, ...` |
+| 3125 | The News ticker stood still, then jumped, at each late frame (63 in half an hour on the 24/7 Mac, too few a minute for the late-frames line) | **New:** `engine: words that slide (such as the News ticker's) stood still for each late frame: N of M frames ran late in the last 1800 s (...); most of it <step> X ms` (at most once every half hour while words slide) |
+| 3131 | A captured screen that stood still was drawn again and again on Linux (60% of a core in the Ubuntu VM) | `capture: <id>: the last N min, X new pictures a second (...), read from X11 (or how else); ...` now for screens Python reads too; **new** at its end: `M more were the same as the one before and weren't drawn again` |
+| 3136 | The stream history called long 24/7 streams with a few short auto-pilot dips network trouble, and the Stream doctor then said the upload carried 3.3 Mbps and stopped going live (24/7 Mac, build 16) | **New**, at each stream's end: `upload: the stream history keeps this stream as clean|network trouble at N kbps (place 1: X% dropped, N reconnects, X% of the time lowered; ...)`; **new**, as Optimize runs: `optimize: <what the stream history says and any limit it puts on the plan>` |
+| (this PR) | Garden Check said "Encoder 59% busy · no room for more" with nothing live and only Clips running, though going live moves Clips onto the stream's encoder ("Same as stream") | **New:** `garden check: encoder N% busy with N encode(s), N of them Clips' own (they move onto the stream's when it goes live): room|no room` (once each time the verdict changes) |
+| 3138 | The first third of a second of a clip or recording had no sound | **New:** `writer: a recording's or clip's sound starts N s after its picture` (once a file, only from 0.1 s up) |
+| 3151 | Critters jerked in fights: a sprig was drawn every 2nd frame though the frame had plenty of room | `source <id> (<kind>) takes N ms a frame: drawing it every 2 frames to keep the canvas on time (frames take A of B ms)`: **new** in it, how full a frame was. **New:** `source <id> takes N ms a frame: drawn every frame all the same, frames have room (A of B ms used)` (once in 30 min for each sprig) |
+| 3141 | A switch to Main held the window 840 ms: Clips restarted for the new path's shapes, the window waited for the old encoder, and the clips encoder's memory map held every thread | **New:** `clips restarted for new settings or a new path: held the window N ms` (from 100 ms); **new:** `memory map: <encoder> starts N s after a garden or path switch; no map now` |
+| 3148 | The first load of Main read every alert's sound back to back, and every thread waited 865 ms | **New:** `alert sounds: N read ahead in X s, one at a time (M asked for by an alert first)` (once per load) |
+| 3168 | A capture card in Custom device mode was asked for 60 a second, which it doesn't have (59.9999), at every opening | `media: the camera refused <mode>: <why>` (right after `media: a camera opened with <mode>`): already there, now gone for such a card. Many a day for one card = a mode asked first that its list doesn't have |
+| 3160 | A Control API refusal (Kick rewards off) logged an ERROR with a whole traceback (24/7 Mac, build 16) | **Now:** `background job <name>: refused (<kind> [code])`, one INFO line without the refusal's words; a real fault still logs `background job <name> failed` with its traceback |
+| 3165 | Plugin settings sent again on every garden send were applied again each time (Picture Peek, Critter Bingo on the 24/7 Mac), held the main loop | The engine keeps what it was last given and skips the same settings; an update still logs as before |
+| 3165 | A python tidy held the window 427 ms at rest on the PC while it counted what it kept, one object at a time | `python tidy took N ms (...)` as before; counting is done in C now |
+| 3165 | `after the garden switch: looked through everything` came 16 min after the switch and read as if the switch had just happened | **Changed:** `at rest N min after a garden switch: looked through everything in N ms (private N MB before)` |
+| 3165 | A capture card's silence (the console off) was a WARNING 13 times a day, after every bloom switch | **Changed:** `sound <id>: only silence from ... Is the console sending sound over HDMI` is INFO for a capture card and said once a run per input |
+| 3165 | `community: a plugin reward picked` 114 times named nothing | **Changed:** `community: <plugin key>'s reward picked` (the key, never the reward's title or id) |
+| 3165 | `housekeeping: tidy took N ms` 918 times a day at 16 ms | **Changed:** said only from 50 ms (three frames), once a minute at most |
+
+Looks only, nothing for the log to say: 3098 and 3113 (Tier Board), 3105 (status pill), 3106 (Garden Check
+words), 3120 and 3121 (plugin settings, open).
+
+From the build 14 logs, already logged: 3076 (`writer: N% of its sound ... was encoded once ...`), 3086 (`... was
+dark for a moment as it started; it stays open`), 3088 (`blink: a stray window shows: ...`), 3089 (`start: the window
+was made in N ms (...)`).
+
+Still open when this was written: 3117 adds a pop-up's title to `pop-up <name> took N ms to come up` and timing lines
+for Sound strips. 3119's hold showed in the stall watch.
+
+Build 17 trial 2 (Dew, switch to Main): `sound: N new strips took N ms (making N, placing N of which N into the row), N
+still to make, hidden|on screen` now says whether the row was on screen and how much of the placing was the row itself;
+hidden strips wait 120 ms from the first one on, not only between turns.
+Build 17 trial 2 (Dew, window list): `hotkeys: the search 'words' took N ms (cards moved into the one list | cards moved
+back | the same layout, N cards shown, N rows)` when a Hotkeys search holds 100 ms or more. The Voices mic box no longer
+shows before it has a parent, so `blink: a stray window shows: QComboBox ... voices_window._fill_mics` should not come back.
+
+Build 17 trial 2 (Dew, window list part 2): `larger preview: the expand mark was pressed (kind, enabled …)` and
+`larger preview: a click on the mark came to the picture under it` show whether a press on the mark arrives;
+`menu: moved to fit the screen, N rows N px tall, from y N to N (pointer at N, room N-N)` when a menu is moved;
+`plugin steps: the pop-up would scroll N px while still N tall of N: its middle keeps N` when the middle is not shrunk
+because the pop-up is still growing; `build: fitting the lists to their rows took N ms`; `plugins: N of N cards made at
+once in N ms (…)`.
+
+Build 17 trial 3 (Dew, first garden switch after start, 376 ms in `_refresh_properties` on Live): Build's inspector
+refreshes once it shows; `inspector: the refresh put off until it showed took N ms` (INFO at 50 ms or more).
+
+From the PC's log on 2026-12-31 (Dew): a plugin whose settings differ in the garden just switched to says `plugin <kind>
+<id>: settings loaded with another garden (...)`; `settings changed (...)` is only for a change in the same garden. A
+local page that is only listening (Video Requests' player) is no longer named in `everything waited N ms; busy then: ...`.
+
+Phone Go Live fruit (Briar, 12-31: the four fruit drew nothing because `assets/face/fruit/` wasn't one of the folders
+pubspec.yaml packs): the phone's log says `face: fruit <id> has none of its pictures in the app, so it isn't drawn`
+(warning) after a `face: picture not read (...)` for each file. A test checks every picture faces.json names is in a
+listed folder.
+
+Letter Race on the 24/7 Mac (Maple, build 16: the window waited 0.4 to 0.9 s while the whole board was painted 10 times
+a second): `letter race: drawing the board took N ms (answering, N of N parts painted, and N more since the last line)`
+(INFO at 50 ms or more, at most once a minute). While only the time runs down, 1 or 2 parts should be painted; a high
+number there means the board is painted whole again. The time includes waiting for Python's lock, so a slow line with
+few parts painted points at another thread.
+
+Phone Go Live reconnects (Briar, 12-31 live: after each drop Twitch and Kick refused 6 to 11 new tries with EOF for about
+30 s, still holding the dropped stream): a place the phone drops itself now closes with a reset so the server lets go at
+once. `<place>: the server still holds the dropped stream N ms after the drop; it refuses new ones until it lets go`
+(warning, once a drop) and `<place>: live again N ms after the drop (N refused)` (info). The streamer sees "<place> is
+letting go of the last connection. Back in about 30 s." instead of "Lost <place>. Trying again". Network rungs under
+1 Mbps are named in kbps, so a step up and a step down no longer read the same.
+Phone Go Live critters (Briar, 12-31: Sloth Face, Bunny, Bear Cub, Fox, Kitty and Lion had no ears on the phone):
+`face: critter <id> (N ears[, a mane])` (info) once when one is put on; `face: critter <id> not read: ...` (warning)
+when its faces.json entry can't be read, after `face: picture not read (...)` for a missing file.
+Build 17 last trial (Dew, Clip Player reopened from the inspector, middle 836 -> 568 -> 385 before it showed): the
+pop-up's scroll is read once, a turn later and only once it is on screen; `plugin steps: the pop-up would scroll …`
+lines then come at most once per change, never in a cascade.
+Build 17 last trial (Dew): a Hotkeys search on screen waits SEARCH_PAUSE_MS (220 ms) after the last letter; the
+`hotkeys: the search …` line now names the layout change correctly (the words are already new when it reads them).

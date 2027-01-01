@@ -509,3 +509,71 @@ def test_a_garden_switch_reads_alert_sounds_one_at_a_time_and_no_more_than_are_k
     al._sound_lane().submit(lambda: None).result(5)
     assert most[0] == 1 and seen == paths[:al.SOUNDS_KEPT]
     assert all(sounds.get(p) is not None for p in paths[:al.SOUNDS_KEPT])
+
+
+def test_sounds_read_ahead_wait_between_and_one_an_alert_needs_goes_first(al, monkeypatch, caplog):
+    """Dew, build 16 trial 3: the first load of Main read every alert's sound back to back, and every thread waited
+    865 ms with alert-sounds in read_sound."""
+    import logging
+    import threading
+    import time
+
+    order, go = [], threading.Event()
+
+    def read(path):
+        if path == "a.wav":
+            go.wait(5)  # the first read-ahead is still going when the alert asks for c
+        order.append(path)
+        return al.np.zeros((4, 2), dtype=al.np.float32)
+
+    monkeypatch.setattr(al, "read_sound", read)
+    monkeypatch.setattr(al, "PRELOAD_GAP_S", 0.05)
+    sounds = al._Sounds()
+    with caplog.at_level(logging.INFO, logger=al.log.name):
+        sounds.preload(["a.wav", "b.wav", "c.wav"])
+        time.sleep(0.05)
+        assert sounds.get("c.wav") is None  # asked for now: read on its own, not after a and b
+        for _ in range(100):
+            if "c.wav" in order:
+                break
+            time.sleep(0.01)
+        assert order == ["c.wav"]
+        go.set()
+        al._sound_lane().submit(lambda: None).result(5)
+    assert order == ["c.wav", "a.wav", "b.wav"]
+    assert sounds.get("c.wav") is not None and sounds.get("b.wav") is not None
+    assert "alert sounds: 2 read ahead in" in caplog.text and "(1 asked for by an alert first)" in caplog.text
+
+
+def test_a_refunded_redeem_shows_no_alert(al, monkeypatch):
+    """(user 2026-12-31) "when i redeemed roll call, and it said i already redeemed it the overlay still showed on
+    screen that it was done": a redeem its plugin turns down has no Points card, whichever hears it first."""
+    from sprigcast import community
+
+    monkeypatch.setattr(community, "twitch_call", lambda *a: None)
+    ours, kick = community.OwnReward("Roll Call", 100), community.KickReward("Roll Call", 100, key="test:kick")
+    monkeypatch.setattr(community, "_REWARDS", [ours, kick])
+    ours.id, kick.id = "R", "K"
+    source = create_source("alerts", "a", {"kick_redeem_on": True})
+    clock = [100.0]
+    monkeypatch.setattr(al.time, "monotonic", lambda: clock[0])
+    shown = lambda: (lambda s: s and s.event.ref)(source._next(clock[0]))  # noqa: E731
+
+    assert source.offer(ev("redeem", reward="Roll Call", reward_id="R", ref="again"))
+    assert shown() is None  # its plugin hasn't answered yet
+    ours.settle("again", False)
+    clock[0] += 1
+    assert shown() is None and not source._waiting
+
+    kick.settle("kick-again", False)  # the plugin heard it first
+    source.offer(StreamEvent("redeem", "kick", user="Fern", user_id="1", reward="Roll Call", reward_id="K", ref="kick-again"))
+    source.offer(ev("redeem", reward="Roll Call", reward_id="R", ref="first"))
+    ours.settle("first", True)
+    clock[0] += 1
+    assert shown() == "first"  # one that counts shows as before, and the refunded one before it held nothing up
+
+    clock[0] += 60
+    shown()
+    clock[0] += 5
+    source.offer(ev("redeem", reward="Hydrate", reward_id="other", ref="o"))  # another app's: at once
+    assert shown() == "o"

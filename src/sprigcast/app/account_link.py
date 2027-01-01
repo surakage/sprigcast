@@ -51,6 +51,14 @@ class WrongCode(RuntimeError):
     """The code given didn't work."""
 
 
+class TooSoon(RuntimeError):
+    """(Dew, build 16) A backup was made in the last 10 minutes: not a failure. next_at, ago: seconds."""
+
+    def __init__(self, next_at: float, ago: float):
+        super().__init__("too soon")
+        self.next_at, self.ago = next_at, ago
+
+
 class NeedsSignIn(RuntimeError):
     """No kept sign-in for that platform: its own sign-in first, then the same call again."""
 
@@ -174,22 +182,31 @@ def fetch_pictures() -> None:
     if _faked or _client() is None:
         return
     seen = (one().state().get("account") or {})
+    import urllib.error
     import urllib.request
 
     before = dict(_pictures)
     folder = Path(tempfile.gettempdir()) / "sprigcast-account"
     folder.mkdir(exist_ok=True)
-    for n, link in enumerate(seen.get("links") or ()):
+    from sprigcast.output.oauth_loopback import HEADERS
+
+    for link in seen.get("links") or ():
         address = str(link.get("picture") or "")
         if address.startswith("https://") and address not in _pictures:
+            place = str(link.get("place") or "?")
             try:
-                with urllib.request.urlopen(address, timeout=10) as answer:  # noqa: S310 (https only)
+                # (Dew, build 15) Discord's picture didn't come: its CDN turns away Python's own User-Agent
+                ask = urllib.request.Request(address, headers={"User-Agent": HEADERS["User-Agent"]})
+                with urllib.request.urlopen(ask, timeout=10) as answer:  # noqa: S310 (https only)
                     data = answer.read(200_000)
-                path = folder / f"link-{n}.img"
+                # named by its address, not its place in the list: a new link moved the others onto each other's files
+                path = folder / f"link-{hashlib.sha256(address.encode()).hexdigest()[:16]}.img"
                 path.write_bytes(data)
                 _pictures[address] = str(path)
-            except OSError:
-                log.info("account: a sign-in's picture didn't come")
+            except urllib.error.HTTPError as exc:
+                log.info("account: %s's picture didn't come (%d)", place, exc.code)
+            except OSError as exc:
+                log.info("account: %s's picture didn't come (%s)", place, type(exc).__name__)
     shown = seen.get("picture") or {}
     if shown.get("kind") == "upload" and f"upload:{shown.get('ver')}" not in _pictures:
         try:
@@ -304,6 +321,8 @@ def _ours(exc: BaseException) -> BaseException:
         return exc
     if isinstance(exc, client.NeedsSignIn):
         return NeedsSignIn(exc.service)
+    if hasattr(client, "TooSoon") and isinstance(exc, client.TooSoon):
+        return TooSoon(exc.next_at, exc.ago)
     if isinstance(exc, (client.CodeNeeded, client.SignInAgain)):
         return CodeNeeded(str(exc))
     if isinstance(exc, client.NoAccount):
@@ -317,6 +336,12 @@ def say(exc: BaseException) -> str:
     """The client's own words for a refusal (they never hold a token), or one plain sentence."""
     if isinstance(exc, NotReady):
         return "SprigCast accounts aren't ready in this version yet."
+    if isinstance(exc, TooSoon):
+        from sprigcast.core.lang import tr
+
+        minutes = max(1, round(exc.ago / 60))
+        at = time.strftime("%I:%M %p", time.localtime(exc.next_at)).lstrip("0")
+        return tr("Already backed up {n} min ago. The next backup can be made at {time}.", n=minutes, time=at)
     if isinstance(exc, NeedsSignIn):
         from sprigcast.core.lang import tr
 
@@ -443,7 +468,7 @@ def back_up_now() -> None:
 
 
 def backups() -> list[dict[str, Any]]:
-    """The last three, newest first: [{"id", "at" (epoch seconds), "blooms", "plugins"}]."""
+    """The last three, newest first: [{"id", "at" (epoch seconds), "blooms", "plugins", "garden"}]."""
     if _faked or _client() is None:
         return []
     kept = []
@@ -453,8 +478,12 @@ def backups() -> list[dict[str, Any]]:
             at = float(made)
         except (TypeError, ValueError):
             at = _iso(str(made))
+        label = str(backup.get("label") or "")
+        prefix = getattr(_client(), "GARDEN_LABEL", "Garden: ")
         kept.append({"id": str(backup.get("id") or ""), "at": at / 1000 if at > 1e11 else at,
-                     "blooms": int(backup.get("blooms") or 0), "plugins": int(backup.get("plugins") or 0)})
+                     "blooms": int(backup.get("blooms") or 0), "plugins": int(backup.get("plugins") or 0),
+                     # (user 12-31) a backup holds one garden: its name ("" for older ones, which hold them all)
+                     "garden": label[len(prefix):] if label.startswith(prefix) else ""})
     return kept
 
 

@@ -44,6 +44,13 @@ android {
         }
     }
 
+    // Go Live's Face tab: the PC engine's face finder and face drawing, built for the phone (src/main/cpp)
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+        }
+    }
+
     buildTypes {
         release {
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")

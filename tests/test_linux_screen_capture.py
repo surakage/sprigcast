@@ -119,6 +119,39 @@ def test_display_and_window_capture_show_what_x11_draws(xserver):
         d.close()
 
 
+def test_a_still_screen_isnt_drawn_again_and_a_change_is(xserver, monkeypatch, caplog):
+    """x11grab hands over a still screen at the canvas's frame rate; each one was drawn again."""
+    from sprigcast.sources import capture
+
+    monkeypatch.setattr(capture.CaptureRate, "LOOK_S", 0.5)
+    d, window = _green_window()
+    screen = capture.DisplayCaptureSource("d1", {"monitor": 1, "cursor": False})
+
+    def pictures(seconds):
+        got, end = [], time.monotonic() + seconds
+        while time.monotonic() < end:
+            time.sleep(0.01)
+            frame = screen.video_frame()
+            if frame is not None:
+                got.append(frame[100, 150].tolist())
+        return got
+
+    try:
+        with caplog.at_level("INFO"):
+            screen.start()
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline and not pictures(0.05):
+                pass
+            assert len(pictures(1.5)) <= 1  # about 90 came; only the one every two seconds may show
+        window.unmap()
+        d.sync()
+        assert pictures(1.0)[-1][:3] != [0, 255, 0]
+        assert "same as the one before and weren't drawn again" in caplog.text
+    finally:
+        screen.stop()
+        d.close()
+
+
 def test_padded_rows_are_cut_to_the_picture():
     class Plane(bytes):
         line_size = 16

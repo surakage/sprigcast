@@ -739,7 +739,8 @@ def _say(parent: QWidget | None, exc: BaseException) -> None:
 
     if isinstance(exc, _Stopped):
         return
-    if not isinstance(exc, account.NotReady):
+    if not isinstance(exc, (account.NotReady, account.TooSoon)):  # (Dew, build 16) waiting isn't a failure: the
+        # client already logged one quiet line
         log.warning("account: %s", type(exc).__name__, exc_info=exc)
     msgbox.information(parent, tr("Account"), tr(account.say(exc)))
 
@@ -1029,8 +1030,11 @@ class RestoreBackup(CardDialog):
             box = QVBoxLayout()
             box.setSpacing(2)
             box.addWidget(choice)
-            counts = _words(tt("{blooms} blooms · {plugins} plugins", blooms=backup.get("blooms", 0),
-                               plugins=backup.get("plugins", 0)), 13, 700, theme.MUTED)
+            held = (tt("{garden} · {blooms} blooms · {plugins} plugins", garden=backup["garden"],
+                       blooms=backup.get("blooms", 0), plugins=backup.get("plugins", 0)) if backup.get("garden")
+                    else tt("All gardens · {blooms} blooms · {plugins} plugins", blooms=backup.get("blooms", 0),
+                            plugins=backup.get("plugins", 0)))
+            counts = _words(held, 13, 700, theme.MUTED)
             counts.setContentsMargins(28, 0, 0, 0)
             box.addWidget(counts)
             self.body.addLayout(box)
@@ -1052,7 +1056,8 @@ class RestoreBackup(CardDialog):
         info.setPixmap(icons.icon("info", theme.WARN, 18).pixmap(18, 18))  # (Petal) the amber info mark
         info.setStyleSheet("background: transparent;")
         note_row.addWidget(info, 0, Qt.AlignmentFlag.AlignTop)
-        said = _words(tr("This PC's setup is saved as a file first."), 13, 700, theme.TEXT_BRIGHT)
+        said = _words(tr("This PC's setup is saved as a file first. Other gardens stay as they are."), 13, 700,
+                      theme.TEXT_BRIGHT)
         said.setWordWrap(True)
         note_row.addWidget(said, 1)
         self.body.addSpacing(6)
@@ -1111,6 +1116,7 @@ class DeleteAccount(CardDialog):
         cancel = self.button_row.itemAt(1).widget()
         cancel.setAutoDefault(True)
         cancel.setDefault(True)
+        cancel.setProperty("enterPresses", True)  # (card.EnterRule: Enter presses it)
         cancel.setFocus()
         self.delete_button, self.cancel_button = delete, cancel
 
@@ -1462,6 +1468,7 @@ def link_service(service: str, parent: QWidget | None) -> bool:
         return False
     except account.CodeNeeded as exc:
         if (account.state() or {}).get("two_step"):
+            log.info("account: asking for the two-step code to link %s", service)
             return ask_code(parent, tt("Link {name}?", name=account.NAMES[service]), "Link||account",
                             lambda code: account.link(service, code))
         _say(parent, exc)  # two-step off: a careful action wants a sign-in in the last 15 minutes

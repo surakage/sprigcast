@@ -655,7 +655,8 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
     final fx = _fx && _fxAny;
     // Effects open (Petal): the phone's own view shrinks whole beside or above the panel, so the face stays in view
     final fxW = size.width < 600 ? 272.0 : 336.0;
-    final fxH = min(320.0, max(255.0, size.height * 0.36));
+    // (at least 290: the Face row keeps 54 px square pictures on a small phone, Petal)
+    final fxH = min(320.0, max(290.0, size.height * 0.36));
     final picture = Stack(
       fit: StackFit.expand,
       children: [
@@ -1155,17 +1156,37 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
               GestureDetector(
                 key: const Key('effectsChip'),
                 onTap: () => _openFx(true),
-                child: _chip(
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.auto_awesome_rounded, size: 15, color: Colors.white),
-                      SizedBox(width: 4),
-                      Text(
-                        live.fun.onWords,
-                        style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5),
-                      ),
-                    ],
+                // long names end in "…" rather than run off the screen
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: max(120.0, MediaQuery.sizeOf(context).width - 140)),
+                  child: _chip(
+                    // a filter on and no face seen: viewers see the plain camera, so it's said in the warning colour
+                    // (Petal: amber #E6A737, dark ink)
+                    fill: live.fun.faceLost ? const Color(0xFFE6A737) : null,
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          live.fun.faceLost ? Icons.visibility_off_outlined : Icons.auto_awesome_rounded,
+                          size: 15,
+                          color: live.fun.faceLost ? const Color(0xFF14201A) : Colors.white,
+                        ),
+                        SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            live.fun.faceLost ? live.fun.lostWords : live.fun.onWords,
+                            key: const Key('effectsChipWords'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: live.fun.faceLost ? const Color(0xFF14201A) : Colors.white,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13.5,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),

@@ -765,6 +765,71 @@ def test_the_engine_keeps_the_last_seconds_and_saves_a_clip(player_lib, tmp_path
         assert len(f.streams.audio) == 1 and next(p.pts for p in f.demux(video=0)) == 0
 
 
+def _first_sound(path):
+    """When the first sound of each track starts, in seconds from the first picture; and all its steps."""
+    with av.open(str(path)) as f:
+        stamps = {s.index: [] for s in f.streams}
+        for p in f.demux():
+            if p.size:
+                stamps[p.stream_index].append(float(p.pts * p.time_base))
+        picture = min(stamps[f.streams.video[0].index])
+        sounds = [stamps[s.index] for s in f.streams.audio]
+    for sound in sounds:
+        assert all(0.015 < b - a < 0.03 for a, b in zip(sound, sound[1:])), path  # nothing missing or twice
+    return [sound[0] - picture for sound in sounds]
+
+
+def test_a_clip_and_a_recording_have_their_first_sound(player_lib, tmp_path, caplog):  # noqa: F811
+    """A picture leaves the encoder after its sound (NVENC's look-ahead; x264's here): the sound that goes with the
+    first pictures came before their keyframe and was left out, 0.37 s of it (Dew, build 17's trial)."""
+    writer = sprigcore.Writer(str(tmp_path / "streams.nut"), "libx264", W, H, fps=30, video_kbps=500, keyframe_frames=30, packets=True,
+                              video_options={"preset": "ultrafast", "x264-params": "rc-lookahead=12:sync-lookahead=0"
+                                             ":mbtree=1:bframes=0:scenecut=0:sliced-threads=1"},
+                              audio_tracks=2, queue_frames=300)
+    file = None
+    try:
+        writer.keep(1.0, tmp_path / "ring.bin")
+        file = writer.file(tmp_path / "long.mkv", "matroska", split_seconds=2.0)
+        for start in range(0, 45, 15):
+            _fed_tracks(writer, 15, start, 2)
+            _until(lambda: writer.stats().frames_written >= start)  # noqa: B023 (asked at once)
+        joined = writer.file(tmp_path / "joined.mkv", "matroska")  # starts while the encoder runs
+        for start in range(45, 135, 15):
+            _fed_tracks(writer, 15, start, 2)
+            _until(lambda: writer.stats().frames_written >= start)  # noqa: B023 (asked at once)
+        writer.clip_snapshot().write(tmp_path / "clip.mkv", "matroska")
+        _until(lambda: file.stats().parts == 3 and joined.stats().seconds > 1.5)
+        joined.close()
+        file.close()
+        parts = [p[0] for p in file.parts()]
+    finally:
+        if file is not None:
+            file.close()
+        writer.close()
+    assert len(parts) == 3
+    sprigcore.drain_log()
+    assert "after its picture" not in caplog.text
+    for path in (*parts, tmp_path / "joined.mkv", tmp_path / "clip.mkv"):
+        assert all(-0.001 <= at < 0.03 for at in _first_sound(path)), (path, _first_sound(path))
+
+
+def test_the_log_says_when_a_files_sound_starts_late(player_lib, tmp_path, caplog):  # noqa: F811
+    writer = _packets_writer(tmp_path)
+    try:
+        with caplog.at_level("INFO"):
+            file = writer.file(tmp_path / "late.mkv", "matroska")
+            for _ in range(10):  # 5 s of sound before the first picture: more than is kept for it
+                writer.audio(np.zeros((24000, 2), np.float32), 0)
+                time.sleep(0.05)
+            _fed_tracks(writer, 30, 0, 1)
+            _until(lambda: file.stats().seconds > 0.8)
+            sprigcore.drain_log()
+        file.close()
+    finally:
+        writer.close()
+    assert re.search(r"a recording's or clip's sound starts [12]\.\d\d s after its picture", caplog.text)
+
+
 def test_clips_stay_in_memory_when_the_ring_cant_be_made(player_lib, tmp_path):  # noqa: F811
     writer = _packets_writer(tmp_path, keyframes=15)
     try:

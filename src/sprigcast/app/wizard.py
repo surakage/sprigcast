@@ -524,6 +524,7 @@ class OptimizeWizard(CardWindow):
         self.go = QPushButton(tt("Check my PC"))
         self.go.setStyleSheet(theme.PRIMARY_STYLE)
         self.go.setDefault(True)
+        self.go.setProperty("enterPresses", True)  # (card.EnterRule: Enter presses it)
         self.go.clicked.connect(self._next)
         # (Petal 0.7 opt-result) Test Again in the footer; (Petal set 5) sky blue: it runs a test, as Optimize Again
         self.test_again = QPushButton(tt("Test again"))
@@ -561,7 +562,9 @@ class OptimizeWizard(CardWindow):
         head.setContentsMargins(20, 12, 20, 12)
         head.setSpacing(12)
         mark = QLabel()
-        mark.setPixmap(_bolt_tile(30))
+        from sprigcast.app.rail_window import title_icon
+
+        mark.setPixmap(title_icon("bolt"))  # (Petal, build 16) a plain line icon, as every window's title
         mark.setStyleSheet("background: transparent;")
         head.addWidget(mark)
         head.addWidget(pop_look.title("Optimize"))
@@ -1023,6 +1026,9 @@ class OptimizeWizard(CardWindow):
                      "and it slows down as it heats up)")
         if p.extra.get("proven_kbps"):
             log.info("optimize: your last clean stream carried %s kbps", p.extra["proven_kbps"])
+        seen = optimize.history_note(p.extra.get("stream_history") or [])
+        if seen:  # what the stream history says, and any limit it puts on the plan (docs/log-lines.md)
+            log.info("optimize: %s", seen)
         try:
             optimize.save_last_check(p)  # (user 12-25, Petal) My Setup's This Computer bar says it
         except Exception:  # noqa: BLE001  never in the way of the plan

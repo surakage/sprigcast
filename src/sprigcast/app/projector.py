@@ -17,6 +17,7 @@ from PySide6.QtCore import QPoint, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QGuiApplication, QImage, QPainter, QPen, QScreen
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QPushButton, QWidget
 from sprigcast.app import icons, theme
+from sprigcast.app.labels import literal
 from sprigcast.app.menu_look import NOTE, V1Menu, line_icon
 from sprigcast.app.preview import kept_copy
 from sprigcast.core.lang import tr, tt
@@ -511,8 +512,11 @@ class Projector(QWidget):
             now = next((sc for sc in scenes if self.target == ("bloom", sc.id)), None)
             if now is not None:
                 sub.menuAction().setProperty(NOTE, now.name)
-            for sc in sorted(scenes, key=lambda x: x.name.lower()):
-                act = sub.addAction(sc.name)
+            from sprigcast.app.menu_look import twin_names
+
+            names = twin_names(scenes, host.collection.canvases[0].id)  # (Petal, build 16 row 24: two alike rows)
+            for sc in sorted(scenes, key=lambda x: names[x.id].lower()):
+                act = sub.addAction(literal(names[sc.id]))  # (an & in a name stays an &)
                 act.setCheckable(True)
                 act.setChecked(sc is now)
                 canvas = sc.canvas if host.collection.canvas(sc.canvas) is not None else self.canvas_id

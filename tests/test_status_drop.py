@@ -47,3 +47,12 @@ def test_the_panel_offers_the_troubled_place_and_garden_check():
     assert opened == ["c"]
     drop.deleteLater()
     app.processEvents()
+
+
+def test_a_place_that_cant_go_live_says_why_not_ready():
+    """(Petal, build 16) Twitch said Ready with no stream key while the pill said Offline: it says what the
+    Destinations card says."""
+    from sprigcast.app import status_drop as sd
+
+    keyless = sd.place_line("Twitch", "twitch", None, output_id="a", issue="Needs a stream key")
+    assert (keyless["sub"], keyless["level"]) == ("Needs a Stream Key", "watch")

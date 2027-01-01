@@ -248,9 +248,10 @@ class EmptyState(QWidget):
         if action and on_action is not None:
             self.button = QPushButton(tt(action))
             if green:
-                from sprigcast.app.card import PRIMARY_PILL
+                from sprigcast.app.card import SAVE_PILL
 
-                self.button.setStyleSheet(PRIMARY_PILL)
+                # Save's and Add's light green (Petal, build 16: "+ New Sprout" wore the accent's dark green in Light)
+                self.button.setStyleSheet(SAVE_PILL)
                 self.button.setAutoDefault(False)
             else:
                 self.button.setStyleSheet(theme.LINK_STYLE)

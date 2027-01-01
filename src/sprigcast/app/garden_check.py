@@ -193,7 +193,7 @@ CHECK_COLUMNS = 4
 NAME_COLUMN = 132  # Stream Health: the places' names ("Instagram Live" and the like fit)
 # The Stream Doctor area each check belongs to: its tile when the check fails.
 CHECK_AREAS = {"Mic heard": "Audio", "Mic quiet": "Audio", "Mic muted": "Audio", "Desktop sound": "Audio", "Disk has room": "Disk", "Upload has room": "Upload",
-               "Encoder has room": "Encoder", "GPU encoder": "Encoder", "Camera on": "Sources"}
+               "Encoder has room": "Encoder", "GPU encoder": "Encoder", "CPU encoding": "Encoder", "Camera on": "Sources"}
 # Failed checks the doctor says in full itself (the same reading: app/ready.py for mics, the free space for the
 # disk): its row stands for both. The others stay their own row, as the doctor's row may be about something else.
 SAME_AS_DOCTOR = ("Mic heard", "Disk has room")
@@ -222,7 +222,6 @@ class GardenCheckPage(QWidget):
         streams, filling them as well was 150 ms of the open on the PC while live, 2026-11-18).
         gather: what Stream Doctor looks at (a doctor.Checkup), read when the page opens and on Check Again."""
         super().__init__(parent)
-        from sprigcast.app import icons
         from sprigcast.app.empty import ArtPicture
 
         self.snapshot = snapshot
@@ -248,7 +247,9 @@ class GardenCheckPage(QWidget):
         head.setContentsMargins(20, 12, 14, 12)
         head.setSpacing(12)
         mark = QLabel(bar)
-        mark.setPixmap(icons.tile_icon("health", "green", 30).pixmap(30, 30))
+        from sprigcast.app.rail_window import title_icon
+
+        mark.setPixmap(title_icon("health"))  # (Petal, build 16) a plain line icon, as every window's title
         mark.setFixedSize(30, 30)
         head.addWidget(mark)
         title = QLabel(tt("Garden check"), bar)
@@ -454,6 +455,8 @@ class GardenCheckPage(QWidget):
         if key == self._needs_key:
             return
         self._needs_key = key
+        if getattr(self, "_chips_from", None) is not None:  # (what the doctor found decides some of All Good too)
+            self._make_chips(self._chips_from)
         for box in (self._needs_box, self._tips_box):
             while box.count():
                 widget = box.takeAt(0).widget()
@@ -677,7 +680,7 @@ class GardenCheckPage(QWidget):
         while self.rows.count():
             widget = self.rows.takeAt(0).widget()
             if widget is not None:
-                widget.setParent(None)
+                widget.hide()  # (in place, not loose: a moment as a window of its own, Dew b16)
                 widget.deleteLater()
         for i, (name, detail, row_level, word) in enumerate(s.rows):
             row = self._row(name, tr(detail), row_level, word, first=i == 0, parent=self._health_card)
@@ -693,11 +696,16 @@ class GardenCheckPage(QWidget):
             return
         while self.checks.count():
             widget = self.checks.takeAt(0).widget()
-            if widget is not None:
-                widget.setParent(None)
+            if widget is not None:  # hidden where it is, then gone: taken out of its page while showing, it was a
+                widget.hide()  # window of its own for a moment (Dew, build 16: "a stray window shows: QLabel checkChip")
                 widget.deleteLater()
+        self._chips_from = s
         # A check that failed is a row under "Needs a Look" (or the doctor's own row for it): never under "All Good".
-        passed = [(label, ok, tip) for label, ok, tip in s.checks if ok is not False]
+        # Nor a quiet one the doctor has a problem with: "Mic Quiet" sat under All Good while Needs a Look said the
+        # mic had heard nothing (Lichen, Linux build 15).
+        trouble = {f.area for f in getattr(self, "_findings", ()) or () if f.level in ("bad", "warning")}
+        passed = [(label, ok, tip) for label, ok, tip in s.checks if ok is not False
+                  and not (ok is None and CHECK_AREAS.get(label) and {CHECK_AREAS[label], tr(CHECK_AREAS[label])} & trouble)]
         for i, (label, ok, tip) in enumerate(passed):
             state = "ok" if ok else "quiet"
             mark, colour = CHECK_MARKS[state]
@@ -734,7 +742,7 @@ class GardenCheckPage(QWidget):
             item = box.takeAt(0)
             widget = item.widget()
             if widget is not None:
-                widget.setParent(None)
+                widget.hide()
                 widget.deleteLater()
         try:
             copies = self.copies() if self.copies is not None and self.share is not None else []

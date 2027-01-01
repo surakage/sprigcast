@@ -123,6 +123,7 @@ class MessageCard(CardDialog):
     def set_default(self, button: QPushButton) -> None:
         for other in self._buttons:
             other.setDefault(other is button)
+            other.setProperty("enterPresses", other is button)  # (card.EnterRule: Enter presses it)
         button.setFocus()
 
     def showEvent(self, event) -> None:  # noqa: N802
@@ -162,6 +163,19 @@ def snug_width(title: str, text: str) -> int:
     return max(360, min(600 if heading + 80 > 420 else 480, want))
 
 
+def _two_ways(card: "MessageCard", go: str, stay: str, danger: bool) -> tuple[QPushButton, QPushButton]:
+    """confirm()'s buttons: the way back always slate, as Cancel (Petal, build 16: Keep was grey-green in Dark and
+    cream in Light), the step green, or red when it ends something; then the "?" is red beside it too."""
+    from sprigcast.app import notice
+
+    no = card.add_button(stay)
+    no.setStyleSheet(CANCEL_PILL)
+    yes = card.add_button(go, primary=not danger, danger=danger)
+    if danger:
+        card.mark.setStyleSheet(notice.disc_style("ask", 28).replace(notice.colour("ask"), notice.colour("bad")))
+    return no, yes
+
+
 def confirm(parent: QWidget | None, title: str, text: str, go: str, stay: str, danger: bool = True,
             log_as: str = "") -> bool:
     """A yes/no card with its own words on the buttons: the way back (slate) left, the step (red when it ends
@@ -169,8 +183,9 @@ def confirm(parent: QWidget | None, title: str, text: str, go: str, stay: str, d
     from sprigcast.app.modal import modal
 
     card = MessageCard(tr(title), tr(text), parent, "ask")
-    card.add_button(stay)
-    yes = card.add_button(go, primary=not danger, danger=danger)
+    no, yes = _two_ways(card, go, stay, danger)
+    if danger:
+        card.set_default(no)  # (Petal, build 16) Enter keeps: it never removes, deletes or ends anything
     log.info("asked: %s", log_as or title)
     modal(card)
     picked = card.clicked is yes
@@ -210,8 +225,7 @@ def prepare_confirm(parent: QWidget | None, title: str, text: str, go: str, stay
                     log_as: str = "") -> Prepared:
     """confirm()'s card built ahead (End the Stream?, made while the stream settles): ask() it, Yes = the step."""
     card = MessageCard(tr(title), tr(text), parent, "ask")
-    no = card.add_button(stay)
-    yes = card.add_button(go, primary=not danger, danger=danger)
+    no, yes = _two_ways(card, go, stay, danger)
     return Prepared(card, {Button.No: no, Button.Yes: yes}, log_as or title, title, "ask")
 
 
@@ -249,5 +263,15 @@ def critical(parent: QWidget | None, title: str, text: str, buttons=Button.Ok, d
 
 
 def question(parent: QWidget | None, title: str, text: str, buttons=Button.Yes | Button.No,
-             default=Button.NoButton) -> Button:
+             default=Button.NoButton, go: str = "") -> Button:
+    """go: the step's own word when it removes or deletes something ("Remove", "Delete", "Clear"): the card asks
+    with a red go beside a slate Keep, and Enter keeps (Petal, build 16: Yes was green and Enter's, so Enter removed).
+    Answers Yes when go was picked, else No."""
+    if go:
+        return Button.Yes if confirm(parent, title, text, go, "Keep", danger=True) else Button.No
+    if _GO_WORDS.match(tr(title)) or _GO_WORDS.match(text):
+        log.warning("asked %r with a green Yes: a remove or delete wants question(go=...)", title)  # a new one
     return _show(parent, title, text, "ask", buttons, default)
+
+
+_GO_WORDS = re.compile(r"(?i)\s*(remove|delete|clear)\b")

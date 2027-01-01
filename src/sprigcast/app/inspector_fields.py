@@ -104,6 +104,10 @@ class NumberField(QFrame):
             inner.addWidget(lead)
         self.box = _NumberBox()
         self.box.frame = self.field
+        # (Petal, build 16) screen readers read X, Y, W and H as nothing: the box is named by what it shows
+        said = " ".join(tr(w) for w in (label, prefix) if w)
+        if said:
+            self.box.setAccessibleName(said)
         self.box.setRange(low, high)
         self.box.setMinimumWidth(30)  # the range's longest number made every pill wide enough for "-20000"
         self.box.setDecimals(decimals)

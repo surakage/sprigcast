@@ -71,12 +71,13 @@ def make(package: Path, first: list[tuple[str, str]], delete: bool = True) -> tu
         blobs.append(code)
         compiled.append(cached)
         at += len(code)
-    headers = {}
+    headers, actions = {}, {}
     for path in sorted((package / "store").glob("*.py")):
         head = plugin_store.read_header(path)
         if head is not None:
             headers[path.name] = head
-    index = marshal.dumps({"modules": modules, "headers": headers})
+            actions[path.name] = plugin_store.actions_in(path.read_text(encoding="utf-8"))
+    index = marshal.dumps({"modules": modules, "headers": headers, "actions": actions})
     pack = package / codepack.NAME
     with open(pack, "wb") as out:
         out.write(codepack.MAGIC + importlib.util.MAGIC_NUMBER + len(index).to_bytes(4, "little") + index)

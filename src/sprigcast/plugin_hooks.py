@@ -252,6 +252,8 @@ def run_hotkey(api, action: str, say: Callable[[str], None] | None = None) -> bo
         if isinstance(note, str) and note and say is not None:
             say(note)
         return True
+    # (Dew, build 16) this showed only in the status bar while the listener had an old key: the log says which key
+    log.info("plugin hotkey %s: no added plugin has it (plugin taken out, or the listener has an old key)", hid)
     if say is not None:
         say("That hotkey's plugin isn't added any more.")
     return False
@@ -571,6 +573,13 @@ def output_changed(what: str, started_at: float | None, session: Any = None) -> 
         _OUTPUT_SINCE[what] = float(started_at)
         if session is not None:
             _OUTPUT_SESSION[what] = session
+        if what == "stream":  # (Dew 12-31) live now: a TikFinity left waiting minutes between tries tries at once
+            try:
+                from sprigcast.chat import tikfinity
+
+                tikfinity.poke()
+            except Exception:  # noqa: BLE001
+                log.debug("tiktok: couldn't try TikFinity at going live", exc_info=True)
 
 
 def output_session(what: str) -> Any:

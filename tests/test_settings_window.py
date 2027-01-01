@@ -1583,6 +1583,9 @@ def test_stream_place_cards_fit_their_words(app):
             app.processEvents()
 
     settle()
+    end = time.monotonic() + 5  # (a slow CI runner lays the page's cards a slice a tick: wait for it, not a set time)
+    while time.monotonic() < end and not (w.place_grid.cards and w.place_grid.cards[0].isVisible()):
+        settle(0.05)
     card = w.place_grid.cards[0]
     assert card.isVisible() and card.sizeHint().width() <= card.width()  # its name and state whole
     w.close()
@@ -1701,7 +1704,17 @@ def test_enter_in_the_search_goes_there_and_keeps_settings_open(app):
     QTest.keyClick(w.search, Qt.Key.Key_Return)
     assert w.isVisible() and w.result() == 0
     assert w.current_tab() == "Sound"
-    assert [c.title() for c in w.stack.currentWidget().findChildren(SetCard) if c.found] == ["Ducking"]
+
+    def lit():
+        return [c.title() for c in w.stack.currentWidget().findChildren(SetCard) if c.found]
+
+    import time
+
+    end = time.time() + 1.0  # (the page's last parts are made a tick apart first: Dew, build 15)
+    while not lit() and time.time() < end:
+        app.processEvents()
+    assert lit() == ["Ducking"]
+    assert w.isVisible() and w.result() == 0
     QTest.keyClick(w, Qt.Key.Key_Escape)
 
 

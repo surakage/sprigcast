@@ -50,11 +50,12 @@ from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "instant_replay", "name": "Instant Replay", "version": 73, "adds": "Source",
+PLUGIN = {"id": "instant_replay", "name": "Instant Replay", "version": 74, "adds": "Source",
           "works_with": "Any game, camera or screen in SprigCast",
           "needs": ("More Angles: a graphics-card encoder",),
           "about": "Play the last few seconds of your game (and camera) back on stream, with a replay wipe.",
-          "new": "Simpler settings: one Quick Start with what you set first, the rest under More."}
+          "new": "The settings under More are in cards by what they do. "
+                 "Before: they were one long list."}
 
 KIND = "instant_replay"
 W, H = 1920, 1080  # the replay's box on the canvas (its pictures are 720p or 1080p, scaled to fit)
@@ -1189,7 +1190,8 @@ class InstantReplaySource(Source):
               "chat_on": "Chat Can Play It", "chat_command": "Chat Command", "chat_who": "Who", "cooldown": "Cooldown"}
     ranges = {"cooldown": (0, 600, 5, "s")}
     shows_when = {"chat_command": ("chat_on", (True,)), "chat_who": ("chat_on", (True,)),
-                  "cooldown": ("chat_on", (True,))}
+                  "cooldown": ("chat_on", (True,)),
+                  "corner_at": ("corner", None), "corner_size": ("corner", None)}  # (None: anything picked)
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     cards = (
         ("Replay", ("capture", "seconds", "speed", "quality")),
@@ -1201,9 +1203,12 @@ class InstantReplaySource(Source):
     )
     units = {"seconds": "s", "corner_size": "%"}
     # (user 2026-12-22, Petal's step pages) numbered steps
-    # (user 2026-12-27 "Looks good" on Petal's plugins12) Quick Start holds what you set first; the rest is under More
-    steps = (("Quick Start", ("capture", "seconds")),
+    # (user 2026-12-27 "Looks good" on Petal's plugins12) Quick Start holds what you set first;
+    # (Petal 12-31) More in cards by what they do
+    steps = (("Quick Start", ("capture", "seconds", "speed", "quality")),
              ("Chat", ("chat_on", "chat_command", "chat_who", "cooldown")))
+    step_bars = {"corner": "Corner", "intro": "Look and Sound", "auto_save": "Save and Vertical Screen",
+                 "angle_2": "More Angles"}
     sleeps = True  # off air (or its eye off), it keeps nothing and costs nothing
 
     @staticmethod

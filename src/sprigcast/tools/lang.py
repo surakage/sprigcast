@@ -481,6 +481,11 @@ def plugin_strings() -> list[str]:
         found.update(words for _id, words in (*alerts_page.TABS, alerts_page.HOW))
         found.update((alerts_page.MINE_STEP, *alerts_page.WHO_NAMES.values(), *alerts_page.UNITS.values(),
                       *(unit for unit in alerts_page.CHEER_UNITS.values() if unit.isalpha())))
+        from sprigcast.core import alert_versions as av  # (each version's tile, and what Plays When offers)
+
+        found.update((*av.EVERYDAY.values(), *av.EVERYDAY_AT.values(), av.everyday_name("", ""),
+                      *av.RULE_NAMES.values(), *(name for _id, name in av.TIERS),
+                      "Same||small message", "Own||small message"))
     except Exception as exc:  # noqa: BLE001
         print(f"(Alerts' page left out: {type(exc).__name__})", file=sys.stderr)
     try:  # a game's right-click entries: ACTIONS {id: (hotkey words, fn, menu label)}, tt()'d by the item menu

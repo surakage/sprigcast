@@ -12,6 +12,9 @@ plugin's own on_key), no made-up numbers. The store's list is read on a worker a
 
 from __future__ import annotations
 
+import logging
+import time
+
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
                                QVBoxLayout, QWidget)
@@ -19,6 +22,8 @@ from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEd
 from sprigcast.app import theme
 from sprigcast.app.rail_window import RailWindow
 from sprigcast.core.lang import tr, tt
+
+log = logging.getLogger(__name__)
 
 CARD_W = 268  # a card's least width: three across in the usual window, fewer when narrow, never cut
 GAP = 14  # (Petal) between cards
@@ -297,7 +302,11 @@ class PluginsWindow(RailWindow):
         # app over a second on the PC); later (a plugin added or removed), all of them at once.
         make = [(lambda p=p: [self._card(p)]) for p in sorted(self.added(), key=lambda p: tt(p.name).lower())]
         make += [self._own_cards, lambda: [self._more_card()]]
-        now = len(make) if whole else self._first_screen()
+        # (Dew, build 17 trial 2: saving a new plugin held the window 396 ms making every card again) once you're
+        # back at the top, a refresh makes one screen now and the rest a row a tick, as on the way in
+        scrolled = self._scroll.verticalScrollBar().value() if getattr(self, "_scroll", None) is not None else 0
+        now = len(make) if whole and scrolled > 0 else min(len(make), self._first_screen())
+        began = time.perf_counter()
         self._cards, self._cards_waiting = [], make[now:]
         try:
             for one in make[:now]:
@@ -306,6 +315,10 @@ class PluginsWindow(RailWindow):
             self._placed = self._by_module = None  # (kept only while the cards are made: later reads see the garden)
         self._columns = 0
         self._lay_cards()
+        took = 1000 * (time.perf_counter() - began)
+        if took >= 100:
+            log.info("plugins: %d of %d cards made at once in %.0f ms (%s)", now, len(make), took,
+                     "a refresh, scrolled down" if whole and scrolled > 0 else "the rest a row a tick")
         if self._cards_waiting:
             QTimer.singleShot(0, self, self._more_cards)
 
@@ -566,14 +579,17 @@ class PluginsWindow(RailWindow):
         return " · ".join(parts)
 
     def _place(self, plugin) -> None:
-        """Its settings pop-up, then its own sprig in the bloom you're on (Cancel there: nothing is added)."""
+        """Its settings pop-up over this window, as Settings opens, then its own sprig in the bloom you're on. Cancel
+        there: nothing is added and this window stays (Dew, build 16: it closed with the pop-up)."""
         add = getattr(self.window_, "_add_plugin_to_bloom", None)
         bloom = current_bloom(getattr(self.window_, "collection", None))
         if add is None or bloom is None:
             return
-        self.changed_any = True
-        self._after.append(lambda: add(plugin_kind(plugin.id), tt(plugin.name), bloom))
-        self.accept()
+        before = len(self.leaves_of(plugin.id))
+        add(plugin_kind(plugin.id), tt(plugin.name), bloom)
+        if len(self.leaves_of(plugin.id)) != before:  # added: its card says where now, and offers Settings
+            self.changed_any = True
+            self._refresh(read=False)
 
     def _run_after(self, fn) -> None:
         """A plugin's own window: opened once this one has closed (never a second window from a first)."""
@@ -664,7 +680,7 @@ class PluginsWindow(RailWindow):
 
             from sprigcast.app import message
 
-            if message.question(self, tr("Remove Plugin"), tr("Remove {name}?", name=tt(plugin.name))) \
+            if message.question(self, tr("Remove Plugin"), tr("Remove {name}?", name=tt(plugin.name)), go=tt("Remove")) \
                     != QMessageBox.StandardButton.Yes:
                 return
         store.remove(plugin)
@@ -789,11 +805,14 @@ def own_name(file_name: str) -> str:
 
 
 def plugin_kind(plugin_id: str) -> str | None:
-    """The leaf kind a store plugin adds, once it's loaded."""
+    """The leaf kind a store plugin adds, once it's loaded: never a part it adds beside it (menu_hidden). Kinds are
+    sorted, and "clip_frame" came before "clip_player": Add on Random Clip Player opened the frame's empty
+    settings, and would have added a bare frame (Lichen, build 15)."""
     from sprigcast.core.source import known_kinds, source_class
 
     module = f"sprigcast_plugin_{plugin_id}"
-    return next((k for k in known_kinds() if getattr(source_class(k), "__module__", "") == module), None)
+    mine = [k for k in known_kinds() if getattr(source_class(k), "__module__", "") == module]
+    return next((k for k in mine if not getattr(source_class(k), "menu_hidden", False)), mine[0] if mine else None)
 
 
 def current_bloom(col) -> str | None:

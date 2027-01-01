@@ -82,6 +82,7 @@ class ChatWindow(RailWindow):
     EDGE_PAGES = frozenset(MODERATION) | {"points", "levels", "walkons", "rewards", "messages"}
     SIZE = (1240, 780)
     COMPACT_BELOW = 1040
+    KEEP_WORDS = True  # (Petal, build 16) below 1040 the rail keeps its words in about 170 px and scrolls
     _noted = Signal()  # (Petal seven-golive) the go-live check found or dropped a mode: Home's badge again
 
     def __init__(self, page: str = "home", parent: QWidget | None = None, run: Callable | None = None):
@@ -95,7 +96,7 @@ class ChatWindow(RailWindow):
         # The first page now, as the Chat Bot window made Commands: Pip's tour points at its + as the window shows
         first, self._first = self._first, ""
         self.rail.setItemDelegate(_BadgeRows(self.rail))
-        self.rail.setStyleSheet("#settingsNav::item { padding: 2px 10px; margin: 1px 0px; }")  # (rows of 28-38 px)
+        self.rail.setStyleSheet(self.rail_sheet(bool(self._compact)))  # (rows of 28-38 px)
         from PySide6.QtCore import QSize
 
         for i in range(self.rail.count()):  # the line before Bot Account: 1 px in the middle of its row
@@ -117,6 +118,19 @@ class ChatWindow(RailWindow):
             self._noted.emit()
         except RuntimeError:  # this window is gone
             pass
+
+    def page_room(self) -> int:
+        """The page's width beside the full rail (its words at full size), as the window is now."""
+        return self.width() - max(self._sw.SIDE_WIDTH, self._widest_row()) - 2 * 30
+
+    def stacks_columns(self) -> bool:
+        """(Petal, build 16) Commands' two columns can't sit beside the rail even at their snug widths: they stack."""
+        from sprigcast.app.chat_bot_window import SNUG_EDIT_W, SNUG_W
+
+        return self.page_room() < SNUG_W + SNUG_EDIT_W + 16
+
+    def rail_sheet(self, narrow: bool) -> str:
+        return super().rail_sheet(True) if narrow else "#settingsNav::item { padding: 2px 10px; margin: 1px 0px; }"
 
     def _rule_widget(self) -> QWidget:
         return _MiddleRule()  # (the old full-row block left grey patches over the icons-only rail)

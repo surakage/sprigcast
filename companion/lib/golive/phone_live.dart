@@ -663,6 +663,9 @@ class PhoneLive extends ChangeNotifier {
         if (next != lighter) PhoneLog.add('go live: ${next.isEmpty ? 'full quality again' : 'lighter ($next)'}');
         lighter = next;
         lighterFps = next == 'hot' ? (e['fps'] as num?)?.toInt() ?? 0 : 0;
+      case 'face':
+        fun.onFace(e);
+        return;
       case 'sound':
         fun.onSound(e);
         return;

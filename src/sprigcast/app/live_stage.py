@@ -16,6 +16,7 @@ beside the stage (app/panels.py). The header widgets (header_box) and the bar un
 from __future__ import annotations
 
 import html
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -38,6 +39,8 @@ from PySide6.QtWidgets import (
 from sprigcast.app import icons, platform_logos, theme
 from sprigcast.app.style_calls import remember as _remember
 from sprigcast.core.lang import tr, tt
+
+log = logging.getLogger(__name__)
 
 SIDE_WIDTH = 380  # Chat: the whole right side of Live, top to bottom (0.8 flat layout)
 STAGE_PAD = 4  # the room round the pictures (the slim row over them: BAR_HEIGHT, below)
@@ -617,10 +620,19 @@ class GardenCheck(QPushButton):
         # the bars and the ▾ beside the numbers stay put too: the numbers keep their widest width (Dew, build 4)
         self.numbers.setMinimumWidth(max(self.numbers.minimumWidth(), self.numbers.sizeHint().width()))
         self.level = level
-        if cpu is not None:
-            self.bars.push(cpu)
-        self.bars.colour = {"warning": theme.WARN, "bad": theme.BAD}.get(level, theme.ACCENT)
-        self.bars.update()
+        colour = {"warning": theme.WARN, "bad": theme.BAD}.get(level, theme.ACCENT)
+        if _cpu_draws():
+            # (Lichen, Linux build 15) with no graphics driver the CPU draws the whole window: bars moving every 2 s,
+            # filmed by a Display Capture of SprigCast itself, kept it Busy (55-83 % of a core) and so moving. Still
+            # bars here, as Holiday Effects; only a new colour is drawn. The numbers still say the CPU.
+            if colour != self.bars.colour:
+                self.bars.colour = colour
+                self.bars.update()
+        else:
+            if cpu is not None:
+                self.bars.push(cpu)
+            self.bars.colour = colour
+            self.bars.update()
         self._paint_dot()
         self._show_parts()
         tip = self.toolTip().split("\n")[0]
@@ -633,6 +645,17 @@ class GardenCheck(QPushButton):
 
     def sizeHint(self) -> QSize:  # noqa: N802
         return QSize(self.layout().sizeHint().width(), HEADER_PILL_HEIGHT)
+
+
+def _cpu_draws() -> bool:
+    """No graphics driver: the CPU draws the window (holiday_effect._cpu_draws). Asked each time: the renderer is
+    only known once the engine has started."""
+    try:
+        from sprigcast.app.holiday_effect import _cpu_draws as cpu_draws
+
+        return bool(cpu_draws())
+    except Exception:  # noqa: BLE001 (never in the way of the pill)
+        return False
 
 
 class _Bars(QWidget):
@@ -878,8 +901,15 @@ class FitScroll(QScrollArea):
         self._bar()
 
     def _bar(self) -> None:
-        # The bar only when the rows really don't fit, so it never sits over them for a moment.
-        fits = self.height() >= self._content.sizeHint().height()
+        # The bar only when the rows really don't fit, so it never sits over them for a moment. Content that takes
+        # all the room (Sound's tiles: more columns, or "+N more") fits whenever it gets its smallest height: a bar
+        # by its larger wish showed with room to spare, and ran up beside the card's title (Petal, build 16).
+        need = (self._content.minimumSizeHint() if self.fills else self._content.sizeHint()).height()
+        fits = self.height() >= need
+        if not fits and self.fills and not getattr(self, "_bar_said", False):  # (log rule, user 12-31)
+            self._bar_said = True
+            log.info("live: %s scrolls: %d px for %d it needs at the least", type(self._content).__name__,
+                     self.height(), need)
         if self.viewportMargins().bottom():
             self.setViewportMargins(0, 0, 0, 0)  # (an older build hid a part row behind a blank band)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff if fits

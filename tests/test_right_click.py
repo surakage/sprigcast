@@ -76,9 +76,9 @@ def test_main_window_menus(app, tmp_path, monkeypatch):
     try:
         w._on_preview_selected("horizontal", 0)
         on_item = _texts(w._preview_menu("horizontal", 0))
-        assert "Properties…" in on_item and "Remove" in on_item and "Transform" in on_item
+        assert "Settings…" in on_item and "Remove" in on_item and "Transform" in on_item
         # most used first, Remove last (user, 2026-11-20); no Barrel roll entry (it's a filter)
-        assert on_item.index("Properties…") < on_item.index("Transform") < on_item.index("Order") \
+        assert on_item.index("Settings…") < on_item.index("Transform") < on_item.index("Order") \
             < on_item.index("Hide") < on_item.index("Projector") < on_item.index("Remove")
         assert on_item[-1] == "Remove"
         # no filters or effects listed: Filters… shows them (user, 2026-11-20)
@@ -148,7 +148,7 @@ def test_right_click_on_a_leaf_in_an_open_sprig(app, tmp_path, monkeypatch):
         assert canvas == "part:p1"
         w._on_preview_selected(canvas, 0)
         on_item = _texts(w._preview_menu(canvas, 0))
-        assert "Properties…" in on_item and "Transform" in on_item and on_item[-1] == "Remove"
+        assert "Settings…" in on_item and "Transform" in on_item and on_item[-1] == "Remove"
         assert _texts(w._preview_menu(canvas, -1)) == ["Add a Sprig…", "Projector", "Snapping"]  # (Petal README 13)
     finally:
         w.close()

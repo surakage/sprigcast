@@ -443,6 +443,8 @@ CARD_START_W, CARD_START_W_TALL = 480 / 1080, 508 / 1080  # shares of the canvas
 # picture as on the horizontal canvas). Chat Walkers' vertical twin grows its walkers by the same.
 PORTRAIT_GROW = 1.3
 PART_KIND = "scene"  # source kind that places a part inside another scene
+NESTED_FOLDER = "Nested Blooms"  # the folder of each bloom's own sprigs (Petal, build 16 row 31)
+OLD_NESTED = "Nested Scenes"  # its name before: renamed as a garden loads
 OVERLAY_SOURCE = "overlay~on~top"  # the Overlay's placement, only in the engine's copy (with_overlay)
 SOUND_KINDS = ("audio_input", "audio_output", "app_audio")  # sounds: global, in no bloom, both shapes
 
@@ -1094,7 +1096,7 @@ class SceneCollection(BaseModel):
         return [f for f in self.folders if f.canvas == canvas_id and f.holds == "show"]
 
     def part_folders(self) -> list[SceneFolder]:
-        """The sprig folders, like "Nested Scenes", "Audio Scenes" or "Browser Scenes"."""
+        """The sprig folders, like "Nested Blooms", "Audio Scenes" or "Browser Scenes"."""
         return [f for f in self.folders if f.holds == "part"]
 
     def folder(self, folder_id: str) -> SceneFolder:
@@ -1655,7 +1657,34 @@ class SceneCollection(BaseModel):
             for old, new in now.items():
                 action = action.replace(f"{part.id}/{old}", f"{part.id}/{new}")
             keys[action] = combo
+        # A key on the sprig itself ("plugin:freeze:sprig:<id>", Flip's "...:sprig:<id>:sideways") works on `to` while
+        # linked, which shows in its place; `to`'s own key wins. Its own stays as it was, for unlinking (Dew, build
+        # 15: the vertical sprig's Freeze and Flip keys went from Hotkeys while linked).
+        lent_keys = 0
+        for action, combo in list(keys.items()):
+            lent = self._sprig_key(action, part.id, to.id)
+            if lent is not None and lent not in keys:
+                keys[lent] = combo
+                lent_keys += 1
         self.hotkeys = keys
+        if lent_keys:
+            log.info("link: %s lends %d key(s) on itself to %s while linked", part.id, lent_keys, to.id)
+
+    def live_hotkeys(self) -> dict[str, str]:
+        """The keys to listen for: all but those on a linked vertical sprig itself, which rest while it's linked (its
+        key is lent to the sprig it's a layout of). Otherwise both have the same combo and whichever came last in
+        the file won (Dew, build 16)."""
+        resting = {s.id for s in self.scenes if s.kind == "part" and s.shape_of}
+        if not resting:
+            return dict(self.hotkeys)
+        aimed = re.compile(r":sprig:(" + "|".join(map(re.escape, resting)) + r")(?=$|:)")
+        return {action: combo for action, combo in self.hotkeys.items() if not aimed.search(action)}
+
+    @staticmethod
+    def _sprig_key(action: str, was: str, now: str) -> str | None:
+        """A hotkey on sprig `was` itself, aimed at sprig `now` instead (None when it isn't one)."""
+        found = re.fullmatch(rf"(.+:sprig:){re.escape(was)}((?::[^/]*)?)", action)
+        return f"{found.group(1)}{now}{found.group(2)}" if found else None
 
     def _pool_filters(self, part: Scene) -> None:
         """Just linked: a placement of the sprig and its other canvas's placement share filters from now on
@@ -1716,6 +1745,14 @@ class SceneCollection(BaseModel):
         main = self.linked_sprig(part)
         if main is None:
             return part
+        taken_back = 0
+        for action, combo in list(self.hotkeys.items()):  # its own sprig keys are its again: the copies lent go
+            lent = self._sprig_key(action, part.id, main.id)
+            if lent is not None and self.hotkeys.get(lent) == combo:
+                del self.hotkeys[lent]
+                taken_back += 1
+        if taken_back:
+            log.info("unlink: %s takes back %d key(s) it lent to %s", part.id, taken_back, main.id)
         by_id = self._by_id()[0]
         made: dict[str, str] = {}  # a thing placed twice in a group gets one copy
         for item in part.items:
@@ -2481,7 +2518,7 @@ class SceneCollection(BaseModel):
     def wrap_blooms(self) -> list[Scene]:
         """Blooms hold sprigs only. A bloom with anything else in it gets one sprig named after it, holding
         everything it had, placed full canvas, so nothing changes on air. A bloom's vertical twin (linked_to)
-        becomes that sprig's vertical shape. New sprigs go in the Nested Scenes folder. Returns them."""
+        becomes that sprig's vertical shape. New sprigs go in the Nested Blooms folder. Returns them."""
         made: list[Scene] = []
         by_bloom: dict[str, Scene] = {}
         kinds = {c.id: c.kind for c in self.sources}
@@ -2503,8 +2540,8 @@ class SceneCollection(BaseModel):
             while name in taken:
                 name, n = f"{show.name} {n}", n + 1
             part, _placement = self.make_part(show, list(range(len(show.items))), name)
-            folder = next((f for f in self.part_folders() if f.name == "Nested Scenes"), None) \
-                or self.add_folder(show.canvas, "Nested Scenes", holds="part")
+            folder = next((f for f in self.part_folders() if f.name == NESTED_FOLDER), None) \
+                or self.add_folder(show.canvas, NESTED_FOLDER, holds="part")
             part.folder = folder.id
             by_bloom[show.id] = part
             made.append(part)
@@ -3393,7 +3430,7 @@ class SceneCollection(BaseModel):
         name, n = bloom.name, 2
         while name in taken:
             name, n = f"{bloom.name} {n}", n + 1
-        folder = next((f for f in self.part_folders() if f.name == "Nested Scenes"), None)
+        folder = next((f for f in self.part_folders() if f.name == NESTED_FOLDER), None)
         part = Scene(id=self.new_id("part"), name=name, canvas=family[0].canvas, kind="part",
                      folder=folder.id if folder is not None else None)
         self.scenes.append(part)
@@ -3660,15 +3697,47 @@ class SceneCollection(BaseModel):
         if self.overlay == self.main_part(part).id:
             self.overlay = None  # it was the Overlay: there is none now
         shapes = self.shapes(part)
-        before = {s.id: s.name for s in self.sources}
+        # Names of things that go, not of the sprigs placed in it: a placement is named after its sprig, which a
+        # bloom's own sprig shares with the bloom ("sources_removed": ["T Sound"] while that bloom stayed; Dew, b16)
+        before = {s.id: s.name for s in self.sources if s.kind != PART_KIND}
         configs = list(self.sources)
         self.scenes = [s for s in self.scenes if s not in shapes]
+        self._drop_keys_of(shapes)
         for shape in shapes:
             for item in shape.items:
                 self.remove_source_if_unused(item.source)
         self._drop_unplaced_leaders(configs)
         left = {s.id for s in self.sources}
         return sorted((name for sid, name in before.items() if sid not in left), key=str.casefold)
+
+    def _drop_keys_of(self, shapes: list[Scene]) -> None:
+        """Hotkeys on a removed sprig ("plugin:freeze:sprig:<id>", Flip's ":sideways") or on a thing in it
+        ("...:item:<id>/<thing>") go with it, so their keys are free again. Undo brings them back with the sprig, as
+        it brings the whole garden back (Dew, build 15: part-43's two keys stayed saved)."""
+        ids = {s.id for s in shapes}
+        if not ids or not self.hotkeys:
+            return
+        aimed = re.compile(r":(?:sprig|item):(" + "|".join(map(re.escape, ids)) + r")(?=$|[:/])")
+        kept = {action: combo for action, combo in self.hotkeys.items() if not aimed.search(action)}
+        if len(kept) != len(self.hotkeys):
+            log.info("remove: %d hotkey(s) on %s went with it", len(self.hotkeys) - len(kept), ", ".join(sorted(ids)))
+        self.hotkeys = kept
+
+    def keys_aimed_at_nothing(self) -> list[str]:
+        """Saved hotkeys on a sprig or a thing in it that the garden no longer has. They still take their combo, so
+        another key can't use it, and do nothing when pressed (Dew, build 15: part-43's two keys stayed after it was
+        removed). Read when the keys are applied, so the log says if such keys come back by another way."""
+        blooms = {s.id for s in self.scenes}
+        things = {c.id for c in self.sources}
+        out = []
+        for action in self.hotkeys:
+            found = re.search(r":(sprig|item):([^:/]+)(?:/([^:/]+))?", action)
+            if found is None:
+                continue
+            kind, where, thing = found.groups()
+            if where not in blooms or (kind == "item" and thing is not None and thing not in things):
+                out.append(action)
+        return out
 
     def _drop_unplaced_leaders(self, before: list[SourceConfig]) -> None:
         """A tall twin removed takes its leader (the source it follows) with it when nothing places the leader: a
@@ -3713,6 +3782,10 @@ class SceneCollection(BaseModel):
         key = b'"sprigs_by_hand"' if isinstance(text, (bytes, bytearray)) else '"sprigs_by_hand"'
         if key not in text:
             collection.sprigs_by_hand = 0
+        for folder in collection.folders:  # (Petal, build 16 row 31) SprigCast's word: a bloom, not a scene
+            if folder.name == OLD_NESTED:
+                folder.name = NESTED_FOLDER
+                log.info("garden: folder %r renamed %r", OLD_NESTED, NESTED_FOLDER)
         return collection
 
     def with_overlay(self) -> "SceneCollection":

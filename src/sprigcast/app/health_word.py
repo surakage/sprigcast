@@ -65,7 +65,7 @@ class Second:
     recording: bool = False
     record_due: float = 0.0
     record_lost: int = 0
-    record_start: bool = False  # one of the recording's first START_S seconds (its encoder is starting)
+    record_start: bool = False  # a second that began in the recording's first START_S (its encoder is starting)
     gpu: float | None = None  # the graphics card's use in % (the meter), None when it can't be read
     cpu: float | None = None  # the whole PC's CPU use in % that second, None when it can't be read
     screens: bool = False  # the screens turned on or off around this second (core/screens.py)

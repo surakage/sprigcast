@@ -29,7 +29,8 @@ ROW_SNUG = 40
 TAB_KEY = "chat_window/sub/messages"
 WORDS_MAX = 520
 WHY_TIPS = {"ai_off": "AI Replies is off or not set up, so the Chat Bot sends this one",
-            "bot_off": "Turn the Chat Bot on in Setup", "levels_off": "Turn Levels on in Levels & Leaderboards",
+            "bot_off": "The Chat Bot is off. Turn it on in Setup",
+            "levels_off": "Levels is off. Turn it on in Levels & Leaderboards",
             "no_command": "Turning this on adds the !so command"}
 
 
@@ -88,6 +89,33 @@ def _head_row(*columns) -> QFrame:
     return bar
 
 
+WORDS_LEAST = 140  # a message's words box gives way to a narrow row down to this
+
+
+class _ElidedEdit(QLineEdit):
+    """(Petal, build 16) words too long for the box end in "…" while it isn't being typed in, whole on hover; the
+    box itself, not a half letter at its edge."""
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        from PySide6.QtGui import QPainter
+        from PySide6.QtWidgets import QStyle, QStyleOptionFrame
+
+        text = self.text()
+        room = self.contentsRect().adjusted(9, 0, -9, 0)  # the style sheet's padding
+        if self.hasFocus() or self.fontMetrics().horizontalAdvance(text) <= room.width():
+            super().paintEvent(event)
+            return
+        painter = QPainter(self)
+        option = QStyleOptionFrame()
+        self.initStyleOption(option)
+        self.style().drawPrimitive(QStyle.PrimitiveElement.PE_PanelLineEdit, option, painter, self)
+        painter.setPen(self.palette().color(self.foregroundRole()))
+        painter.setFont(self.font())
+        shown = self.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, room.width())
+        painter.drawText(room, int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft), shown)
+        painter.end()
+
+
 class MessageRow(QFrame):
     """One message (Petal seven-messages): its name, its words with a pencil (or "Written by your AI"), and one
     Sent By pick, Chat Bot / AI / Off. A row that won't go as picked is gray, and says why in its tooltip (Fir)."""
@@ -110,16 +138,16 @@ class MessageRow(QFrame):
         self.name.setObjectName("msgName")
         self.name.setFixedWidth(NAME_W)
         row.addWidget(self.name)
-        self.words = QLineEdit()
+        self.words = _ElidedEdit()
         self.words.setObjectName("msgWords")
         self.words.setAccessibleName(tr("Words for {name}", name=tt(data["name"])))
-        self.words.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        self.words.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.words.editingFinished.connect(self._reworded)
         self.words.textChanged.connect(lambda _t: self._fit_words())
         pair = QHBoxLayout()  # the pencil sits right after the words (Petal)
         pair.setContentsMargins(0, 0, 0, 0)
         pair.setSpacing(2)
-        pair.addWidget(self.words)
+        pair.addWidget(self.words, 1)  # (Petal, build 16) the words take the room, so every pencil lines up
         row.addLayout(pair)
         self.pencil = QPushButton()
         self.pencil.setIcon(icons.icon("pencil", theme.MUTED, 16))
@@ -134,8 +162,9 @@ class MessageRow(QFrame):
         self.ai_words = QLabel(tr("Written by your AI"))
         self.ai_words.setObjectName("msgAi")
         self.ai_words.setIndent(9)
-        row.addWidget(self.ai_words)
-        row.addStretch(1)
+        pair.addWidget(self.ai_words)
+        pair.addStretch(0)  # (only an AI row's short line leaves room here)
+        row.setStretchFactor(pair, 1)
         self.by = Segmented([("bot", "Chat Bot"), ("ai", "AI"), ("off", "Off")], data["sent_by"])
         same_width(list(self.by.buttons.values()))
         self.by.setAccessibleName(tr("Who sends {name}", name=tt(data["name"])))
@@ -148,6 +177,7 @@ class MessageRow(QFrame):
         sent_by = data.get("sent_by") or ("off" if not data["on"] else data["by"])
         self.words.blockSignals(True)
         self.words.setText(data["words"])
+        self.words.setCursorPosition(0)  # a box narrower than its words shows their start, not their end
         self.words.blockSignals(False)
         self._fit_words()
         self.by.blockSignals(True)
@@ -163,6 +193,10 @@ class MessageRow(QFrame):
         self.ai_words.setVisible(by_ai)
         why = WHY_TIPS.get(data.get("why", ""), "")
         gray = sent_by == "off" or bool(why)
+        if why:  # (Petal, build 16: Level Up read dimmed with no reason seen) a dimmed row always says why
+            log.debug("chat messages: %s dimmed (%s)", data.get("kind"), data.get("why"))
+        elif gray:
+            log.debug("chat messages: %s dimmed (off)", data.get("kind"))
         self.setProperty("gray", gray)
         for widget in (self.name, self.words, self.ai_words):
             widget.setProperty("gray", gray)
@@ -172,13 +206,21 @@ class MessageRow(QFrame):
         if data["own_words"] and not by_ai:
             own = tr("Some places have their own words. Changing them here uses these words everywhere.")
             tip = f"{tip}\n{own}" if tip else own
-        for widget in (self, self.name, self.words, self.ai_words):
+        for widget in (self, self.name, self.words, self.ai_words, self.by):
             widget.setToolTip(tip)
+        self._fit_words()
 
     def _fit_words(self) -> None:
         """The words read as a line of text, the pencil right after them (Petal); never wider than the room."""
         metrics = self.words.fontMetrics()
-        self.words.setFixedWidth(min(metrics.horizontalAdvance(self.words.text() or " ") + 22, WORDS_MAX))
+        # (Petal, build 16) every row's box the same width, so the pencils line up, and narrower when the row has
+        # less room (beside Chat's slim rail at 1024 the rows ran 130 px past the page's edge): long words end in "…"
+        del metrics
+        self.words.setMaximumWidth(WORDS_MAX)
+        self.words.setMinimumWidth(WORDS_LEAST)
+        words = self.words.text()
+        tip = self.toolTip()
+        self.words.setToolTip(f"{words}\n\n{tip}" if tip and words else words or tip)
 
     def _edit(self) -> None:
         self.words.setFocus()
@@ -226,6 +268,7 @@ class MessagesPage(QWidget):
         box.addWidget(frame)
         card = Card("Message")
         card.title.setFixedWidth(NAME_W)
+        self.name_head = card.title
         for text, stretch in (("Words", 1), ("Sent By", 0)):
             head = words(tt(text), 14, 800, theme.TEXT_BRIGHT)
             if text == "Words":
@@ -316,6 +359,16 @@ class MessagesPage(QWidget):
                 self.table.addWidget(row)
             else:
                 row.show_row(data)
+        # (Petal, build 16) the Message column as wide as its longest name, so Words gets the room
+        def wide(label: QLabel) -> int:  # (a set-width label's size hint is its set width, so measure the words)
+            label.ensurePolished()
+            return label.fontMetrics().horizontalAdvance(label.text()) + 2 * max(0, label.indent())
+
+        widest = max((wide(row.name) for row in self.rows.values()), default=NAME_W)
+        name_w = max(120, min(NAME_W, widest + 6))
+        for row in self.rows.values():
+            row.name.setFixedWidth(name_w)
+        self.name_head.setFixedWidth(name_w)
         last = list(self.rows.values())[-1:]
         if last:  # Sent By's head stands over the picks, as wide as one
             self.by_head.setFixedWidth(last[0].by.sizeHint().width())

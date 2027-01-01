@@ -402,7 +402,7 @@ class NativeCanvases:
             if self.on_stop is not None and self.on_stop(why):
                 log.error("native engine: %s; starting it again", why)
                 return
-            log.error("native engine: %s; nothing draws until SprigCast is restarted", why)
+            log.error("native engine: %s; nothing draws for now", why)
             sprigcore.note_engine_failed(why)  # the window says so (app/engine_warning.py)
 
     def upload(self, source_id: str, frame, channel_order: str, size) -> None:

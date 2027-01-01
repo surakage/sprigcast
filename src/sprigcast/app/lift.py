@@ -70,6 +70,16 @@ def _lifted(button) -> bool:
             and (button.isChecked() if button.property(RAISED_PICK) else not button.isCheckable()))  # a pick stays flat
 
 
+
+def _own(widget, name: str):
+    """What the widget itself has under this name, or None, without asking its __getattr__: a window that makes its
+    parts when asked (Settings' pages, a sound window's More) made all of them at its first paint (build 15:
+    Settings held 2.4 s)."""
+    try:
+        return object.__getattribute__(widget, name)
+    except AttributeError:
+        return None
+
 class _Lifter(QObject):
     """Paints each lifted button's shadow in its host: the nearest of its parents with room under it for the shadow
     (a row of buttons is often exactly their height; the row's parent shows the shadow through it)."""
@@ -157,10 +167,10 @@ class _Lifter(QObject):
         kind = event.type()
         if kind == QEvent.Type.Paint and id(watched) in self.hosts:
             if self.hosts[id(watched)]:
-                if getattr(watched, "flat_title", None) is not None:  # a flat section's tinted bar (our True below
+                if _own(watched, "flat_title") is not None:  # a flat section's tinted bar (our True below
                     from sprigcast.app.card import paint_flat_bar  # skips the filters after this one)
 
-                    (getattr(watched, "paint_bar", None) or paint_flat_bar)(watched)  # (a panel card: its own)
+                    (_own(watched, "paint_bar") or paint_flat_bar)(watched)  # (a panel card: its own)
                 type(watched).paintEvent(watched, event)  # the host's own paint first, then the shadows on it
                 self._paint(watched, self.hosts[id(watched)], event.rect())
                 return True

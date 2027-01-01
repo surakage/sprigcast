@@ -84,6 +84,7 @@ def test_plugin_words_are_found_for_the_catalogs():
     assert any(w.startswith("A card and a sound on stream") for w in words)
     assert {"A Critter Battle", "Heist Crew"} <= words  # the right-click Preview menu
     assert {"How It Plays", "Right Answers", "A Viewer Picks Apple"} <= words  # Alerts' tabs, a table's head, Critter Faces
+    assert {"Every Follow", "Every Super Chat", "Every Time", "Exactly", "Tier 3", "Own||small message"} <= words  # Alerts' versions
     found = set(tool.strings())
     assert "Send Feedback" in found  # written in tt("...")
     assert "App Split" in found  # handed to a pop-up that translates its title
