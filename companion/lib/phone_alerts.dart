@@ -204,7 +204,6 @@ class AlertsLink {
   PushAddress? get address => _address;
 
   Future<void> _press(String kind, String action, String id) async {
-    PhoneLog.add('alert: $kind pressed ($action)');
     if (kind != 'needs' || (action != 'allow' && action != 'skip') || id.isEmpty) return;
     final m = _model;
     if (m == null) return;
