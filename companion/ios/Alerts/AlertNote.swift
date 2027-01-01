@@ -113,7 +113,7 @@ struct AlertNote {
     "pc_offline": ["Your PC Went Offline", "You were live."],
     "frames": ["Frames Dropping", "Viewers may see stutters."],
     "frames.recording": ["Frames Dropping", "Your recording is losing frames."],
-    "platform": ["Platform Disconnected"],
+    "platform": ["Place Disconnected"],
     "platform.named": ["{0} Disconnected", "Still live on {0}."],
     "recording": ["Recording Stopped", "You didn't stop it."],
     "recording.disk": ["Recording Stopped", "The drive is almost full."],

@@ -42,7 +42,19 @@ class Handoff extends ChangeNotifier {
     required this.setup,
     required Set<String> moving,
     this.waitMore = 20,
+    this.check,
   }) : moving = Set.unmodifiable(moving);
+
+  /// Reads the PC's stream again while waiting (true: still live, false: ended, null: no answer). Over a link that
+  /// died quietly no news ever comes, so the wait asks instead of trusting the last word (Dew's run C, 2027-01-01).
+  final Future<bool?> Function()? check;
+  Timer? _poll;
+
+  /// The PC's YouTube stream is private or unlisted (kept on the phone's through its sign-in), for the countdown.
+  String? youtubePrivacy;
+
+  /// The last check had no answer: the PC may have ended without this phone hearing it.
+  bool _unreached = false;
 
   /// The places the PC was sending to when the move was asked: the phone goes live on these only, never more.
   final Set<String> moving;
@@ -114,6 +126,15 @@ class Handoff extends ChangeNotifier {
         for (final id in said) '$id'.toLowerCase(),
     };
     PhoneLog.add('hand-off: the PC says it is live on ${_pcLive!.isEmpty ? 'nothing it named' : _pcLive!.join(', ')}');
+    // the PC says whether its Twitch is Test Only (hidden): a hidden stream never moves here in public, so the phone
+    // follows it to Test Only; it never turns its own Test Only off by itself (Dew, 2027-01-01). An older PC says
+    // nothing and the phone's own switch stands.
+    if (got['twitchTest'] == true && _pcLive!.contains('twitch') && !setup.twitchTest) {
+      PhoneLog.add('hand-off: the PC\'s Twitch is Test Only, this phone follows it');
+      setup.setTwitchTest(true);
+    } else if (got['twitchTest'] == false && setup.twitchTest && _pcLive!.contains('twitch')) {
+      PhoneLog.add('hand-off: the PC\'s Twitch is public, this phone keeps its own Twitch Test Only on');
+    }
     if (places.isEmpty) {
       PhoneLog.add('hand-off: none of those is on this phone, nothing will start here; staying on the PC');
       _fail(t('Nothing moved. Try again.'));
@@ -129,6 +150,26 @@ class Handoff extends ChangeNotifier {
       '${details is List ? '${details.length} places\' details, $kept kept for this phone' : 'no details'}, '
       '${_clock.elapsedMilliseconds} ms',
     );
+    // a private or unlisted YouTube stream stays that way only through the phone's own YouTube sign-in (a bare key
+    // goes to the channel's default stream): without one, nothing moves (Dew, 2027-01-01)
+    final yt = details is List ? details.whereType<Map>().where((d) => d['platform'] == 'youtube').firstOrNull : null;
+    final hidden = yt?['privacy'] is String && yt!['privacy'] != 'public' ? '${yt['privacy']}' : null;
+    if (hidden != null && places.any((p) => p.id == 'youtube') && setup.youtubeSignIn == null) {
+      PhoneLog.add('hand-off: the PC\'s YouTube is $hidden and this phone has no YouTube sign-in, nothing moved');
+      _fail(
+        t('Your YouTube stream is {0}. Sign in to YouTube on this phone to move it.', [
+          (hidden == 'private' ? t('Private') : t('Unlisted')).replaceAll(
+            ' ',
+            '\u00a0',
+          ), // the setting's name stays on one line
+        ]),
+      );
+      try {
+        await ask('handoff.cancel');
+      } catch (_) {}
+      return;
+    }
+    youtubePrivacy = hidden;
     left = got['endsIn'] is num ? (got['endsIn'] as num).toInt() : 5;
     _set(HandoffStep.countdown);
     pc.addListener(_pcChanged);
@@ -141,7 +182,23 @@ class Handoff extends ChangeNotifier {
         return _done(HandoffStep.practiceDone);
       }
       _set(HandoffStep.waiting);
+      final look = check;
+      if (look != null) {
+        _poll = Timer.periodic(const Duration(seconds: 2), (_) async {
+          if (step != HandoffStep.waiting) return;
+          final live = await look();
+          if (step != HandoffStep.waiting) return;
+          if (live == null && !_unreached) PhoneLog.add('hand-off: no answer from the PC while waiting for it to end');
+          _unreached = live == null;
+          if (live == false) _pcChanged(ended: true);
+        });
+      }
       _giveUp = Timer(Duration(seconds: waitMore), () {
+        if (_unreached) {
+          // the PC may well have ended: never "still live" or "nothing moved" when that isn't known
+          PhoneLog.add('hand-off: the PC couldn\'t be reached in time, nothing started here; its stream may be off');
+          return _fail(t("Your Stream May Be Off. This phone can't reach your PC to check."));
+        }
         PhoneLog.add('hand-off: the PC didn\'t end its stream in time, nothing started here');
         _fail(
           onDevice(
@@ -155,8 +212,8 @@ class Handoff extends ChangeNotifier {
     _pcChanged();
   }
 
-  void _pcChanged() {
-    if (practice || (step != HandoffStep.countdown && step != HandoffStep.waiting) || pcLive()) return;
+  void _pcChanged({bool ended = false}) {
+    if (practice || (step != HandoffStep.countdown && step != HandoffStep.waiting) || !ended && pcLive()) return;
     // checked once more right before the start: only the places asked for, or nothing
     setup.only = {for (final p in places) p.id};
     final going = setup.picked.map((p) => p.id).toList();
@@ -201,6 +258,7 @@ class Handoff extends ChangeNotifier {
   }
 
   void _done(HandoffStep s) {
+    _poll?.cancel();
     _tick?.cancel();
     _giveUp?.cancel();
     pc.removeListener(_pcChanged);
@@ -214,6 +272,7 @@ class Handoff extends ChangeNotifier {
 
   @override
   void dispose() {
+    _poll?.cancel();
     _tick?.cancel();
     _giveUp?.cancel();
     pc.removeListener(_pcChanged);

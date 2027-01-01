@@ -270,6 +270,7 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
             other: m.shapes.length > 1,
             watching: m.live ? m.viewers : null,
             note: connected ? null : linkWords(m).$1,
+            off: connected ? null : _pcOff(),
             onTap: m.shapes.length > 1
                 ? () {
                     Buzz.selectionClick();
@@ -313,7 +314,7 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
             else
               SizedBox(height: most, child: view),
             gap,
-            _blooms(connected, tight, rows, across, add, grown),
+            _blooms(connected, tight, rows, across, add, grown, roomy: fits && !cover),
             if (air) ...[gap, _onAirCard(56 + min(spare * 0.35 / lines, 34))],
             if (peek) ...[gap, _peek(side)],
             gap,
@@ -386,13 +387,13 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
     );
   }
 
-  Widget _blooms(bool connected, bool tight, int rows, int across, bool add, double grown) {
+  Widget _blooms(bool connected, bool tight, int rows, int across, bool add, double grown, {bool roomy = false}) {
     final blooms = m.blooms;
     // every tile's name gets the lines the longest one needs: pictures level, names lined up at the top (Petal)
     return LayoutBuilder(
       builder: (context, box) {
         final lines = tileNameLines(context, blooms.map((b) => b.name), (box.maxWidth - 9 * (across - 1)) / across);
-        return _bloomPages(blooms, connected, tight, rows, across, add, grown, lines);
+        return _bloomPages(blooms, connected, tight, rows, across, add, grown, lines, roomy);
       },
     );
   }
@@ -406,12 +407,16 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
     bool add,
     double grown,
     int lines,
+    bool roomy,
   ) {
+    if (!roomy) lines = min(lines, 2); // no room to grow: the name takes it from the picture, as before
     final tiles = [for (final b in blooms) _tile(b, connected, lines), if (add) _NewBloomTile(onTap: _newBloom)];
     final each = across * rows;
     final count = (tiles.length / each).ceil();
     final words = MediaQuery.textScalerOf(context).scale(13) * 1.25;
-    final tall = (tight ? 50.0 : 66.0 + grown) + 5 + words;
+    // the picture keeps one height whatever the names' length, the row grows for a wrapped name (Petal's review 9),
+    // where the preview above can give the room; on a cover screen or a phone held sideways the picture gives it
+    final tall = (tight ? 50.0 : 66.0 + grown) + 5 + words * (roomy ? lines : 1);
     return Column(
       key: tourKeys['blooms'],
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -706,7 +711,9 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
               key: Key('mute-${s.id}'),
               sound: s,
               size: tight ? 50 : disc,
-              words: !tight || MediaQuery.sizeOf(context).height >= 600, // a 320 x 640 phone has room
+              // On and Muted on every upright phone, never colour alone (Petal's review 9); only a phone held sideways
+              // or a flip's cover screen has no height for them
+              words: !tight || MediaQuery.sizeOf(context).height >= 500,
               onTap: connected
                   ? () {
                       Buzz.lightImpact(); // a mute is felt, not just seen
@@ -740,6 +747,56 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
       if (over) return true;
     }
     return false;
+  }
+
+  /// What the picture area says once the PC has had its first chance to answer (Petal's review 2): open
+  /// SprigCast, or join its Wi-Fi when this phone is off Wi-Fi and can't reach it from anywhere. While it
+  /// connects, and on the away pages, Pip and the link words stay.
+  Widget? _pcOff() {
+    final off = pcOffSays(m);
+    if (off == null) return null;
+    final wifi = off == PcOff.joinWifi;
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          key: const Key('homePcOff'),
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(wifi ? Icons.wifi_rounded : Icons.desktop_windows_outlined, size: 46, color: Canopy.warn),
+            const SizedBox(height: 8),
+            Text(
+              wifi ? t("Join Your PC's Wi-Fi") : t('Open SprigCast On Your PC'),
+              // the picture area is dark in either look (Petal)
+              style: const TextStyle(color: Color(0xFFE9F2EC), fontWeight: FontWeight.w900, fontSize: 17),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              onDevice(
+                t('This phone connects by itself.'),
+                ipad: t('This iPad connects by itself.'),
+                tablet: t('This tablet connects by itself.'),
+              ),
+              style: const TextStyle(color: Color(0xFFB4C7BC), fontSize: 13),
+            ),
+            if (GoSetup.supported) ...[
+              const SizedBox(height: 12),
+              SmallButton(
+                key: const Key('homeFromPhone'),
+                icon: Icons.smartphone_rounded,
+                label: onDevice(
+                  t('Go Live From This Phone'),
+                  ipad: t('Go Live From This iPad'),
+                  tablet: t('Go Live From This Tablet'),
+                ),
+                onTap: () => showStreamFrom(context, m),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _buttons(bool connected, bool tight) =>
@@ -811,7 +868,8 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
               icon: Icons.sensors_rounded,
               label: t('Go Live'),
               job: Canopy.save,
-              onTap: () => showGoLive(context, m),
+              // dim until the PC answers, unless this phone streams by itself (Petal's review 2)
+              onTap: connected || !pcRuns(m) ? () => showGoLive(context, m) : null,
             ),
           ),
         ],
@@ -928,7 +986,11 @@ class _Preview extends StatelessWidget {
     this.note,
     this.onTap,
     this.flat = false,
+    this.off,
   });
+
+  /// In place of Pip while the PC doesn't answer (Petal's review 2).
+  final Widget? off;
 
   /// Edge to edge: square corners and one line under it.
   final bool flat;
@@ -973,6 +1035,8 @@ class _Preview extends StatelessWidget {
           children: [
             if (picture != null)
               Image.memory(picture!, fit: BoxFit.contain, gaplessPlayback: true, filterQuality: FilterQuality.medium)
+            else if (off != null)
+              Center(child: off)
             else
               Center(
                 child: FittedBox(
@@ -1097,9 +1161,10 @@ class _NewBloomSheetState extends State<_NewBloomSheet> {
 
 const tileNameStyle = TextStyle(fontWeight: FontWeight.w800, fontSize: 13, height: 1.25);
 
-/// How many lines the longest bloom name takes in a tile [width] wide (1 or 2; FitName shrinks past that).
+/// How many lines the longest bloom name takes in a tile [width] wide: 1, 2, or 3 for one that shrinks to fit.
 int tileNameLines(BuildContext context, Iterable<String> names, double width) {
   final base = DefaultTextStyle.of(context).style.merge(tileNameStyle);
+  var lines = 1;
   for (final n in names) {
     final p = TextPainter(
       text: TextSpan(text: n, style: base),
@@ -1109,9 +1174,19 @@ int tileNameLines(BuildContext context, Iterable<String> names, double width) {
     )..layout(maxWidth: width);
     final over = p.didExceedMaxLines || p.width > width;
     p.dispose();
-    if (over) return 2;
+    if (!over) continue;
+    // two lines at full size, or three at the smallest (FitName's floor) for a very long one
+    final two = TextPainter(
+      text: TextSpan(text: n, style: base),
+      maxLines: 2,
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout(maxWidth: width);
+    final fits = !two.didExceedMaxLines;
+    two.dispose();
+    lines = max(lines, fits ? 2 : 3);
   }
-  return 1;
+  return lines;
 }
 
 class BloomTile extends StatelessWidget {
@@ -1867,7 +1942,7 @@ class _PhoneHomeState extends State<PhoneHome> with WidgetsBindingObserver {
                 child: SmallButton(
                   key: const Key('goFrom'),
                   flat: true,
-                  label: t('Change'),
+                  label: t('Stream From'),
                   icon: Icons.expand_more_rounded,
                   iconAfter: true,
                   onTap: () => showStreamFrom(context, widget.model),
@@ -2066,9 +2141,37 @@ class _PhoneHomeState extends State<PhoneHome> with WidgetsBindingObserver {
           child: Stack(
             alignment: Alignment.center,
             children: [
+              // the short name under each logo: My Own Place's link picture alone says nothing (Petal's review 12)
               Opacity(
                 opacity: on ? 1 : 0.55,
-                child: PlaceLogo(p.id, size: tight ? 28 : 34),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown, // large text on a short, sideways phone
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        PlaceLogo(p.id, size: tight ? 22 : 27),
+                        const SizedBox(height: 2),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: FitName(
+                            p.id == ownPlace.id ? t('My Own') : p.name,
+                            lines: 1,
+                            least: 0.75,
+                            align: TextAlign.center,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 11.5,
+                              height: 1.1,
+                              color: Canopy.text,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
               Positioned(
                 right: 4,
@@ -2085,4 +2188,16 @@ class _PhoneHomeState extends State<PhoneHome> with WidgetsBindingObserver {
       ),
     );
   }
+}
+
+enum PcOff { openSprigCast, joinWifi }
+
+/// What Home's picture area says while the PC doesn't answer (Petal's review 2), or null (connecting, or an away
+/// page says it): join the PC's Wi-Fi when this phone is off it (or on another network) and can't reach it from
+/// anywhere, else open SprigCast. Home then shows no link line over it, which would say the same.
+PcOff? pcOffSays(CompanionModel m) {
+  if (m.link == Link.needsWifi && !m.anywhereOn) return PcOff.joinWifi;
+  if (m.link != Link.reconnecting || m.pcOffline || m.anywhereSwitchedOff && m.awayFromPc) return null;
+  if (m.client.why == Why.elsewhere && !m.client.tryingAnywhere) return PcOff.joinWifi;
+  return PcOff.openSprigCast;
 }

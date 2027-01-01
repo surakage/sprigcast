@@ -506,7 +506,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         final phoneOnly = GoSetup.supported && goSetup.mode == 'phone' && (at == 0 || at == 1 || at == 6);
         // PC Offline and Switched Off fill Home (and the tablet's sides) with their own words: no bar over them
         final bar =
-            m.link != Link.connected && !phoneOnly && !((at == 0 || at == 4 || two) && AnywhereStatePage.showsFor(m));
+            m.link != Link.connected &&
+            !phoneOnly &&
+            !((at == 0 || at == 4 || two) && AnywhereStatePage.showsFor(m)) &&
+            // Home's picture area says it already (Petal)
+            !(at == 0 && !two && pcOffSays(m) != null);
         final page = two
             ? _twoSides(m, shape, at, bar: bar)
             : Scaffold(
@@ -641,6 +645,7 @@ class _LinkBar extends StatelessWidget {
     final text = switch (link) {
       Link.connecting => t('Connecting to SprigCast…'),
       Link.reconnecting => _cantReach(model),
+      Link.needsWifi when model.anywhereOn => t('Connecting to SprigCast…'),
       Link.needsWifi => t('PC link needs Wi-Fi. It reconnects when this phone is back on the same Wi-Fi as SprigCast.'),
       _ => t('Not paired'),
     };

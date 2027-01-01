@@ -259,7 +259,14 @@ class Canopy {
         backgroundColor: card,
         contentTextStyle: TextStyle(color: text, fontFamily: 'Nunito', fontWeight: FontWeight.w700, fontSize: 15),
         elevation: 0,
-        shape: Border(top: BorderSide(color: sectionEdge)),
+        // short messages float above a page's main button, the chat box and the Deck's bottom row, never over them
+        // (Petal's review 7)
+        behavior: SnackBarBehavior.floating,
+        insetPadding: const EdgeInsets.fromLTRB(14, 0, 14, 88),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: sectionEdge),
+        ),
       ),
       bottomSheetTheme: BottomSheetThemeData(backgroundColor: panel, elevation: 0, shape: sheetShape),
       dialogTheme: DialogThemeData(

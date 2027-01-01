@@ -6,6 +6,7 @@ import '../api/client.dart' show Link;
 import '../api/model.dart';
 import '../feel.dart';
 import '../i18n.dart';
+import '../ui/form.dart' show onDevice;
 import '../ui/kit.dart';
 import '../ui/theme.dart';
 import 'net_check.dart';
@@ -13,7 +14,7 @@ import 'phone_details.dart';
 import 'phone_live.dart';
 import 'picture.dart' show netWords;
 import 'place_sheets.dart';
-import 'setup.dart' show KeysFromPc, showKeySheet;
+import 'setup.dart' show KeysFromPc, offerKeysFromPc, showKeySheet;
 import 'titles.dart';
 
 /// The PC runs the stream (the phone is its remote).
@@ -157,6 +158,28 @@ class _PlacesPageState extends State<PlacesPage> {
   }
 
   Future<void> _flip(PcPlace p, bool on) async {
+    // turning a place on goes live there next time: one tap by mistake shouldn't do that (user's test 2027-01-01)
+    if (on) {
+      final yes = await showKitSheet<bool>(
+        context,
+        (context) => KitSheet(
+          title: t('Go Live On {0}?', [p.name]),
+          bottom: BigButton(
+            key: const Key('placeOnYes'),
+            label: t('Turn On {0}', [p.name]),
+            job: Canopy.save,
+            onTap: () => Navigator.pop(context, true),
+          ),
+          children: [
+            Text(
+              t('SprigCast on your PC goes live there too, next time you go live.'),
+              style: TextStyle(color: Canopy.text, fontSize: 15.5, fontWeight: FontWeight.w600, height: 1.35),
+            ),
+          ],
+        ),
+      );
+      if (yes != true || !mounted) return;
+    }
     try {
       await pcPlaces.set(m!, p.id, on);
     } catch (e) {
@@ -196,10 +219,10 @@ class _PlacesPageState extends State<PlacesPage> {
           key: Key('place-${p.id}'),
           leading: PlaceLogo(p.id, size: logo),
           title: p.name,
-          sub: _who(p.id),
+          sub: goSetup.on.contains(p.id) || goSetup.ranOut.contains(p.id) ? _who(p.id) : t('Off'),
           subColor: goSetup.ranOut.contains(p.id)
               ? Canopy.warn
-              : goSetup.signInFor(p.id) != null
+              : goSetup.signInFor(p.id) != null && goSetup.on.contains(p.id)
               ? Canopy.accent
               : null,
           keepSub: true,
@@ -250,6 +273,8 @@ class _PlacesPageState extends State<PlacesPage> {
                   : p.problem.isEmpty
                   ? t('Finish setting it up on your PC')
                   : p.problem)
+            : !p.on
+            ? t('Off')
             : p.vertical
             ? t('Vertical')
             : t('Ready'),
@@ -268,10 +293,6 @@ class _PlacesPageState extends State<PlacesPage> {
         final tight = small(context);
         final logo = tight ? 30.0 : 38.0;
         final where = titlePlaces(m);
-        final games = [
-          for (final p in where)
-            if (p != 'youtube') p,
-        ];
         final need = needsMbps(goQuality(goSetup.quality).kbps, goSetup.picked.length);
         final up = netCheck.mbps;
         final upWord = netCheck.running || up == null
@@ -298,74 +319,29 @@ class _PlacesPageState extends State<PlacesPage> {
         return EvenPage(
           rows: roomyRows(context),
           children: [
+            // whose places these are, with a picture (Petal's review 3)
             Group(
-              label: pc ? t('Go Live On') : t('Go Live On · Up To 3 Plus 1'),
+              key: const Key('placesWhose'),
+              keep: true,
+              icon: pc ? Icons.desktop_windows_outlined : Icons.smartphone_rounded,
+              label: pc
+                  ? t('On My PC')
+                  : onDevice(t('On This Phone'), ipad: t('On This iPad'), tablet: t('On This Tablet')),
               child: ListCard(children: pc ? _pcRows(logo) : _phonePlaces(logo)),
             ),
+            // one row, one editor with All Places and each place's tab (Petal's review 6)
             if (where.isNotEmpty)
-              Group(
-                label: t('Title And Category'),
-                child: ListCard(
-                  children: [
-                    if (goSetup.sameTitle) ...[
-                      KitRow(
-                        key: const Key('titleRow'),
-                        title: t('Stream Title'),
-                        sub: _title(titles.anyTitle(where)),
-                        keepSub: true,
-                        onTap: titles.loading ? null : () => showTitleSheet(context, titles, where),
-                      ),
-                      if (games.isNotEmpty)
-                        KitRow(
-                          key: const Key('categoryRow'),
-                          title: t('Category'),
-                          sub: titles.anyCategory(games).isEmpty
-                              ? t('{0} only', [games.map(platformTitle).join(t(' and '))])
-                              : t('{0} · {1} only', [
-                                  titles.anyCategory(games),
-                                  games.map(platformTitle).join(t(' and ')),
-                                ]),
-                          keepSub: true,
-                          onTap: titles.loading ? null : () => showTitleSheet(context, titles, where),
-                        ),
-                      if (where.contains('youtube'))
-                        KitRow(
-                          key: const Key('youtubeRow'),
-                          title: t('YouTube Settings'),
-                          sub: t('Description, who can watch and more'),
-                          onTap: () => openPage(context, YouTubePage(titles: titles)),
-                        ),
-                    ],
-                    if (where.length > 1)
-                      SwitchRow(
-                        key: const Key('sameTitle'),
-                        title: t('Same On Every Place'),
-                        sub: goSetup.sameTitle
-                            ? t('Off lets each place have its own')
-                            : t('Off: each place has its own'),
-                        value: goSetup.sameTitle,
-                        onChanged: goSetup.setSameTitle,
-                      ),
-                    if (!goSetup.sameTitle)
-                      for (final p in where)
-                        KitRow(
-                          key: Key('title-$p'),
-                          leading: PlaceLogo(p, size: logo * 0.85),
-                          title: _title(titles.titleOf(p)),
-                          sub:
-                              titles.problems[p] ??
-                              (p == 'youtube'
-                                  ? t('Title and description')
-                                  : titles.categoryOf(p).isEmpty
-                                  ? t('No category')
-                                  : titles.categoryOf(p)),
-                          keepSub: true,
-                          onTap: () => p == 'youtube'
-                              ? openPage(context, YouTubePage(titles: titles))
-                              : showTitleSheet(context, titles, [p]),
-                        ),
-                  ],
-                ),
+              ListCard(
+                children: [
+                  KitRow(
+                    key: const Key('titleRow'),
+                    leading: Icon(Icons.edit_outlined, color: Canopy.text),
+                    title: t('Title And Category'),
+                    sub: _title(titles.anyTitle(where)),
+                    keepSub: true,
+                    onTap: titles.loading ? null : () => showTitleSheet(context, titles, where),
+                  ),
+                ],
               ),
             if (!pc && where.isEmpty)
               Group(
@@ -412,8 +388,9 @@ class _PlacesPageState extends State<PlacesPage> {
                   ],
                 ),
               ),
-            // a linked PC can send the keys it has (it asks there first)
-            if (!pc && m?.link == Link.connected && m!.features.contains('phone.streamKeys') && goSetup.keys.length < 3)
+            // a linked PC can send the keys it has (it asks there first), in either mode: they're for going live from
+            // this phone, and for moving a stream here (user 2027-01-01: "make it easier")
+            if (offerKeysFromPc(m))
               KeysFromPc(key: const Key('keysFromPc'), setup: goSetup, ask: () => m!.client.ask('phone.streamKeys')),
             Text(
               pc

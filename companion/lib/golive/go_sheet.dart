@@ -504,11 +504,7 @@ class _GoLiveSheetState extends State<GoLiveSheet> {
                       : t('Add A Title'),
                   sub: sub.isEmpty ? null : sub,
                   keepSub: true,
-                  onTap: titles.loading
-                      ? null
-                      : () => goSetup.sameTitle
-                            ? showTitleSheet(context, titles, where)
-                            : openPage(context, PlacesPage(model: m)),
+                  onTap: titles.loading ? null : () => showTitleSheet(context, titles, where),
                 ),
               ],
             ),

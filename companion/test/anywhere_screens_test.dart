@@ -155,6 +155,15 @@ void main() {
         expect(find.byKey(const Key('pcAnywhere')), findsOneWidget);
         expect(tester.takeException(), isNull);
         await shot(tester, 'my-pc-${on ? 'on' : 'off'}-$name');
+        // Petal's review 5: one row, its own page with Control
+        await tester.tap(find.byKey(const Key('pcAnywhere')));
+        await settle(tester);
+        expect(find.byKey(const Key('anywhereControl')), findsOneWidget);
+        expect(find.text(on ? t('On') : t('Off')), findsWidgets);
+        expect(tester.takeException(), isNull);
+        await shot(tester, 'from-anywhere-${on ? 'on' : 'off'}-$name');
+        nav.pop();
+        await settle(tester);
         nav.pop();
         await settle(tester);
       }

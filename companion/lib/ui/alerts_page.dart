@@ -1,7 +1,7 @@
 // The phone's Alerts page (Petal's link board 3, /mnt/project-files/petal/phone-07/link/3-alerts.png): one switch per
 // alert, all on at first, kept on the PC (alerts.settings, src/sprigcast/anywhere_alerts.py), which decides what it
 // sends. When the phone blocks notifications an amber row says so on top, with Turn On, and the list is dimmed.
-// Also where a tap on an alert leads: Platform Disconnected opens the On Air sheet, Stream Ends its own sheet.
+// Also where a tap on an alert leads: Place Disconnected opens the On Air sheet, Stream Ends its own sheet.
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -20,7 +20,7 @@ import 'theme.dart';
 List<(String kind, IconData icon, String title, String? sub)> alertRows() => [
   ('pc_offline', Icons.cloud_off_rounded, t('PC Went Offline'), null),
   ('frames', Icons.speed_rounded, t('Frames Dropping'), null),
-  ('platform', Icons.link_off_rounded, t('Platform Disconnected'), null),
+  ('platform', Icons.link_off_rounded, t('Place Disconnected'), null),
   ('recording', Icons.radio_button_unchecked_rounded, t('Recording Stopped'), t("When you didn't stop it")),
   ('mic_away', Icons.mic_none_rounded, t('Mic On While Away'), null),
   ('ends_soon', Icons.timer_outlined, t('Stream Ends in 5 Minutes'), null),

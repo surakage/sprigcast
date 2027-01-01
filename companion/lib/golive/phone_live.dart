@@ -316,6 +316,7 @@ class GoSetup extends ChangeNotifier {
   }
 
   void setMode(String m) {
+    if (m != mode) PhoneLog.add('stream from: ${m == 'phone' ? 'this phone only' : 'my pc'}');
     mode = m;
     _keep('golive.mode', m);
     notifyListeners();
@@ -440,6 +441,9 @@ class GoSetup extends ChangeNotifier {
   /// A hand-off's stream goes only where the PC was live (handoff.dart): never a new stream somewhere else. Not
   /// kept; the next Go Live from the phone's own sheet clears it.
   Set<String>? only;
+
+  /// The stream running now came from the PC (Move to This Phone): Stream From goes back to My PC when it ends.
+  bool handedOff = false;
 
   /// One title and category for every place, or each place its own (Places > Same On Every Place).
   bool sameTitle = true;
@@ -810,6 +814,10 @@ class PhoneLive extends ChangeNotifier {
         ].join(', ')}',
       );
       final youtube = await _youtubeReady(setup);
+      // a private or unlisted YouTube stream that couldn't be set up stays off: its bare key would go live on the
+      // channel's default stream, maybe public (Dew, 2027-01-01)
+      final ytOff = _ytHidden && setup.picked.any((p) => p.id == 'youtube');
+      if (ytOff) PhoneLog.add('go live: youtube left off, it is ${setup.ytPrivacy} and couldn\'t be set up');
       places
         ..clear()
         ..addAll({for (final p in setup.picked) p.name: PlaceNow(p.name)});
@@ -825,7 +833,9 @@ class PhoneLive extends ChangeNotifier {
         'keepDeadZones': setup.keepDeadZones,
         'line': t('Live on {0}', [setup.picked.map((p) => p.name).join(', ')]),
         'places': [
-          for (final p in setup.picked) {'name': p.name, 'server': setup.serverFor(p.id), 'key': setup.keyToSend(p.id)},
+          for (final p in setup.picked)
+            if (!(ytOff && p.id == 'youtube'))
+              {'name': p.name, 'server': setup.serverFor(p.id), 'key': setup.keyToSend(p.id)},
         ],
       });
       textureId = (r?['textureId'] as num?)?.toInt() ?? -1;
@@ -882,9 +892,12 @@ class PhoneLive extends ChangeNotifier {
     }
   }
 
+  bool _ytHidden = false;
+
   /// YouTube on and signed in on the phone: a YouTube stream waits on the key before the video starts, so YouTube
   /// goes live without Studio open (user 2026-12-10). Never stops Go Live: answers a note for the live screen, or null.
   Future<String?> _youtubeReady(GoSetup setup) async {
+    _ytHidden = false;
     final signIn = setup.youtubeSignIn;
     final key = setup.keys['youtube'];
     if (signIn == null || key == null || !setup.picked.any((p) => p.id == 'youtube')) return null;
@@ -907,6 +920,16 @@ class PhoneLive extends ChangeNotifier {
       return did == 'made' ? t('YouTube Stream Set Up') : null;
     } catch (e) {
       PhoneLog.add('go live: youtube not set up: $e');
+      final hidden = setup.ytPrivacy != null && setup.ytPrivacy != 'public';
+      if (hidden) {
+        _ytHidden = true;
+        return t('YouTube Stayed Off: It Couldn\'t Be Kept {0}', [
+          (setup.ytPrivacy == 'private' ? t('Private') : t('Unlisted')).replaceAll(
+            ' ',
+            '\u00a0',
+          ), // the setting's name stays on one line
+        ]);
+      }
       if (e is SignInRanOut && setup.youtubeSignIn == signIn) setup.setRanOut('youtube');
       return e is SignInProblem ? t('YouTube: {0}', [e]) : t('YouTube Didn\'t Answer: Check Studio If It Stays Off');
     }
@@ -928,6 +951,14 @@ class PhoneLive extends ChangeNotifier {
     fun.ended();
     PhoneLog.add('go live: ended after $seconds s, dropped $dropped, ${s.isEmpty ? 'no summary' : s}');
     live = false;
+    // a stream moved here from the PC: once it ends the phone is the PC's remote again (Honeysuckle, 2027-01-01)
+    final moved = _setup;
+    if (moved != null && moved.handedOff) {
+      moved.handedOff = false;
+      moved.only = null;
+      moved.setMode('pc');
+      PhoneLog.add('hand-off: the moved stream ended, Stream From is My PC again');
+    }
     // the places' own goodbyes can come after this (or never, when the phone stops first): the stream is over, so
     // none is left showing live (iPhone + S25 2026-12-11: places still said live after Hold to End)
     for (final p in places.values) {

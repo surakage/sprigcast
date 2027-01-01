@@ -430,7 +430,7 @@ object AlertText {
         "pc_offline" to listOf("Your PC Went Offline", "You were live."),
         "frames" to listOf("Frames Dropping", "Viewers may see stutters."),
         "frames.recording" to listOf("Frames Dropping", "Your recording is losing frames."),
-        "platform" to listOf("Platform Disconnected"),
+        "platform" to listOf("Place Disconnected"),
         "platform.named" to listOf("{0} Disconnected", "Still live on {0}."),
         "recording" to listOf("Recording Stopped", "You didn't stop it."),
         "recording.disk" to listOf("Recording Stopped", "The drive is almost full."),

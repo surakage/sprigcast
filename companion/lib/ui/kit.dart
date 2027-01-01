@@ -371,9 +371,12 @@ class _Grown extends StatelessWidget {
 
 /// The tinted bar over a group of rows, from edge to edge, with a thin line over and under it.
 class GroupLabel extends StatelessWidget {
-  const GroupLabel(this.text, {super.key, this.trailing});
+  const GroupLabel(this.text, {super.key, this.trailing, this.icon});
   final String text;
   final Widget? trailing;
+
+  /// A small picture before the words (Places: On My PC or On This Phone).
+  final IconData? icon;
 
   @override
   Widget build(BuildContext context) {
@@ -388,6 +391,7 @@ class GroupLabel extends StatelessWidget {
         ),
         child: Row(
           children: [
+            if (icon != null) ...[Icon(icon, size: tight ? 14 : 17, color: Canopy.text), const SizedBox(width: 7)],
             Expanded(
               child: Text(
                 text.toUpperCase(),
@@ -411,8 +415,9 @@ class GroupLabel extends StatelessWidget {
 
 /// Rows, picks or a box under their title bar. On small phones without the bar, unless [keep] says the words matter.
 class Group extends StatelessWidget {
-  const Group({super.key, this.label, this.trailing, this.keep = false, this.rows, required this.child});
+  const Group({super.key, this.label, this.icon, this.trailing, this.keep = false, this.rows, required this.child});
   final String? label;
+  final IconData? icon;
 
   /// At the right end of the bar: a small button.
   final Widget? trailing;
@@ -431,7 +436,7 @@ class Group extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        GroupLabel(label!, trailing: trailing),
+        GroupLabel(label!, trailing: trailing, icon: icon),
         // rows start right under the bar, whose line is theirs too; anything else stands off it
         if (!rows) SizedBox(height: tight ? 7 : 11),
         _UnderBar(on: rows, child: child),
@@ -1276,6 +1281,19 @@ class RadioDot extends StatelessWidget {
   );
 }
 
+/// A tick box for picks that aren't one-of.
+class TickBox extends StatelessWidget {
+  const TickBox({super.key, required this.on});
+  final bool on;
+
+  @override
+  Widget build(BuildContext context) => Icon(
+    on ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
+    size: 26,
+    color: on ? Canopy.accent : Canopy.muted,
+  );
+}
+
 /// A big choice: tile, title, what it does and how it is now. The picked one has the silver ring.
 class PickCard extends StatelessWidget {
   const PickCard({
@@ -1288,6 +1306,7 @@ class PickCard extends StatelessWidget {
     this.noteColor,
     required this.picked,
     required this.onTap,
+    this.many = false,
   });
   final Widget? leading;
   final String title, text;
@@ -1295,6 +1314,9 @@ class PickCard extends StatelessWidget {
   final Color? noteColor;
   final bool picked;
   final VoidCallback? onTap;
+
+  /// One of several that can all be picked: a tick box, not a round dot (Petal's review 14).
+  final bool many;
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -1360,7 +1382,7 @@ class PickCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 10),
-              RadioDot(on: picked),
+              many ? TickBox(on: picked) : RadioDot(on: picked),
             ],
           ),
         ),

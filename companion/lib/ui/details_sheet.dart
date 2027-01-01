@@ -143,7 +143,7 @@ class DetailsSheetState extends State<DetailsSheet> {
   static String words(Object e, String name) {
     if (e is ApiError) {
       if (e.extra['reason'] == 'not_signed_in') {
-        return t('Sign In to {0} on Your PC First: SprigCast > Settings > Accounts.', [name]);
+        return t('Sign In to {0} on Your PC First: SprigCast > Settings > Going Live > Destinations.', [name]);
       }
       return e.message;
     }

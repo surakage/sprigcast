@@ -95,7 +95,7 @@ void main() {
         });
         final pc = FakeSprigCast()
           ..answers['app.info'] = {
-            'features': ['chat.parts', 'chat.moderate', 'chat.pin', 'chat.status', 'viewers.counts'],
+            'features': ['chat.parts', 'chat.moderate', 'chat.pin', 'chat.status', 'viewers.counts', 'chat.unban'],
           }
           ..answers['stream.status'] = {'on': true, 'seconds': 5051}
           ..answers['viewers.counts'] = {
@@ -240,6 +240,19 @@ void main() {
         await tester.pumpAndSettle();
         final ban = pc.got.where((m) => m['do'] == 'chat.ban').single['data'] as Map;
         expect(ban, {'platform': 'twitch', 'userId': 'u3'});
+        // Petal's review 16: Undo for 8 seconds, where the PC can unban
+        await settle(() => find.text('cozy_newbie Banned').evaluate().isNotEmpty);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('cozy_newbie Banned'), findsOneWidget);
+        expect(find.text('Undo'), findsOneWidget);
+        await shot('chatbanundo');
+        await tester.tap(find.text('Undo'));
+        await settle(() => find.text('cozy_newbie Unbanned').evaluate().isNotEmpty);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(pc.got.where((m) => m['do'] == 'chat.unban').single['data'], {'platform': 'twitch', 'userId': 'u3'});
+        expect(find.text('cozy_newbie Unbanned'), findsOneWidget);
+        ScaffoldMessenger.of(tester.element(find.byKey(const ValueKey('feed')))).hideCurrentSnackBar();
+        await tester.pumpAndSettle();
 
         // Events Only
         await tester.tap(find.bySemanticsLabel('Events Only'));
