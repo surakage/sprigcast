@@ -9,6 +9,7 @@ from __future__ import annotations
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import QAbstractItemView, QLineEdit, QListWidget, QListWidgetItem, QVBoxLayout, QWidget
 
+from sprigcast.app import a11y
 from sprigcast.app import platform_logos, theme
 from sprigcast.app.transitions_panel import PopUp
 from sprigcast.output.stream import all_services
@@ -41,6 +42,7 @@ class PlacePicker(PopUp):
         self.search.setPlaceholderText(tr("Search"))
         self.search.setAccessibleName(tr("Search places"))
         self.search.setClearButtonEnabled(True)
+        a11y.name_field(self.search)  # (Dew, trial 3) its search and clear buttons named for screen readers
         self.search.setStyleSheet(FIELD_STYLE)
         self.search.textChanged.connect(self._filter)
         self.search.returnPressed.connect(self._pick)

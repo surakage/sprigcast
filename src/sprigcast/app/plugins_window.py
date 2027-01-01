@@ -19,6 +19,7 @@ from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
                                QVBoxLayout, QWidget)
 
+from sprigcast.app import a11y
 from sprigcast.app import theme
 from sprigcast.app.rail_window import RailWindow
 from sprigcast.core.lang import tr, tt
@@ -93,6 +94,7 @@ class PluginsWindow(RailWindow):
         self.search.setPlaceholderText(tt("Search Plugins"))
         self.search.setClearButtonEnabled(True)
         self.search.addAction(icons.icon("search", theme.LABEL, 16), QLineEdit.ActionPosition.LeadingPosition)
+        a11y.name_field(self.search)  # (Dew, trial 3) its search and clear buttons named for screen readers
         self.search.setFixedWidth(240)
         self.search.textChanged.connect(self._searched)
         row.addWidget(self.search)

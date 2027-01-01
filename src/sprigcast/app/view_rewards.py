@@ -16,6 +16,7 @@ from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea,
                                QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
+from sprigcast.app import a11y
 from sprigcast.app import theme
 from sprigcast.app.moderation_pages import (AMBER, CARD_GAP, Card, ModPage, badge, button, logo, mini_x, words)
 from sprigcast.core.lang import tr, tt
@@ -1109,6 +1110,7 @@ class RewardsPage(QWidget):
         from sprigcast.app import icons
 
         self.find_text.addAction(icons.icon("search", theme.MUTED, 16), _Line.ActionPosition.LeadingPosition)
+        a11y.name_field(self.find_text)  # (Dew, trial 3) its search and clear buttons named for screen readers
         self.find_text.setFixedSize(QSize(200, 32))
         from sprigcast.app.settings_dialog import FIELD_STYLE
 
