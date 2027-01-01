@@ -68,6 +68,8 @@ _ALLOWED = frozenset({
     # Phase 2, approvals (Needs You) and what plays
     "memes.show", "memes.skip", "tts.skip", "tts.pause", "tts.resume", "bingo.get", "bingo.mark",
     "needs.list", "needs.allow", "needs.skip", "peek.get",
+    # Key lights (Petal Phone's approved README: "Lights works from anywhere")
+    "lights.list", "lights.set", "lights.color",
 })
 _NEEDS_HOLD = frozenset({"stream.start", "stream.stop", "stream.toggle", "record.stop", "record.toggle",
                          "place.bandwidth_test", "chat.ban", "chat.clear", "handoff.start"})

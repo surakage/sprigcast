@@ -74,6 +74,7 @@ def test_the_allow_list():
     assert aw.rule("stream.stop") == aw.NEEDS_HOLD
     assert aw.rule("chat.send") == aw.rule("chat.timeout") == aw.ALLOWED
     assert aw.rule("chat.ban") == aw.rule("chat.clear") == aw.NEEDS_HOLD
+    assert aw.rule("lights.set") == aw.ALLOWED and aw.rule("clip.save") == aw.HOME_ONLY
     for never in ("screenshot.take", "phone.streamKeys", "source.set", "automod.set", "places.list2",
                   "chat.announce", "chat.moderate", "leaf.record", "clip.save", "made.up", "", None):
         assert aw.rule(never) == aw.HOME_ONLY
@@ -144,5 +145,6 @@ def test_what_an_away_phone_may_do_in_chat():
                  "chat.unpin", "chat.modes.get", "chat.modes.set", "poll.start", "poll.end", "poll.status"):
         assert aw.rule(name) == aw.ALLOWED, name
     assert aw.rule("chat.ban") == aw.rule("chat.clear") == aw.NEEDS_HOLD
+    assert aw.rule("lights.set") == aw.ALLOWED and aw.rule("clip.save") == aw.HOME_ONLY
     for name in ("chat.announce", "chatbot.run", "automod.rules"):
         assert aw.rule(name) == aw.HOME_ONLY, name
