@@ -123,3 +123,7 @@ controls have no name for screen readers` no longer lists CountBox.
 Build 18 first openings (Dew, build 17 last trial): `settings: putting the <page> page in its place took N ms` (50 ms
 or more) shows a page moved into Settings slowly (its own page now, no holder: one move, not two); the Plugins
 window reads the store on a worker after a save (`background job plugin store failed` if that read fails).
+Build 18, the third Main switch pause (Dew, build 17 PC, 340 ms with 156-299 ms between strips' turns): while strips
+are made a turn at a time the row's layout rests and is laid out once with the last; `sound: N strips shown together
+in N ms (the row rested N ms while they were made)` shows it, and `sound: N ms between two strips' turns` should
+now stay under 100 ms.
