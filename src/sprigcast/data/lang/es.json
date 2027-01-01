@@ -11539,5 +11539,14 @@
  "Already backed up {n} min ago. The next backup can be made at {time}.": "Ya se hizo una copia hace {n} min. La próxima se puede hacer a las {time}.",
  "{garden} · {blooms} blooms · {plugins} plugins": "{garden} · {blooms} blooms · {plugins} plugins",
  "All gardens · {blooms} blooms · {plugins} plugins": "Todos los gardens · {blooms} blooms · {plugins} plugins",
- "This PC's setup is saved as a file first. Other gardens stay as they are.": "Lo de este equipo se guarda antes en un archivo. Los demás gardens se quedan como están."
+ "This PC's setup is saved as a file first. Other gardens stay as they are.": "Lo de este equipo se guarda antes en un archivo. Los demás gardens se quedan como están.",
+ "Effect Sound": "Sonido del efecto",
+ "Confetti Pop": "Estallido de confeti",
+ "Sparkle Burst": "Destello de estrellas",
+ "Gem Shower": "Lluvia de gemas",
+ "Balloon Lift": "Globos al cielo",
+ "Coin Rain": "Lluvia de monedas",
+ "Heart Rain": "Lluvia de corazones",
+ "Alert Effects": "Efectos de alertas",
+ "Effects: any alert or version can set off a celebration over the whole screen (Fireworks, Confetti Pop, Sparkle Burst, Gem Shower, Balloon Lift, Coin Rain, Heart Rain), with its own sound. Add Alert Effects from Plugins once to show them.": "Efectos: cualquier alerta o versión puede lanzar una celebración sobre toda la pantalla (Fuegos artificiales, Estallido de confeti, Destello de estrellas, Lluvia de gemas, Globos al cielo, Lluvia de monedas, Lluvia de corazones), con su propio sonido. Añade Efectos de alertas desde Plugins una vez para mostrarlos."
 }
