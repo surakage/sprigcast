@@ -143,6 +143,22 @@ def _names(names: list[str]) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
+def places_now(links) -> str:
+    """"; each place: Twitch 0.1 s behind, sending 4,980 kbps; Kick 3.1 s behind, sending 1,210 kbps (6,190 in all)":
+    with every bitrate step, so a log can tell one slow place from the home upload being full (New Year live, build
+    17: Kick took the shared bitrate to 1750 with Twitch fine, and what was sent in all wasn't in the log)."""
+    parts, total = [], 0.0
+    for link in links:
+        try:
+            kbps = float(link.measure_kbps())
+        except Exception:  # noqa: BLE001 - a log detail is never worth a stream step
+            kbps = None
+        total += kbps or 0.0
+        sent = f", sending {kbps:,.0f} kbps" if kbps is not None else ""
+        parts.append(f"{link.name} {link.backlog_seconds():.1f} s behind{sent}")
+    return f"; each place: {'; '.join(parts)} ({total:,.0f} in all)" if parts else ""
+
+
 class SharedStreamEncoder(FileTap, ReplayBuffer):
     """Encodes a canvas once for several StreamLinks. Keeps no replay (seconds=0) unless clips borrow it.
 
@@ -337,7 +353,9 @@ class SharedStreamEncoder(FileTap, ReplayBuffer):
 
             why = (f" ({link.name} behind {link.backlog_seconds():.2f} s; {why_lowered(self, sending)})"
                    if kbps < self._want_kbps and link else "")
-            log.info("shared stream %s: auto-pilot bitrate %d kbps%s", self.label, kbps, why)
+            # Written out, not as a template: the log holds back an 11th line of one template a minute, and that hid
+            # four bitrate steps ("and 4 more like it held back", New Year live, build 17)
+            log.info(f"shared stream {self.label}: auto-pilot bitrate {kbps} kbps{why}{places_now(live)}")
             self._want_kbps = kbps
 
     def steering_backlog(self, backlogs: list[tuple[float, "StreamLink"]]) -> tuple[float, "StreamLink | None"]:

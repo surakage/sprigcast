@@ -1379,10 +1379,26 @@ def _kick_account() -> str:
     return stream_details.account("kick").strip().lower()
 
 
+LOGIN_KEPT_S = 5.0
+_LOGIN: tuple = (None, 0.0, "")  # (what it was read with, when, the login)
+
+
 def _account() -> str:
+    """The Twitch login signed in, read from the settings at most every LOGIN_KEPT_S, and at once after a sign-in or
+    sign-out: every reward of every plugin asks each second on the window's thread, and one read held the window
+    460 ms (user's live 2026-12-31, Streamer Punishments)."""
+    global _LOGIN
     from sprigcast.output import twitch_auth
 
-    return str(twitch_auth.remembered_login() or "")
+    by, now = (twitch_auth.remembered_login, twitch_auth.login_changes), time.monotonic()
+    if _LOGIN[0] == by and now - _LOGIN[1] < LOGIN_KEPT_S:
+        return _LOGIN[2]
+    login = str(twitch_auth.remembered_login() or "")
+    took = time.monotonic() - now
+    if took > 0.1:
+        log.info("rewards: reading the Twitch sign-in from the settings took %d ms", round(took * 1000))
+    _LOGIN = (by, now, login)
+    return login
 
 
 def _remembered(key: str, account: str | None = None) -> dict:

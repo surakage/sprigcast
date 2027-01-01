@@ -138,7 +138,7 @@ def test_halfway_gives_one_break_at_the_middle(bg):
     assert kinds(g.tick(s, 0.0, 59 * M)) == ["end_soon"]
     assert g.card(s, 59 * M + 1) == ("end", 59.0)
     words = bg.card_words(s, "end", 59.0, 0.0)
-    assert words.big == "Ending in 0:59"
+    assert words.big == "Stream ends in 0:59"
     assert kinds(g.tick(s, 0.0, 60 * M)) == ["end"]
 
 
@@ -615,3 +615,54 @@ def test_a_test_only_stream_asks_for_no_ads_and_says_nothing(bg, monkeypatch):
     plugin_hooks.viewers_changed(True)
     bg._chat({"end_chat": True, "raid_words": "Off to a friend!"}, "raid_words")
     assert lines == ["Off to a friend!"]
+
+
+def test_every_notice_says_whose_it_is_and_offers_to_go_on(bg, monkeypatch):
+    """User's live 2026-12-31: the stream limit's notice was taken for Streamer Punishments'."""
+    monkeypatch.setattr(bg, "send_event", lambda *a: None)
+    monkeypatch.setattr(bg, "_twitch_live", lambda api: False)
+    api, _shown = _api(bg, {"h": "main"})
+    told, gone = [], []
+    api.host._saved_note = lambda title, folder=None, **k: told.append((title, k))
+    api.host.saved_note = SimpleNamespace(let_go=gone.append)
+    api.col.sources[0].settings = {"every": 0, "limit": 60, "end_warn": 15, "goodbye_minutes": 0}
+    clock = [1000.0]
+    monkeypatch.setattr(bg.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(bg, "output_since", lambda what: 1000.0)
+    bg.look_now(api)
+    assert not told
+    clock[0] += 45 * M
+    bg.look_now(api)
+    title, more = told[-1]
+    assert title == f"Your stream limit is at {bg.clock_at(15 * M)}"
+    assert more["detail"] == "Break & End Guard: Your stream then ends by itself, everywhere."
+    assert more["link"] == "One More Hour"
+    more["on_click"]()
+    assert bg.GUARD.answer(clock[0])["endIn"] == 75 * M
+    clock[0] += 75 * M
+    bg.look_now(api)
+    title, more = told[-1]
+    assert title == "Your stream is ending" and more["link"] == "Stay Live" and more["ms"] == 90000
+    assert more["detail"].startswith("Break & End Guard: Every place goes offline at about ")
+    more["on_click"]()
+    assert bg.GUARD.finish_step == "stopped" and told[-1][0] == "Staying live"
+
+
+def test_a_break_that_starts_by_itself_says_why_the_picture_changed(bg, monkeypatch):
+    monkeypatch.setattr(bg, "send_event", lambda *a: None)
+    monkeypatch.setattr(bg, "_twitch_live", lambda api: True)
+    monkeypatch.setattr(bg, "run_ad", lambda *a: None)
+    api, shown = _api(bg, {"h": "main"})
+    told, gone = [], []
+    api.host._saved_note = lambda title, folder=None, **k: told.append((title, k))
+    api.host.saved_note = SimpleNamespace(let_go=gone.append)
+    bg.begin_break(api, {}, 3)
+    assert not told  # you started it: nothing to explain
+    bg.finish_break(api, {})
+    bg.begin_break(api, {}, 3, by_itself=True)
+    title, more = told[-1]
+    assert title == "Your break started" and more["ms"] == 180000 and more["link"] == "End the Break"
+    assert more["detail"].startswith("Break & End Guard: Be right back (break) is on until ")
+    assert more["detail"].endswith("and Twitch is asked for an ad.")
+    more["on_click"]()
+    assert shown[-1] == {"h": "main"} and gone == ["Your break started"]
