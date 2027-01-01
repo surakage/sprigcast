@@ -78,6 +78,7 @@ issues in the future so that it can be as accurate as possible".
 | (this PR) | details.get said waiting 45 s in while Studio showed Live; a waiting stream was gone minutes later (Dew 01-01) | **New:** `stream details: youtube's stream is <live / ready / complete / none ...>` |
 | (this PR) | viewers.counts had no YouTube broadcast 45 s into a live (the next read was a minute away) | **New:** `youtube viewers: YouTube shows the stream now` |
 | (this PR) | A YouTube-only live turned Twitch's Shield Mode off (Offline Lock "live again", Dew 01-01) | **New:** `bot defense: live, but not on Twitch, so Offline Lock keeps Twitch chat as it is` |
+| (this PR) | The phone couldn't get the TikTok key saved in SprigCast (hard to type on a phone; user 2027-01-01) | **New:** `phone keys: N TikTok places handed over, M left out (no server URL saved)` |
 
 Looks only, nothing for the log to say: 3098 and 3113 (Tier Board), 3105 (status pill), 3106 (Garden Check
 words), 3120 and 3121 (plugin settings, open).

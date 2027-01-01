@@ -2525,25 +2525,36 @@ class NativeApi:
         return next((d for d in (pairing.devices if pairing is not None else ()) if key and d.key == key), None)
 
     def _stream_keys(self) -> list[dict[str, Any]]:
-        """Twitch, YouTube and Kick places with a saved stream key: what Send hands the phone (never logged)."""
+        """Twitch, YouTube, Kick and TikTok places with a saved stream key: what Send hands the phone (never logged).
+        TikTok has no fixed address, so its place goes with its own server URL, and without one it stays (user
+        2027-01-01: the TikTok key is hard to type on the phone)."""
         from sprigcast.output.keys import get_key
         from sprigcast.output.stream import SERVICES
 
         names = place_names(self.col)
-        out = []
+        out, tiktok, no_server = [], 0, 0
         for o in self.col.outputs:
-            if o.type != "stream" or o.service not in ("twitch", "youtube", "kick"):
+            if o.type != "stream" or o.service not in ("twitch", "youtube", "kick", "tiktok"):
                 continue
             key = get_key(o.key_ref)
             if not key:
                 continue  # a sign-in-only place (its key comes at Go Live) or no key saved
             service = SERVICES[o.service]
+            server = (o.server or "").strip() if o.service == "tiktok" else \
+                service.server or o.server or service.default_server
+            if not server:
+                no_server += 1
+                continue
+            tiktok += o.service == "tiktok"
             out.append({"place": o.id, "service": o.service, "name": names[o.id], "shape": o.canvas,
-                        "server": service.server or o.server or service.default_server, "key": key})
+                        "server": server, "key": key})
+        if tiktok or no_server:
+            log.info("phone keys: %d TikTok place%s handed over%s", tiktok, "" if tiktok == 1 else "s",
+                     f", {no_server} left out (no server URL saved)" if no_server else "")
         return out
 
     @action("phone.streamKeys", "The companion app asks for the stream keys saved in SprigCast (Twitch, YouTube, "
-            "Kick), to go live from the phone. Only a paired device can ask, and the PC asks the person first: "
+            "Kick, TikTok with its server URL), to go live from the phone. Only a paired device can ask, and the PC asks the person first: "
             "the first call shows Send / Don't Send and answers waiting; ask again every 2 s until it answers "
             "places, or declined (Don't Send, or no answer in 60 s).")
     def phone_stream_keys(self, data):

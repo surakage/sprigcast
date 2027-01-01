@@ -5607,7 +5607,7 @@
  "{count} screenshots saved": "{count} capturas guardadas",
  "{count} {machine} hitch": "{count} tirón del {machine}",
  "{count} {machine} hitches": "{count} tirones del {machine}",
- "{device} asks for the Twitch, YouTube and Kick stream keys saved in SprigCast, to go live from the phone. Send them only to your own phone.": "{device} pide las claves de directo de Twitch, YouTube y Kick guardadas en SprigCast, para salir en directo desde el teléfono. Envíalas solo a tu propio teléfono.",
+ "{device} asks for the Twitch, YouTube, Kick and TikTok stream keys saved in SprigCast, to go live from the phone. Send them only to your own phone.": "{device} pide las claves de directo de Twitch, YouTube, Kick y TikTok guardadas en SprigCast, para salir en directo desde el teléfono. Envíalas solo a tu propio teléfono.",
  "{group}, {count} in it": "{group}, {count} dentro",
  "{label} sends {short}p at {fps} fps on {kbps} kbps, which looks blurry when the picture moves: {fix}.": "{label} envía {short}p a {fps} fps con {kbps} kbps, y se ve borroso cuando la imagen se mueve: {fix}.",
  "{low} to {high} seconds": "{low} a {high} segundos",
