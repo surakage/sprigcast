@@ -346,3 +346,6 @@ nothing back and the box was left empty and untouched, the save keeps Kick's own
 iPhone's Local Network switch (Hawthorn, 2027-01-01): with it off, Home said "Open SprigCast On Your PC" and hid the line
 that opens Settings (now Home says Turn On Local Network, with Open Settings), and that line's words also changed back between checks. The phone log says it once each way:
 `link: Local Network is off for this app`, `link: Local Network is on again for this app`.
+Build 18, the user's ask (a red dot on the taskbar icon while live, and while recording): app/task_dot.py draws it on
+the app icon (Windows taskbar, Mac Dock, Linux docks that show a window's icon), changed only when it comes or goes:
+`taskbar: the red dot is on (live and recording)` / `taskbar: the red dot is off`.

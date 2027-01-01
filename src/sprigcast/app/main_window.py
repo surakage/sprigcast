@@ -67,6 +67,7 @@ from sprigcast.app.lift import RAISED_PICK
 from sprigcast.app.menu_look import PLAIN, ROW_ICON, V1Menu, line_icon, row_icon
 from sprigcast.app.modal import modal
 from sprigcast.app.open_folder import open_folder
+from sprigcast.app.task_dot import task_dot
 from sprigcast.app.labels import literal
 from sprigcast.app import card as popups
 from sprigcast.app import a11y
@@ -6155,6 +6156,9 @@ class MainWindow(QMainWindow):
         tray = getattr(self, "tray", None)
         if tray is not None and tray.icon is not None:
             tray.show_state(self.streaming is not None, self.recording is not None)
+        dot = task_dot()  # (user 2027-01-01) the taskbar icon's red dot while live or recording
+        if dot is not None:
+            dot.show(self.streaming is not None, self.recording is not None)
         from sprigcast.core import showing
 
         # Hide After cards stay up in Build so they can be placed and styled; never while anything goes out.
