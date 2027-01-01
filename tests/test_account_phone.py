@@ -42,6 +42,21 @@ def faked(monkeypatch):
 
     yield put
     account._faked, account._fake = False, None
+    account._listeners.clear()  # (a page made here would be rebuilt by the next file's account changes)
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.account_phone import PhonePopup
+
+    for top in QApplication.topLevelWidgets():  # no pop-up, timer or worker answer left for the next test file
+        if isinstance(top, PhonePopup):
+            top.ticker.stop()
+            top.poller.stop()
+            top.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    import gc
+
+    gc.collect()
 
 
 def _texts(widget) -> list[str]:

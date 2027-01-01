@@ -211,7 +211,9 @@ class PhonePopup(CardDialog):
         self._asking_state = False
         self._making = False
         self._shown_at = 0.0
-        self._answer = _Answer(self)
+        # no parent: a worker's answer can come after the pop-up is gone, and emitting on a deleted object crashes;
+        # the worker's closure keeps this one alive, and its connection ends with the pop-up
+        self._answer = _Answer()
         self._answer.came.connect(self._heard)
         # (Petal) each state as tall as what it holds: only the page on show is in the layout
         self.stack = _Pages([self._code_page(), self._ask_page(), self._done_page()])
@@ -482,6 +484,7 @@ class PhonePopup(CardDialog):
 
         self._asking_state = True
         code_id = str(self.made.get("id") or "")
+        answer = self._answer
 
         def ask() -> None:
             try:
@@ -489,7 +492,7 @@ class PhonePopup(CardDialog):
             except Exception:  # noqa: BLE001 (offline for a moment: ask again at the next tick)
                 log.debug("account: couldn't ask about the phone code", exc_info=True)
                 said = {}
-            self._answer.came.emit(said)
+            answer.came.emit(said)
 
         workers.run(ask, name="phone code state")
 
