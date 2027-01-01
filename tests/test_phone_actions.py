@@ -296,3 +296,46 @@ def test_a_hand_off_whose_phone_went_keeps_the_pc_live(hand, caplog):
     _wait(lambda: False)
     assert api.host.stopped == 0 and api.shown == ["BRB", "Main"]
     assert "the stream stays live on the PC" in caplog.text
+
+
+def test_hand_off_tells_the_phone_which_youtube_broadcast_to_join(hand, monkeypatch, caplog):
+    """Dew 01-01, Private test 4: the phone made a new YouTube broadcast, so the PC's watch page stayed on Be Right
+    Back. The answer names the PC's live broadcast and its stream, for the phone to send to that same key."""
+    from concurrent.futures import Future
+    from types import SimpleNamespace
+
+    from sprigcast.output import keys as keys_mod
+    from sprigcast.output import stream_details as sd
+
+    caplog.set_level(logging.INFO, logger="sprigcast.phone_actions")
+    api = HandApi()
+    api.later_ok = True
+    monkeypatch.setattr(phone_actions, "_places", lambda api: ["youtube"])
+    api.col.outputs = [SimpleNamespace(id="y", service="youtube", canvas="horizontal", key_ref="ref-1")]
+    api.host.stream_places = lambda: {"y": {"on": True}}
+    api._details_keys = lambda platform: ("ref-1", None)
+    api._details_out = lambda platform, d: {"platform": platform}
+    monkeypatch.setattr(sd, "load", lambda platform, *keys: SimpleNamespace())
+    monkeypatch.setattr(keys_mod, "get_key", lambda ref: "secret-key")
+    monkeypatch.setattr(sd, "_with_token", lambda service, call: call("token"))
+    monkeypatch.setattr(sd, "_youtube_streams_for_keys", lambda token, *keys: [{"id": "stream-9"}])
+    state = {"now": "live"}
+    monkeypatch.setattr(sd, "_youtube_broadcast", lambda token, stream_id: {
+        "id": "video-7", "status": {"lifeCycleStatus": state["now"]}} if stream_id == "stream-9" else None)
+
+    def answer():
+        phone_actions._state["handoff"] = None
+        later = phone_actions.handoff_start(api, {"dry": True})
+        future = Future()
+        future.set_result(later.job())
+        return later.then(future)
+
+    assert answer()["youtube"] == {"broadcastId": "video-7", "streamId": "stream-9"}
+    assert "hand-off: the phone joins the PC's YouTube stream" in caplog.text
+    state["now"] = "ready"  # only waiting, not live: nothing for the phone to join
+    assert answer()["youtube"] is None
+    assert "YouTube shows no live stream on the PC's key, the phone starts its own" in caplog.text
+    assert "secret-key" not in caplog.text and "video-7" not in caplog.text
+    phone_actions._state["handoff"] = None
+    api.later_ok = False
+    assert phone_actions.handoff_start(api, {"dry": True})["youtube"] is None  # asked without the details

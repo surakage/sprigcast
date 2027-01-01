@@ -17,5 +17,5 @@ def test_a_connection_reset_mid_request_is_one_info_line(caplog):
             raise ValueError("a real mistake")
         except ValueError:
             server.handle_error(None, ("127.0.0.1", 1))
-    levels = [(r.levelname, r.exc_info is not None) for r in caplog.records]
+    levels = [(r.levelname, r.exc_info is not None) for r in caplog.records if r.name == "sprigcast.app.phone_server"]
     assert levels == [("INFO", False), ("ERROR", True)]

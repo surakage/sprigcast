@@ -67,6 +67,7 @@ from sprigcast.app.lift import RAISED_PICK
 from sprigcast.app.menu_look import PLAIN, ROW_ICON, V1Menu, line_icon, row_icon
 from sprigcast.app.modal import modal
 from sprigcast.app.open_folder import open_folder
+from sprigcast.app.task_dot import task_dot
 from sprigcast.app.labels import literal
 from sprigcast.app import card as popups
 from sprigcast.app import a11y
@@ -6155,6 +6156,9 @@ class MainWindow(QMainWindow):
         tray = getattr(self, "tray", None)
         if tray is not None and tray.icon is not None:
             tray.show_state(self.streaming is not None, self.recording is not None)
+        dot = task_dot()  # (user 2027-01-01) the taskbar icon's red dot while live or recording
+        if dot is not None:
+            dot.show(self.streaming is not None, self.recording is not None)
         from sprigcast.core import showing
 
         # Hide After cards stay up in Build so they can be placed and styled; never while anything goes out.
@@ -16527,6 +16531,14 @@ class MainWindow(QMainWindow):
                        reconnecting=any(not getattr(st, "connected", True)
                                         and float(getattr(st, "_connected_at", 0.0) or 0.0) > 0.0
                                         and not getattr(st, "delay_left", lambda: 0.0)() for st in streamers))
+        # YouTube shows a stream only in a broadcast waiting on its key: none, and viewers see nothing (Dew 01-01)
+        from sprigcast.output import youtube_shown
+
+        by_id = {o.id: o for o in getattr(getattr(self, "collection", None), "outputs", ())}
+        youtube = [(o.canvas, o.key_ref) for _, st in (session.streamers if session is not None else ())
+                   if (o := by_id.get(getattr(st, "output_id", None))) is not None and o.service == "youtube"]
+        if youtube_shown.look(youtube):
+            out["unseen_places"] = ("YouTube",)
         rec = self.recording
         if rec is not None and not getattr(rec, "paused", False):
             # Every file counts: two canvases recording hold twice the frames, and a frame the PC didn't draw is

@@ -169,3 +169,17 @@ def test_kick_save_reads_tags_back_and_says_which_it_didnt_keep(monkeypatch):
     details = sd.Details(title="Live", tags=["SprigCast"])
     sd._kick_save(details)
     assert details.note == "" and details.tags == ["SprigCast"]
+
+
+def test_get_says_live_apart_from_waiting(api, monkeypatch):
+    """Dew 01-01: details.get said waiting: true 45 s in, while Studio showed Live."""
+    there = sd.Details(title="YT", broadcast_id="b1", waiting_setup={"status": {"lifeCycleStatus": "live"}})
+    monkeypatch.setattr(sd, "load", lambda service, *keys: there)
+    yt = _answer(api.run("details.get", {"platform": "youtube"}))
+    assert (yt["waiting"], yt["youtubeLive"]) == (False, True) and "details.youtubeLive" in FEATURES
+    there.waiting_setup = {"status": {"lifeCycleStatus": "ready"}}
+    yt = _answer(api.run("details.get", {"platform": "youtube"}))
+    assert (yt["waiting"], yt["youtubeLive"]) == (True, False)
+    there.broadcast_id = ""
+    yt = _answer(api.run("details.get", {"platform": "youtube"}))
+    assert (yt["waiting"], yt["youtubeLive"]) == (False, False)
