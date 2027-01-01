@@ -69,7 +69,7 @@ from sprigcast.app.modal import modal
 from sprigcast.app.open_folder import open_folder
 from sprigcast.app.labels import literal
 from sprigcast.app import card as popups
-from sprigcast.app import custom_docks, doctor, icons, safe_zones, theme
+from sprigcast.app import custom_docks, doctor, health_cause, icons, safe_zones, theme
 # Imported with the window, not at the first engine second: the first start after an install froze the window for
 # 4.1-4.3 s on that import line, its thread idle (2-4% of a core) while it waited (PC, build 40 and V1 build 4,
 # 2026-12-04). Loading it here does any such wait before the window is up.
@@ -16453,7 +16453,7 @@ class MainWindow(QMainWindow):
         colour = {"Struggling": theme.BAD, "Busy": theme.WARN}.get(word, theme.ACCENT)
         self._render_word = word
         self.status.setText(f"<span style=\"color:{colour}\">●</span><span style=\"color:{theme.MUTED}\">&nbsp;&nbsp;{tr(word)}</span>")
-        why = tr("Why: {cause}", cause=cause) + "\n" if cause else ""
+        why = tr("Why: {cause}", cause=health_cause.said(cause)) + "\n" if cause else ""
         eased = int(getattr(event, "preview_fps", 0) or 0)
         if eased:  # the engine's frame budget at work: the stream keeps every frame (accurate, and not a problem)
             why += tr("Previews eased to {fps} pictures a second to keep the canvas frames on time", fps=eased) + "\n"
