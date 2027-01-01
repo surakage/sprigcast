@@ -2426,7 +2426,7 @@ Save the companion app's log lines on this PC (one rolling file per paired devic
 
 #### `phone.streamKeys`
 
-The companion app asks for the stream keys saved in SprigCast (Twitch, YouTube, Kick), to go live from the phone. Only a paired device can ask, and the PC asks the person first: the first call shows Send / Don't Send and answers waiting; ask again every 2 s until it answers places, or declined (Don't Send, or no answer in 60 s).
+The companion app asks for the stream keys saved in SprigCast (Twitch, YouTube, Kick, TikTok with its server URL), to go live from the phone. Only a paired device can ask, and the PC asks the person first: the first call shows Send / Don't Send and answers waiting; ask again every 2 s until it answers places, or declined (Don't Send, or no answer in 60 s).
 
 | Answer | Type | About |
 | --- | --- | --- |

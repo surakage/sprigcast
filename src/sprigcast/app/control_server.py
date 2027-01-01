@@ -402,7 +402,7 @@ class WindowHost:
         from sprigcast.core.lang import tr
 
         card = MessageCard(tr("Send Your Stream Keys?"),
-                           tr("{device} asks for the Twitch, YouTube and Kick stream keys saved in SprigCast, to go "
+                           tr("{device} asks for the Twitch, YouTube, Kick and TikTok stream keys saved in SprigCast, to go "
                               "live from the phone. Send them only to your own phone.", device=device),
                            self.w, "ask")
         no = card.add_button("Don't Send")

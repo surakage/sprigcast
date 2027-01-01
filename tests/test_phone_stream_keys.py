@@ -33,7 +33,9 @@ def api(monkeypatch):
         Output(id="kick", type="stream", service="kick", canvas="vertical", key_ref="kick",
                server="rtmps://kick.example/app/"),
         Output(id="tw2", type="stream", service="twitch", canvas="vertical", twitch_account=True),  # sign-in only
-        Output(id="tt", type="stream", service="tiktok", canvas="vertical", key_ref="tt"),
+        Output(id="tt", type="stream", service="tiktok", canvas="vertical", key_ref="tt",
+               server="rtmp://push.tiktok.example/live/"),
+        Output(id="tt2", type="stream", service="tiktok", canvas="vertical", key_ref="tt"),  # no server URL saved
         Output(id="rec", type="recording", canvas="horizontal"),
     ]
     monkeypatch.setattr(keys, "get_key", lambda ref: KEYS.get(ref or "") or ("tiktok" if ref == "tt" else None))
@@ -44,14 +46,21 @@ def api(monkeypatch):
     NativeApi._key_asks.clear()
 
 
-def test_keys_go_only_after_send(api):
+def test_keys_go_only_after_send(api, caplog):
+    import logging
+
+    caplog.set_level(logging.INFO, logger="sprigcast.control.native")
     assert api.run("phone.streamKeys", {}) == {"waiting": True}
     assert api.run("phone.streamKeys", {}) == {"waiting": True}  # asked once, not twice
     assert len(api.host.asked) == 1 and api.host.asked[0][0] == "Galaxy"
     api.host.asked[0][1](True)
     places = api.run("phone.streamKeys", {})["places"]
     assert [(p["service"], p["key"]) for p in places] == [
-        ("twitch", "live_123_secret"), ("youtube", "abcd-efgh"), ("kick", "sk_kick")]  # no TikTok, no sign-in-only
+        ("twitch", "live_123_secret"), ("youtube", "abcd-efgh"), ("kick", "sk_kick"), ("tiktok", "tiktok")]
+    # TikTok goes with its own server URL (it has no fixed one); one without a URL and sign-in-only places stay
+    assert places[3]["server"] == "rtmp://push.tiktok.example/live/" and places[3]["place"] == "tt"
+    assert "phone keys: 1 TikTok place handed over, 1 left out (no server URL saved)" in caplog.text
+    assert "tiktok.example" not in caplog.text and "sk_kick" not in caplog.text
     assert places[0]["server"] == "rtmp://live.twitch.tv/app" and places[2]["server"] == "rtmps://kick.example/app/"
     assert places[2]["shape"] == "vertical" and places[0]["place"] == "tw" and places[0]["name"]
     assert api.run("phone.streamKeys", {}) == {"waiting": True}  # handed over once: a new call asks again
