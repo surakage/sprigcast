@@ -143,7 +143,8 @@ def test_hand_off_shows_be_right_back_then_ends(hand, caplog):
     caplog.set_level(logging.INFO, logger="sprigcast.phone_actions")
     api = HandApi()
     out = phone_actions.handoff_start(api, {})
-    assert out == {"endsIn": 0, "bloom": "BRB", "details": None, "dry": False, "live": []} and api.shown == ["BRB"]
+    assert out == {"endsIn": 0, "bloom": "BRB", "details": None, "dry": False, "live": [],
+                   "twitchTest": False} and api.shown == ["BRB"]
     with pytest.raises(ApiError):
         phone_actions.handoff_start(api, {})  # one at a time
     _wait(lambda: api.host.stopped)
@@ -200,7 +201,11 @@ def test_hand_off_names_only_the_places_the_pc_is_live_on(hand):
 
     api.col.outputs = [out("t", "twitch"), out("y", "youtube"), out("k", "kick"), out("t2", "twitch")]
     api.host.stream_places = lambda: {"t": {"on": True}, "t2": {"on": True}}
-    assert phone_actions.handoff_start(api, {"dry": True})["live"] == ["twitch"]
+    out = phone_actions.handoff_start(api, {"dry": True})
+    assert out["live"] == ["twitch"] and out["twitchTest"] is False
+    phone_actions._state["handoff"] = None
+    api.col.outputs[0].bandwidth_test = True  # Dew 01-01: the hidden Twitch test, the phone follows it
+    assert phone_actions.handoff_start(api, {"dry": True})["twitchTest"] is True
 
 
 def test_each_new_one_alerts_a_linked_phone_with_the_viewers_words(requests, monkeypatch):  # noqa: F811
@@ -276,3 +281,18 @@ def test_each_canvas_gets_its_own_bloom_back(hand, dry):
     else:
         assert phone_actions.handoff_cancel(api, {}) == {"canceled": True, "bloom": "Chatting"}
     assert col.active_scenes == {"horizontal": "chat-h", "vertical": "solo-v"}
+
+
+def test_a_hand_off_whose_phone_went_keeps_the_pc_live(hand, caplog):
+    """Dew 01-01 run C: the phone's link was gone before the end, and the PC ended the stream anyway."""
+    from types import SimpleNamespace
+
+    caplog.set_level(logging.INFO, logger="sprigcast.phone_actions")
+    api = HandApi()
+    api.caller = SimpleNamespace()
+    phone_actions.handoff_start(api, {})
+    api.caller.left = True  # the control server let its session go
+    _wait(lambda: phone_actions._state["handoff"] is None)
+    _wait(lambda: False)
+    assert api.host.stopped == 0 and api.shown == ["BRB", "Main"]
+    assert "the stream stays live on the PC" in caplog.text

@@ -312,3 +312,20 @@ def test_the_pc_cards_count_down(qapp):
         lines = [label.text() for label in card.findChildren(QLabel)]
         assert "Closes by itself in 60 s" in lines
         card.reject()
+
+
+def test_a_session_the_pc_lets_go_asks_the_phone_to_link_again(setup):
+    """Dew 01-01 run C: the PC let the phone's session go while the room stayed up, and the phone talked to nobody.
+    A new PC hello (new random) tells it to start over."""
+    links, server, device, sockets, calls, store = setup
+    links.set_on(device.id, True)
+    socket = sockets[0]
+    _phone_joins(links, server, device, socket)
+    link = links.links[device.id]
+    before = socket.frames[-1]
+    peer = server.adopted[-1][0]
+    peer.abort()  # the control server lets it go
+    names = aw.names(al.load_secret(device.id))
+    again = socket.frames[-1]
+    assert again != before and aw.open_hello(names.seal_key, aw.FROM_PC, again) is not None
+    assert link.peer is None
