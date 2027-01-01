@@ -2220,5 +2220,14 @@
  "Skipped.": "Passé.",
  "Your PC didn't get that. Answer it in SprigCast.": "Votre PC ne l'a pas reçu. Répondez dans SprigCast.",
  "PC Alerts": "Alertes du PC",
- "When something needs you while you're away from SprigCast.": "Quand quelque chose demande votre attention et que vous n'êtes pas dans SprigCast."
+ "When something needs you while you're away from SprigCast.": "Quand quelque chose demande votre attention et que vous n'êtes pas dans SprigCast.",
+ "Alerts||phone": "Alertes",
+ "PC Went Offline": "PC hors ligne",
+ "When you didn't stop it": "Si ce n'est pas vous",
+ "Stream Ends in 5 Minutes": "Fin du direct dans 5 min",
+ "Notifications Are Off": "Notifications désactivées",
+ "Stream Ends in {0}": "Fin du direct dans {0}",
+ "Let It End": "Laisser finir",
+ "Pause Timer": "Mettre en pause",
+ "Break & End Guard": "Gardien pause et fin"
 }

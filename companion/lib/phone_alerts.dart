@@ -203,7 +203,15 @@ class AlertsLink {
   /// The address in use, for tests.
   PushAddress? get address => _address;
 
+  /// A tap on an alert itself: where it leads (lib/ui/alerts_page.dart openAlert).
+  void Function(CompanionModel m, String kind)? onOpen;
+
   Future<void> _press(String kind, String action, String id) async {
+    if (action == 'open') {
+      final m = _model;
+      if (m != null) onOpen?.call(m, kind);
+      return;
+    }
     if (kind != 'needs' || (action != 'allow' && action != 'skip') || id.isEmpty) return;
     final m = _model;
     if (m == null) return;

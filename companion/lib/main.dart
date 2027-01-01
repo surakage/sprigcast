@@ -16,6 +16,7 @@ import 'golive/net_check.dart' show connectionKind;
 import 'golive/phone_live.dart';
 import 'live_card.dart';
 import 'log.dart';
+import 'ui/alerts_page.dart' show openAlert;
 import 'ui/form.dart';
 import 'ui/guest_screen.dart';
 import 'ui/home.dart';
@@ -272,6 +273,10 @@ class _RootState extends State<Root> {
     phoneAlerts.onAnswer = (said) {
       final top = appNavigator.currentContext;
       if (top != null) ScaffoldMessenger.of(top).showSnackBar(SnackBar(content: Text(said)));
+    };
+    phoneAlerts.onOpen = (m, kind) {
+      final top = appNavigator.currentContext;
+      if (top != null && model == m) openAlert(top, m, kind);
     };
     phoneAlerts.start();
     // once each time the app opens, behind the opening logos: a newer copy in Google Play / the App Store is their
