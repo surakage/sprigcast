@@ -177,7 +177,8 @@ class _GoLiveSheetState extends State<GoLiveSheet> {
     PhoneLog.add('go live: held (${pc ? 'my PC' : 'this phone, ${goSetup.source}'})');
     if (pc) {
       try {
-        await m!.client.ask('stream.start', {if (force) 'force': true});
+        // (the sheet's button is a hold: from anywhere the PC needs to hear that)
+        await m!.client.ask('stream.start', {if (force) 'force': true}, true);
         if (record && !m!.recording) {
           await m!.client.ask('record.start', {'force': true}).catchError((Object _) => <String, dynamic>{});
         }

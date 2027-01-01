@@ -28,6 +28,7 @@ import 'guest_screen.dart';
 import 'help_page.dart';
 import 'kit.dart';
 import 'panes.dart';
+import 'anywhere_ui.dart';
 import 'theme.dart';
 import 'tour.dart' show tourKeys;
 import 'tip.dart';
@@ -53,7 +54,10 @@ Future<void> openMe(BuildContext context, CompanionModel? model) => openPage(
 
 /// The words and colour for how the PC link is now.
 (String, Color) linkWords(CompanionModel? m) => switch (m?.link ?? Link.unpaired) {
+  Link.connected when m!.viaAnywhere => (t('Connected From Anywhere'), Canopy.details),
   Link.connected => (t('Connected'), Canopy.accent),
+  _ when m != null && m.pcOffline => (t('Your PC Is Offline'), Canopy.standBy),
+  _ when m != null && m.anywhereSwitchedOff && m.awayFromPc => (t('Control From Anywhere Is Off'), Canopy.muted),
   Link.connecting => (t('Connecting…'), Canopy.warn),
   Link.reconnecting when m!.pcClosed => (t("SprigCast Isn't Open"), Canopy.warn),
   Link.reconnecting => (t('Trying Again…'), Canopy.warn),
@@ -320,6 +324,8 @@ class _MyPcPageState extends State<MyPcPage> {
                         child: Text(
                           !on
                               ? words
+                              : m.viaAnywhere
+                              ? t('Connected From Anywhere')
                               : m.client.viaUsb
                               ? t('Connected Over USB')
                               : t('Connected Over Wi-Fi'),
@@ -349,6 +355,22 @@ class _MyPcPageState extends State<MyPcPage> {
                     value: goSetup.mode == 'phone' ? t('This Phone Only') : t('My PC'),
                     onTap: () => showStreamFrom(context, m),
                   ),
+                // set only on the PC, per phone (Petal): the phone shows its state
+                KitRow(
+                  key: const Key('pcAnywhere'),
+                  leading: const Icon(Icons.public_rounded, color: anywhereBlue),
+                  title: t('Control From Anywhere'),
+                  sub: t('Change this on your PC'),
+                  keepSub: true,
+                  trailing: Text(
+                    m.anywhereOn ? t('On') : t('Off'),
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 14.5,
+                      color: m.anywhereOn ? anywhereBlue : Canopy.muted,
+                    ),
+                  ),
+                ),
                 if (m.canAway && _code.isNotEmpty)
                   SwitchRow(
                     key: const Key('pcAway'),

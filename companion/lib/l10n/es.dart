@@ -98,6 +98,7 @@ const es = <String, String>{
   'Answered': 'Respondido',
   'Answers in {0} ms': 'Responde en {0} ms',
   'Any follower': 'Cualquier seguidor',
+  'Anywhere|phone link': 'A distancia',
   'Apple': 'Manzana',
   'Arcade 8-Bit': 'Arcade 8 bits',
   'Asking the streamer to let you in…': 'Pidiendo al streamer que te deje entrar…',
@@ -214,6 +215,7 @@ const es = <String, String>{
   'Change Picture': 'Cambiar foto',
   'Change them in SprigCast under Tools > Chat Bot.': 'Cámbialos en SprigCast en Herramientas > Bot de chat.',
   'Change these on your PC.': 'Cámbialos en tu PC.',
+  'Change this on your PC': 'Se cambia en tu PC',
   'Change {0}': 'Cambiar {0}',
   'Channel For Chat': 'Canal para el chat',
   'Channel Sign-Ins': 'Sesiones de canales',
@@ -269,11 +271,14 @@ const es = <String, String>{
   'Connect To SprigCast': 'Conectar con SprigCast',
   'Connect to SprigCast to add buttons.': 'Conéctate a SprigCast para añadir botones.',
   'Connected': 'Conectado',
+  'Connected From Anywhere': 'Conectado a distancia',
   'Connected Over USB': 'Conectado por USB',
   'Connected Over Wi-Fi': 'Conectado por Wi-Fi',
   'Connecting': 'Conectando',
   'Connecting to SprigCast…': 'Conectando con SprigCast…',
   'Connecting…': 'Conectando…',
+  'Control From Anywhere': 'Control a distancia',
+  'Control From Anywhere Is Off': 'Control a distancia desactivado',
   'Control my stream from here': 'Controlar mi directo desde aquí',
   'Cool': 'Fría',
   'Cool Padlock': 'Candado guay',
@@ -565,6 +570,7 @@ const es = <String, String>{
   'Hold To Go Live On {0}': 'Mantén para iniciar en {0}',
   'Hold To Go Live: no more going live by accident, and Slow Upload offers a fix first.':
       'Mantén para iniciar: se acabó iniciar por accidente, y Subida lenta te ofrece antes un arreglo.',
+  'Hold To Stop Recording': 'Mantén para detener',
   'Hold To Unlock': 'Mantén para desbloquear',
   'Hold a button to change its volume.': 'Mantén un botón para cambiar su volumen.',
   'Hold a key and drag it to move it. Tap a key to star it for the Chat page or hide it.':
@@ -626,6 +632,7 @@ const es = <String, String>{
   'It takes more damage.': 'Recibe más daño.',
   'It walks with you in chat, levels up as you chat, and grows.':
       'Te acompaña en el chat, sube de nivel cuando chateas y crece.',
+  'It was live at {0}. Your stream may have ended.': 'Última vez en directo: {0}. Puede que haya terminado.',
   'Items': 'Objetos',
   'Its Four Moves': 'Sus cuatro ataques',
   'Its Moves': 'Sus ataques',
@@ -736,6 +743,7 @@ const es = <String, String>{
   'Look Again': 'Buscar otra vez',
   'Looked {0}{1}: {2} followers.': 'Revisado {0}{1}: {2} seguidores.',
   'Looking at your followers now…': 'Revisando tus seguidores…',
+  'Looking for it…': 'Buscándolo…',
   'Looking for your face…': 'Buscando tu cara…',
   'Looking…': 'Buscando…',
   'Lost Signal': 'Sin señal',
@@ -1602,6 +1610,7 @@ const es = <String, String>{
   'That isn\'t a SprigCast code.': 'Ese no es un código de SprigCast.',
   'That isn\'t a SprigCast guest link. It looks like guest.slothbloom.com/g/…':
       'Ese no es un enlace de invitado de SprigCast. Se parece a guest.slothbloom.com/g/…',
+  'That only works on your home network.': 'Eso solo funciona en la red de casa.',
   'The Chat page holds {0}. Tap one to swap out for {1}:':
       'La página de chat admite {0}. Toca una para cambiarla por {1}:',
   'The Next One Is On Its Way': 'El próximo está en camino',
@@ -1749,6 +1758,7 @@ const es = <String, String>{
   'Tunnel, hill, or a very thick tree. Nearly through.': 'Túnel, colina o un árbol muy gordo. Ya casi.',
   'Turn On': 'Activar',
   'Turn Your Phone Sideways For A Wide Picture': 'Gira el teléfono para una imagen panorámica',
+  'Turn it on for this phone in SprigCast on your PC.': 'Actívalo para este teléfono en SprigCast, en tu PC.',
   'Turn it on in the next pop-up': 'Actívalo en la ventana que sigue',
   'Turn it on to see who stops following.': 'Actívalo para ver quién deja de seguirte.',
   'Turn off any VPN.': 'Desactiva cualquier VPN.',
@@ -1968,6 +1978,7 @@ const es = <String, String>{
   'Your Name': 'Tu nombre',
   'Your PC Didn\'t Answer': 'Tu PC no respondió',
   'Your PC Didn\'t Answer. Check SprigCast Is Open.': 'Tu PC no respondió. Comprueba que SprigCast está abierto.',
+  'Your PC Is Offline': 'Tu PC está sin conexión',
   'Your PC Said No': 'Tu PC dijo que no',
   'Your PC didn\'t answer. Pause any VPN on the phone and the PC, and look in Tools > Phone Companion: it says if Windows keeps phones out.':
       'Tu PC no respondió. Pausa cualquier VPN en el teléfono y en el PC, y mira en Herramientas > Phone Companion: dice si Windows no deja entrar a los teléfonos.',

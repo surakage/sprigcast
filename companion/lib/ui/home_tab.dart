@@ -29,6 +29,7 @@ import 'kit.dart';
 import 'me_tab.dart' show linkWords, showStreamFrom;
 import 'my_buttons.dart';
 import 'raised.dart';
+import 'anywhere_ui.dart';
 import 'theme.dart';
 import 'tour.dart';
 
@@ -48,15 +49,19 @@ class HomeTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([goSetup, ?model]),
-    builder: (context, _) =>
-        pcRuns(model) ? _PcHome(model: model!, onChat: onChat, shown: shown, tablet: tablet) : PhoneHome(model: model),
+    builder: (context, _) => !pcRuns(model)
+        ? PhoneHome(model: model)
+        : AnywhereStatePage.showsFor(model!)
+        ? AnywhereStatePage(model: model!)
+        : _PcHome(model: model!, onChat: onChat, shown: shown, tablet: tablet),
   );
 }
 
 /// The words at the top left: a small line and the big one under it.
 class _Head extends StatelessWidget {
-  const _Head({required this.small, required this.big, required this.children});
+  const _Head({required this.small, required this.big, required this.children, this.anywhere = false});
   final String small, big;
+  final bool anywhere; // the globe "Anywhere" takes the small line's place
   final List<Widget> children;
 
   @override
@@ -69,11 +74,14 @@ class _Head extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              OneLine(
-                small,
-                least: 0.75,
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: tight ? 12.5 : 14, color: Canopy.muted),
-              ),
+              if (anywhere)
+                AnywhereMark(size: tight ? 12.5 : 14)
+              else
+                OneLine(
+                  small,
+                  least: 0.75,
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: tight ? 12.5 : 14, color: Canopy.muted),
+                ),
               OneLine(
                 big,
                 least: 0.7,
@@ -271,6 +279,7 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
               border: Border(bottom: BorderSide(color: Canopy.edge)),
             ),
             child: _Head(
+              anywhere: m.viaAnywhere,
               small: !connected
                   ? linkWords(m).$1
                   : m.live
@@ -789,16 +798,27 @@ Future<void> recordTap(BuildContext context, CompanionModel m, void Function(Str
         leading: const KitTile(Icons.fiber_manual_record_rounded, Color(0xFFE5343E)),
         title: t('Stop Recording?'),
         sub: t('The file is saved and closed.'),
-        bottom: BigButton(
-          key: const Key('recordStop'),
-          label: t('Stop Recording'),
-          job: Canopy.remove,
-          onTap: () => Navigator.pop(context, true),
-        ),
+        // from anywhere a hold (Petal's link board): a stray tap never stops the recording from afar
+        bottom: m.viaAnywhere
+            ? HoldButton(
+                key: const Key('recordStop'),
+                label: t('Hold To Stop Recording'),
+                icon: Icons.stop_rounded,
+                job: Canopy.remove,
+                onHeld: () => Navigator.pop(context, true),
+              )
+            : BigButton(
+                key: const Key('recordStop'),
+                label: t('Stop Recording'),
+                job: Canopy.remove,
+                onTap: () => Navigator.pop(context, true),
+              ),
         children: const [],
       ),
     );
-    if (yes == true) await m.client.ask('record.stop').then((_) {}, onError: (Object e) => say('$e'));
+    if (yes == true) {
+      await m.client.ask('record.stop', const {}, m.viaAnywhere).then((_) {}, onError: (Object e) => say('$e'));
+    }
     return;
   }
   try {
@@ -1527,7 +1547,7 @@ Future<void> showOnAir(BuildContext context, CompanionModel m) {
                       ? null
                       : () {
                           Navigator.pop(context);
-                          m.client.ask('stream.stop').then((_) {}, onError: (Object e) => say('$e'));
+                          m.client.ask('stream.stop', const {}, true).then((_) {}, onError: (Object e) => say('$e'));
                         },
                 ),
           children: [

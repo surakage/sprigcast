@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../feel.dart';
 import '../api/client.dart';
+import '../api/anywhere_rules.dart';
 import '../api/model.dart';
 import '../deck/deck.dart';
 import 'deck_chat.dart';
@@ -273,14 +274,14 @@ class _DeckTabState extends State<DeckTab> {
 
   Future<void> _run(String action, [Map<String, dynamic> data = const {}, String? anyway]) async {
     try {
-      final r = await m.client.ask(action, data);
+      final r = await m.client.ask(action, data, _held);
       final note = r['note'];
       if (note is String && note.isNotEmpty) _say(note);
     } on ApiError catch (e) {
       if (e.code == 'doctor_warnings' && anyway != null && mounted) {
         final warnings = ((e.extra['warnings'] as List?) ?? []).map((w) => w is Map ? '${w['message'] ?? w}' : '$w');
         if (await _confirm(t('Before You Start'), warnings.isEmpty ? e.message : warnings.join('\n\n'), anyway)) {
-          await m.client.ask(action, {...data, 'force': true}).catchError((Object e) {
+          await m.client.ask(action, {...data, 'force': true}, _held).catchError((Object e) {
             _say('$e');
             return <String, dynamic>{};
           });
@@ -321,10 +322,32 @@ class _DeckTabState extends State<DeckTab> {
     return answer ?? false;
   }
 
+  /// The key being pressed was held (its hold card), so the PC takes Go Live, End and the like from anywhere.
+  bool _held = false;
+
+  /// Keys pressed from anywhere say "Sending…" until the PC answers (Petal: never the new state before that).
+  final Set<DeckKey> _sending = {};
+
   Future<void> _press(DeckKey k) async {
     if (m.link != Link.connected) return _say(t('Not connected to SprigCast.'));
+    final (action, hotkey) = deckKeyAction(k, m);
+    final rule = m.ruleFor(action, hotkey: hotkey);
+    if (rule == AwayRule.homeOnly) return _say(t('That only works on your home network.'));
     Buzz.lightImpact();
-    if (k.holds && !await _hold(k)) return;
+    final needsHold = k.holds || rule == AwayRule.hold;
+    if (needsHold && !await _hold(k)) return;
+    _held = needsHold;
+    final away = m.viaAnywhere;
+    if (away) setState(() => _sending.add(k));
+    try {
+      await _pressNow(k);
+    } finally {
+      _held = false;
+      if (away && mounted) setState(() => _sending.remove(k));
+    }
+  }
+
+  Future<void> _pressNow(DeckKey k) async {
     switch (k.kind) {
       case KeyKind.live:
         await (m.live ? _run('stream.stop') : _run('stream.start', const {}, t('Go Live Anyway')));
@@ -664,10 +687,16 @@ class _DeckTabState extends State<DeckTab> {
             )
           : null,
       child: pages[p].slots[i] == null
-          ? _EmptySlot(onTap: () => _open(p, i, add: true))
+          ? (m.viaAnywhere ? const SizedBox.shrink() : _EmptySlot(onTap: () => _open(p, i, add: true)))
+          // from anywhere a home-only key leaves its place empty, so the other keys never move (Petal)
+          : m.viaAnywhere &&
+                m.ruleFor(deckKeyAction(pages[p].slots[i]!, m).$1, hotkey: deckKeyAction(pages[p].slots[i]!, m).$2) ==
+                    AwayRule.homeOnly
+          ? const SizedBox.shrink()
           : _Key(
               model: m,
               deckKey: pages[p].slots[i]!,
+              sending: _sending.contains(pages[p].slots[i]!),
               onTap: () => _press(pages[p].slots[i]!),
               onLongPress: () => _open(p, i, add: false),
             ),
@@ -748,11 +777,13 @@ class _Key extends StatelessWidget {
     required this.onTap,
     required this.onLongPress,
     this.small = false,
+    this.sending = false,
   });
   final CompanionModel model;
   final DeckKey deckKey;
   final VoidCallback onTap, onLongPress;
   final bool small; // a tile in the Add a Button panel
+  final bool sending; // pressed from anywhere, the PC hasn't answered yet
 
   @override
   Widget build(BuildContext context) {
@@ -924,6 +955,7 @@ class _Key extends StatelessWidget {
     }
     // an Add a Button tile is a choice, not the key at work: no running time or state line under its name, so the
     // name keeps both its lines (Hawthorn: "Iniciar dire…" while live at 86 px)
+    if (sending) under = t('Sending…');
     if (small) under = null;
     return Semantics(
       button: true,
@@ -1715,3 +1747,21 @@ double _longest(BuildContext context, String words, double size) {
   p.dispose();
   return wide + 1;
 }
+
+/// The action a key asks of the PC (and its hotkey), as the away rules judge it.
+(String, String?) deckKeyAction(DeckKey k, CompanionModel m) => switch (k.kind) {
+  KeyKind.live => (m.live ? 'stream.stop' : 'stream.start', null),
+  KeyKind.record => (m.recording ? 'record.stop' : 'record.start', null),
+  KeyKind.clip => ('clip.save', null),
+  KeyKind.mark => (m.features.contains('stream.marker') ? 'stream.marker' : 'record.chapter', null),
+  KeyKind.bloom => ('bloom.show', null),
+  KeyKind.sound => (k.op == 'toggle' ? 'sound.toggle' : 'sound.volume', null),
+  KeyKind.item => ('item.toggle', null),
+  KeyKind.action => ('hotkey.run', k.id),
+  KeyKind.media => ('media.toggle', null),
+  KeyKind.light => ('lights.set', null),
+  KeyKind.garden => ('garden.switch', null),
+  KeyKind.path => ('path.switch', null),
+  KeyKind.place => ('place.start', null),
+  KeyKind.job => (deckJob(k.id)?.does ?? '', null),
+};

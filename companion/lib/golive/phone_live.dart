@@ -1328,6 +1328,7 @@ Future<double?> uploadMbps({Duration limit = const Duration(seconds: 8)}) async 
 }
 
 GoSetup? _setup;
+
 /// Told of each saved Go Live setting (the account's phone backup follows them).
 void Function(String key)? goSetupChanged;
 

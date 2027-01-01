@@ -386,6 +386,8 @@ class CompanionModel extends ChangeNotifier {
     if (next != link) {
       PhoneLog.add('link: ${next.name}${client.held ? ' (waits until the app is back on screen)' : ''}');
     }
+    if (link == Link.connected && next != Link.connected && live) lastLiveAt = DateTime.now();
+    if (next == Link.connected) lastLiveAt = null;
     link = next;
     if (next == Link.connected || next == Link.needsWifi) notHome = false;
     if (next == Link.unpaired) {
@@ -1186,6 +1188,9 @@ class CompanionModel extends ChangeNotifier {
 
   /// Through the room, the PC isn't in it: PC Offline (the stream may have ended).
   bool get pcOffline => anywhereOn && link != Link.connected && client.pcInRoom == false;
+
+  /// When the link went while the PC was live (PC Offline says "It was live at …"); null otherwise.
+  DateTime? lastLiveAt;
 
   /// The PC turned Control From Anywhere off while this phone was away: Switched Off.
   bool anywhereSwitchedOff = false;

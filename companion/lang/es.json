@@ -2129,5 +2129,17 @@
  "Saved {0}": "Guardada: {0}",
  "{0} chat needs SprigCast running on your PC": "El chat de {0} necesita SprigCast abierto en tu PC",
  "Away from your PC": "Lejos del PC",
- "Send on your PC's Wi-Fi": "Usa el Wi-Fi del PC"
+ "Send on your PC's Wi-Fi": "Usa el Wi-Fi del PC",
+ "Anywhere|phone link": "A distancia",
+ "Connected From Anywhere": "Conectado a distancia",
+ "Control From Anywhere": "Control a distancia",
+ "Control From Anywhere Is Off": "Control a distancia desactivado",
+ "Turn it on for this phone in SprigCast on your PC.": "Actívalo para este teléfono en SprigCast, en tu PC.",
+ "Change this on your PC": "Se cambia en tu PC",
+ "Your PC Is Offline": "Tu PC está sin conexión",
+ "It was live at {0}. Your stream may have ended.": "Última vez en directo: {0}. Puede que haya terminado.",
+ "Looking for it…": "Buscándolo…",
+ "Hold To Stop Recording": "Mantén para detener",
+ "That only works on your home network.": "Eso solo funciona en la red de casa.",
+ "Hold the button to do that.": "Mantén pulsado el botón para hacerlo."
 }

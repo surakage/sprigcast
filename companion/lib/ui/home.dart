@@ -34,6 +34,7 @@ import '../whats_new.dart';
 import '../golive/phone_live.dart' show GoSetup, goSetup;
 import '../golive/places_page.dart' show PlacesPage, pcRuns;
 import 'form.dart';
+import 'anywhere_ui.dart';
 import 'theme.dart';
 import '../i18n.dart';
 
@@ -321,6 +322,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                               color: Canopy.bright,
                             ),
                           ),
+                          // linked from outside the home: the globe "Anywhere" beside the Deck's title (Petal)
+                          if (at == 4 && m.viaAnywhere) ...[
+                            const SizedBox(width: 8),
+                            AnywhereMark(size: slim ? 12 : 13),
+                          ],
                           // the Deck's page name and dots (Petal deck-pages); a tap renames or deletes it
                           if (at == 4)
                             ValueListenableBuilder<DeckTitle?>(
@@ -563,6 +569,10 @@ class _LinkBar extends StatelessWidget {
     Why.blocked => t(
       'Local Network is off for this app, so your iPhone keeps it from SprigCast. Tap to open Settings.',
     ),
+    Why.pcOffline => t('Your PC Is Offline'),
+    Why.anywhereOff => t('Control From Anywhere Is Off'),
+    // through the room (Control From Anywhere): home Wi-Fi isn't what's missing
+    _ when m.client.tryingAnywhere => t('Connecting to SprigCast…'),
     Why.elsewhere => t("This phone is on a different network than SprigCast. It reconnects when you're back."),
     // the first tries: SprigCast restarting or a short Wi-Fi drop, nothing to do yet
     _ when m.pcClosed =>

@@ -133,6 +133,9 @@ class SprigCastClient {
   /// The link runs through the away room now (the app shows "Anywhere"; some Deck keys work only at home).
   bool viaAnywhere = false;
   bool _anywhereNow = false; // this try goes through the room
+
+  /// Trying the PC through the room now (off the home network with Control From Anywhere on).
+  bool get tryingAnywhere => _anywhereNow && away != null;
   bool? pcInRoom; // what the room last said about the PC
 
   /// The room said whether the PC is in it (PC Offline while it isn't).
