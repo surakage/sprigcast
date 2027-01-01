@@ -69,7 +69,7 @@ from sprigcast.app.modal import modal
 from sprigcast.app.open_folder import open_folder
 from sprigcast.app.labels import literal
 from sprigcast.app import card as popups
-from sprigcast.app import custom_docks, doctor, icons, safe_zones, theme
+from sprigcast.app import custom_docks, doctor, health_cause, icons, safe_zones, theme
 # Imported with the window, not at the first engine second: the first start after an install froze the window for
 # 4.1-4.3 s on that import line, its thread idle (2-4% of a core) while it waited (PC, build 40 and V1 build 4,
 # 2026-12-04). Loading it here does any such wait before the window is up.
@@ -6091,6 +6091,32 @@ class MainWindow(QMainWindow):
         finally:
             note_poll(began)  # (a menu coming up runs this in its own loop)
 
+    def _engine_events(self):
+        """The engine's news since the last poll. (Dew, build 17 live: a right-click menu held the window 355 and
+        686 ms while the poll worked out every sprig's box and crop from a SourceInfo) while a menu or other pop-up
+        is up, the newest SourceInfo waits until it has gone; frames, sound levels and the rest go on as ever."""
+        from PySide6.QtWidgets import QApplication
+
+        up = QApplication.activePopupWidget() is not None
+        held = getattr(self, "_info_held", None)
+        if held is not None and not up:
+            self._info_held = None
+            waited = 1000 * (time.monotonic() - self._info_held_at)
+            if waited >= 500:
+                log.info("preview: sprig sizes read %.0f ms late, after a menu closed", waited)
+            yield held
+        while True:
+            try:
+                event = self.engine.events.get_nowait()
+            except queue.Empty:
+                return
+            if up and isinstance(event, SourceInfo):
+                if getattr(self, "_info_held", None) is None:
+                    self._info_held_at = time.monotonic()
+                self._info_held = event  # (only the newest counts: each one is the whole picture)
+                continue
+            yield event
+
     def _poll_engine_now(self) -> None:
         tray = getattr(self, "tray", None)
         if tray is not None and tray.icon is not None:
@@ -6151,11 +6177,7 @@ class MainWindow(QMainWindow):
         elif part_frame is not None and self.in_place is not None and part_frame.canvas_id == f"part:{self.in_place[3]}":
             self.previews[self.in_place[0]].set_inner_frame(part_frame.data, part_frame.width, part_frame.height)
         levels: dict = {}  # the loudest of each sound since the last poll: the meters move once, however many came
-        while True:
-            try:
-                event = self.engine.events.get_nowait()
-            except queue.Empty:
-                break
+        for event in self._engine_events():
             if isinstance(event, Stats):
                 self._last_stats = event
                 self.stats_panel.remember(frame_ms=event.render_ms)
@@ -6174,6 +6196,8 @@ class MainWindow(QMainWindow):
                         levels[sid] = level
                 self.peak_watch.feed(event.levels)
                 self.control.meters(event.levels)  # only when a connected app asked for meters
+                from sprigcast import anywhere_peek
+
                 anywhere_peek.remember(event.levels)  # a phone's Peek reads the last ones
                 if plugin_hooks._LEVEL_WATCHERS:  # plugins following sound levels (register_level_watcher)
                     plugin_hooks.levels_heard(self.api, event.levels)
@@ -8335,7 +8359,14 @@ class MainWindow(QMainWindow):
 
         panel = self.prop_scroll.widget() if getattr(self, "prop_scroll", None) is not None else None
         if panel is not None:
-            QApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)
+            # (Dew, build 17 live: a canvas tab change held 306 ms here) only the inspector's own layouts, never
+            # every waiting layout in the app (None laid out the whole window, the Live page's too)
+            began = time.perf_counter()
+            for widget in [*reversed(panel.findChildren(QWidget)), panel]:  # inner ones first, as Qt would
+                QApplication.sendPostedEvents(widget, QEvent.Type.LayoutRequest)
+            took = 1000 * (time.perf_counter() - began)
+            if took >= 50:
+                log.info("inspector: its rows settled in %.0f ms", took)
 
     PICK_LABELS = {"camera": "Device", "capture_card": "Device", "game_capture": "Game", "display_capture": "Screen",
                    "window_capture": "Window", "phone": "Phone", "android_screen": "Phone", "text": "Text",
@@ -14870,7 +14901,7 @@ class MainWindow(QMainWindow):
         warnings. Returns {"started": True, "warnings": [...]} when it went live."""
         outputs = [o for o in self.collection.outputs if o.type == "stream" and o.enabled]
         if not outputs:
-            text = "Tick at least one place to stream to, or add one with Stream…."
+            text = "Tick at least one place to stream to, or add one in Settings › Going Live › Destinations."
             if not remote:
                 msgbox.information(self, tr("SprigCast"), tr(text))
             return {"problem": text}
@@ -14987,9 +15018,9 @@ class MainWindow(QMainWindow):
             key = self._fresh_youtube_key(output, key)
         canvas = next((c for c in self.collection.canvases if c.id == output.canvas and c.enabled), None)
         if not server:
-            return None, f"{service.label}: paste the server URL in Stream…"
+            return None, f"{service.label}: paste the server URL in Settings › Going Live › Destinations"
         if not key:
-            return None, f"{service.label}: add your stream key in Stream…"
+            return None, f"{service.label}: add your stream key in Settings › Going Live › Destinations"
         if canvas is None:
             return None, f"{service.label}: the {output.canvas} canvas is not available"
         name = f"{service.label} ({canvas.id})" + (" test" if output.bandwidth_test and service.bandwidth_test else "")
@@ -15788,11 +15819,15 @@ class MainWindow(QMainWindow):
         self._events_wanted()
         self._tikfinity_send()
 
-    @staticmethod
-    def _tikfinity_send() -> None:
+    def _tiktok_lost(self, why: str) -> None:
+        """TikTok replies aren't getting out (New Year live 2026-12-31: TikFinity was closed and nobody was told)."""
+        self.statusBar().showMessage(tr(why), 30000)
+
+    def _tikfinity_send(self) -> None:
         """TikTok chat writing (chat/tikfinity_send.py) runs only while both TikFinity switches are on."""
         from sprigcast.chat import tikfinity_send
 
+        tikfinity_send.ON_LOST[0] = lambda why: QTimer.singleShot(0, self, lambda: self._tiktok_lost(why))
         try:
             tikfinity_send.sync()
         except Exception:  # noqa: BLE001 (writing in TikTok chat is optional; reading carries on)
@@ -16407,10 +16442,14 @@ class MainWindow(QMainWindow):
             # it said "the connection or the encoder" with no place)
             for st in streamers:
                 now[("dropped", id(st))] = int(getattr(st, "dropped", 0) or 0)
+                now[("skipping", id(st))] = bool(getattr(st, "_congested", False))
             losing = tuple(str(getattr(st, "name", "") or "") for st in streamers
                            if now[("dropped", id(st))] > before.get(("dropped", id(st)), now[("dropped", id(st))]))
             out.update(live=True,
                        stream_places=tuple(p for p in losing if p),
+                       # skipping now or at the last look: one that just caught up still lost them that way
+                       stream_congested=any(now[("skipping", id(st))] or before.get(("skipping", id(st)), False)
+                                            for st in streamers if str(getattr(st, "name", "") or "") in losing),
                        reconnecting_places=tuple(str(getattr(st, "name", "") or "") for st in streamers
                                                  if not getattr(st, "connected", True)
                                                  and float(getattr(st, "_connected_at", 0.0) or 0.0) > 0.0
@@ -16485,7 +16524,7 @@ class MainWindow(QMainWindow):
             # Struggling while live: a phone linked from anywhere buzzes
         self._render_word = word
         self.status.setText(f"<span style=\"color:{colour}\">●</span><span style=\"color:{theme.MUTED}\">&nbsp;&nbsp;{tr(word)}</span>")
-        why = tr("Why: {cause}", cause=cause) + "\n" if cause else ""
+        why = tr("Why: {cause}", cause=health_cause.said(cause)) + "\n" if cause else ""
         eased = int(getattr(event, "preview_fps", 0) or 0)
         if eased:  # the engine's frame budget at work: the stream keeps every frame (accurate, and not a problem)
             why += tr("Previews eased to {fps} pictures a second to keep the canvas frames on time", fps=eased) + "\n"

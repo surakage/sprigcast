@@ -60,9 +60,14 @@ issues in the future so that it can be as accurate as possible".
 | 3165 | `housekeeping: tidy took N ms` 918 times a day at 16 ms | **Changed:** said only from 50 ms (three frames), once a minute at most |
 | 3185 | Switching to a big garden made everything wait 470 to 750 ms, and no line could name what held it | `everything waited N ms` now goes on: **new** `only Python waited: in its last M ms <thread> used X ms of CPU (Y in the system itself), now at ...`, or `... no Python thread worked ...: one held Python's lock while it waited for something else`, or `the whole of SprigCast was kept from running for N ms of it` (the PC, not Python) |
 | 3188 | A screen that looked still was still drawn again 3 to 9 times a second on Linux: a text cursor blinked, unasked, in the bloom's name on Build and the capture filmed it | `capture: <id>: the last N min, X new pictures a second ...`; **new** at its end: `N of M new ones looked at changed in one small spot only (the last WxH at X,Y)` (screens Python reads; one picture looked at every 10 s) |
+| 3201 | The pause told at each switch to Main (471 to 748 ms) was mostly the stall watch's own work: it read every thread's stack while many threads shared Python, and counted that as a wait of everything's. Python really was short: the whole garden was walked again for every frame (`SPRIGCAST_WALK_ALWAYS=1`: as before) | `everything waited N ms` counts only the time the watch slept too long; **new** `Python was shared by many: this watch's own N ms of work took M ms; in its last K ms <thread> used X ms of CPU ...` (from 250 ms, at most every 10 s) |
+| 3201 | A stream link's sum said "in the last 5 minutes" about 14 | `stream link to <place> in the last M minutes: N pictures ...` and `enhanced stream quality N in the last M minutes ...` name the real time since the last one |
 | 3177 | An app's source.set over the Control API in a switch to Main packed the whole garden for Undo at once and held the window 396 ms, and the log couldn't say which app it was | **New:** `control: <app> asked <requests> and held the window N ms` (from 150 ms, once a minute per app; the app's paired name or its own word, never its key). A change from inside SprigCast through the API (a plugin) is said as `control: plugin <name> (<function>) changed <what> through the API and held the window N ms`. The Undo step of either now waits for the switch to settle, and `undo: a step for a change from ...` still names who made it |
 | 3177 | `nothing shows or sends the horizontal canvas; its sources rest after 10 s` read as if they had already rested | **Changed:** `nothing shows or sends the <canvas> canvas now; its sources rest in 10 s if that lasts` |
 | 3186 | Twitch alone 1 to 4 s behind on a shared encoder: the auto-pilot stepped the bitrate back up following Kick's empty buffer, and Twitch dropped 356 frames (24/7 Mac, build 16) | **New:** `shared stream <canvas>: <place> alone is N s behind; the bitrate stays at K kbps (no step up) while it skips frames` (once each time) |
+| (this PR) | The status word said `Busy (the stream to TikTok dropped N frames ... (the encoder or this PC couldn't keep up))` at 22 to 39% CPU, as TikTok's connection skipped frames to catch up (New Year live, build 17) | **Changed:** `... (the connection: it fell behind and skips frames to catch up)` when the place losing frames was skipping them |
+| (this PR) | Kick took the horizontal bitrate to 1750 kbps and the log named only one place, so it couldn't say whether Twitch was behind too or the home upload was full; "and 4 more like it held back" hid four bitrate steps (New Year live) | **Changed:** `shared stream <canvas>: auto-pilot bitrate N kbps (...); each place: Twitch 0.1 s behind, sending 4,980 kbps; Kick 3.1 s behind, sending 1,210 kbps (6,190 in all)`, and every step is written |
+| (this PR) | An app's item.remove left a sprig's placement behind each time (six in the user's build 17 garden), which source.remove couldn't reach | **New:** `control: item.remove took a sprig out; its placement went too` and, at a garden's load, `garden: N placed-sprig entries nothing used were removed` (kept when anything else in the garden names it) |
 
 Looks only, nothing for the log to say: 3098 and 3113 (Tier Board), 3105 (status pill), 3106 (Garden Check
 words), 3120 and 3121 (plugin settings, open).
@@ -78,6 +83,18 @@ garden loads, so `alert-sounds` in an `everything waited` line in the first 2 s 
 Build 17 (the user: Settings on Video Requests opened nothing): `settings: <id> is a group of things, so it opens in
 place, with no pop-up` when Settings is pressed on a sprig that holds several things. For a plugin's own sprig it should
 never show: the plugin's pop-up opens, also from a sprig that holds just that sprig.
+
+Build 18, the New Year live (Thyme, 2027-01-01): `break guard: a break started (its time came|by hand), N s, the
+Break bloom goes on air|no Break bloom found, with a Twitch ad|no ad` says why Be Right Back came on;
+`break guard: the break is over; what was on before goes back on air|the Back To bloom goes on air|no bloom to go back to`
+and `break guard: the Ending bloom goes on air` come just before the guard's other switches;
+`break guard: the stream limit is in N s (then the stream ends by itself|a note asks); a note offers One More Hour`;
+`break guard: One More Hour|Not Now|End the Break pressed on the note`. `plugin <kind> <id>: on (chat only: it plays in
+chat, with no picture and no sound)` replaces "asleep: not on screen" for a game set to Hide, Chat Only.
+`rewards: reading the Twitch sign-in from the settings took N ms` (only above 100 ms; read every 5 s at most).
+
+Build 18, chat-only redeems (Thyme, 2027-01-01): `redemption in chat only: <plugin>, no turn on screen` (info)
+where a plugin in Hide, Chat Only used to write `redemption on screen: <plugin> for 20 s` and hold the line.
 
 Still open when this was written: 3117 adds a pop-up's title to `pop-up <name> took N ms to come up` and timing lines
 for Sound strips. 3119's hold showed in the stall watch.
@@ -170,6 +187,12 @@ be read (<error kind>)` (info, tried again a minute later).
 - `discord: a test post sent` / `discord: a test post refused (404)…` (info / warning): a Discord step's Test button; a refusal means the webhook was deleted or mistyped.
 - `discord: the going-live post's picture sent` (info): Twitch's stream preview added to the going-live post five minutes in.
 - `discord: no VOD for the recap (…)` (info): the recap went without a VOD link (VODs off, or Twitch not signed in).
+Build 18, the New Year live (2026-12-31, build 17): TikFinity was closed for the whole TikTok LIVE, so 18 lines waited
+120 s each and were dropped, the log called them sent, and nobody was told. Now such a line is refused at once (`chat
+bot: a tiktok line didn't go out (TikFinity isn't open, ...)`), `tiktok send: the streamer is told lines aren't getting
+out (<why>)` shows when the window said so (once an hour at most while it lasts, also at going live on TikTok), and a
+line TikFinity still has to take is `chat bot: line queued for tiktok (<who>)`, never "line sent". The same night
+plugins wrote to Kick after Kick had ended: `chat: <what> not said on <place> (not live there)`.
 Build 18, the third Main switch pause (Dew, build 17 PC, 340 ms with 156-299 ms between strips' turns): while strips
 are made a turn at a time the row's layout rests and is laid out once with the last; `sound: N strips shown together
 in N ms (the row rested N ms while they were made)` shows it, and `sound: N ms between two strips' turns` should
@@ -187,3 +210,33 @@ but the service didn't name it: Control From Anywhere left off` (the code and th
 mode: Now / Away's words are wider than their half (N px)` (a language too long for the preview's pick), and `away mode:
 settings saved (N cameras to hide, N mics to mute, guard paused|left, bloom shown|none, hotkey set|none)` (no names).
 Away started or ended from the top bar, Your Phones or a hotkey says where.
+Build 18, Dew's build 17 live pauses (New Year's stream): `preview: sprig sizes read N ms late, after a menu closed`
+(while a right-click menu or other pop-up is up, the once-a-second sprig sizes wait; they held menus 355 and 686 ms);
+`stream: a quick pick's look took N ms to set (N choices)` (a pick no longer sets the same look again: 1,148 ms
+while the Stream window loaded); `inspector: its rows settled in N ms` (only the inspector's own layouts, not the
+whole window's, on a canvas tab change: 306 ms). A sprig's shapes are looked up rather than searched for.
+Phone and PC live try (Briar, 2027-01-01, before build 18: the phone's own link code against a real SprigCast): after a
+garden switch the phone reloaded only its blooms, so its sounds, media, Phone leaves and commands were the old
+garden's. It now listens for garden.changed: `link: the PC switched gardens, loading its lists again` (phone log). A chat
+line from the phone with no chat connected on the PC answered sent on all three, cleared the box and went nowhere:
+chat.send now sends only where a chat is connected and says `control: a chat line wasn't sent: no chat connected for
+kick` (PC, never the words) when none is, and the phone keeps the line and shows "Not sent: SprigCast isn't connected to
+that chat."
+Phone chat away from home (Briar, 2027-01-01, user: chat on mobile data while the PC is live): `chat: channels for
+away from home kept (twitch, kick)` (info) once when chat.status names new channels (places only, never names);
+`chat: away from the PC, reading twitch, kick here` and `chat: away reading stopped (the PC answers again | chat
+closed)`. YouTube on the phone (Cedar 2027-01-01, YouTube policy III.D.7/III.E.6): the youtubei reader is gone;
+`own chat: YouTube left to the PC (official API only)` says a phone stream or away reading skipped it.
+iPhone alerts with the app closed (Hawthorn, 2027-01-01; iPhone's phone log, kinds only, never names or text):
+`alerts: Apple gave this phone an address (sandbox|production)` or `alerts: Apple gave no address (<domain> <code>)`;
+`alerts: notifications are off for SprigCast`; `alerts: key and words kept` or `alerts: key not kept (<status>)`;
+`alerts: this phone's key and address are gone`; then for each alert `alert: <kind> came (opened | kind only: no key on
+this phone (<status>) | kind only: the note didn't open)` and `alert: <kind> pressed (open|allow|skip)`. An alert the PC
+says it sent with no `came` line on the phone was lost at the relay or at Apple.
+YouTube chat on a phone-only stream again (Briar, 2027-01-01, user "Yes get it started"; Cedar: same sign-in and
+verified scope, no new review): official API only, with the phone's Go Live YouTube sign-in. `own chat: youtube
+reading its live chat (official API)` once live; `own chat: youtube used about N units of the daily limit` when the
+stream ends (liveBroadcasts 1, each streamList 5, viewers 1); `own chat: youtube daily limit used up, paused until its
+next day`; `own chat: youtube chat ended or not found (404), looking again`; `own chat: youtube turned the sign-in down
+(401)` and `own chat: youtube has no sign-in now`. Away chat (from the PC's names) still leaves YouTube to the PC: `own
+chat: YouTube left to the PC (no YouTube sign-in on the phone)`. Never a token, a chat id or words.

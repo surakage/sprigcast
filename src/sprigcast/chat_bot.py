@@ -1196,6 +1196,20 @@ def _targets(place: str) -> list[tuple[str, str]]:
     return [(platform, channel)] if channel else []
 
 
+def can_say(place: str) -> bool:
+    """A line for `place` has somewhere to go now (signed in on Twitch, a YouTube live chat read, a Kick channel named,
+    TikFinity sending): the API's chat.send leaves the others out instead of saying it sent there."""
+    try:
+        if place == "tiktok":
+            from sprigcast.chat import tikfinity_send
+
+            if tikfinity_send.blocked():  # TikFinity is closed: it would be refused
+                return False
+        return bool(_targets(place))
+    except Exception:  # noqa: BLE001 (a look, never a failed send)
+        return False
+
+
 PLUGIN_MODULE = "sprigcast_plugin_"  # the module name a plugin file is loaded under (plugins.load_plugin_file)
 
 
@@ -1247,6 +1261,8 @@ def _send_now(text: str, places, as_bot: bool = True, what: str = "", who: str =
             RUN.spoke = time.monotonic()
             sent[platform] = sent.get(platform, 0) + 1
             _refused(what, platform, "")
+    if sent.pop("tiktok", 0):  # TikFinity has yet to take it: "tiktok send:" says if it went (18 were dropped, 12-31)
+        log.info("chat bot: line queued for tiktok (%s)", who or what or "chat bot")
     if sent:  # one line per send (Maple 2026-12-26: two YouTube broadcasts logged every send twice); no words
         log.info("chat bot: line sent on %s (%s)", ", ".join(p if n == 1 else f"{p} x{n}" for p, n in sent.items()),
                  who or what or "chat bot")
@@ -1299,8 +1315,11 @@ def say(text: str, places=("twitch",), as_bot: bool = True, what: str = "") -> N
     if not text or previews.on():  # (a Preview's line is made up: never in the real chat)
         return
 
-    workers.run(_send_now, text, tuple(p for p in places if p.partition("@")[0] in SAY_PLACES), as_bot, what,
-                what or sender_name(), name="chat-bot")
+    # "chat game" and "plugin" say what kind of line it is, not whose: the log names the plugin itself (Dew, 01-01: a
+    # Pond Cast catch was said, but its "(chat game)" line read as if the pond had said nothing)
+    who = sender_name(_SPEND_PATHS) if what in ("", "chat game", "plugin") else what
+    workers.run(_send_now, text, tuple(p for p in places if p.partition("@")[0] in SAY_PLACES), as_bot, what, who,
+                name="chat-bot")
 
 
 # Takes Over (Tools > AI, off until turned on): hellos, thank-yous, level-ups and shoutouts, worded a new way each
@@ -1660,7 +1679,7 @@ def spends(key: str) -> list[dict[str, Any]]:
         return [{"at": at, "amount": amount, "why": why} for at, amount, why in reversed(row.get("spent", []))]
 
 
-_SPEND_PATHS = ("sprigcast.stream_games",)  # passes a plugin's spend on: the plugin is what it was for
+_SPEND_PATHS = ("sprigcast.stream_games",)  # passes a plugin's spend or chat line on: the plugin is whose it was
 
 
 # The points games' board (chat_games !bigwins): kept in the same rows, only once a viewer has played. win_best: the

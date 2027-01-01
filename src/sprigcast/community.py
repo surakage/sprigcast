@@ -19,6 +19,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from sprigcast.core import showing
+
 log = logging.getLogger(__name__)
 
 TRY_AGAIN_S = 120.0
@@ -288,6 +290,14 @@ def say_on(platform: str, text: str) -> None:
         from sprigcast import chat_bot
 
         chat_bot.say(text, ("kick",), what="plugin")
+
+
+def tell(places, text: str, what: str = "a plugin's line") -> None:
+    """A line no viewer asked for, on these places (Twitch, Kick): only where you're still live."""
+    from sprigcast import chat_extras
+
+    for place in chat_extras.still_live(places, what) if text else ():
+        say_on(place, text)
 
 
 def viewer_key(event) -> str:
@@ -1138,11 +1148,15 @@ def take_turn(who: str, seconds: float, settings: dict[str, Any] | None = None,
     starts TURN_GAP_S after whatever is on screen or booked there ends (another plugin's, or this one's own last
     card), and after a reward SprigCast didn't make has had its Wait for Other Apps' Rewards; the queue is then held
     until it ends. None, or a queue that isn't Blocking: now. The claim itself (points, chat, board) happens at once;
-    only the card waits. simulated: a Simulate press (Trial), booked like a real one so streamers can watch the queue
+    only the card waits. Hide, Chat Only has no card: no turn, and nobody waits for it. simulated: a Simulate press (Trial), booked like a real one so streamers can watch the queue
     work (Dew, 0.6 build 3: Roll Call and Fan Crown simulated together overlapped), but not counted as shown."""
     name = queue_of(settings) if settings is not None else MAIN_QUEUE
     now = time.monotonic() if now is None else now
     seconds = max(0.0, float(seconds))
+    if settings is not None and showing.chat_only(settings):
+        # (user's live 2026-12-31) a chat-only Roll Call held the line 20 s for a card nobody saw
+        log.info("%s in chat only: %s, no turn on screen", "simulated redemption" if simulated else "redemption", who)
+        return now, now
     if not name:
         return now, now + seconds
     q = _QUEUES[name]
@@ -1371,10 +1385,26 @@ def _kick_account() -> str:
     return stream_details.account("kick").strip().lower()
 
 
+LOGIN_KEPT_S = 5.0
+_LOGIN: tuple = (None, 0.0, "")  # (what it was read with, when, the login)
+
+
 def _account() -> str:
+    """The Twitch login signed in, read from the settings at most every LOGIN_KEPT_S, and at once after a sign-in or
+    sign-out: every reward of every plugin asks each second on the window's thread, and one read held the window
+    460 ms (user's live 2026-12-31, Streamer Punishments)."""
+    global _LOGIN
     from sprigcast.output import twitch_auth
 
-    return str(twitch_auth.remembered_login() or "")
+    by, now = (twitch_auth.remembered_login, twitch_auth.login_changes), time.monotonic()
+    if _LOGIN[0] == by and now - _LOGIN[1] < LOGIN_KEPT_S:
+        return _LOGIN[2]
+    login = str(twitch_auth.remembered_login() or "")
+    took = time.monotonic() - now
+    if took > 0.1:
+        log.info("rewards: reading the Twitch sign-in from the settings took %d ms", round(took * 1000))
+    _LOGIN = (by, now, login)
+    return login
 
 
 def _remembered(key: str, account: str | None = None) -> dict:

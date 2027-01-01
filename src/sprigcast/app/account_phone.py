@@ -24,7 +24,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QStacked
 from sprigcast.app import account_link as account
 from sprigcast.app import theme
 from sprigcast.app.card import CardDialog
-from sprigcast.core.lang import tr, tt
+from sprigcast.core.lang import day_words, tr, tt
 
 log = logging.getLogger(__name__)
 
@@ -44,7 +44,7 @@ def device_name(kind: str) -> str:
 
 def month_day(day) -> str:
     """(Poppy) "Dec 12", "12 dic": the order is the language's own."""
-    return tt("{month} {day}||date", month=tt(day.strftime("%b")), day=day.day)
+    return day_words(day)
 
 
 def device_icon(kind: str) -> str:

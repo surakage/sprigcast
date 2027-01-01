@@ -978,6 +978,7 @@ class NativeMixer:
                 settings["monitor"] = False  # heard with low delay on its own: not twice through the monitor mix
             if sound is None:
                 sound = self._known[key] = _Sound(source, self._engine.add_source(**settings))
+                self._ids_kept = None
                 sound.settings = tuple(settings.items())
             elif sound.settings != tuple(settings.items()):
                 self._engine.set_source(sound.id, **settings)
@@ -994,6 +995,7 @@ class NativeMixer:
             out.append((source, sound))
         for key in [k for k in self._known if k not in alive]:
             sound = self._known.pop(key)
+            self._ids_kept = None
             self._end_capture(sound, hand_back=False)  # it's leaving: Python would open its device just to close it
             if sound.page is not None:
                 sound.page.feed(None)
@@ -1059,7 +1061,12 @@ class NativeMixer:
 
     def _engine_ids(self, pushed: bool = True) -> dict:
         """Source id -> its sound in the engine (a ducking filter follows it there). pushed=False: only the
-        sounds the engine reads itself (its own capture or player), not those Python pushes."""
+        sounds the engine reads itself (its own capture or player), not those Python pushes. Kept until a sound comes
+        or goes: made again for each filter chain at each look, it took a sixth of this thread's Python on a garden
+        with 50 sounds, while the window waited for its turn."""
+        kept = self.__dict__.get("_ids_kept") if pushed else None
+        if kept is not None:
+            return kept
         ids = {}
         for sound in self._known.values():
             if not pushed and sound.capture is None and sound.media is None:
@@ -1067,6 +1074,8 @@ class NativeMixer:
             sid = getattr(sound.obj, "id", None)
             if sid is not None:
                 ids[str(sid)] = sound.id
+        if pushed:
+            self._ids_kept = ids
         return ids
 
     def _link(self, source, sound: _Sound, heard: dict) -> None:

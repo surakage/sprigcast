@@ -111,7 +111,7 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 110, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 112, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube, Kick and TikTok chat",
           "needs": ("Twitch channel points for the Basket rewards (Affiliate or Partner); YouTube viewers type !catch, Kick uses its channel rewards",
@@ -120,7 +120,8 @@ PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 110, "adds"
                     "Chat Bot Points turned on, for Leaves on a catch and Field Journal milestones (optional)",
                     "TikFinity on Windows with Send TikTok Chat on, for catching from TikTok chat (optional)",),
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "Each rarity shows its real chance, and Quick Start says how each chat plays. "
+          "new": "A chat whose stream has ended is no longer told when a critter comes or leaves. "
+                 "Before: Each rarity shows its real chance, and Quick Start says how each chat plays. "
                  "Before: chances were in parts."}
 
 KIND = "critter_catch"
@@ -940,11 +941,12 @@ _SETTINGS: dict[str, Any] = {}
 _SEEN: list = [-1, None]  # chat FEED version and the time of the newest line read (None: not read yet)
 
 
-def _say_later(settings: dict[str, Any], at: float, text: str, place: str = "twitch") -> None:
+def _say_later(settings: dict[str, Any], at: float, text: str, place: str = "twitch", news: bool = False) -> None:
     """A throw's result, said once its Basket has played out on stream (user 2026-12-20 "chat said i caught before
-    animation ended"): viewers watch the stream a few seconds behind chat, so it's said at the end, never before."""
+    animation ended"): viewers watch the stream a few seconds behind chat, so it's said at the end, never before.
+    `news`: about the critter, not an answer to a viewer, so it's dropped if that stream has ended by then."""
     if settings.get("chat_replies", True):
-        STATE.later.append((at, text, place))
+        STATE.later.append((at, text, place, news))
 
 
 def say_due(settings: dict[str, Any], now: float) -> None:
@@ -953,8 +955,9 @@ def say_due(settings: dict[str, Any], now: float) -> None:
     if not due:
         return
     STATE.later = [line for line in STATE.later if line[0] > now]
-    for _, text, place in due:
-        _say(settings, text, place)
+    for _, text, place, news in due:
+        if not news or place in _news_places(settings):
+            _say(settings, text, place)
 
 
 def _say(settings: dict[str, Any], text: str, place: str = "twitch") -> None:
@@ -1037,6 +1040,27 @@ def _places(settings: dict[str, Any]) -> list[str]:
     if tiktok_typed(settings):
         out.append("tiktok")
     return out
+
+
+def _live_here() -> set[str] | None:
+    """The chats whose stream is on now; None when that can't be told (no window yet, or a custom place, which may
+    be a service that passes the stream on to any of them)."""
+    from sprigcast import chat_bot, chat_extras
+
+    live = chat_extras.live_places()
+    if live is None or live & {"", "custom"}:
+        return None
+    return live | ({"tiktok"} if chat_bot._tiktok_live() else set())  # (live there from TikTok LIVE Studio)
+
+
+def _news_places(settings: dict[str, Any]) -> list[str]:
+    """Where a critter's comings and goings are told: the chats it can be caught from whose stream is on (the user's
+    New Year live: Kick's stream had ended, Twitch's went on, and Kick's chat was still told of each critter). What a
+    viewer did themselves is still answered in the chat they wrote in."""
+    if not STATE.live:  # (off air: chat isn't told; Maple 12-23)
+        return []
+    live = _live_here()
+    return [p for p in _places(settings) if live is None or p in live]
 
 
 def _word(settings: dict[str, Any]) -> str:
@@ -1224,7 +1248,7 @@ def spawn(settings: dict[str, Any], now: float, wanted: Critter | None = None,
         odds = int(number(settings, "migration_odds", 10, 0, 1000))
         if odds > 0 and rng.randrange(odds) == 0:
             STATE.migration = MIGRATION_SIZE
-            for place in _places(settings) if STATE.live else ():  # (off air: chat isn't told; Maple 12-23)
+            for place in _news_places(settings):
                 _say(settings, community.words(MIGRATION, count=MIGRATION_SIZE), place)
     critter = wanted or pick(settings, JOURNAL.guardians, rng)
     if STATE.migration > 0:  # (counted after the pick, so every critter of it gets the better odds)
@@ -1249,7 +1273,7 @@ def spawn(settings: dict[str, Any], now: float, wanted: Critter | None = None,
             sfx(name)  # the mixer thread only plays them
     except Exception:  # noqa: BLE001 (a call that can't be made is only quiet)
         log.debug("critter catch: no call for %s", critter.name, exc_info=True)
-    for place in _places(settings) if STATE.live else ():  # (off air: chat isn't told; Maple 12-23)
+    for place in _news_places(settings):
         _say(settings, community.words(GLIMMER_SPAWN if glimmer else SPAWN, critter=critter.name,
                                        rarity=critter.rarity.title(), level=_lv(settings, STATE.visit, ", "),
                                        how=_how(settings, place)), place)
@@ -1266,7 +1290,7 @@ def end(settings: dict[str, Any], now: float, status: str = "left", announce: bo
     STATE.card = card_now(settings, now)
     plan(settings, now)
     if announce and status == "left" and not visit.caught_by:
-        for place in _places(settings) if STATE.live else ():  # (off air: chat isn't told; Maple 12-23)
+        for place in _news_places(settings):
             _say(settings, community.words(LEFT, critter=visit.critter.name), place)
 
 
@@ -1639,12 +1663,13 @@ def send_partner(settings: dict[str, Any], key: str, name: str, now: float, rng:
         until = lands + FIRST_S
         visit.first = (key, name, until)
         visit.ends = max(visit.ends, until)  # (it never wanders off inside their few seconds)
-        for where in _places(settings) if STATE.live else ():
-            _say_later(settings, lands, community.words(FIRST, name=name, partner=partner, seconds=int(FIRST_S)), where)
+        for where in _news_places(settings):
+            _say_later(settings, lands, community.words(FIRST, name=name, partner=partner, seconds=int(FIRST_S)), where,
+                       news=True)
     if is_worn and not visit.worn_said:
         visit.worn_said = True
-        for where in _places(settings) if STATE.live else ():
-            _say_later(settings, lands, community.words(WORN_OUT, critter=wild.name), where)
+        for where in _news_places(settings):
+            _say_later(settings, lands, community.words(WORN_OUT, critter=wild.name), where, news=True)
     return ("fumbled" if fumbled else "worn" if is_worn else "helped"), text
 
 
@@ -1827,6 +1852,8 @@ def _refund_line(settings: dict[str, Any], result: str, name: str, jar: str, pla
 
 
 def live(on: bool, settings: dict[str, Any], now: float) -> None:
+    if on and STATE.live:
+        STATE.session["aired"] = _live_here() or STATE.session.get("aired")
     if on == STATE.live:
         return
     STATE.live = on
@@ -1838,7 +1865,10 @@ def live(on: bool, settings: dict[str, Any], now: float) -> None:
         end(settings, now, "left", announce=False)
         STATE.next_at, STATE.migration = None, 0
         if settings.get("recap_chat", True) and STATE.session.get("caught"):  # (none caught: it stays quiet)
+            aired = STATE.session.get("aired")  # where it was on last: a place that ended earlier isn't told
             for place in ("twitch", "youtube", "kick"):
+                if aired and place not in aired:
+                    continue
                 if place in _places(settings) or place == "twitch" and _twitch_signed_in():
                     _say(settings, recap_line(), place)
 

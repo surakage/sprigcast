@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (QComboBox, QFileDialog, QFrame, QGridLayout, QHBo
 
 from sprigcast.app import theme
 from sprigcast.app.moderation_pages import CARD_GAP, Card, ModPage, button, logo, place_chip, words, mini_x
-from sprigcast.core.lang import tr, tt
+from sprigcast.core.lang import day_words, tr, tt
 
 log = logging.getLogger(__name__)
 
@@ -67,7 +67,7 @@ def watched(minutes: int) -> str:
 
 
 def day(at: float) -> str:
-    return time.strftime("%b %-d", time.localtime(at)) if at else "—"
+    return day_words(at) if at else "—"
 
 
 # Levels -------------------------------------------------------------------------------------------------------

@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <string>
 
 namespace sc {
 
@@ -76,5 +77,12 @@ struct PictureCheck {
         return wrong;
     }
 };
+
+// How long a sum is about, in its real time: "in the last 14 minutes". A sum waits for the next thing that is off, so a
+// quiet stretch before it was told as "the last 5 minutes" (Dew's live, build 17, 2026-12-31).
+inline std::string last_minutes(double seconds) {
+    const long minutes = static_cast<long>(seconds / 60.0 + 0.5);
+    return minutes <= 1 ? "in the last minute" : "in the last " + std::to_string(minutes) + " minutes";
+}
 
 }  // namespace sc

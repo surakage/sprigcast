@@ -59,21 +59,32 @@ def parts(message: Any) -> list[dict[str, Any]]:
 NOT_NAMED = "no channel named (Chat panel, Names)"
 
 
+def channel_of(platform: str) -> str:
+    """The public channel this PC reads on a place (Twitch login, Kick slug, YouTube '@name' or 'channel/UC…'), or ''.
+    The phone keeps it so that away from home Wi-Fi it can read the same chat itself, as a guest (user 2027-01-01:
+    chat on mobile data while the PC is live). Only the name: never a sign-in."""
+    named = getattr(HUB, "names", None) if HUB is not None else None
+    try:
+        name = str((named() if callable(named) else {}).get(platform) or "").strip()
+    except Exception:  # noqa: BLE001 - a hint only
+        return ""
+    return "" if name.startswith("v:") else name  # one chosen video isn't a channel the phone can follow
+
+
 def state_of(platform: str) -> dict[str, Any]:
-    """One chat's reading as apps get it: connected, connecting, failed or off, and why when there's a reason."""
+    """One chat's reading as apps get it: connected, connecting, failed or off, and why when there's a reason, plus
+    the channel's public name when there is one."""
     readers = getattr(HUB, "readers", {}) if HUB is not None else {}
     raw = (getattr(HUB, "states", {}) or {}).get(platform, "") if platform in readers else ""
+    channel = channel_of(platform) if platform in PLACES else ""
+    named = {"channel": channel} if channel else {}
     if not raw:
-        named = getattr(HUB, "names", None)
-        try:
-            unnamed = bool(getattr(HUB, "reasons", None)) and callable(named) and not named().get(platform)
-        except Exception:  # noqa: BLE001 - the why is a hint only
-            unnamed = False
+        unnamed = bool(getattr(HUB, "reasons", None)) and callable(getattr(HUB, "names", None)) and not channel
         # Reading chat, but no channel there: the Chat panel's Names has none for it (or no sign-in named one).
-        return {"platform": platform, "state": "off", **({"why": NOT_NAMED} if unnamed else {})}
+        return {"platform": platform, "state": "off", **({"why": NOT_NAMED} if unnamed else {}), **named}
     word, _, why = raw.partition(": ")
     state = {"live": "connected", "connecting": "connecting", "waiting": "connecting"}.get(word, "failed")
-    return {"platform": platform, "state": state, **({"why": why} if why else {})}
+    return {"platform": platform, "state": state, **({"why": why} if why else {}), **named}
 
 
 def status() -> list[dict[str, Any]]:

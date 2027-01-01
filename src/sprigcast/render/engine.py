@@ -34,6 +34,7 @@ from sprigcast.core.events import (
 )
 from sprigcast.core.filters import SOUND_LEVELS, AudioChain, video_effects, with_flips, with_item
 from sprigcast.core import drawn, pacing, retire, worn
+from sprigcast.core.showing import chat_only
 from sprigcast.core.painted import Clear as _Clear
 from sprigcast.core.mailbox import Mailbox
 from sprigcast.core.scene import (
@@ -240,6 +241,9 @@ def _since(missed: int) -> str:
     return f" (changed {missed} more times since its last line)" if missed else ""
 
 class Engine:
+    _walks: dict = {}  # what each bloom shows, kept until the collection changes (see _walked)
+    _walks_of: SceneCollection | None = None
+
     def __init__(self, collection: SceneCollection):
         self.commands: queue.Queue = queue.Queue()  # UI -> engine
         self.events: queue.Queue = queue.Queue()  # engine -> UI
@@ -1206,6 +1210,7 @@ class Engine:
 
     def _update_settings(self, settings: dict[str, dict]) -> None:
         """UpdateSourceSettings: these sources' settings in the engine's copy of the collection, and to the sources."""
+        self._walks_of = None  # (a sprig's leaf shows and hides by its settings)
         configs = {s.id: s for s in self._collection.sources}
         for source_id, new in settings.items():
             config = configs.get(source_id)
@@ -1720,7 +1725,9 @@ class Engine:
                     self.events.put(EngineError(f"Source {config.name!r} failed to start: {exc}"))
                     continue
                 if _plugin_kind(source):  # (user 2026-12-25) every plugin in use shows in the log
-                    asleep = " (asleep: not on screen)" if getattr(source, "asleep", False) else ""
+                    # (user's live 2026-12-31) a game set to Hide, Chat Only read "asleep" while it was playing
+                    asleep = (" (chat only: it plays in chat, with no picture and no sound)" if chat_only(settings)
+                              else " (asleep: not on screen)" if getattr(source, "asleep", False) else "")
                     log.info(f"plugin {config.kind} {source_id}: on{asleep}")  # each its own message (Floods)
                 self._sources[source_id] = source
             elif existing.settings != settings and getattr(existing, "_given", None) != settings:
@@ -1967,35 +1974,23 @@ class Engine:
         """Sources placed in anything drawn right now: on air, fading out, staged, the sprig being edited,
         and every sprig inside those. Hidden items count too, so showing one is instant."""
         collection = self._collection
-        stack = self._drawn_scenes(collection)
+        drawn = self._drawn_scenes(collection)
         if self.editing_part:
-            stack += [p for p in collection.part_scenes() if p.id == self.editing_part]
+            drawn += [p for p in collection.part_scenes() if p.id == self.editing_part]
         peek = self.peek
         if peek:  # pointed at in Live: woken (a page loads) before the click, not drawn
-            stack += [s for s in collection.scenes if s.id in peek and s not in stack]
-        seen = {scene.id for scene in stack}
-        shown: set[str] = set()
-        while stack:
-            scene = stack.pop()
-            shown.update(item.source for item in scene.items)
-            for inner in collection.inner_shapes(scene):
-                if inner.id not in seen:
-                    seen.add(inner.id)
-                    stack.append(inner)
-        return shown
+            drawn += [s for s in collection.scenes if s.id in peek and s not in drawn]
+        return set().union(*(self._walked("placed", scene) for scene in drawn))
 
     def _visible_sources(self, skip: frozenset = frozenset()) -> set[str]:
         """Sources actually showing in what's drawn: like _shown_sources, but items with their eye off (or
         hidden by a sprig's Live state or by one placement of it) don't count, nor anything inside them.
         skip: canvases whose blooms are left out (nobody takes their picture: _untaken_canvases)."""
         collection = self._collection
-        configs = {s.id: s for s in collection.sources}
-        visible: set[str] = set()
         drawn = self._drawn_scenes(collection, skip=skip)
         if self.editing_part:
             drawn += [p for p in collection.part_scenes() if p.id == self.editing_part]
-        for scene in drawn:
-            _walk_visible(collection, configs, visible, scene, set(), (scene.id,))
+        visible: set[str] = set().union(*(self._walked("seen", scene) for scene in drawn))
         visible.update(sid for (_pid, sid), (_t, showing, _how) in self._leaf_moves.items() if not showing)
         return visible
 
@@ -2003,7 +1998,6 @@ class Engine:
         """Like _visible_sources, for what's on air only (and a bloom fading out): no staged bloom, no sprig being
         edited."""
         collection = self._collection
-        configs = {s.id: s for s in collection.sources}
         visible: set[str] = set()
         for canvas in collection.canvases:
             if not canvas.enabled:
@@ -2014,8 +2008,42 @@ class Engine:
                 scenes.append(running.outgoing)
             for scene in scenes:
                 if scene is not None:
-                    _walk_visible(collection, configs, visible, scene, set(), (scene.id,))
+                    visible |= self._walked("seen", scene)
         return visible
+
+    def _walked(self, what: str, scene=None):
+        """What a bloom shows, worked out once and kept until the collection or a setting changes: "placed" (every
+        source in it and in its sprigs), "seen" (less what is hidden), and for the whole garden "anywhere" (every
+        source placed) and "picks" (a sound's own blooms). Worked out again for every frame, this took two thirds of
+        the render thread's Python on a garden like the user's Main (185 blooms and sprigs), and at a switch to it
+        the window and everything else waited for their turn (build 17: 472 to 748 ms). The engine's collection is
+        its own copy: it changes only by being replaced, or in _update_settings. SPRIGCAST_WALK_ALWAYS=1: each time."""
+        collection = self._collection
+        if self._walks_of is not collection or len(self._walks) > 200 or \
+                os.environ.get("SPRIGCAST_WALK_ALWAYS", "0") not in ("", "0"):
+            self._walks_of, self._walks = collection, {}
+        kept = self._walks.get((what, id(scene)))
+        if kept is not None and kept[0] is scene:
+            return kept[1]
+        found: set[str] | dict[str, frozenset]
+        if what == "anywhere":
+            found = {item.source for s in collection.scenes for item in s.items}
+        elif what == "picks":
+            found = {s.id: frozenset(collection.sound_blooms(s)) for s in collection.sources if s.settings.get("blooms")}
+        elif what == "seen":
+            found = set()
+            _walk_visible(collection, {s.id: s for s in collection.sources}, found, scene, set(), (scene.id,))
+        else:
+            found, stack, seen = set(), [scene], {scene.id}
+            while stack:
+                inside = stack.pop()
+                found.update(item.source for item in inside.items)
+                for inner in collection.inner_shapes(inside):
+                    if inner.id not in seen:
+                        seen.add(inner.id)
+                        stack.append(inner)
+        self._walks[what, id(scene)] = (scene, found)
+        return found
 
     def _on_air_blooms(self) -> set[str]:
         """The blooms on air on the canvases that are on (a twin as the bloom it's linked to, as Plays In keeps them),
@@ -2042,13 +2070,11 @@ class Engine:
                 # Starting Soon music never played, PC 2026-11-20); a staged bloom in Build stays quiet. One only
                 # in the Sound list isn't told at all: it plays when you press play.
                 if placed is None:
-                    on_air, placed = self._on_air_visible(), {i.source for sc in self._collection.scenes
-                                                              for i in sc.items}
+                    on_air, placed = self._on_air_visible(), self._walked("anywhere")
                 # (user 2026-12-19 "auto play on specific blooms", Starting Soon music pressed by hand) one with
                 # blooms picked (its Plays In, the same picks that keep it quiet elsewhere) plays while one of them is
                 # on air, placed or not
-                config = next((c for c in self._collection.sources if c.id == source_id), None)
-                picks = set(self._collection.sound_blooms(config)) if config is not None else set()
+                picks = self._walked("picks").get(source_id) or frozenset()
                 if not picks and source_id not in placed:
                     continue
                 if picks and air_blooms is None:

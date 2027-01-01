@@ -53,6 +53,7 @@ FEATURES = (
     "youtube.viewers",     # youtube.viewers: how many watch on YouTube while live there
     "viewers.counts",      # viewers.counts: how many watch on YouTube, Twitch and Kick while live there
     "screenshot.source",   # screenshot.take with source or bloom
+    "phone.anywhere",      # Control From Anywhere: phone.anywhere gives a paired phone its secret (home network only)
     "plugins.enabled",     # plugins.list: id, enabled, store plugins not added
     "plugin.missing",      # plugin_missing error
     "effects.autoend",     # hide.*, roll.spin, freeze.* end by themselves after seconds (1-600); a new call restarts the time
@@ -103,6 +104,7 @@ FEATURES = (
     "app.optimize",        # app.optimize opens Optimize without holding the answer; optimize.finished when it closes
     "app.checkUpdates",    # app.checkUpdates: available, version, current; the update pop-up shows when one is out
     "sound.ducking",       # sounds.list ducking, sound.micFirst answers on, sound.ducking event {on}
+    "chat.batch",          # away from home (Control From Anywhere): chat events come together in chat.batch
     "chat.parts",          # chat.received parts (words and emote pictures), badgeInfo, first
     "chat.moderate",       # chat.delete, chat.timeout, chat.ban
     "chat.pin",            # chat.pin, chat.unpin; events chat.pinned, chat.unpinned (Pinned message plugin)
@@ -805,13 +807,10 @@ class NativeApi:
             from sprigcast.sources.android_screen import sound_on
 
             return sound_on(source.settings)
-        try:  # a plugin with a sound of its own (Text to Speech, Alerts...), as control/api.py and the Sound page
-            from sprigcast.audio.split import plugin_sound  # (audio/split.py) count it (Alder, build 12)
-            from sprigcast.core.source import source_class
+        from sprigcast.audio.split import plugin_heard  # a plugin with a sound of its own, as control/api.py and the
+        # Sound page count it (Alder, build 12)
 
-            return bool(getattr(source_class(source.kind), "listed_sound", False)) or plugin_sound(source.kind)
-        except Exception:  # noqa: BLE001 (a plugin removed since)
-            return False
+        return plugin_heard(source)
 
     def _sound(self, data: dict[str, Any]) -> SourceConfig:
         source = self._source(data, "sound")
@@ -1393,7 +1392,8 @@ class NativeApi:
     def item_toggle_lock(self, data):
         return self.item_lock({k: v for k, v in data.items() if k != "locked"})
 
-    @action("item.remove", "Take something out of a bloom or sprig. Its source stays (source.remove removes that).",
+    @action("item.remove", "Take something out of a bloom or sprig. Its source stays (source.remove removes that); "
+            "a sprig put there goes with its last place.",
             item="name or id", bloom="?bloom it's in", sprig="?sprig it's in",
             shape="?both (default), horizontal or vertical")
     def item_remove(self, data):
@@ -1401,6 +1401,12 @@ class NativeApi:
         name = self._item_name(placed[0][1].source)
         for scene, item in placed:
             scene.items[:] = [i for i in scene.items if i is not item]
+        source = next((s for s in self.col.sources if s.id == placed[0][1].source), None)
+        if source is not None and source.kind == PART_KIND:
+            # A sprig's placement is its own entry, which only item.remove reaches: it goes with its last place
+            # (Dew 12-31: six were left behind, and source.remove can't see them)
+            if self.col.drop_unused_placements():
+                log.info("control: item.remove took a sprig out; its placement went too")
         self.host.commit("items")
         return {"removed": name, "shapes": sorted({scene.canvas for scene, _ in placed})}
 
@@ -2291,7 +2297,8 @@ class NativeApi:
     # Chat and channel point rewards (2026-12-09). Twitch and Kick answer over the network, so an app's own message
     # waits for them off the window's thread (Later); a web link or a step list gets what SprigCast knows already.
 
-    @action("chat.send", "Say something in chat. It goes out on a helper thread; sent lists where it's going.",
+    @action("chat.send", "Say something in chat. It goes out on a helper thread; sent lists where it's going (only places "
+            "with a chat connected; none is not_allowed).",
             text="what to say", platform="?twitch, youtube, kick, tiktok or all (default all; all has TikTok while "
             "Tools › Chat › TikFinity sends TikTok chat)",
             room="?YouTube: one live stream's chat (a chat.received line's room); without it each live stream's",
@@ -2319,8 +2326,14 @@ class NativeApi:
             if platform != "youtube":
                 raise _bad("room goes with platform youtube.")
             places = (f"youtube@{room}",)
-        chat_bot.say(text, places, as_bot=who == "bot")  # TikTok: cut to its 150 characters, 2 parts at most
-        return {"sent": list(places)}
+        # only where the line can go (phone live try 2027-01-01: with no chat connected it said sent on all three, the
+        # phone cleared the box, and nothing went out)
+        ready = tuple(p for p in places if chat_bot.can_say(p))
+        if not ready:
+            log.info("control: a chat line wasn't sent: no chat connected for %s", platform if not room else "youtube@")
+            raise ApiError("not_allowed", "Not sent: SprigCast isn't connected to that chat.")
+        chat_bot.say(text, ready, as_bot=who == "bot")  # TikTok: cut to its 150 characters, 2 parts at most
+        return {"sent": list(ready)}
 
     def _phone_cameras(self) -> list[SourceConfig]:
         from sprigcast.app.phone_camera import is_phone

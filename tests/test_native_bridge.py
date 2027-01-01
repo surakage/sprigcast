@@ -626,9 +626,11 @@ def test_a_video_the_engine_plays_never_passes_through_python():
     assert "clip" not in native.uploads  # the engine takes them itself
     # Off screen it sleeps: the engine keeps the picture it has.
     engine._collection.scenes[0].items.clear()
+    engine._walks_of = None  # (edited in place: the app sends a new collection)
     engine._tick(fake, 20.1)
     assert video.asleep and native.attached == {}
     engine._collection.scenes[0].items.append(SceneItem(source="clip"))
+    engine._walks_of = None  # (edited in place: the app sends a new collection)
     engine._tick(fake, 20.2)
     assert not video.asleep and native.attached == {"clip": video.engine_player} and video.asked == 0
 
