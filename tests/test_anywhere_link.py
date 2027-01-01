@@ -297,3 +297,18 @@ def test_the_phone_asks_the_pc_to_turn_it_on(setup, monkeypatch):
         run(api, {"on": True})
     assert no.value.code == "declined"
     assert run(api, {"on": True})["waiting"] and len(shown) == 3
+
+
+def test_the_pc_cards_count_down(qapp):
+    """Dew 01-01: Send Your Stream Keys? ran out unseen. Both phone questions show how long they stay."""
+    from PySide6.QtWidgets import QLabel, QWidget
+
+    from sprigcast.app import control_server
+
+    host = control_server.WindowHost.__new__(control_server.WindowHost)
+    host.w = QWidget()
+    for ask in (host.ask_send_keys, host.ask_anywhere_on):
+        card = ask("Pixel", lambda yes: None)
+        lines = [label.text() for label in card.findChildren(QLabel)]
+        assert "Closes by itself in 60 s" in lines
+        card.reject()
