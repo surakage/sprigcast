@@ -2547,6 +2547,8 @@ def _as_built(dialog, part: QWidget, like: QWidget) -> None:
 
     from sprigcast.app.settings_dialog import _bold_combos
 
+    if hasattr(dialog, "name_fields"):  # (a step made later: its number boxes get names too)
+        dialog.name_fields()
     for row in part.findChildren(QFrame, "setRow"):
         if row.styleSheet():  # (PANEL_ROWS, for a row with a style of its own)
             row.setStyleSheet(row.styleSheet() + " QFrame#setRow { border: none; background: transparent; }")

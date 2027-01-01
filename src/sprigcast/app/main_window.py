@@ -1006,8 +1006,8 @@ class MainWindow(QMainWindow):
         self.last_bloom_id = self.selected_scene_id  # where a sprig's ← Back goes
         self.selected_sound_id: str | None = None  # a sound picked in Build's library
         self._leaf_clipboard: list = []  # (item, its source) pairs copied from the Leaves list (Ctrl+C)
-        self._undo: list[bytes] = []  # earlier collections (_packed), oldest first (Edit → Undo, Ctrl+Z)
-        self._redo: list[bytes] = []
+        self._undo: list[bytes | str] = []  # earlier collections (_packed), oldest first (Edit → Undo, Ctrl+Z)
+        self._redo: list[bytes | str] = []
         self._undo_current: str | None = collection.to_text()
         self._undo_at = 0.0
         # Hints and tips show for your first few sessions, then get out of the way.
@@ -6687,8 +6687,29 @@ class MainWindow(QMainWindow):
         return zlib.compress(text.encode("utf-8", "surrogatepass"), 1)
 
     @staticmethod
-    def _unpacked(step: bytes) -> str:
+    def _unpacked(step: bytes | str) -> str:
+        if isinstance(step, str):  # (not packed yet: its worker hasn't come back)
+            return step
         return zlib.decompress(step).decode("utf-8", "surrogatepass")
+
+    def _keep_step(self, steps: list, text: str) -> None:
+        """(Dew, build 17 PC: an app's change landed during a switch to Main and packing it for Undo held the window
+        396 ms) the step goes in as it is, and is packed on a worker (zlib lets the window's thread run meanwhile)."""
+        steps.append(text)
+        from sprigcast.core import workers
+
+        def pack() -> None:
+            began = time.perf_counter()
+            packed = self._packed(text)
+            for i, step in enumerate(steps):  # (by identity: steps may have moved while it was packed)
+                if step is text:
+                    steps[i] = packed
+                    break
+            took = 1000 * (time.perf_counter() - began)
+            if took >= 100:
+                log.info("undo: a step of %d KB took %.0f ms to pack (on a worker)", len(text) // 1024, took)
+
+        workers.run(pack, name="undo pack")
 
     def _remember_for_undo(self, now_json: str | None = None) -> None:
         now_json = now_json if now_json is not None else self.collection.to_text()
@@ -6697,7 +6718,7 @@ class MainWindow(QMainWindow):
             return
         at = time.monotonic()
         if not (self._undo and at - self._undo_at < self.UNDO_MERGE_S):
-            self._undo.append(self._packed(self._undo_current))
+            self._keep_step(self._undo, self._undo_current)
             del self._undo[:-self.UNDO_STEPS]
             self._say_who_changed()
         self._undo_at = at
@@ -6708,7 +6729,7 @@ class MainWindow(QMainWindow):
         if not self._undo:
             self.statusBar().showMessage(tr("Nothing to undo."), 3000)
             return
-        self._redo.append(self._packed(self._undo_current))
+        self._keep_step(self._redo, self._undo_current)
         self._restore_state(self._unpacked(self._undo.pop()))
         self.statusBar().showMessage(tr("Undone. Ctrl+Y puts it back."), 3000)
 
@@ -6716,7 +6737,7 @@ class MainWindow(QMainWindow):
         if not self._redo:
             self.statusBar().showMessage(tr("Nothing to redo."), 3000)
             return
-        self._undo.append(self._packed(self._undo_current))
+        self._keep_step(self._undo, self._undo_current)
         self._restore_state(self._unpacked(self._redo.pop()))
 
     def _restore_state(self, text: str, saved: bool = True, another_garden: bool = False) -> None:

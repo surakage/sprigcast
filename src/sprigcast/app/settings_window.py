@@ -926,6 +926,9 @@ class SettingsWindow(SimplePages, QDialog):
             # (Dew, PC build 14) Enter in the search goes to what it found and stays there: the search had moved
             # the keyboard to that setting by the time the key reached the window, which pressed Save and closed
             event.accept()  # (user 2026-12-17) Enter stays in a box that takes it, the window stays open
+            focus = self.focusWidget()
+            log.info("settings: Enter stayed in %s (Save not pressed)",
+                     (focus.accessibleName() or focus.placeholderText()) if isinstance(focus, QLineEdit) else "the search")
             return
         super().keyPressEvent(event)
 

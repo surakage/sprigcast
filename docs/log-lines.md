@@ -115,3 +115,8 @@ pop-up's scroll is read once, a turn later and only once it is on screen; `plugi
 lines then come at most once per change, never in a cascade.
 Build 17 last trial (Dew): a Hotkeys search on screen waits SEARCH_PAUSE_MS (220 ms) after the last letter; the
 `hotkeys: the search …` line now names the layout change correctly (the words are already new when it reads them).
+Build 18, Dew's build 17 PC list: `settings: Enter stayed in <box> (Save not pressed)` (Enter in a search box, which
+used to press Save and close Settings; Hotkeys' search runs at once on Enter); `plugins: <id>'s card made again
+after it was added (N ms)` (only that card, not all of them); `undo: a step of N KB took N ms to pack (on a worker)`
+(an Undo step is packed off the window's thread); plugin number boxes take their setting's name, so `pop-up …: N
+controls have no name for screen readers` no longer lists CountBox.
