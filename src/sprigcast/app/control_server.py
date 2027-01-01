@@ -406,6 +406,46 @@ class WindowHost:
         card.activateWindow()
         return card
 
+    def ask_anywhere_on(self, device: str, answer):
+        """phone.anywhere {"on": true} (the phone's setup page): "Control From Anywhere?" on the PC, not waiting.
+        answer(True) only for Turn On; Not Now, Esc, closing it or 60 s unanswered is answer(False). Enter is Not
+        Now's, so a stray key never turns it on."""
+        from PySide6.QtCore import QTimer
+
+        from sprigcast.app.message import MessageCard
+        from sprigcast.core.lang import tr
+
+        card = MessageCard(tr("Control From Anywhere?"),
+                           tr("{device} asks to control SprigCast when it's away from your home network. Turn it on "
+                              "only for your own phone.", device=device),
+                           self.w, "ask")
+        no = card.add_button("Not Now")
+        yes = card.add_button("Turn On", primary=True)
+        card.set_default(no)
+        told = []
+
+        def finished(*_):
+            if not told:
+                told.append(True)
+                answer(card.clicked is yes)
+                card.deleteLater()
+
+        card.finished.connect(finished)
+
+        def too_late():
+            if not told:
+                try:
+                    card.reject()
+                except RuntimeError:  # gone with its window
+                    pass
+
+        QTimer.singleShot(60_000, too_late)
+        log.info("anywhere: a paired phone asked to turn on Control From Anywhere")
+        card.show()
+        card.raise_()
+        card.activateWindow()
+        return card
+
     def phone_thumb_later(self, source_id: str, max_side: int) -> Later:
         return self.w._phone_thumb_later(source_id, max_side)
 

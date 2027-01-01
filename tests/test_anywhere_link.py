@@ -265,3 +265,35 @@ def test_a_phone_that_comes_back_without_the_count_going_up_still_gets_a_hello(s
     pc_random = aw.open_hello(names.seal_key, aw.FROM_PC, pc_hellos[0])
     opener = aw.Opener(aw.session_key(names.seal_key, pc_random, again), aw.FROM_PC)
     assert "hello" in json.loads(opener.open(socket.frames[-1]))
+
+
+def test_the_phone_asks_the_pc_to_turn_it_on(setup, monkeypatch):
+    """phone.anywhere {"on": true} (the phone's setup page): waiting until Turn On on the PC, then on with its
+    secret; Not Now answers declined, and asking again shows the question again."""
+    from types import SimpleNamespace
+
+    from sprigcast.control import native, who
+
+    links, server, device, sockets, calls, store = setup
+    got = {}
+    monkeypatch.setattr(native, "register_action", lambda name, doc, args, run: got.setdefault(name, run))
+    monkeypatch.setattr(who, "asker_home", lambda: True)
+    monkeypatch.setattr(al, "_asks", {})
+    al.register_actions(links)
+    run = got["phone.anywhere"]
+    shown = []
+    host = SimpleNamespace(ask_anywhere_on=lambda name, answer: shown.append((name, answer)) or object())
+    api = SimpleNamespace(caller=SimpleNamespace(key=device.key), host=host)
+    assert run(api, {"on": True}) == {"on": False, "waiting": True}
+    assert run(api, {"on": True}) == {"on": False, "waiting": True}
+    assert len(shown) == 1  # one question, however often the phone asks
+    shown[0][1](True)
+    out = run(api, {"on": True})
+    assert out["on"] is True and out["secret"] == al.secret_text(device.id)
+    run(api, {"on": False})
+    assert run(api, {"on": True})["waiting"]
+    shown[1][1](False)
+    with pytest.raises(native.ApiError) as no:
+        run(api, {"on": True})
+    assert no.value.code == "declined"
+    assert run(api, {"on": True})["waiting"] and len(shown) == 3
