@@ -1144,6 +1144,8 @@ def test_letter_race_writes_nothing_over_the_boards_rim():
               {"state": "over", "letter": "B", "next": "10:00", "winners": [("W" * 25, "twitch", 1_000_000)] * 3},
               {"state": "over", "letter": "B", "next": "10:00", "winners": []}]
     views += [{**v, "mode": mode, "round": (50, 50)} for v in views[:2] for mode in ("fastest", "many", "longest")]
+    for count in range(1, 10):  # (Petal's review, 2026-12-31) slips and names are larger while there are few
+        views += [{**views[0], "count": count, "names": wide[:count]}, {**views[1], "count": count, "rows": long_rows[:count]}]
     long_title = {**settings, "title": "My Extremely Long Letter Race Title That Goes On And On And On"}
     left, top, right, bottom = (int(v) for v in lr.SAFE)
     lr._BARE = True
@@ -1158,6 +1160,131 @@ def test_letter_race_writes_nothing_over_the_boards_rim():
                 assert not outside.any(), (view["state"], view.get("category"))
     finally:
         lr._BARE = False
+
+
+def test_letter_race_answers_and_names_are_larger_while_few():
+    """(Petal's review, 2026-12-31) A few answers sat small in a corner of an empty board."""
+    from sprigcast.store import letter_race as lr
+
+    sizes = [lr._spots(n)[0] for n in range(1, lr.MOST_SHOWN + 1)]
+    assert sizes[0] == lr.SLIP_MOST and sizes[-1] == 1.0 and sizes == sorted(sizes, reverse=True)
+    for count in range(1, lr.MOST_SHOWN + 1):
+        size, wide, spots = lr._spots(count)
+        assert len(spots) == count and wide * size <= 768.01
+        assert all(x + wide * size <= 1192.01 and y >= 140 and y + 48 * size <= 604.01 for x, y in spots)  # over the foot
+        columns = {}
+        for x, y in spots:
+            columns.setdefault(x, []).append(y)
+        assert all(b - a >= 48 * size for ys in columns.values() for a, b in zip(ys, ys[1:]))  # none over another
+        assert len({len(ys) for ys in columns.values()}) == 1 or count % 2
+
+    last = 99.0
+    for count in range(1, lr.MOST_NAMES + 1):
+        size, spots = lr._chips([150.0] * count, 770, 500)
+        assert size <= last and len(spots) == count  # never one left out to keep the rest large
+        assert all(x + 150 * size <= 770 and y + 48 * size <= 500 for x, y in spots)
+        last = size
+    assert lr._chips([150.0], 770, 500)[0] == lr.CHIP_SIZES[0] and last == lr.CHIP_SIZES[-1]
+
+
+def test_letter_race_a_larger_slip_never_shows_less_of_an_answer():
+    """(Petal, 2026-12-31) One long answer alone was cut sooner than the same one among eight."""
+    pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtGui import QImage, QPainter
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.store import letter_race as lr
+
+    _app = QApplication.instance() or QApplication([])
+    image = QImage(8, 8, QImage.Format.Format_ARGB32)
+    p = QPainter(image)
+    pen = lr.sg.Pen(p, dict(lr.LetterRaceSource.defaults))
+
+    def seen(count, words, who):
+        size, _wide, _spots, said = lr._laid(pen, [(words, who, "+1000")] * count)
+        (shown, big), (name, _small), under = said[0]
+        assert big * size >= 22  # never smaller than on the full board
+        return len(shown), len(name), under
+
+    try:
+        for words in ("Bioluminescent jellyfish in the deep sea", "Mammoth woolly mammal wandering homeward", "Bat"):
+            for who in ("a_very_long_viewer_name_here", "Ivy"):
+                full = seen(8, words, who)
+                assert not full[2]
+                for count in range(1, 8):
+                    answer, name, _under = seen(count, words, who)
+                    assert answer >= full[0] and name >= full[1], (count, words, who)
+        assert seen(1, "Bioluminescent jellyfish in the deep sea", "a_very_long_viewer_name_here")[:2] == (40, 28)
+        assert not seen(1, "Bat", "Ivy")[2]  # short ones stay side by side
+    finally:
+        p.end()
+
+
+def _race_moments(lr):
+    names = [(n, "twitch") for n in ("Budling", "Hootlet", "Kettlekit", "Moplet", "Fernbeetle", "Ivy")]
+    asked = {"state": "answering", "letter": "B", "category": "Something you find at the beach", "left": "0:24",
+             "mode": "classic", "count": 6, "names": names, "bar": 0.63}
+    slips = [("Bioluminescent jellyfish in the deep sea", "a_very_long_viewer_name", "kick", kind, 100, 3)
+             for kind in ("gold", "plain", "out")]
+    done = lr.sample_view()
+    return {"answering": asked, "spinning": {**asked, "names": [], "count": 0, "spin": 0.4}, "low": {**asked, "bar": 0.1},
+            "done": done, "long": {**done, "rows": slips}, "review": {**done, "state": "review", "left": "0:08", "more": 3},
+            "none": {**done, "state": "waiting", "rows": []},
+            "over": {"state": "over", "letter": "B", "next": "0:08", "winners": [("Moplet", "kick", 120)]},
+            "stopped": {"state": "stopped", "letter": ""}, "paused": {"state": "paused", "letter": "T"}}
+
+
+def test_letter_race_the_engines_board_looks_like_the_painted_one():
+    """The board handed to the engine as kept parts (Maple's 24/7 Mac, 2026-12-31) is the board painted whole."""
+    pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.core import drawn, painted
+    from sprigcast.store import letter_race as lr
+
+    _app = QApplication.instance() or QApplication([])
+    settings, parts = dict(lr.LetterRaceSource.defaults), drawn.Parts()
+    for name, view in _race_moments(lr).items():
+        whole = painted.Frame()(lr.paint(view, settings, 1.0)).astype(int)
+        assert np.abs(whole - lr.listed(parts, view, settings, 1.0).picture()).max() <= 3, name
+
+
+def test_letter_race_a_tick_of_the_ring_paints_only_the_ring(monkeypatch, caplog):
+    pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.core import drawn
+    from sprigcast.store import letter_race as lr
+
+    _app = QApplication.instance() or QApplication([])
+    settings, parts = dict(lr.LetterRaceSource.defaults), drawn.Parts()
+    asked = _race_moments(lr)["answering"]
+
+    def art(view):
+        return {p.key for p in lr.listed(parts, view, settings, 1.0).places}
+
+    first = art(asked)
+    assert {k.split(":")[0] for k in art({**asked, "bar": 0.62}) - first} == {"ring"}
+    assert {k.split(":")[0] for k in art({**asked, "bar": 0.62, "left": "0:23"}) - first} == {"ring", "right"}
+    one_more = {**asked, "bar": 0.62, "left": "0:23", "count": 7, "names": [*asked["names"], ("Willow", "kick")]}
+    before = art({**one_more, "count": 6, "names": asked["names"]})
+    assert {k.split(":")[0] for k in art(one_more) - before} == {"answers so far", "name 6"}
+
+    source = lr.LetterRaceSource("race", {})  # the engine gets the list; without it, a picture as before
+    monkeypatch.setattr(lr, "view", lambda now: dict(asked))
+    monkeypatch.setattr("sprigcast.core.painted.DRAW_ASIDE", False)
+    monkeypatch.setattr(drawn, "ENGINE", True)
+    assert isinstance(source.video_frame(), drawn.Drawn) and source.video_frame() is None
+    monkeypatch.setattr(drawn, "ENGINE", False)
+    assert isinstance(source.video_frame(), np.ndarray)
+
+    monkeypatch.setattr(lr, "_SLOW", {"at": float("-inf"), "more": 0})  # a slow board says so, once a minute
+    with caplog.at_level("INFO"):
+        lr._slow(0.01, 1, 12, asked)
+        lr._slow(0.12, 2, 12, asked)
+        lr._slow(0.12, 2, 12, asked)
+    said = [r.getMessage() for r in caplog.records if "letter race" in r.getMessage()]
+    assert said == ["letter race: drawing the board took 120 ms (answering, 2 of 12 parts painted)"]
 
 
 # Pond Cast --------------------------------------------------------------------------------------------------
@@ -2407,7 +2534,7 @@ def test_letter_race_names_its_leaderboard(monkeypatch):
 
 
 def test_pond_cast_settings_follow_the_shared_pop_up(monkeypatch, tmp_path):
-    """User 2026-12-27 "looks better" (Petal's pondcast-settings drawing): nine short steps of cards. Where chat plays
+    """User 2026-12-27 "looks better" (Petal's pondcast-settings drawing): eight short steps of cards. Where chat plays
     is logo cards, the on/off extras are switch cards, the card's size is two pick cards, day and night share a row,
     each prize has a box, and no number box holds a word. Every setting has one place and none is lost."""
     from sprigcast import community
@@ -2417,7 +2544,7 @@ def test_pond_cast_settings_follow_the_shared_pop_up(monkeypatch, tmp_path):
     cls = pc.PondCastSource
     keys = [*cls.defaults, *cls.reward_picks]
     steps = dict(plugin_steps.plan(cls, keys))
-    assert list(steps) == ["Quick Start", "Casting", "The Pond", "Fights", "Tournaments", "Leaves and Shop",
+    assert list(steps) == ["Quick Start", "Casting", "The Pond", "Fights", "Tournaments",
                            "Sound and Chat", "Leaderboard", "Pick a Look"]  # nothing is left for More
     assert steps["Quick Start"] == ["command", "on_screen", "twitch_reward_id", "kick_reward_id", "only_live",
                                     "play_twitch", "play_youtube", "play_kick", "play_tiktok"]
@@ -2425,9 +2552,10 @@ def test_pond_cast_settings_follow_the_shared_pop_up(monkeypatch, tmp_path):
     assert sorted(placed) == sorted(keys) and set(cls.step_tabs) == set(steps)
     assert not getattr(cls, "hints", None) and not getattr(cls, "zero_words", None)
     cards = {t: [cls.step_bars[k] for k in members if k in cls.step_bars] for t, members in steps.items()}
-    assert cards == {"Quick Start": ["Quick Start", "Chat Plays"], "Casting": ["Casts", "Subs and Bits", "Extras"],
+    assert cards == {"Quick Start": ["Quick Start", "Chat Plays"], "Casting": ["Casts", "Subs and Bits", "Extras",
+                                                                                    "Leaves and Shop"],
                      "The Pond": ["Spot", "Sky", "Fish"], "Fights": ["Fights", "Helpers"],
-                     "Tournaments": ["Tournaments", "Prizes"], "Leaves and Shop": [],
+                     "Tournaments": ["Tournaments", "Prizes"],
                      "Sound and Chat": ["Sound", "Chat Lines"], "Leaderboard": [],
                      "Pick a Look": ["On Screen", "Extras", "Title and Colors"]}
     for title, names in cards.items():  # a step with cards names its first one at its first key
@@ -2436,8 +2564,9 @@ def test_pond_cast_settings_follow_the_shared_pop_up(monkeypatch, tmp_path):
     assert cls.place_cards == tuple(steps["Quick Start"][5:])
     assert all(isinstance(cls.defaults[k], bool) for k in (*cls.switch_cards, *cls.place_cards))
     assert set(cls.pick_cards["card_size"]) == {k for k, _w in cls.choices["card_size"]}
-    assert cls.number_pairs == {"day_from": ("night_from", "to")} and cls.ranges["day_from"][3] == " h"
-    assert steps["Casting"][-2:] == ["bits_many", "bits_pond"] and steps["Pick a Look"][1:4] == ["cast_views", "idle_life", "hide_idle"]
+    assert cls.number_pairs == {"day_from": ("night_from", "to")} and cls.choices["day_from"] is pc.hours
+    assert [h for h, _w in pc.hours()] == list(range(24)) and "day_from" not in cls.ranges
+    assert steps["Casting"][-6:-4] == ["bits_many", "bits_pond"] and steps["Pick a Look"][1:4] == ["cast_views", "idle_life", "hide_idle"]
     # (user 2026-12-27) no words in a number box: a timer and a frenzy are switches with their minutes under them
     for switch, minutes in (("auto_tournaments", "auto_tournament_min"), ("frenzy", "frenzy_every_min")):
         assert cls.ranges[minutes][0] == 5 and cls.shows_when[minutes] == (switch, (True,))
@@ -3318,6 +3447,37 @@ def test_tier_board_keeps_its_height_while_a_list_is_ranked(monkeypatch):
     board.deleteLater()
 
 
+def test_pond_casts_site_cards_say_how_viewers_cast():
+    """(Dew 12-31, a real PC) Critter Catch's cards said "!catch" or "By Rewards", Pond Cast's said nothing."""
+    from sprigcast.store import pond_cast as pc
+
+    base = dict(pc.PondCastSource.defaults)
+    assert pc.PondCastSource.place_notes["play_youtube"](base) == "!cast"
+    picked = {**base, "twitch_reward_id": "r1", "kick_reward_id": "r2"}
+    assert pc._plays("twitch", picked) == "!cast"  # by its reward, and by chat too
+    assert pc._plays("twitch", {**picked, "twitch_chat_too": False}) == "By Rewards" == pc._plays(
+        "kick", {**picked, "twitch_chat_too": False})
+    assert pc._plays("youtube", {**picked, "twitch_chat_too": False, "command": "fish"}) == "!fish"
+    assert pc._plays("tiktok", {**base, "play_tiktok": False}) == "Off"
+
+
+def test_pond_casts_hours_read_as_the_computers_clock(monkeypatch):
+    """(Petal 12-31) "6 to 19 h" is 6 AM to 7 PM, or 6:00 to 19:00 where clocks run to 24."""
+    from PySide6.QtCore import QLocale
+
+    from sprigcast.store import pond_cast as pc
+
+    was = QLocale()
+    try:
+        QLocale.setDefault(QLocale("en_US"))
+        said = dict(pc.hours())
+        assert (said[0], said[6], said[12], said[19]) == ("12 AM", "6 AM", "12 PM", "7 PM")
+        QLocale.setDefault(QLocale("fr_FR"))
+        assert dict(pc.hours())[19] == "19:00"
+    finally:
+        QLocale.setDefault(was)
+
+
 def test_letter_race_reads_its_answers_on_a_worker_before_the_first_game(monkeypatch):
     """Maple 2026-12-31: the first game cleaned all 48,000 answers on the window's thread and held it for 329 ms.
     Now a worker reads them ahead, a game waits for the next look, and no answer is cleaned again."""
@@ -3370,3 +3530,68 @@ def test_letter_race_plays_on_when_its_answers_cannot_be_read(monkeypatch, tmp_p
     monkeypatch.setattr(lw, "FILE", tmp_path / "answers.txt.gz")
     monkeypatch.setattr(lw, "_LISTS", None)
     assert lw.load() == {} and lw.ready() and lw.answers("An animal") is None  # any answer with the letter counts
+
+
+def test_tier_vote_settings_preview_shows_each_step_close_up():
+    """(Petal's review of every plugin, 2026-12-31) The settings' Preview was the whole card at 190 px: nothing on it
+    could be read. Each step that has something to show gets that part of the real card, as large as the card."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.store import tier_vote as tv
+
+    _app = QApplication.instance() or QApplication([])
+    cls = tv.TierVoteSource
+    titles = [title for title, _keys in cls.steps]
+    assert set(cls.tab_samples) <= set(titles) and set(cls.tab_samples.values()) == set(tv.CLOSE_UPS)
+    assert not set(tv.CLOSE_UPS) & {sid for sid, _l, _p in cls.simulations(dict(cls.defaults))}  # not in the Test menu
+    whole = cls.sample(dict(cls.defaults))
+    assert (whole.width(), whole.height()) == (tv.W, tv.H)  # the Test menu and the larger preview: the whole card
+    ten = "\n".join(f"T{n} | #88aa66" for n in range(10))
+    for extra in ({}, {"mode": "mine"}, {"tiers": ten}, {"tiers": ten, "mode": "mine"}):
+        settings = {**cls.defaults, **extra}
+        view = tv.sample_view(settings.get("mode") == "mine", tv.tiers_of(settings.get("tiers")))
+        (top, tall, step), _wide = tv.rows_of(view)
+        seen = set()
+        for moment in tv.CLOSE_UPS:
+            (x, y, w, h), alone = tv.close_part(view, moment)
+            assert abs(w / h - tv.CLOSE_SHAPE) < 0.001  # the Preview box's shape: it fills the box
+            if moment == "tab:start":  # all of the panel or the tray, with room round it
+                bx, by, bw, bh = tv.tray_spots(view)[0] if "tray" in view else tv.PANEL_BOX
+                assert alone and x < bx and y < by and x + w > bx + bw and y + h >= by + bh + tv.CLOSE_AIR - 0.01
+            elif moment == "tab:tiers":  # every tier
+                assert y < top and y + h > top + (len(view["tiers"]) - 1) * step + tall
+            else:  # ends after a whole tier, never on a sliver of the next one
+                at = (y + h - top) / step
+                assert at >= 1 and 0 < top + round(at) * step - (y + h) < step - tall
+            near = cls.sample(settings, simulation=moment)
+            assert (near.width(), near.height()) == (tv.W, round(tv.W / tv.CLOSE_SHAPE))
+            seen.add(near.cacheKey())
+        assert len(seen) == len(tv.CLOSE_UPS)
+    half = cls.sample(dict(cls.defaults), 0.5, "tab:tiers")
+    assert half.width() == tv.W // 2
+
+
+def test_tier_vote_words_fit_their_chip_in_low_tiers():
+    """(Petal 2026-12-31) With ten tiers the chips got lower but their words did not get smaller: "Cookies" touched
+    its chip's edge, top and bottom. A low chip takes its tier's height first, then its words follow it."""
+    from PySide6.QtGui import QImage, QPainter
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.store import tier_vote as tv
+
+    _app = QApplication.instance() or QApplication([])
+    canvas = QImage(8, 8, QImage.Format.Format_ARGB32_Premultiplied)
+    p = QPainter(canvas)
+    pen = tv.sg.Pen(p, dict(tv.TierVoteSource.defaults))
+    try:
+        for many in range(2, 11):
+            for own in (False, True):
+                (_top, tall, _step), wide = tv.rows_of({"mine": own, "tray": ["x"], "tiers": [("T", "#fff")] * many})
+                for items in (["Spaghetti"], ["Spaghetti", "Jalapeño Poppers", "Egg", "Gummy Frogs", "Yogurt"]):
+                    for _words, size, _x, y, _w, h in tv.layout(pen, items, wide - 20, tall):
+                        assert size <= h * tv.CHIP_WORDS + 0.01, (many, own, size, h)
+                        assert y >= 0 and y + h <= tall + 0.01
+        (_top, tall, _step), wide = tv.rows_of({"tiers": [("T", "#fff")] * 6})
+        assert tv.layout(pen, ["Cookies"], wide - 20, tall)[0][1] == 24  # six tiers: as before
+    finally:
+        p.end()

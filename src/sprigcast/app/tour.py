@@ -823,7 +823,7 @@ def _stops() -> list[Stop]:
              "your camera, your screen, a text, a plugin.") + " " + tr(
              "A group holds several sprigs, so they move, hide and show as one, like a camera with its frame. Put a "
              "group in many blooms and a change to it shows in all of them. A new bloom comes with a group of its own, "
-             "kept in the Nested Scenes folder."), _attr("library"), mode="build", prepare=blooms_tab),
+             "kept in the Nested Blooms folder."), _attr("library"), mode="build", prepare=blooms_tab),
         Stop(tr("Build"), tr("Make a bloom"), tr("Try it: press the green + beside Blooms, then New Bloom. Pick what to "
              "start from, switch on what goes in it, and press Create. Next lights up once it's made.") + " " + tr(
              # (0.7) New Bloom's sheet makes the bloom, its group and its sprigs
@@ -965,9 +965,9 @@ def _stops() -> list[Stop]:
              "game. A path is a set of places to stream to, like Weekdays or Events. Both are named up here; click to "
              "switch. Made a change you regret? Gardens › Restore Earlier Version puts back an earlier save."),
              _chip_or_menu(tr("Gardens"))),
-        # (0.8 Tools menu, PRs 2265/2308/2401) four groups; what's in each said once, the rest at its own stop
-        Stop(tr("Menus"), tr("Tools"), tr("{where} Tools, in four groups. Set Up has Get Started and Garden Check, which holds the Stream Doctor. "
-             "Chat & Viewers has Chat, Sprouts and Twitch Extension. Then Phone & Guests. Look & Sound has Brand Kit, "
+        # (0.8 Tools menu, PRs 2265/2308/2401; Petal build 16 row 28) three groups; what's in each said once, the rest at its own stop
+        Stop(tr("Menus"), tr("Tools"), tr("{where} Tools, in three groups. Set Up has Get Started and Garden Check, which holds the Stream Doctor. "
+             "Chat & Viewers has Chat, Sprouts, Twitch Extension and Phone & Guests. Look & Sound has Brand Kit, "
              "with your colors, fonts, Seeds and Lights, then Sound, Voices and Plugins.", where=_menus_at())
              + " " + tr("The Plugin Store adds overlays and games, like Alerts, Instant Replay, Word Bloom and Critter "
                         "Catch: search it or browse, and click a card to see everything about it."), _menu(tr("Tools")),

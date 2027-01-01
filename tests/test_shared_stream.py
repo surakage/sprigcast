@@ -468,7 +468,11 @@ def test_one_slow_destination_costs_the_others_one_small_step_at_most():
     assert who is kick and behind <= 1.5  # one small step for Kick alone, never a big one
     assert pilot.update(99.0, behind) is None and pilot.update(100.0, behind) == 4800  # two readings in a row
     behind, who = enc.steering_backlog(links)
-    assert who is tw and pilot.update(110.0, behind) is None  # no further: Kick skips frames on its own
+    assert who is kick and pilot.update(110.0, behind) is None  # no further: Kick skips frames on its own
+    # ...and no step up either while Kick is still behind (24/7 Mac, build 16: back up to the set bitrate following
+    # the others' empty buffers, and Twitch dropped 356 frames)
+    assert all(pilot.update(110.0 + s, enc.steering_backlog(links)[0]) is None for s in range(1, 60))
+    assert pilot.current_kbps == 4800
     yt.behind = 0.9  # YouTube behind too: the PC's own upload, so everyone comes down, by YouTube's 0.9 s, not
     behind, who = enc.steering_backlog([(lk.behind, lk) for lk in (yt, kick, tw)])  # Kick's 3 s (PC live 2026-11-21)
     pilot.update(119.0, behind)
@@ -599,3 +603,45 @@ def test_a_vod_safe_place_gets_its_own_encoder_and_the_vod_safe_sound():
         assert heard == {("stream",), ("vod",)}
     finally:
         session.stop()
+
+
+def test_a_lone_link_holding_the_bitrate_is_said_once(caplog):
+    import logging
+
+    enc = SharedStreamEncoder(_Canvas(), 30, 6000, "libx264", time.perf_counter(), auto_bitrate=True)
+    enc.autopilot.current_kbps = 4800
+    tw, kick = _Link("Twitch", 2.2), _Link("Kick", 0.0)
+    with caplog.at_level(logging.INFO, logger="sprigcast.output.shared_stream"):
+        for _ in range(3):
+            enc.steering_backlog([(tw.behind, tw), (kick.behind, kick)])
+        tw.behind = 0.0  # caught up: said again only at the next time
+        enc.steering_backlog([(tw.behind, tw), (kick.behind, kick)])
+    said = [r.getMessage() for r in caplog.records if "alone is" in r.getMessage()]
+    assert len(said) == 1 and "Twitch alone is 2.2 s behind; the bitrate stays at 4800 kbps (no step up)" in said[0]
+
+
+def test_a_bitrate_step_says_each_place_and_what_was_sent_in_all():
+    """New Year live (build 17): Kick took the shared bitrate to 1750 with Twitch fine, and the log couldn't say
+    whether one place was slow or the home upload was full."""
+    from sprigcast.output.shared_stream import places_now
+
+    tw, kick = _Link("Twitch", 0.1), _Link("Kick", 3.1)
+    tw.measure_kbps, kick.measure_kbps = (lambda: 4980.0), (lambda: 1210.0)
+    assert places_now([tw, kick]) == ("; each place: Twitch 0.1 s behind, sending 4,980 kbps; Kick 3.1 s behind, "
+                                      "sending 1,210 kbps (6,190 in all)")
+    assert places_now([]) == ""
+
+
+def test_every_bitrate_step_gets_past_the_log_flood_filter():
+    """New Year live (build 17): "(and 4 more like it held back)" hid four bitrate steps in one minute."""
+    import logging
+
+    from sprigcast.app.logbook import Floods
+
+    floods = Floods(clock=lambda: 0.0)
+    passed = 0
+    for kbps in range(1000, 1015):
+        record = logging.LogRecord("sprigcast.output.shared_stream", logging.INFO, __file__, 1,
+                                   f"shared stream s: auto-pilot bitrate {kbps} kbps", None, None)
+        passed += floods.filter(record)
+    assert passed == 15

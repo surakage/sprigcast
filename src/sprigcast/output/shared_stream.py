@@ -143,6 +143,22 @@ def _names(names: list[str]) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
+def places_now(links) -> str:
+    """"; each place: Twitch 0.1 s behind, sending 4,980 kbps; Kick 3.1 s behind, sending 1,210 kbps (6,190 in all)":
+    with every bitrate step, so a log can tell one slow place from the home upload being full (New Year live, build
+    17: Kick took the shared bitrate to 1750 with Twitch fine, and what was sent in all wasn't in the log)."""
+    parts, total = [], 0.0
+    for link in links:
+        try:
+            kbps = float(link.measure_kbps())
+        except Exception:  # noqa: BLE001 - a log detail is never worth a stream step
+            kbps = None
+        total += kbps or 0.0
+        sent = f", sending {kbps:,.0f} kbps" if kbps is not None else ""
+        parts.append(f"{link.name} {link.backlog_seconds():.1f} s behind{sent}")
+    return f"; each place: {'; '.join(parts)} ({total:,.0f} in all)" if parts else ""
+
+
 class SharedStreamEncoder(FileTap, ReplayBuffer):
     """Encodes a canvas once for several StreamLinks. Keeps no replay (seconds=0) unless clips borrow it.
 
@@ -337,7 +353,9 @@ class SharedStreamEncoder(FileTap, ReplayBuffer):
 
             why = (f" ({link.name} behind {link.backlog_seconds():.2f} s; {why_lowered(self, sending)})"
                    if kbps < self._want_kbps and link else "")
-            log.info("shared stream %s: auto-pilot bitrate %d kbps%s", self.label, kbps, why)
+            # Written out, not as a template: the log holds back an 11th line of one template a minute, and that hid
+            # four bitrate steps ("and 4 more like it held back", New Year live, build 17)
+            log.info(f"shared stream {self.label}: auto-pilot bitrate {kbps} kbps{why}{places_now(live)}")
             self._want_kbps = kbps
 
     def steering_backlog(self, backlogs: list[tuple[float, "StreamLink"]]) -> tuple[float, "StreamLink | None"]:
@@ -345,9 +363,17 @@ class SharedStreamEncoder(FileTap, ReplayBuffer):
         so the worst one. One link alone behind: that service's own path (PC soak 2026-11-19: Kick at 0.41 s
         with YouTube at 0), so it may lower the bitrate to LONE_LOWERS of what's set and no further; past that
         the bitrate follows the next link, and the slow one skips frames until it catches up."""
-        from sprigcast.output.autopilot import BEHIND_S, FAR_BEHIND_S
+        from sprigcast.output.autopilot import BEHIND_S, CLEAR_S, FAR_BEHIND_S
 
         ranked = sorted(backlogs, key=lambda b: -b[0])
+        held = self._held_for(ranked)
+        if held != getattr(self, "_held_said", None):
+            self._held_said = held
+            if held is not None:
+                log.info("shared stream %s: %s alone is %.1f s behind; the bitrate stays at %d kbps (no step up) "
+                         "while it skips frames", self.label, held, ranked[0][0], self.autopilot.current_kbps)
+        if held is not None:
+            return max(ranked[1][0], (CLEAR_S + BEHIND_S) / 2), ranked[0][1]
         if len(ranked) < 2:
             return ranked[0]
         if ranked[1][0] > BEHIND_S:
@@ -358,6 +384,19 @@ class SharedStreamEncoder(FileTap, ReplayBuffer):
         if self.autopilot.current_kbps > self.autopilot.target_kbps * LONE_LOWERS:
             return min(ranked[0][0], FAR_BEHIND_S), ranked[0][1]  # a small step, never a big one, for one link
         return ranked[1]
+
+    def _held_for(self, ranked) -> str | None:
+        """The link that alone is behind once the bitrate is as low as one link may take it: the bitrate is held
+        there, never stepped up by the others' clear buffers while that link is still behind (24/7 Mac, build 16:
+        Twitch 1 to 4 s behind, the bitrate went back up from 3200 to 4000 following Kick's empty buffer, and
+        Twitch dropped 356 frames)."""
+        from sprigcast.output.autopilot import BEHIND_S, CLEAR_S
+
+        if len(ranked) < 2 or ranked[1][0] > BEHIND_S or ranked[0][0] <= CLEAR_S or self.autopilot is None:
+            return None
+        if self.autopilot.current_kbps > self.autopilot.target_kbps * LONE_LOWERS:
+            return None
+        return getattr(ranked[0][1], "name", "a link")
 
     def _python_wants_packets(self) -> bool:
         return super()._python_wants_packets() or any(not link._engine_may_send() for link in self.links)

@@ -151,3 +151,22 @@ def test_fps_too_high_only_above_30_on_a_weak_pc_with_the_cpu_encoding():
     assert lowend.fps_too_high(30, True, weak) == ""
     assert lowend.fps_too_high(60, False, weak) == ""
     assert lowend.fps_too_high(60, True, []) == ""
+
+
+def test_settings_frame_rate_says_why_it_suggests_30(monkeypatch):
+    """(Petal, build 16) "Try 30" showed under Frame Rate without saying why."""
+    from types import SimpleNamespace
+
+    from sprigcast.app import lowend
+    from sprigcast.app.settings_window import SettingsWindow
+    from sprigcast.output import recorder
+
+    monkeypatch.setattr(lowend, "fps_too_high", lambda fps, cpu, *a: "the CPU encodes")
+    monkeypatch.setattr(recorder, "pick_codec", lambda: "libx264")
+    said = []
+    row = SimpleNamespace(set_sub=lambda words, need=False: said.append(words),
+                          sub=SimpleNamespace(setToolTip=lambda _t: None))
+    me = SimpleNamespace(_fps_rows={"horizontal": row},
+                         collection=SimpleNamespace(stream_encoder=SimpleNamespace(encoder="libx264")))
+    SettingsWindow._show_fps_warning(me, "horizontal", 60)
+    assert said == [f"Try {lowend.LIGHT_FPS}: 60 is too much for this computer"]

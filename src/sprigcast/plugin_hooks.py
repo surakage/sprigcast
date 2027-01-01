@@ -8,6 +8,8 @@
 
     # After each saved screenshot: shots is [{"shape", "path", "image"}, ...].
     register_on_screenshot(lambda api, shots: ...)
+    # After each saved clip (Save Replay): paths is its files, one a canvas ([Path, ...]).
+    register_on_clip(lambda api, paths: ...)
     # Just before one is taken (shapes: canvas ids); may return after(shots), called once it's saved or failed ([]).
     register_before_screenshot(lambda api, shapes: ...)
 
@@ -141,6 +143,27 @@ def register_on_screenshot(fn: Callable[[Any, list[dict]], None]) -> None:
     _ON_SCREENSHOT.append(fn)
 
 
+_ON_CLIP: list[Callable[[Any, list], None]] = []
+
+
+def register_on_clip(fn: Callable[[Any, list], None]) -> None:
+    """fn(api, paths) after each saved clip (Save Replay): its files, one a canvas (horizontal, vertical), as Paths.
+    Called on the UI thread; keep it quick (read the files on a worker)."""
+    _ON_CLIP[:] = [f for f in _ON_CLIP if not _same(f, fn)]
+    _ON_CLIP.append(fn)
+
+
+def clip_saved(api, paths: list) -> None:
+    """The main window: a clip's files are written."""
+    for fn in list(_ON_CLIP):
+        if not _alive(fn):
+            continue
+        try:
+            fn(api, list(paths))
+        except Exception:  # noqa: BLE001 (a plugin's mistake never stops the clip)
+            log.warning("plugin %s: its clip hook failed", _owner(fn), exc_info=True)
+
+
 _BEFORE_SCREENSHOT: list[Callable[[Any, list[str]], Any]] = []
 
 
@@ -252,6 +275,8 @@ def run_hotkey(api, action: str, say: Callable[[str], None] | None = None) -> bo
         if isinstance(note, str) and note and say is not None:
             say(note)
         return True
+    # (Dew, build 16) this showed only in the status bar while the listener had an old key: the log says which key
+    log.info("plugin hotkey %s: no added plugin has it (plugin taken out, or the listener has an old key)", hid)
     if say is not None:
         say("That hotkey's plugin isn't added any more.")
     return False
@@ -571,6 +596,13 @@ def output_changed(what: str, started_at: float | None, session: Any = None) -> 
         _OUTPUT_SINCE[what] = float(started_at)
         if session is not None:
             _OUTPUT_SESSION[what] = session
+        if what == "stream":  # (Dew 12-31) live now: a TikFinity left waiting minutes between tries tries at once
+            try:
+                from sprigcast.chat import tikfinity
+
+                tikfinity.poke()
+            except Exception:  # noqa: BLE001
+                log.debug("tiktok: couldn't try TikFinity at going live", exc_info=True)
 
 
 def output_session(what: str) -> Any:

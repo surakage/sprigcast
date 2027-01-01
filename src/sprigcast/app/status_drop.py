@@ -17,7 +17,7 @@ from collections.abc import Callable
 from PySide6.QtCore import QPoint, Qt, QTimer
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
-from sprigcast.app import status_mark, theme
+from sprigcast.app import health_cause, status_mark, theme
 from sprigcast.core.lang import tr, tt
 
 WIDTH = 460  # (Petal set 6) the panel's width
@@ -57,11 +57,23 @@ class PlaceWatch:
         return len(history) > 1 and history[-1] > history[0]
 
 
+_SAID: dict[str, str] = {}  # each place's last "can't go live" reason, logged once a change
+
+
 def place_line(name: str, service: str | None, stats: dict | None, kbps: float | None = None,
-               target: float | None = None, dropping: bool = False, output_id: str = "") -> dict:
-    """One Destinations row from a streamer's stats(): its sub line, rate and level (good, watch, bad)."""
+               target: float | None = None, dropping: bool = False, output_id: str = "", issue: str = "") -> dict:
+    """One Destinations row from a streamer's stats(): its sub line, rate and level (good, watch, bad). issue: not
+    sending, what stops it going live (destinations.problem), as the Destinations card says it (Petal, build 16:
+    Twitch said Ready with no stream key)."""
     if stats is None:  # switched on, not sending
-        return {"name": name, "service": service, "sub": tt("Ready"), "rate": "", "level": "off", "id": output_id}
+        if _SAID.get(output_id) != issue:  # (log rule, user 12-31) once a change: what the list says and why
+            _SAID[output_id] = issue
+            if issue:
+                import logging
+
+                logging.getLogger(__name__).info("status: %s can't go live yet: %s", name, issue)
+        return {"name": name, "service": service, "sub": tt(issue or "Ready"), "rate": "",
+                "level": "watch" if issue else "off", "id": output_id}
     problems = []
     if dropping:
         problems.append(tt("Dropping Frames"))
@@ -265,7 +277,7 @@ class StatusDrop(QFrame):
         status_mark.show(self.dot, "live" if now.get("on_air") else level, colour, 12)
         self.word.setText(tt(word) if word in ("Smooth", "Busy", "Struggling") else word)
         self.clock.setText(now.get("clock") or "")
-        cause = now.get("cause") or ""
+        cause = health_cause.said(now.get("cause") or "")
         self.cause.setText(cause[:1].upper() + cause[1:] if cause else "")
         self.cause.setVisible(bool(cause))
         places = now.get("places") or []

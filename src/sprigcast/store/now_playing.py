@@ -46,11 +46,12 @@ from sprigcast.core.lang import tr
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "now_playing", "name": "Now Playing", "version": 72, "adds": "Source",
+PLUGIN = {"id": "now_playing", "name": "Now Playing", "version": 73, "adds": "Source",
           "works_with": "Spotify, YouTube Music or a browser (Windows only)", "systems": ["win32"],
           "about": "The song you're playing in Spotify, YouTube Music or a browser, with its cover, a time bar and "
                    "sound bars. No keys needed.",
-          "new": "Simpler settings: one Quick Start with what you set first, the rest under More."}
+          "new": "Slide Speed is Slow, Medium or Fast, and Show Dot says what the dot is. "
+                 "Before: Slide Speed was a number."}
 
 KIND = "now_playing"
 W, H = 1100, 200  # the card's box (the card hugs the words, from the left); scale it on the canvas like anything else
@@ -68,7 +69,7 @@ STYLES = (("canopy", "Canopy card"), ("glow", "Cover glow"), ("band", "Slim band
 APPS = (("", "Any App"), ("Apple Music", "Apple Music"), ("Chrome", "Chrome"), ("Edge", "Edge"),
         ("Firefox", "Firefox"), ("Spotify", "Spotify"), ("YouTube Music", "YouTube Music App"))
 ALSO = {"firefox": ("308046b0af4a39cb",)}  # Windows names an everyday Firefox by its folder's number
-SPEEDS = tuple((n, str(n)) for n in range(1, 6))
+SPEEDS = ((1, "Slow"), (2, "Medium"), (4, "Fast"))
 SLIDE_PX = 40  # box units a second for each step of Slide speed (2: 80, about two letters a second)
 SLIDE_GAP = 140  # box units between the end of a sliding title and its start coming round again
 SLIDE_REST = 1.5  # seconds a sliding title rests at its start each time round
@@ -1025,10 +1026,12 @@ class NowPlayingSource(Source):
                 "text_color": "#f2f7f3", "card_color": "#151c19e0", "font": "", "corners": "round",
                 "show_dot": True, "custom_look": ""}
     choices = {"style": STYLES, "only_from": APPS, "sound": _sounds, "slide_speed": SPEEDS}
+    kept_choices = {"slide_speed": {n: "Your Own Speed" for n in range(1, 6)}}  # (a number saved before stays)
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     # (user 2026-12-22, Petal's step pages) numbered steps
     # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start holds what you set first; the rest is under More
     steps = (("Quick Start", ("style", "only_from")),)
+    labels = {"show_dot": "Dot When There's No Cover"}
     cards = (("Music", ("only_from", "sound", "sound_bars")), ("Motion", ("style", "slide_speed")))
     sleeps = True  # off screen it stops listening to Windows altogether
     sharp = True  # drawn at the size it's shown

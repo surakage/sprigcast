@@ -304,6 +304,7 @@ class GoSetup extends ChangeNotifier {
 
   void _keep(String key, String? value) {
     (value == null ? _store.delete(key: key) : _store.write(key: key, value: value)).catchError((_) {});
+    goSetupChanged?.call(key);
   }
 
   /// Screen and Both show the "viewers see your whole screen" sheet before each start, until Don't Show Again.
@@ -663,6 +664,9 @@ class PhoneLive extends ChangeNotifier {
         if (next != lighter) PhoneLog.add('go live: ${next.isEmpty ? 'full quality again' : 'lighter ($next)'}');
         lighter = next;
         lighterFps = next == 'hot' ? (e['fps'] as num?)?.toInt() ?? 0 : 0;
+      case 'face':
+        fun.onFace(e);
+        return;
       case 'sound':
         fun.onSound(e);
         return;
@@ -1324,6 +1328,9 @@ Future<double?> uploadMbps({Duration limit = const Duration(seconds: 8)}) async 
 }
 
 GoSetup? _setup;
+/// Told of each saved Go Live setting (the account's phone backup follows them).
+void Function(String key)? goSetupChanged;
+
 PhoneLive? _live;
 
 /// The one setup and the one live stream the app has (the screens share them).

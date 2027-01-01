@@ -60,6 +60,7 @@ class Second:
     stream_dropped: int = 0
     stream_backlog: float = 0.0  # seconds of picture waiting to be sent (the connection), the most of any place
     stream_places: tuple = ()  # the places that lost frames that second (their names)
+    stream_congested: bool = False  # a place that lost frames was skipping them to catch up (the connection's doing)
     reconnecting: bool = False
     reconnecting_places: tuple = ()
     recording: bool = False
@@ -101,7 +102,12 @@ def _level(seconds: list[Second], least: int = LEAST_S, holding: bool = False,
         backlog = max(s.stream_backlog for s in seconds)
         # Which one, from what was waiting: picture queued to send is the connection (Mikedog151, build 19: a 4 s
         # backlog, 3.2 ms encodes, said "the connection or the encoder")
+        # A place lets frames go only once it fell MAX_BACKLOG behind, and then until it has caught up, so what is
+        # still waiting can read small while it skips: the New Year live said "the encoder or this PC couldn't keep
+        # up" for TikTok's drops at 22 to 39% CPU, its connection 3.9 s behind (user's PC, build 17)
+        skipping = any(s.stream_congested for s in seconds)
         why = (f"the connection: {backlog:.1f} s of picture waiting to be sent" if backlog >= BACKLOG_S else
+               "the connection: it fell behind and skips frames to catch up" if skipping else
                f"the encoder or this {MACHINE} couldn't keep up")
         where = _places([p for s in seconds for p in s.stream_places])
         causes.append((2 if share >= STREAM_LOSS else 1,

@@ -1196,6 +1196,15 @@ def _targets(place: str) -> list[tuple[str, str]]:
     return [(platform, channel)] if channel else []
 
 
+def can_say(place: str) -> bool:
+    """A line for `place` has somewhere to go now (signed in on Twitch, a YouTube live chat read, a Kick channel named,
+    TikFinity sending): the API's chat.send leaves the others out instead of saying it sent there."""
+    try:
+        return bool(_targets(place))
+    except Exception:  # noqa: BLE001 (a look, never a failed send)
+        return False
+
+
 PLUGIN_MODULE = "sprigcast_plugin_"  # the module name a plugin file is loaded under (plugins.load_plugin_file)
 
 

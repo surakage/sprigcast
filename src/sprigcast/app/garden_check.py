@@ -41,7 +41,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sprigcast.app import pop_look, theme
+from sprigcast.app import health_cause, pop_look, theme
 from sprigcast.app.menu_look import line_mark
 from sprigcast.core.lang import tr, tt
 
@@ -222,7 +222,6 @@ class GardenCheckPage(QWidget):
         streams, filling them as well was 150 ms of the open on the PC while live, 2026-11-18).
         gather: what Stream Doctor looks at (a doctor.Checkup), read when the page opens and on Check Again."""
         super().__init__(parent)
-        from sprigcast.app import icons
         from sprigcast.app.empty import ArtPicture
 
         self.snapshot = snapshot
@@ -248,7 +247,9 @@ class GardenCheckPage(QWidget):
         head.setContentsMargins(20, 12, 14, 12)
         head.setSpacing(12)
         mark = QLabel(bar)
-        mark.setPixmap(icons.tile_icon("health", "green", 30).pixmap(30, 30))
+        from sprigcast.app.rail_window import title_icon
+
+        mark.setPixmap(title_icon("health"))  # (Petal, build 16) a plain line icon, as every window's title
         mark.setFixedSize(30, 30)
         head.addWidget(mark)
         title = QLabel(tt("Garden check"), bar)
@@ -548,10 +549,10 @@ class GardenCheckPage(QWidget):
             many = tr("{n} Things to Fix", n=fix) if fix > 1 else tr("1 Thing to Fix") if fix else ""
             more = tr("{n} Things to Check", n=check) if check > 1 else tr("1 Thing to Check") if check else ""
             head = many + (tr(", {n} to Check", n=check) if fix and check else more if not fix else "")
-            sub = tr("Everything Else Is Good") if rest_level == "good" else tr(s.word_cause or MOODS[rest_level][0])
+            sub = tr("Everything Else Is Good") if rest_level == "good" else health_cause.said(s.word_cause) or tr(MOODS[rest_level][0])
         else:
             head = tr({"good": "All Good", "warning": "A Few Bumps", "bad": "Something Needs a Look"}[rest_level])
-            sub = tr("Light as a Leaf") if rest_level == "good" else tr(s.word_cause or "Worth a Look")
+            sub = tr("Light as a Leaf") if rest_level == "good" else health_cause.said(s.word_cause) or tr("Worth a Look")
         self.headline.setText(head)
         self.mood.setText(sub)
         self.mood.setVisible(bool(sub))
@@ -679,7 +680,7 @@ class GardenCheckPage(QWidget):
         while self.rows.count():
             widget = self.rows.takeAt(0).widget()
             if widget is not None:
-                widget.setParent(None)
+                widget.hide()  # (in place, not loose: a moment as a window of its own, Dew b16)
                 widget.deleteLater()
         for i, (name, detail, row_level, word) in enumerate(s.rows):
             row = self._row(name, tr(detail), row_level, word, first=i == 0, parent=self._health_card)
@@ -695,8 +696,8 @@ class GardenCheckPage(QWidget):
             return
         while self.checks.count():
             widget = self.checks.takeAt(0).widget()
-            if widget is not None:
-                widget.setParent(None)
+            if widget is not None:  # hidden where it is, then gone: taken out of its page while showing, it was a
+                widget.hide()  # window of its own for a moment (Dew, build 16: "a stray window shows: QLabel checkChip")
                 widget.deleteLater()
         self._chips_from = s
         # A check that failed is a row under "Needs a Look" (or the doctor's own row for it): never under "All Good".
@@ -741,7 +742,7 @@ class GardenCheckPage(QWidget):
             item = box.takeAt(0)
             widget = item.widget()
             if widget is not None:
-                widget.setParent(None)
+                widget.hide()
                 widget.deleteLater()
         try:
             copies = self.copies() if self.copies is not None and self.share is not None else []

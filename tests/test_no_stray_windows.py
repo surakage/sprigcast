@@ -185,6 +185,34 @@ def test_brand_kit_and_its_lights_show_no_stray_window(monkeypatch):
             w.deleteLater()
 
 
+def test_garden_check_redraws_its_checks_with_no_stray_window(monkeypatch):
+    """(Dew, build 16) "a stray window shows: QLabel checkChip": the old chips were taken out of the page while
+    showing (setParent(None)), a window each for a moment."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.garden_check import GardenCheckPage, GardenSnapshot
+
+    app = QApplication.instance() or QApplication([])
+    snaps = [GardenSnapshot(checks=[("Mic heard", True, ""), ("Disk has room", True, "")],
+                            rows=[("Twitch", "Main", "good", "Good")])]
+    page = GardenCheckPage(lambda: snaps[-1], [])
+    page.resize(900, 700)
+    page.show()
+    _pump(app, 0.2)
+
+    def redraw():
+        snaps.append(GardenSnapshot(checks=[("Mic heard", True, ""), ("Disk has room", False, "low")],
+                                    rows=[("Twitch", "Main", "warning", "Slow"), ("Kick", "Main", "good", "Good")]))
+        page.refresh()
+        _pump(app, 0.3)
+
+    try:
+        strays = _strays(app, monkeypatch, redraw)
+        assert not strays, strays
+    finally:
+        page.close()
+        page.deleteLater()
+
 
 def test_a_picture_sprigs_settings_open():
     """(Petal, build 16) opening a Picture sprig's settings failed: "CardDialog" wasn't imported in by_bloom.py."""
@@ -197,3 +225,61 @@ def test_a_picture_sprigs_settings_open():
     assert isinstance(dialog, QDialog)
     dialog.close()
     dialog.deleteLater()
+
+
+def test_a_stray_window_is_logged_without_python_seeing_every_event(caplog, monkeypatch):
+    """Qt asked Python about every event of every widget, each waiting its turn for Python's lock: a sound's settings
+    took 11.6 s to open on Mikedog151's PC while live (report SC-5RJ2HK)."""
+    import logging
+
+    from PySide6.QtWidgets import QApplication, QDialog, QLabel, QPushButton, QVBoxLayout, QWidget
+
+    from sprigcast.app import main_window
+    from sprigcast.app.main_window import StartWatch
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(QWidget, "show", QWidget.show)  # (put back after)
+    monkeypatch.setattr(QWidget, "setVisible", QWidget.setVisible)
+    monkeypatch.setattr(StartWatch, "_one", None)
+    asked = []
+    monkeypatch.setattr(StartWatch, "_seen", lambda self, obj, kind, was=StartWatch._seen: (
+        asked.append(obj), was(self, obj, kind)))
+    window = QWidget()
+    box = QVBoxLayout(window)
+    StartWatch.begin(window)
+    asked.clear()
+    button = QPushButton("Quiet")
+    box.addWidget(button)
+    button.show()
+    button.setText("Still quiet")
+    app.processEvents()
+    assert button not in asked  # an ordinary widget's events never come to Python
+    with caplog.at_level(logging.INFO, logger=main_window.__name__):
+        stray = QLabel("x")
+        stray.setObjectName("loose")
+        stray.setVisible(True)
+        box.addWidget(stray)  # put in place: no longer a window
+        dialog = QDialog(window)
+        dialog.setWindowTitle("A pop-up")
+        dialog.show()
+        dialog.close()
+    lines = [r.getMessage() for r in caplog.records]
+    assert any("a stray window shows: QLabel loose" in t and "test_no_stray_windows.test_a_stray" in t for t in lines)
+    assert any("the stray QLabel loose was a window for" in t for t in lines)
+    assert not any("stray window shows" in t and "loose" not in t for t in lines)  # the pop-up and the button aren't strays
+    assert any("a window shows: QDialog" in t for t in lines)
+    asked.clear()
+    stray.setText("y")
+    app.processEvents()
+    assert stray not in asked  # let go once it is in place
+
+
+def test_no_part_of_sprigcast_listens_to_every_event_of_the_app():
+    import re
+    from pathlib import Path
+
+    src = Path(__file__).resolve().parents[1] / "src" / "sprigcast"
+    found = {p.name for p in src.rglob("*.py")
+             if re.search(r"(?:\bapp|QApplication\.instance\(\)|qApp)\.installEventFilter", p.read_text("utf-8"))}
+    # a tour while it runs, the birthday fireworks while they play, the safe mode question before the window
+    assert found <= {"tour.py", "birthday_fireworks.py", "safe_mode.py"}

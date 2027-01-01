@@ -624,6 +624,21 @@ def test_thumb_is_a_small_jpeg():
     assert base64.b64decode(shot["jpeg"])[:2] == b"\xff\xd8"  # JPEG
 
 
+def test_chat_status_names_each_channel_for_reading_away_from_home(wired):
+    """User 2027-01-01: chat on mobile data while the PC is live. chat.status names the public channel on each place,
+    so the phone can read it itself off home Wi-Fi; one chosen video isn't a channel, and TikTok has none."""
+    hub, apps, sent = wired
+    apps.wanted(True)
+    hub.names = lambda: {"twitch": "suraruisuh", "kick": "slothbloom", "youtube": "v:abcdefghijk"}
+    places = NativeApi(FakeHost(_collection())).run("chat.status", {})["places"]
+    assert places[0]["channel"] == "suraruisuh" and places[2]["channel"] == "slothbloom"
+    assert "channel" not in places[1]
+    hub.names = lambda: {"youtube": "@slothbloom"}
+    assert to_apps.state_of("youtube")["channel"] == "@slothbloom"
+    hub.names = lambda: (_ for _ in ()).throw(RuntimeError("settings busy"))
+    assert "channel" not in to_apps.state_of("twitch")
+
+
 def test_off_says_when_no_channel_is_named_and_check_now_looks_again(wired):
     """User 2026-12-10: the phone showed only Twitch. A chat that's read but has no channel named says so, and
     a phone that went live itself can make waiting chats look again (chat.checkNow)."""

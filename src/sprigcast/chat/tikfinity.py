@@ -43,15 +43,28 @@ DOWNLOAD = "https://tikfinity.zerody.one/"
 LIKE_STEP_SETTING = "tikfinity/like_step"
 LIKE_STEP = 100  # an event at every 100th like of the stream
 CHANNEL = "TikFinity"  # the hub's name for TikTok: there's no channel to type, TikFinity knows it
-BACKOFF = (2, 5, 10, 20, 30)  # seconds between tries while TikFinity is closed
+# seconds between tries while TikFinity is closed: (Dew, 12-31 logs) closed all day it was a try a minute, some 1,600
+# a day, so the wait grows to a few minutes; opening Tools → TikFinity or going live tries at once (poke())
+BACKOFF = (2, 5, 10, 20, 30, 60, 120, 180)
 QUICK_RETRY = 1
 SEEN_KEPT = 500
 # (user 2026-12-30 "start using gifts") gifts to pick from on a Punishments card: TikTok's long-standing ones, with
 # their coins as TikTok listed them (TikTok can change these; the box also takes any name typed), then any other
 # gift seen on your LIVEs (GIFTS_SEEN, kept on this PC)
 GIFTS = (("Rose", 1), ("TikTok", 1), ("GG", 1), ("Ice Cream Cone", 1), ("Finger Heart", 5), ("Rosa", 10),
-         ("Perfume", 20), ("Doughnut", 30), ("Hand Hearts", 100), ("Confetti", 100), ("Corgi", 299),
+         ("Perfume", 20), ("Doughnut", 30), ("Hand Heart", 100), ("Confetti", 100), ("Corgi", 299),
          ("Money Gun", 500), ("Galaxy", 1000), ("Lion", 29999))
+# (Canopy Climb thread, 12-31: TikTok's own gift list) names this list once had wrong, so a gift already picked
+# under the old name still plays: old -> TikTok's
+GIFT_ALIASES = {"hand hearts": "hand heart"}
+
+
+def gift_key(name: str) -> str:
+    """A gift's name to compare by: small letters, single spaces, a streak's " ×10" dropped, an old name mended."""
+    plain = " ".join(str(name or "").rsplit(" ×", 1)[0].lower().split())
+    return GIFT_ALIASES.get(plain, plain)
+
+
 GIFTS_SEEN = "tikfinity/gifts_seen"  # QSettings: "Name=coins" a line, the gifts heard (at most GIFTS_KEPT)
 GIFTS_KEPT = 200
 
@@ -79,6 +92,7 @@ def like_step() -> int:
 # none of this: no Tools entry, no TikTok in chat or the Chat Bot (Lichen 2026-12-17, user: "make sure they all use
 # there correct wording"; platform parity rule: each system shows only what works there).
 SUPPORTED = sys.platform == "win32"
+_READERS: list = []  # the TikTok readers made (weak), for poke()
 STATUS = ["off"]  # the reader's last word: "off", "connecting", "live", "waiting: ...", "offline: ..."
 # "live" above only means TikFinity's link is open (its app is running). A TikTok LIVE is going when TikTok events
 # come through it: the last one's time.monotonic() (Dew, build 21: a timed message went to TikTok with no LIVE)
@@ -109,6 +123,17 @@ def set_enabled(on: bool) -> None:
 def on_changed(fn) -> None:
     if fn not in _CHANGED:
         _CHANGED.append(fn)
+
+
+def poke() -> None:
+    """Try TikFinity now, not at the end of a long wait: the streamer opened Tools → TikFinity or went live."""
+    for ref in list(_READERS):
+        reader = ref()
+        if reader is not None:
+            try:
+                reader.poke()
+            except RuntimeError:  # (its Qt side is gone)
+                pass
 
 
 def tiktok_live(now: float | None = None) -> bool:
@@ -370,6 +395,16 @@ class TikFinityChat(QObject):
         self._retry = QTimer(self)
         self._retry.setSingleShot(True)
         self._retry.timeout.connect(self._open)
+        import weakref
+
+        _READERS[:] = [r for r in _READERS if r() is not None] + [weakref.ref(self)]
+
+    def poke(self) -> None:
+        """Waiting for TikFinity: try now, and from the shortest wait again."""
+        if self._wanted and not self._reading and self.socket is None:
+            self._retry.stop()
+            self._tries = 0
+            self._open()
 
     def start(self, name: str) -> None:
         if self._wanted and name == self.channel:

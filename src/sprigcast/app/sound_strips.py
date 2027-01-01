@@ -19,11 +19,12 @@ faders (upright, scrolling sideways).
 
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Callable
 from types import SimpleNamespace
 
-from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSettings, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QPointF, QRect, QRectF, QSettings, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPen
 from PySide6.QtWidgets import (
     QBoxLayout,
@@ -60,6 +61,9 @@ SLIM_LEAST, SLIM_MOST, SLIM_LINES, SLIM_SIDE, SLIM_GAP = 72, 110, 3, 5, 1
 KNOB_R, SLIM_METER_GAP = 7, 8  # (Petal sound-final) a round 14 px knob; the level bar 8 px clear of it
 MEDIA_BAR_W, MEDIA_BAR_LEAST = 220, 110  # the picked sound file's line in the Sound bar
 SLIM_ICON, SLIM_ICON_BOX = 14, 20  # the flat look's type icon (the mute) and its small plain gear
+
+log = logging.getLogger(__name__)
+
 CELL_LEFT = 10  # a Rows cell's left inner edge (its picked line is 2 px of it)
 CELL_LEAST, CELL_MOST = 52, 64  # (Petal sound-final) a Rows cell's height: they share the room between these
 KNOB_FILL = "#f7f8f4"
@@ -82,6 +86,7 @@ SHORT_STRIP_H = 150
 SNUG_SEARCH = 124  # Sound's search in a short window's one-line title row: "Find a sound" still whole
 OPENING_LOOK_MS = 500  # while SprigCast opens and Build is hidden: how often its waiting strips look again
 STRIPS_AT_ONCE = 4  # new strips made there and then when sounds are added; the rest wait for the next turns
+HIDDEN_TURN_MS = 120  # between two turns of strips made while the Sound card isn't on screen
 STRIPS_A_TURN = 1  # and this many on each of those (a garden switch makes them all): each new strip going into the
 # row held the window 180-230 ms on the PC (Dew, build 14), so one a turn
 PAUSE_INK = "#e0901c"  # Live's paused amber (live_stage.PAUSED_INK): a sound file's Pause
@@ -835,6 +840,8 @@ class Strip(QFrame):
             self.more.setIconSize(QSize(SLIM_ICON + 2, SLIM_ICON + 2))
             self.more.setStyleSheet(_plain_icon_style(SLIM_ICON_BOX))
             self.name.setIcon(QIcon())  # the type's icon is the mute above (or beside) it
+            if getattr(self, "_wider_hit", None) is None:
+                self._wider_hit = _WiderHit(self, lambda: [self.mute, self.more, getattr(self, "play", None)])
             play = getattr(self, "play", None)
             if play is not None:
                 play.setFixedSize(SLIM_ICON_BOX, SLIM_ICON_BOX)
@@ -1003,6 +1010,49 @@ class Strip(QFrame):
         self.mute.setToolTip((tr("Unmute") if sound.muted else tr("Mute")))
         self.mute.setAccessibleName(tr("{value} {name}", value='Unmute' if sound.muted else 'Mute', name=sound.name))
         self.more.setAccessibleName(tr("Settings for {name}", name=sound.name))
+
+
+class _WiderHit(QObject):
+    """(Petal, build 16) the flat strip's Mute, gear and Play look 20 px but take clicks up to 32 x 32: a press and
+    release on the strip's own background around one clicks it. The fader, the level number and the name keep their
+    own clicks (they take them first), and where two areas would meet the gap is split: the nearer button wins."""
+
+    def __init__(self, holder: QWidget, buttons, room: int = 32):
+        super().__init__(holder)
+        self.buttons, self.room, self._down = buttons, room, None
+        holder.installEventFilter(self)
+
+    def _box(self, holder: QWidget, button) -> QRect:
+        box = button.geometry()
+        if button.parentWidget() is not holder:
+            box.moveTopLeft(button.parentWidget().mapTo(holder, box.topLeft()))
+        return box
+
+    def _at(self, holder: QWidget, pos):
+        best, near = None, None
+        for button in self.buttons():
+            if button is None or not button.isVisible() or not button.isEnabled():
+                continue
+            box = self._box(holder, button)
+            grow_x, grow_y = max(0, (self.room - box.width()) // 2), max(0, (self.room - box.height()) // 2)
+            if not box.adjusted(-grow_x, -grow_y, grow_x, grow_y).contains(pos):
+                continue
+            far = max(box.left() - pos.x(), pos.x() - box.right(), 0) + max(box.top() - pos.y(), pos.y() - box.bottom(), 0)
+            if near is None or far < near:
+                best, near = button, far
+        return best
+
+    def eventFilter(self, holder, event) -> bool:  # noqa: N802
+        kind = event.type()
+        if kind == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton:
+            self._down = self._at(holder, event.position().toPoint())
+            return self._down is not None
+        if kind == QEvent.Type.MouseButtonRelease and self._down is not None:
+            button, self._down = self._down, None
+            if self._at(holder, event.position().toPoint()) is button:
+                button.click()
+            return True
+        return False
 
 
 def _plain_icon_style(box: int) -> str:
@@ -1436,6 +1486,8 @@ class SoundStrips(QFrame):
         # screen with no sounds yet (test_live_layout).
         self.empty.setFixedHeight(STRIP_H)
         col.addWidget(self.empty)
+        self._held: list = []  # (sound id, strip) made a turn at a time, hidden until the last (_show_held)
+        self._row_rested: float | None = None  # when the row's layout was set to rest for them
         self._batch_timer = QTimer(self, singleShot=True, interval=0)
         self._batch_timer.timeout.connect(self._next_batch)
         self._rest_timer = QTimer(self, singleShot=True, interval=0)
@@ -2076,9 +2128,13 @@ class SoundStrips(QFrame):
             if self._make_some(sounds, kinds, tags, 0 if self.start_later or hidden else STRIPS_AT_ONCE):
                 self._shape = None  # not all made yet: another call looks again
                 self._later = (sounds, kinds, tags, had)
-                self._batch_timer.start(OPENING_LOOK_MS if hidden else 0)
+                # (Dew, build 17 trial 2: a switch to Main made Build's first hidden strip straight after the
+                # switch, 125 ms on top of its own drawing) strips nobody sees wait a little, as the later ones do
+                self._batch_timer.start(OPENING_LOOK_MS if hidden else 0 if self.isVisible() else HIDDEN_TURN_MS)
             self.start_later = False
             self.set_open(self.is_open)
+        if self._later is None:
+            self._show_held()  # (an older call's strips, held when this newer one dropped its last turns)
         self._kinds = dict(kinds)
         for sound in sounds:
             strip = self.strips.get(sound.id)
@@ -2091,8 +2147,12 @@ class SoundStrips(QFrame):
     start_later = False  # the next show_sound makes its new strips from the next turn on: a garden switch's own turn
     # already draws the rest of the window (Dew, PC build 12: 1.5 s)
 
-    def _make_some(self, sounds: list, kinds: dict[str, str], tags: dict[str, str] | None, most: int) -> bool:
-        """Make up to `most` of the strips still missing, each in its place. True: some are still missing."""
+    def _make_some(self, sounds: list, kinds: dict[str, str], tags: dict[str, str] | None, most: int,
+                   hold: bool = False) -> bool:
+        """Make up to `most` of the strips still missing, each in its place. True: some are still missing.
+        hold: placed hidden, all shown together once the last is made (_show_held)."""
+        began = time.perf_counter()
+        made_s = placed_s = inserted_s = 0.0
         made, left = 0, False
         for at, sound in enumerate(sounds):
             if sound.id in self.strips:
@@ -2101,6 +2161,7 @@ class SoundStrips(QFrame):
                 left = True
                 break
             made += 1
+            step = time.perf_counter()
             strip = Strip(sound, kinds.get(sound.id, ""), self.on_change, self.on_open, self.on_menu,
                           self.on_rename, self.on_filters, self.on_select, self.side or self.row.grid, self.row.grid,
                           self.short)
@@ -2108,13 +2169,63 @@ class SoundStrips(QFrame):
                 strip.add_media(self.on_media)
                 self._media_soon()
             self._fill_strip(strip, sound, tags)
+            placing = time.perf_counter()
+            made_s += placing - step
             self.row.insertWidget(sum(s.id in self.strips for s in sounds[:at]), strip)
-            strip.setVisible(self._lets(sound.id, strip))  # in the row first: a strip shown with no parent flashed
-            # as a window of its own at each start and garden switch (user, build 14)
+            inserted_s += time.perf_counter() - placing
+            if hold:  # (Dew, build 17 trial: each strip shown on its own turn cost the window 130-170 ms of
+                # laying out and drawing, three times on a garden switch) hidden now, all shown at once at the end
+                strip.setVisible(False)
+                if self.row.isEnabled():  # (Dew, build 17 PC: 156-299 ms between turns even with the strips
+                    # hidden, the row laid out again after each insert) the row rests until they're all shown
+                    self.row.setEnabled(False)
+                    self._row_rested = time.perf_counter()
+                self._held.append((sound.id, strip))
+            else:
+                strip.setVisible(self._lets(sound.id, strip))  # in the row first: a strip shown with no parent
+                # flashed as a window of its own at each start and garden switch (user, build 14)
+            placed_s += time.perf_counter() - placing
             self.strips[sound.id] = strip
         if made:
             self.strips = {s.id: self.strips[s.id] for s in sounds if s.id in self.strips}
+            took = 1000 * (time.perf_counter() - began)
+            if took >= 50:  # (Dew, build 16: a switch to Main held 342 ms in here: making, or placing in the row?)
+                log.info("sound: %d new strips took %.0f ms (making %.0f, placing %.0f of which %.0f into the row), "
+                         "%d still to make, %s", made, took, 1000 * made_s, 1000 * placed_s, 1000 * inserted_s,
+                         sum(s.id not in self.strips for s in sounds), "on screen" if self.isVisible() else "hidden")
         return left
+
+    def _show_held(self) -> None:
+        """The strips made a turn at a time, shown together: the window lays out and draws once for all of them."""
+        held, self._held = self._held, []
+        rested = self._row_rested
+        self._row_rested = None
+        if not held:
+            self._row_back()
+            return
+        began = time.perf_counter()
+        host = self.window()
+        host.setUpdatesEnabled(False)
+        try:
+            for sid, strip in held:
+                if self.strips.get(sid) is strip:
+                    strip.setVisible(self._lets(sid, strip))
+            self._row_back()  # laid out once, for all of them
+            self._widths()
+        finally:
+            host.setUpdatesEnabled(True)
+        took = 1000 * (time.perf_counter() - began)
+        log.log(logging.INFO if took >= 50 else logging.DEBUG, "sound: %d strips shown together in %.0f ms%s",
+                len(held), took, "" if rested is None else
+                f" (the row rested {1000 * (began - rested):.0f} ms while they were made)")
+
+    def _row_back(self) -> None:
+        """The row's layout back from its rest, laid out now (the requests it skipped meanwhile are gone)."""
+        if self.row.isEnabled():
+            return
+        self.row.setEnabled(True)
+        self.row.invalidate()
+        self.row.activate()
 
     def _fill_strip(self, strip: Strip, sound, tags: dict[str, str] | None) -> None:
         group = getattr(sound, "group", "Other") or "Other"
@@ -2146,10 +2257,19 @@ class SoundStrips(QFrame):
             self._batch_timer.start(OPENING_LOOK_MS)
             return
         sounds, kinds, tags, had = self._later
-        if self._make_some(sounds, kinds, tags, STRIPS_A_TURN):
-            self._widths()
-            self._batch_timer.start(0)
+        waited = getattr(self, "_turn_asked", None)
+        if waited is not None:
+            gap = 1000 * (time.perf_counter() - waited)
+            if gap >= 100:  # (the window laying out and drawing the strip just placed, between two turns)
+                log.info("sound: %.0f ms between two strips' turns (the window laid out and drew meanwhile)", gap)
+        self._turn_asked = None
+        if self._make_some(sounds, kinds, tags, STRIPS_A_TURN, hold=True):
+            # (Dew, build 17 trial: a switch to Main made Build's hidden strips on back-to-back turns, 30-53 ms each,
+            # on top of the switch's own drawing) strips nobody sees yet are made a little apart
+            self._turn_asked = None if not self.isVisible() else time.perf_counter()
+            self._batch_timer.start(0 if self.isVisible() else HIDDEN_TURN_MS)
             return
+        self._show_held()
         self._later = None
         self._shape = tuple(s.id for s in sounds)
         self.set_open(self.is_open)

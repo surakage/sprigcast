@@ -32,6 +32,7 @@ log = logging.getLogger(__name__)
 SLOTH_FILL = "#2f6b4d"  # the signed-out picture's ground (Petal)
 MENU_WIDE = 232
 SIGN_IN_WIDE = 400  # (part 2: room for Can't Sign In? and Privacy in the foot)
+DELETE_MOST_WIDE = 560  # (Petal 3b: up to 520, but never cut the link) the 24-hour Delete pop-up grows for its foot
 BUTTON_TALL = 44
 
 
@@ -109,7 +110,22 @@ def when_words(at: float, clock_only_today: bool = False) -> str:
         return clock(at) if clock_only_today else tt("Today, {time}", time=clock(at))
     if day == today - datetime.timedelta(days=1):
         return tt("Yesterday, {time}", time=clock(at))
-    return f"{tt(day.strftime('%b'))} {day.day}, {clock(at)}"
+    date = tt("{month} {day}||date", month=tt(day.strftime("%b")), day=day.day)  # (Poppy) "27 dic" in es/fr
+    return f"{date}, {clock(at)}"
+
+
+def deleting_words(at: float, banner: bool) -> str:
+    """(Petal part 3b, Poppy: whole lines, not pieces) this PC's local time, today or tomorrow."""
+    import datetime
+
+    day = datetime.date.fromtimestamp(at)
+    today = datetime.date.today()
+    if day <= today:
+        return tr("This account will be deleted today at {time}", time=clock(at)) if banner else \
+            tt("Deleted Today, {time}", time=clock(at))
+    # (the service waits 24 hours, so never later than tomorrow)
+    return tr("This account will be deleted tomorrow at {time}", time=clock(at)) if banner else \
+        tt("Deleted Tomorrow, {time}", time=clock(at))
 
 
 # The top bar's picture ----------------------------------------------------------------------------------------
@@ -140,7 +156,10 @@ class AccountButton(QAbstractButton):
             self.setAccessibleName(tr("Sign In"))
         else:
             self.setToolTip(str(state.get("name") or ""))
-            self.setAccessibleName(tr("Account: {name}", name=state.get("name") or ""))
+            name = tr("Account: {name}", name=state.get("name") or "")
+            if state.get("deleting_at"):  # (Petal 3b) said in words too, never the dot alone
+                name = f"{name}. {deleting_words(state['deleting_at'], banner=False)}"
+            self.setAccessibleName(name)
         self.update()
 
     def paintEvent(self, _event) -> None:  # noqa: N802
@@ -154,7 +173,7 @@ class AccountButton(QAbstractButton):
         p.setPen(QPen(QColor(theme.ACCENT if self.open else theme.TEXT_BRIGHT if lit else theme.EDGE_STRONG), ring))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawEllipse(QRectF(ring / 2, ring / 2, self._size - ring, self._size - ring))
-        if state is not None and state.get("trouble"):
+        if state is not None and (state.get("trouble") or state.get("deleting_at")):
             dot = max(8, self._size // 4)
             p.setPen(QPen(QColor(theme.PANEL), 2))
             p.setBrush(QColor(theme.WARN))
@@ -233,6 +252,12 @@ class _MenuHead(QWidget):
         self.name.setToolTip(name if self.name.text() != name else "")
         words.addWidget(self.name)
         trouble = state.get("trouble")
+        if state.get("deleting_at"):  # (Petal 3b) instead of the backup time, in amber
+            self.when = _words(deleting_words(state["deleting_at"], banner=False), 12, 700, theme.WARN)
+            words.addWidget(self.when)
+            row.addLayout(words, 1)
+            self.setStyleSheet("background: transparent;")
+            return
         self.when = _words(tt("Sign In Again") if trouble == "expired" else tt("Backup Didn't Work")
                            if trouble == "backup_failed" else backed_up_words(state.get("last_backup")),
                            12, 700, theme.WARN if trouble else theme.MUTED)
@@ -250,7 +275,18 @@ def account_menu(parent: QWidget, open_account: Callable[[], None], back_up: Cal
     menu.least_wide = MENU_WIDE
     menu.setFixedWidth(MENU_WIDE)
     head = QWidgetAction(menu)
-    head.setDefaultWidget(_MenuHead(account.state() or {}, menu))
+    top = _MenuHead(account.state() or {}, menu)
+    head.setDefaultWidget(top)
+    # (Petal 3b) "Deleted Tomorrow, 11:05 AM" is longer than a backup time: the menu widens to keep 16 px after it
+    from PySide6.QtGui import QFont, QFontMetrics
+
+    font = QFont(QApplication.font())
+    font.setPixelSize(12)
+    font.setWeight(QFont.Weight.Bold)
+    need = 9 + 42 + 12 + QFontMetrics(font).horizontalAdvance(top.when.text()) + 16 + 10
+    if need > MENU_WIDE:
+        menu.least_wide = need
+        menu.setFixedWidth(need)
     menu.addAction(head)
     menu.addSeparator()
     menu.addAction(line_icon("person"), tt("Account")).triggered.connect(open_account)
@@ -498,17 +534,27 @@ class AccountCards:
             # until the service answers (pressing on old details is how the 400 came about)
             cards = [self.profile_card(state), self.safety_card(state), self.linked_card(state),
                      self.security_card(state)]
+            if state.get("devices") is not None:
+                from sprigcast.app.account_phone import devices_card
+
+                cards.append(devices_card(self.window, state, self.busy))
             for card in cards:  # (Petal) words stay at full colour: only what can be pressed or typed in greys
                 for control in card.findChildren(QAbstractButton) + card.findChildren(QLineEdit):
                     control.setEnabled(False)
             if not state.get("load_failed"):
                 cards[0].set_say(tr("Updating…"))
             QTimer.singleShot(0, cards[0], account.load_in_background)
+            right = [*cards[4:], privacy]
             if state.get("load_failed"):
-                return [[self.loading_card(state), cards[0], cards[1]], [cards[2], cards[3]], [privacy]]
-            return [[cards[0], cards[1]], [cards[2], cards[3]], [privacy]]
+                return [[self.loading_card(state), cards[0], cards[1]], [cards[2], cards[3]], right]
+            return [[cards[0], cards[1]], [cards[2], cards[3]], right]
+        right = [privacy]
+        if state.get("devices") is not None:  # (Petal part 3) the right column, over Privacy
+            from sprigcast.app.account_phone import devices_card
+
+            right = [devices_card(self.window, state, self.busy), privacy]
         return [[self.profile_card(state), self.safety_card(state)], [self.linked_card(state), self.security_card(state)],
-                [privacy]]
+                right]
 
     def loading_card(self, state: dict):
         """(user's build 14 try, 2026-12-31) the page before the account is read: no blank name, no Link, no two-step
@@ -553,13 +599,16 @@ class AccountCards:
         codes.clicked.connect(lambda: new_codes(self.window))
         said = tt("None yet||codes") if left is None else tt("{n} left||codes", n=left)
         codes_line = line("Recovery Codes", codes, say=said)
+        codes_line.setVisible(bool(state.get("two_step")))  # (Petal) no codes to count while two-step is off
         if left is not None and left <= 2:
             for label in codes_line.findChildren(QLabel):
                 if label.text() == said:
                     label.setStyleSheet(f"color: {theme.WARN};")
         everywhere = _pill("Sign Out", theme.CANCEL_COLORS)
         everywhere.clicked.connect(lambda: _try(self.window, account.sign_out_everywhere))
-        card.add(line("Two-Step Sign-In", two), codes_line, line("All Devices", everywhere))
+        card.add(line("Two-Step Sign-In", two), codes_line)
+        if state.get("devices") is None:  # (Petal part 3) the Devices card has All Devices once it shows
+            card.add(line("All Devices", everywhere))
         return card
 
     def profile_card(self, state: dict):
@@ -687,7 +736,9 @@ class AccountCards:
         grid.setContentsMargins(0, 4, 0, 12)  # (Petal) room under the longest list before the line
         grid.setHorizontalSpacing(24)
         grid.setVerticalSpacing(6)
-        kept = account.KEPT_ONLINE + ((account.TWO_STEP_KEPT,) if (account.state() or {}).get("two_step") else ())
+        shown = account.state() or {}
+        kept = account.KEPT_ONLINE[:-1] + (account.PHONE_KEPT if shown.get("devices") is not None else ()) + \
+            account.KEPT_ONLINE[-1:] + ((account.TWO_STEP_KEPT,) if shown.get("two_step") else ())
         # the heads share a grid row, so they stay in line whichever list is longer
         grid.addWidget(_words(tt("Kept Online"), 14, 900), 0, 0)
         grid.addWidget(_words(tt("Stays on This PC"), 14, 900), 0, 1)
@@ -710,7 +761,9 @@ class AccountCards:
             download.clicked.connect(self._download)
             delete = _danger("Delete")
             delete.clicked.connect(lambda: DeleteAccount.ask(self.window))
-            card.add(line("My Data", download), line("Delete Account", delete))
+            card.add(line("My Data", download))
+            if not (account.state() or {}).get("deleting_at"):  # (Petal 3b) hidden while the banner shows
+                card.add(line("Delete Account", delete))
         return card
 
     def _download(self) -> None:
@@ -739,7 +792,8 @@ def _say(parent: QWidget | None, exc: BaseException) -> None:
 
     if isinstance(exc, _Stopped):
         return
-    if not isinstance(exc, account.NotReady):
+    if not isinstance(exc, (account.NotReady, account.TooSoon)):  # (Dew, build 16) waiting isn't a failure: the
+        # client already logged one quiet line
         log.warning("account: %s", type(exc).__name__, exc_info=exc)
     msgbox.information(parent, tr("Account"), tr(account.say(exc)))
 
@@ -754,9 +808,10 @@ def account_page(window: QWidget, busy: Callable[[], bool] = lambda: False) -> Q
             """(Petal) on two columns: Profile, Safety Net and Security left (Safety Net is the main thing),
             Linked Sign-Ins and Privacy right."""
             if count == 2 and len(self.columns) == 3:
-                first, (linked, security), (privacy,) = self.columns  # first: (a Try Again,) Profile, Safety Net
+                first, (linked, security), last = self.columns  # first: (a Try Again,) Profile, Safety Net
+                # last: (Devices,) Privacy; at 1024 Devices goes under Linked Sign-Ins (Petal part 3)
                 return [[c for c in (*first, security) if not hidden(c)],
-                        [c for c in (linked, privacy) if not hidden(c)]]
+                        [c for c in (linked, *last) if not hidden(c)]]
             return super()._shared(count)
 
     from sprigcast.app.settings_cards import hidden
@@ -764,22 +819,72 @@ def account_page(window: QWidget, busy: Callable[[], bool] = lambda: False) -> Q
     maker = AccountCards(window, busy)
     page = AccountPage(*maker.cards())
     page.setObjectName("accountCards")
+    page.banner = None
+
+    def put_banner() -> None:
+        """(Petal 3b) a delete waiting its 24 hours: a banner over the cards, full width, that scrolls with them."""
+        at = float((account.state() or {}).get("deleting_at") or 0)
+        if page.banner is not None:
+            page.banner.hide()
+            page.banner.deleteLater()
+            page.banner = None
+        if at:
+            page.banner = DeletingBanner(at, window)
+            page.layout().insertWidget(0, page.banner)
 
     def fill() -> None:
         import shiboken6
 
         if not shiboken6.isValid(page):
             return
+        put_banner()
         old = page.cards()
         page.arrange(*maker.cards())
         for card in old:
             card.hide()
             card.deleteLater()
 
+    put_banner()
     stop = account.listen(lambda: QTimer.singleShot(0, page, fill))
     page.destroyed.connect(lambda *_: stop())
     page.account_cards = maker
     return page
+
+
+class DeletingBanner(QFrame):
+    """"This account will be deleted tomorrow at 11:05 AM" with Keep My Account, which stops it at once, with no
+    question. If that fails, the banner stays and says so."""
+
+    def __init__(self, at: float, window: QWidget | None = None, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setObjectName("deletingBanner")
+        self.setStyleSheet(f"QFrame#deletingBanner {{ background: {theme.PANEL}; border: 2px solid {theme.WARN};"
+                           " border-radius: 14px; }")
+        row = QHBoxLayout(self)
+        row.setContentsMargins(18, 10, 12, 10)
+        row.setSpacing(12)
+        from sprigcast.app.menu_look import line_icon
+
+        mark = QLabel()
+        mark.setPixmap(line_icon("info", 22, theme.WARN).pixmap(22, 22))
+        mark.setStyleSheet("background: transparent; border: none;")
+        row.addWidget(mark)
+        self.words = _words(deleting_words(at, banner=True), 15, 900)
+        self.words.setWordWrap(True)
+        self.words.setStyleSheet(self.words.styleSheet() + " border: none;")
+        row.addWidget(self.words, 1)
+        self.keep = _pill("Keep My Account", theme.SAVE_COLORS)
+        self.keep.clicked.connect(self._keep)
+        row.addWidget(self.keep)
+        self.window_ = window
+
+    def _keep(self) -> None:
+        try:
+            account.keep_account()
+        except Exception:  # noqa: BLE001 (the link logged it)
+            self.words.setText(tr("Keep My Account didn't work. Try again."))
+            return
+        self.hide()
 
 
 # The pop-ups ----------------------------------------------------------------------------------------------------
@@ -1029,8 +1134,11 @@ class RestoreBackup(CardDialog):
             box = QVBoxLayout()
             box.setSpacing(2)
             box.addWidget(choice)
-            counts = _words(tt("{blooms} blooms · {plugins} plugins", blooms=backup.get("blooms", 0),
-                               plugins=backup.get("plugins", 0)), 13, 700, theme.MUTED)
+            held = (tt("{garden} · {blooms} blooms · {plugins} plugins", garden=backup["garden"],
+                       blooms=backup.get("blooms", 0), plugins=backup.get("plugins", 0)) if backup.get("garden")
+                    else tt("All gardens · {blooms} blooms · {plugins} plugins", blooms=backup.get("blooms", 0),
+                            plugins=backup.get("plugins", 0)))
+            counts = _words(held, 13, 700, theme.MUTED)
             counts.setContentsMargins(28, 0, 0, 0)
             box.addWidget(counts)
             self.body.addLayout(box)
@@ -1052,7 +1160,8 @@ class RestoreBackup(CardDialog):
         info.setPixmap(icons.icon("info", theme.WARN, 18).pixmap(18, 18))  # (Petal) the amber info mark
         info.setStyleSheet("background: transparent;")
         note_row.addWidget(info, 0, Qt.AlignmentFlag.AlignTop)
-        said = _words(tr("This PC's setup is saved as a file first."), 13, 700, theme.TEXT_BRIGHT)
+        said = _words(tr("This PC's setup is saved as a file first. Other gardens stay as they are."), 13, 700,
+                      theme.TEXT_BRIGHT)
         said.setWordWrap(True)
         note_row.addWidget(said, 1)
         self.body.addSpacing(6)
@@ -1095,10 +1204,12 @@ class RestoreBackup(CardDialog):
 class DeleteAccount(CardDialog):
     """Delete Your Account?: Cancel is the default button."""
 
-    def __init__(self, parent: QWidget | None = None):
+    def __init__(self, parent: QWidget | None = None, wait: bool = False):
         super().__init__(tr("Delete Your Account?"), parent, width=500)
         _line_head(self, "trash")
-        first = _words(tr("Your picture, sign-ins and backups are deleted for good."), 15, 800)
+        self.wait = wait  # (Petal 3b) signed in over 15 minutes ago: deleted in 24 hours, unless they sign in first
+        first = _words(tr("Your picture, sign-ins and backups are deleted in 24 hours. You can stop it until then.")
+                       if wait else tr("Your picture, sign-ins and backups are deleted for good."), 15, 800)
         first.setWordWrap(True)  # (Poppy) no room for it on one line in Spanish or French
         self.body.addWidget(first)
         self.body.addWidget(_words(tr("SprigCast on this PC stays as it is."), 13, 700, theme.MUTED))
@@ -1111,21 +1222,73 @@ class DeleteAccount(CardDialog):
         cancel = self.button_row.itemAt(1).widget()
         cancel.setAutoDefault(True)
         cancel.setDefault(True)
+        cancel.setProperty("enterPresses", True)  # (card.EnterRule: Enter presses it)
         cancel.setFocus()
         self.delete_button, self.cancel_button = delete, cancel
+        self.first = first
+        self.now_link = _link_words("Sign In to Delete Now", self._sign_in_first)
+        self.button_row.insertWidget(0, self.now_link)
+        self.button_row.insertStretch(1, 1)
+        self.now_link.setVisible(wait)
+        self._fit_foot()
+
+    def _fit_foot(self) -> None:
+        """(Petal) the 24-hour foot grows the pop-up up to 520 wide for longer words (French): the link and the
+        buttons are never cut or squeezed."""
+        for widget in (self.now_link, self.cancel_button, self.delete_button):
+            widget.ensurePolished()
+            widget.setMinimumWidth(widget.sizeHint().width())
+        if not self.now_link.isVisibleTo(self):
+            return
+        self.button_row.invalidate()
+        need = self.button_row.minimumSize().width() + 8  # (the bar sits 4 px in from the card on each side)
+        wide = min(max(self._card.width(), need), DELETE_MOST_WIDE - 40)
+        if wide > self._card.width():
+            self._card.setFixedWidth(wide)
+            log.info("account: Delete's foot needs %d px: the pop-up grew to %d", need, wide + 40)
+
+    def showEvent(self, event) -> None:  # noqa: N802 (the buttons' real sizes are known once shown)
+        super().showEvent(event)
+        self._fit_foot()
+
+    def _to_wait(self) -> None:
+        """The service says the sign-in here is too old: the same pop-up, in its 24-hour words."""
+        self.wait = True
+        self.first.setText(tr("Your picture, sign-ins and backups are deleted in 24 hours. You can stop it until then."))
+        self.now_link.show()
+        self._fit_foot()
 
     def _delete(self) -> None:
-        if (account.state() or {}).get("two_step"):
-            if ask_code(self, "Delete Your Account?", "Delete", account.delete_account, danger=True):
-                self.accept()
-        elif _try(self, account.delete_account):
-            self.accept()
+        try:
+            when = account.delete_account(wait=self.wait)
+        except account.SignInAgain as again:
+            if again.can_wait:
+                log.info("account: the sign-in here is over 15 minutes old: Delete waits 24 hours")
+                self._to_wait()
+            else:
+                _say(self, again)
+            return
+        except Exception as exc:  # noqa: BLE001
+            _say(self, exc)
+            return
+        log.info("account: delete %s", "starts in 24 hours" if when else "done at once")
+        self.accept()
+
+    def _sign_in_first(self) -> None:
+        log.info("account: Sign In to Delete Now was pressed")
+        if sign_in(self) and account.fresh_sign_in():
+            self.wait = False
+            self._delete()
 
     @staticmethod
     def ask(parent: QWidget | None) -> bool:
+        """(Petal 3b) by the sign-in's age and two-step: two-step on = the code, deleted at once; signed in under 15
+        minutes ago = one question, deleted at once; older = deleted in 24 hours (Sign In to Delete Now in the foot)."""
         from sprigcast.app.modal import modal
 
-        return bool(modal(DeleteAccount(parent)))
+        if (account.state() or {}).get("two_step"):
+            return ask_code(parent, "Delete Your Account?", "Delete", account.delete_account, danger=True)
+        return bool(modal(DeleteAccount(parent, wait=not account.fresh_sign_in())))
 
 
 # Two-step sign-in and recovery (ACCOUNT-SPEC part 2, user OK 2026-12-30 21:04Z) ---------------------------------

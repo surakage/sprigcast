@@ -53,6 +53,8 @@ class CaptureRate:
 
     LOOK_S = 60.0
     SAY_S = 600.0
+    CHANGE_S = 10.0  # one picture this often is looked at for what changed in it (a few ms at 1080p)
+    SMALL = 0.01
 
     def __init__(self, name: str, how: str, canvas_fps: float, now: float | None = None) -> None:
         self.name, self.how, self.canvas_fps = name, how, float(canvas_fps or 60)
@@ -60,17 +62,37 @@ class CaptureRate:
         self.start = self.looked = self.said = now
         self.frames_said: int | None = None
         self.frames_looked: int | None = None
+        self.same_said = 0
         self.minutes: list[float] = []
         self.first = True
+        self._change_at = now
+        self._looks = self._small = 0
+        self._small_box: tuple[int, int, int, int] | None = None
         self.off = os.environ.get("SPRIGCAST_NO_CAPTURE_RATE_LINE", "0") not in ("", "0")
 
-    def feed(self, frames: int, now: float | None = None) -> str | None:
-        """The capture's picture count now; the line, when one is due (also logged)."""
+    def wants_change(self, now: float | None = None) -> bool:
+        """Whether the next picture should be looked at for what changed in it (pictures Python reads only)."""
+        now = time.monotonic() if now is None else now
+        return not self.off and now - self._change_at >= self.CHANGE_S
+
+    def changed(self, box: tuple[int, int, int, int], width: int, height: int, now: float | None = None) -> None:
+        """What changed in a new picture of width x height. A screen that looks still and yet brings new pictures had
+        a blinking text cursor on it (Lichen, build 17: two screenshots 1 s apart, one blink, were the same)."""
+        self._change_at = time.monotonic() if now is None else now
+        self._looks += 1
+        if box[2] * box[3] < self.SMALL * width * height:
+            self._small += 1
+            self._small_box = box
+
+    def feed(self, frames: int, now: float | None = None, same: int = 0) -> str | None:
+        """The capture's picture count now (and how many came that were the same as the one before, not counted in
+        it); the line, when one is due (also logged)."""
         if self.off:
             return None
         now = time.monotonic() if now is None else now
         if self.frames_looked is None or frames < self.frames_looked:  # the first count, or a new capture
             self.frames_looked = self.frames_said = frames
+            self.same_said = same
             self.looked = self.said = now
             return None
         if now - self.looked < self.LOOK_S:
@@ -85,7 +107,16 @@ class CaptureRate:
         line = (f"{self.name}: the last {span / 60:.0f} min, {rate:.1f} new pictures a second "
                 f"(least {min(self.minutes):.1f}, most {max(self.minutes):.1f} in a minute), {self.how}; "
                 + (f"each shown about {shown:.1f} times at the canvas's {self.canvas_fps:.0f} fps" if rate > 0
-                   else "nothing new (a still or covered window)"))
+                   else "nothing new (a still or covered window)")
+                + (f"; {same - self.same_said} more were the same as the one before and weren't drawn again"
+                   if same > self.same_said else ""))
+        if self._small_box is not None:
+            x, y, wide, high = self._small_box
+            line += (f"; {self._small} of {self._looks} new ones looked at changed in one small spot only "
+                     f"(the last {wide}x{high} at {x},{y})")
+        self._looks = self._small = 0
+        self._small_box = None
+        self.same_said = same
         log.info("capture: %s", line)
         self.first = False
         self.said, self.frames_said, self.minutes = now, frames, []
@@ -139,6 +170,8 @@ class _CaptureSource(Source):
         self._follow: tuple[int, int] | None = None  # (window, display) of a window captured with its pop-ups
         self._serial = 0
         self._asleep = False  # sleep() said so: a Wayland share with no kept answer is held, not ended
+        self._rate: CaptureRate | None = None  # for pictures handed over by _hand()
+        self._new = self._same = 0  # how many of them were new, and the same as the one before
         self._held: tuple[tuple, wayland_screen.Share] | None = None  # (kind, cursor, pick), the open share
         # Wayland: the share that was canceled (kind, cursor, pick) and what was said. It isn't asked again until
         # the leaf asks (double-click bumps "pick"): hidden and shown again, it asked by itself (0.6 test build 9).
@@ -223,6 +256,25 @@ class _CaptureSource(Source):
         self._cleared = False
         return np.zeros((2, 2, 4), dtype=np.uint8)  # see-through: nothing, as the window is gone
 
+    def _hand(self, picture: np.ndarray, how: str) -> None:
+        """Capture thread: a picture read here (not by the engine) for the render thread. One that is the very same
+        as the last isn't drawn again: X11 hands over a still screen 60 times a second, and a Wayland desktop may share
+        it again whenever anything on it draws, SprigCast's own preview too (Lichen, build 16 in an Ubuntu VM: 60% of
+        a core, 8 to 9 redraws a second with nothing moving). SPRIGCAST_SAME_SCREENS=1: drawn again, as before."""
+        if os.environ.get("SPRIGCAST_SAME_SCREENS", "0") not in ("", "0"):
+            self._frames.put(picture)
+            return
+        if self._rate is None or self._rate.how != how:
+            self._rate = CaptureRate(self.id, how, self.canvas_fps)
+        box = self._frames.changed(picture) if self._rate.wants_change() else None
+        if self._frames.put_new(picture):
+            self._new += 1
+        else:
+            self._same += 1
+        if box is not None:
+            self._rate.changed(box, picture.shape[1], picture.shape[0])
+        self._rate.feed(self._new, same=self._same)
+
     def _closed(self) -> None:
         """Its window (or display) went: the item shows nothing until it's back, not a stale last picture
         (PC 2026-11-20: a closed window's last picture stayed for good)."""
@@ -287,7 +339,7 @@ class _CaptureSource(Source):
             left, top, right, bottom = box
             picture = picture[top:bottom, left:right]
         self._size = (int(picture.shape[1]), int(picture.shape[0]))
-        self._frames.put(picture)
+        self._hand(picture, "read by Python")
 
     def _engine_flags(self) -> int:
         flags = sprigcore.SCREEN_CURSOR if self.settings.get("cursor", True) else 0
@@ -553,7 +605,7 @@ class _CaptureSource(Source):
                 for frame in packet.decode():
                     if not self._due():
                         continue
-                    self._frames.put(bgrx_picture(frame))
+                    self._hand(bgrx_picture(frame), "read from X11")
                     self._size = (frame.width, frame.height)
         finally:
             container.close()
@@ -687,7 +739,7 @@ class _CaptureSource(Source):
                         shown = True
                         self.status = f"capturing {picture.shape[1]}x{picture.shape[0]} @ {fps}"
                     if self._due():
-                        self._frames.put(picture)
+                        self._hand(picture, "shared by the desktop (Wayland)")
                         # Wayland's share is never shrunk here: the picture is the screen's own size. (`grow` from the
                         # Mac path was named here and ended the capture thread on its first frame, 2026-12-03 CI.)
                         self._size = (picture.shape[1], picture.shape[0])
@@ -774,7 +826,7 @@ class _CaptureSource(Source):
                         shown = True
                         self.status = f"capturing {picture.shape[1]}x{picture.shape[0]} @ {fps}"
                     if self._due():
-                        self._frames.put(picture)
+                        self._hand(picture, "from the Mac screen helper")
                         # The screen's own size, not the shrunk picture's: the leaf is laid out by it, and the next
                         # shrink is worked out from it. The shrunk size here made each shrink shrink again (768x480,
                         # 192x120, 48x30) and the leaf shrink with it (2018 MacBook Pro, 0.6 test build 3).

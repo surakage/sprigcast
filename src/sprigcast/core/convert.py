@@ -32,6 +32,7 @@ from typing import Any
 from sprigcast.core.scene import (  # noqa: I001
     new_filter_id,
     ANY,
+    NESTED_FOLDER,
     PART_KIND,
     Filter,
     Scene,
@@ -813,7 +814,7 @@ CONTENT_FOLDERS = (
     ("Browser Scenes", {"browser", "chat"}),
     ("Media Scenes", {"media", "image", "text", "color"}),
     ("Audio Scenes", {"audio_input", "audio_output", "app_audio"}),
-    ("Nested Scenes", {PART_KIND}),
+    (NESTED_FOLDER, {PART_KIND}),
 )
 MAIN_FOLDER = "Main Scenes"
 UNUSED_FOLDER = "Unused Scenes"
@@ -869,7 +870,7 @@ def content_folder(kinds: list[str]) -> str | None:
 
 
 def sort_by_content(col: SceneCollection) -> None:
-    """Blooms no divider sorted go in Main Scenes; sprigs in Browser, Media, Audio, Capture or Nested Scenes
+    """Blooms no divider sorted go in Main Scenes; sprigs in Browser, Media, Audio, Capture or Nested Blooms
     by what they hold. Folders that already have the name are reused."""
     kinds = {c.id: c.kind for c in col.sources}
 

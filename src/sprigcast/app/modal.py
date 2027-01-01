@@ -29,6 +29,7 @@ def modal(dialog, keep: bool = False) -> int:
     _depth += 1
     _time_showing(dialog)
     _keep_on_screen(dialog)
+    _check_names_soon(dialog)
     try:
         return dialog.exec()
     finally:
@@ -110,6 +111,42 @@ def alongside(name: str, make):
 SLOW_SHOW_MS = 0.0  # every pop-up: once each was fast, Dew had no time to compare builds by (build 15)
 
 
+_NAMES_CHECKED: set = set()
+
+
+def _check_names_soon(dialog) -> None:
+    """(Petal, build 16 + log rule, user 12-31) once a pop-up shows, once for each kind: a button with no words and
+    no name, or a number box with no name, is read as nothing by a screen reader. The log says which."""
+    try:
+        from PySide6.QtCore import QTimer
+
+        QTimer.singleShot(0, dialog, lambda: _check_names(dialog))
+    except Exception:  # noqa: BLE001 (stand-ins in tests)
+        pass
+
+
+def _check_names(dialog) -> None:
+    from PySide6.QtWidgets import QAbstractButton, QAbstractSpinBox
+
+    try:
+        key = (type(dialog).__name__, str(dialog.windowTitle()))
+    except Exception:  # noqa: BLE001
+        return
+    if key in _NAMES_CHECKED:
+        return
+    _NAMES_CHECKED.add(key)
+    unnamed = []
+    for widget in (*dialog.findChildren(QAbstractButton), *dialog.findChildren(QAbstractSpinBox)):
+        if not widget.isVisibleTo(dialog) or widget.accessibleName():
+            continue
+        if isinstance(widget, QAbstractButton) and (widget.text().strip() or widget.toolTip().strip()):
+            continue
+        unnamed.append(widget.objectName() or type(widget).__name__)
+    if unnamed:
+        log.info("pop-up %s (%s): %d controls have no name for screen readers: %s", key[0], key[1], len(unnamed),
+                 ", ".join(unnamed[:4]))
+
+
 def _time_showing(dialog) -> None:
     """Log a pop-up that took long to come up: from exec() to its first turn of events. That part is Qt's own
     (making the window, styling and laying it out, telling screen readers), with no Python of ours to point at:
@@ -131,8 +168,12 @@ def _time_showing(dialog) -> None:
                 reader = "on" if QAccessible.isActive() else "off"
             except Exception:  # noqa: BLE001
                 reader = "?"
-            log.info("pop-up %s took %.0f ms to come up (screen reader support %s)", type(dialog).__name__, took,
-                     reader)
+            try:  # (Dew, build 16: every plugin's pop-up is a SettingsDialog: its title says which one it was)
+                title = str(dialog.windowTitle() or getattr(dialog, "objectName", lambda: "")() or "")[:40]
+            except Exception:  # noqa: BLE001
+                title = ""
+            log.info("pop-up %s%s took %.0f ms to come up (screen reader support %s)", type(dialog).__name__,
+                     f" ({title})" if title else "", took, reader)
 
     QTimer.singleShot(0, shown)
 

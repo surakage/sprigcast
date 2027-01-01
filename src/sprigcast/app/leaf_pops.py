@@ -36,6 +36,7 @@ from sprigcast.app.card import CardDialog, combo, section_title
 from sprigcast.app.card import section as card_section
 from sprigcast.app.live_stage import Switch
 from sprigcast.app.media_dialog import Choice
+from sprigcast.app.number_text import CountBox
 from sprigcast.core import style
 from sprigcast.core.lang import tr, tt
 
@@ -81,7 +82,7 @@ def _card(title: str = "") -> tuple[QFrame, QVBoxLayout]:
 def _number(value: Any, low: int, high: int, suffix: str = "", width: int | None = None) -> QSpinBox:
     """A number in its own box: (user 2026-12-03 "sized and center properly") as wide as its widest value and
     no wider, the number in the middle."""
-    box = QSpinBox()
+    box = CountBox()
     box.setRange(low, high)
     box.setSuffix(suffix)
     try:

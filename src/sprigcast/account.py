@@ -30,6 +30,7 @@ import json
 import logging
 import os
 import re
+import sys
 import threading
 import time
 import urllib.error
@@ -47,6 +48,7 @@ SESSION_REF = "account/session"  # output/keys.py: {"session", "expires_at"}
 # page and the top bar show them at once while the service is read again. Sealed with a key from the password store
 # (user 2026-12-30: "encrypt the data make sure nothing can be leaked"): the file alone says nothing.
 SEEN_REF = "account/seen_key"
+GARDEN_LABEL = "Garden: "  # a version 3 backup's label: the garden it holds (older ones hold the PC's name)
 SEEN_FILE = "account-seen.bin"
 AUTO_KEY = "account/auto_backup"  # QSettings: back up after a change (on unless turned off)
 MADE_KEY = "account/backup_version"  # QSettings: the backup version this PC last made (1 left out Main: make a new one)
@@ -55,7 +57,7 @@ SERVICES = ("twitch", "youtube", "kick", "tiktok", "discord")  # Discord: the Sl
 BACKUP_GAP_S = 600.0  # the service takes one backup per 10 minutes (429 too_soon)
 BACKUP_MAX = 256 * 1024
 PICTURE_PX = 256
-FORMAT, VERSION = "sprigcast-backup", 2  # 2: follows gardens.json (Main and paths too)
+FORMAT, VERSION = "sprigcast-backup", 3  # 2: every garden in gardens.json; 3: the open garden only (user 12-31)
 # plugins-data files that are settings only (no viewers, counts or chat in them)
 SETTINGS_FILES = ("auto-mod.json", "bot-defense.json", "chat-bot.json", "chat-bot-extras.json",
                   "chat-bot-helpers.json", "chat-bot-emote-games.json", "chat-ai.json", "extension-perks.json",
@@ -96,11 +98,22 @@ class CodeNeeded(AccountError):
         super().__init__("Enter the code from your authenticator app.")
 
 
-class SignInAgain(AccountError):
-    """A careful action needs a sign-in in the last 15 minutes: sign in again, then repeat it."""
+class TooSoon(AccountError):
+    """(Dew, build 16) The service keeps one backup per 10 minutes: not a failure. next_at: epoch seconds when the
+    next one can be made; ago: seconds since the last one."""
 
-    def __init__(self) -> None:
+    def __init__(self, next_at: float, ago: float) -> None:
+        super().__init__(WORDS["too_soon"])
+        self.next_at, self.ago = next_at, ago
+
+
+class SignInAgain(AccountError):
+    """A careful action needs a sign-in in the last 15 minutes: sign in again, then repeat it. can_wait: Delete
+    Account can instead start a delete that runs in 24 hours (delete_account(wait=True))."""
+
+    def __init__(self, can_wait: bool = False) -> None:
         super().__init__("Sign in again to do that.")
+        self.can_wait = can_wait
 
 
 class SignedOut(AccountError):
@@ -126,6 +139,11 @@ WORDS = {  # the service's error words, for the streamer
     "too_many_links": "That's as many sign-ins as an account can have.",
     "invalid_name": "That name can't be used.",
     "invalid_picture": "That picture can't be used.",
+    # Sign In a Phone (2027-01-01)
+    "ran_out": "That code ran out. Make a new one.",
+    "used": "That code was already used. Make a new one.",
+    "not_asking": "No phone is waiting for an answer.",
+    "not_found": "That isn't there any more.",
 }
 
 
@@ -230,7 +248,7 @@ def _refusal(status: int, answer: Any) -> AccountError:
     if error == "code_needed":
         return CodeNeeded()
     if error == "sign_in_again":
-        return SignInAgain()
+        return SignInAgain(bool(answer.get("can_wait")))
     if error == "no_account":
         return NoAccount()
     if status == 401:
@@ -293,6 +311,8 @@ class Account:
         session = self._session()
         if not session:
             raise SignedOut()
+        if method == "GET" and not path:  # a session from before the device list gets its row with this kind
+            kw["headers"] = {**kw.get("headers", {}), "x-device-kind": device_kind()}
         status, answer = self._call(method, "/v1/me" + path, body, session=session, **kw)
         if status == 401 and isinstance(answer, dict) and answer.get("error") not in ("code_needed", "sign_in_again",
                                                                                       "wrong_code"):
@@ -418,7 +438,7 @@ class Account:
     def sign_in(self, service: str, code: str = "", create: bool = False) -> dict:
         """Sign in with the kept sign-in of `service` (worker). Raises NeedsSignIn, NoAccount, CodeNeeded."""
         note = self._identity(service)
-        body: dict[str, Any] = {"identity": note["identity"]}
+        body: dict[str, Any] = {"identity": note["identity"], "device": device_kind()}
         if code:
             body["code"] = code.strip().replace(" ", "")
         if create:
@@ -437,7 +457,8 @@ class Account:
     def recover(self, code: str, service: str) -> dict:
         """Lost a sign-in or the authenticator: a recovery code with any sign-in links it and signs in."""
         note = self._identity(service)
-        status, answer = self._call("POST", "/v1/recover", {"identity": note["identity"], "code": code.strip()})
+        status, answer = self._call("POST", "/v1/recover", {"identity": note["identity"], "code": code.strip(),
+                                                           "device": device_kind()})
         if status >= 400:
             raise _refusal(status, answer)
         self._note = None
@@ -460,6 +481,43 @@ class Account:
     def sign_out_everywhere(self) -> None:
         self._me("POST", "/sign-out-everywhere", {})
         self.sign_out()
+
+    # Devices and Sign In a Phone (2027-01-01) ---------------------------------------------------------------
+
+    def devices(self) -> list[dict] | None:
+        """[{id, kind, last_used, this}] from the last account read; None when the service has no device list."""
+        view = self.account or {}
+        found = view.get("devices")
+        return [dict(one) for one in found if isinstance(one, dict)] if isinstance(found, list) else None
+
+    def sign_out_device(self, device_id: str) -> dict:
+        """Sign out one device (a lost phone). It clears its own sign-ins the next time it goes online."""
+        answer = self._me("DELETE", f"/devices/{_safe_id(device_id)}", {})
+        log.info("account: signed out a device")
+        if isinstance(answer, dict) and "links" not in answer:  # this device's own id
+            self.sign_out()
+        return answer
+
+    def phone_code(self, code: str = "") -> dict:
+        """A one-time code for the phone: {id, code, link, expires_at}. Show link as a QR and code as text. Raises
+        CodeNeeded when two-step asks for the six digits. Never log the code or the link."""
+        answer = self._me("POST", "/phone-code", {"code": code.strip().replace(" ", "")} if code else {})
+        log.info("account: phone code made")
+        return {key: answer.get(key) for key in ("id", "code", "link", "expires_at")}
+
+    def phone_code_state(self, code_id: str) -> dict:
+        """{state: waiting | asking | allowed | denied | ran_out | used, kind}. Ask every 2 s while on screen."""
+        answer = self._me("GET", f"/phone-code/{_safe_id(code_id)}")
+        return {"state": str(answer.get("state") or "used"), "kind": str(answer.get("kind") or "")}
+
+    def phone_allow(self, code_id: str) -> None:
+        self._me("POST", f"/phone-code/{_safe_id(code_id)}/allow", {})
+        log.info("account: phone allowed")
+        self._reread()
+
+    def phone_deny(self, code_id: str) -> None:
+        self._me("POST", f"/phone-code/{_safe_id(code_id)}/deny", {})
+        log.info("account: phone denied")
 
     # Profile and sign-ins -------------------------------------------------------------------------------
 
@@ -538,10 +596,22 @@ class Account:
         """Newest first: {"id", "made", "size", "label", "blooms", "plugins"} (from the last account read)."""
         return list((self.account or {}).get("backups") or [])
 
+    def _newest_backup(self) -> float:
+        """When the last backup was made (epoch seconds): this PC's own, or the account's list (another PC, or
+        before a restart: Dew, build 16 asked too early after each restart)."""
+        newest = self._last_backup
+        for backup in self.backups():
+            try:
+                made = float(backup.get("made") or 0)
+            except (TypeError, ValueError):
+                continue
+            newest = max(newest, made / 1000 if made > 1e11 else made)
+        return newest
+
     def something_changed(self) -> None:
         """A garden or setting was saved: a backup is due (made by tick(), after BACKUP_GAP_S at most)."""
         if not self._backup_due:
-            self._backup_due = max(self._clock(), self._last_backup + BACKUP_GAP_S)
+            self._backup_due = max(self._clock(), self._newest_backup() + BACKUP_GAP_S)
 
     def tick(self) -> None:
         """Every so often on a worker: makes the backup that's due, unless live, recording or signed out."""
@@ -554,6 +624,8 @@ class Account:
             return  # waits for the stream and recording to end
         try:
             self.back_up_now()
+        except TooSoon as exc:  # waiting, not trouble: no dot, no "Didn't Work"
+            self._backup_due = max(exc.next_at, self._clock() + 30)
         except AccountError as exc:
             self.problem = str(exc)
             self._backup_due = self._clock() + BACKUP_GAP_S
@@ -563,12 +635,25 @@ class Account:
         if not self._lock.acquire(blocking=False):
             raise AccountError("A backup is already being made.")
         try:
+            now = self._clock()
+            newest = self._newest_backup()
+            if newest and now < newest + BACKUP_GAP_S:  # known too early: no call, and nothing went wrong
+                log.info("account: backup waits until %d s from now (10 minutes apart)", newest + BACKUP_GAP_S - now)
+                raise TooSoon(newest + BACKUP_GAP_S, now - newest)
             data, counts = make_backup(self._config_dir(), self._q())
             if len(data) > BACKUP_MAX:
                 raise AccountError("Your settings are too big for a backup (over 256 KB).")
-            answer = self._me("PUT", "/backups", raw=data, headers={
-                "Content-Type": "application/gzip", "x-backup-label": _computer_name(),
-                "x-backup-blooms": str(counts["blooms"]), "x-backup-plugins": str(counts["plugins"])})
+            try:
+                self._room_for(counts["garden"])
+                answer = self._me("PUT", "/backups", raw=data, headers={
+                    "Content-Type": "application/gzip", "x-backup-label": GARDEN_LABEL + counts["garden"][:30],
+                    "x-backup-blooms": str(counts["blooms"]), "x-backup-plugins": str(counts["plugins"])})
+            except AccountError as exc:
+                if str(exc) != WORDS["too_soon"]:
+                    raise
+                self._reread()  # the service knows a newer one (this PC's clock, or another PC): learn when
+                newest = max(self._newest_backup(), now - BACKUP_GAP_S + 60)
+                raise TooSoon(newest + BACKUP_GAP_S, max(0.0, now - newest)) from None
         finally:
             self._lock.release()
         self._backup_due = 0.0
@@ -583,6 +668,20 @@ class Account:
             pass
         self.changed()
         return answer
+
+    def _room_for(self, garden: str) -> None:
+        """(Dew) the service keeps the last 3: with all 3 used, this garden's older backup makes room, so the open
+        garden's backups never push out another garden's (Main's stays while a test garden is backed up)."""
+        kept = self.backups()
+        if len(kept) < 3:
+            return
+        label = GARDEN_LABEL + garden[:30]
+        same = [b for b in kept if b.get("label") == label]
+        if not same:
+            return  # a garden not backed up yet: the service replaces the oldest
+        oldest = min(same, key=lambda b: float(b.get("made") or 0))
+        self._me("DELETE", f"/backups/{_safe_id(str(oldest.get('id') or ''))}")
+        log.info("account: an older backup of the same garden made room")
 
     def restore(self, backup_id: str) -> Path:
         """Put a backup in place (worker). This computer's own copy is saved first; returns its folder. The
@@ -607,10 +706,27 @@ class Account:
         Path(path).write_text(json.dumps(answer, indent=2), encoding="utf-8")
         return Path(path)
 
-    def delete_account(self, code: str = "") -> None:
-        self._me("DELETE", "", {"code": code} if code else {})
+    def delete_account(self, code: str = "", wait: bool = False) -> float:
+        """Delete now (a code when two-step is on, or a sign-in under 15 minutes old). wait=True, after SignInAgain
+        with can_wait: start a delete that runs in 24 hours instead, and return when (epoch s); 0 = deleted now."""
+        body: dict[str, Any] = {"code": code} if code else {}
+        if wait:
+            body["confirm"] = "DELETE"
+        answer = self._me("DELETE", "", body)
+        when = float(answer.get("deleting_at") or 0) if isinstance(answer, dict) else 0.0
+        if when:
+            log.info("account: delete starts in 24 hours")
+            self._reread()
+            return when
         log.info("account: deleted")
         self.sign_out()
+        return 0.0
+
+    def keep_account(self) -> dict:
+        """Stop a delete that is waiting its 24 hours."""
+        answer = self._me("POST", "/keep", {})
+        log.info("account: delete stopped")
+        return answer
 
     def _config_dir(self) -> Path:
         if self._config is not None:
@@ -624,6 +740,13 @@ def _safe_id(value: str) -> str:
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", str(value)):
         raise AccountError("That isn't one of your account's.")
     return str(value)
+
+
+def device_kind() -> str:
+    """This computer's kind for the device list: windows, mac or linux (never its name or model)."""
+    if sys.platform.startswith("win"):
+        return "windows"
+    return "mac" if sys.platform == "darwin" else "linux"
 
 
 def _computer_name() -> str:
@@ -723,14 +846,41 @@ def _shelf_files(config: Path) -> tuple[list[str], list[str]]:
     return found_gardens, found_paths
 
 
+def _index(config: Path) -> dict:
+    try:
+        index = json.loads((config / SHELF_INDEX).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return index if isinstance(index, dict) else {}
+
+
+def _open_garden(config: Path) -> dict:
+    """The garden in use, as the list names it: {"id", "name", "file"} (Main in scenes.json when there's no list)."""
+    from sprigcast.core import gardens as shelf
+
+    index = _index(config)
+    entries = [e for e in index.get("gardens") or [] if isinstance(e, dict) and _shelf_name(e.get("file"))]
+    found = next((e for e in entries if e.get("id") == index.get("garden")), entries[0] if entries else None)
+    if found is None:  # no list yet: the first garden Shelf would open
+        first, _ = _shelf_files(config) if not index else ([], [])
+        rel = first[0] if first else shelf.FIRST_GARDEN_FILE
+        name = shelf.DEFAULT_GARDEN if rel == shelf.FIRST_GARDEN_FILE else Path(rel).stem
+        return {"id": "garden-1" if rel == shelf.FIRST_GARDEN_FILE else Path(rel).stem, "name": name, "file": rel}
+    return {"id": str(found.get("id") or ""), "name": str(found.get("name") or ""), "file": str(found["file"])}
+
+
 def make_backup(config: Path, settings) -> tuple[bytes, dict]:
+    """(user 2026-12-31: "back up for the current garden not all the gardens") the open garden, the paths (stream
+    and recording settings) and the app and plugin settings. Other gardens stay out, and a restore leaves them be."""
     files, plugins = {}, {}
-    garden_files, path_files = _shelf_files(config)
-    for rel in ([SHELF_INDEX] if (config / SHELF_INDEX).is_file() else []) + garden_files + path_files:
+    garden = _open_garden(config)
+    _, path_files = _shelf_files(config)
+    for rel in [garden["file"]] + path_files:
         try:
             files[rel] = _scrub(json.loads((config / rel).read_text(encoding="utf-8")))
         except (OSError, ValueError):
             log.info("account: %s couldn't be read for the backup", rel)
+    paths = [e for e in _index(config).get("paths") or [] if isinstance(e, dict) and e.get("file") in files]
     for name in SETTINGS_FILES:
         file = config / "plugins-data" / name
         if file.is_file():
@@ -738,10 +888,59 @@ def make_backup(config: Path, settings) -> tuple[bytes, dict]:
                 plugins[name] = _scrub(json.loads(file.read_text(encoding="utf-8")))
             except (OSError, ValueError):
                 log.info("account: a plugin settings file couldn't be read for the backup")
-    blooms = sum(len(files[f].get("scenes") or []) for f in garden_files if isinstance(files.get(f), dict))
-    body = {"format": FORMAT, "version": VERSION, "files": files, "plugins": plugins, "options": _options(settings)}
+    held = files.get(garden["file"])
+    blooms = len(held.get("scenes") or []) if isinstance(held, dict) else 0
+    body = {"format": FORMAT, "version": VERSION, "garden": garden, "paths": paths, "files": files,
+            "plugins": plugins, "options": _options(settings)}
     data = gzip.compress(json.dumps(body, separators=(",", ":")).encode(), mtime=0)
-    return data, {"blooms": blooms, "plugins": len(plugins), "gardens": len(garden_files)}
+    return data, {"blooms": blooms, "plugins": len(plugins), "gardens": 1 if held is not None else 0,
+                  "garden": garden["name"]}
+
+
+def _put_one_garden(body: dict, config: Path) -> None:
+    """Version 3: the backup's garden goes back in its own place (the same garden by id, else by name, else a new
+    one), and becomes the open one; every other garden and the rest of the list stay as they are. Paths are put back
+    and added to the list; paths only this PC has stay."""
+    from sprigcast.core import gardens as shelf
+
+    index = _index(config)
+    index.setdefault("gardens", [])
+    index.setdefault("paths", [])
+    garden = body.get("garden") if isinstance(body.get("garden"), dict) else {}
+    files = body.get("files") or {}
+    saved = files.get(garden.get("file"))
+    if isinstance(saved, dict) and _shelf_name(garden.get("file")) and garden.get("file") != SHELF_INDEX:
+        entries = [e for e in index["gardens"] if isinstance(e, dict)]
+        name = " ".join(str(garden.get("name") or shelf.DEFAULT_GARDEN).split())[:shelf.NAME_MAX]
+        mine = next((e for e in entries if e.get("id") == garden.get("id")), None) or \
+            next((e for e in entries if str(e.get("name") or "").casefold() == name.casefold()), None)
+        if mine is None:
+            taken = {str(e.get("file")) for e in entries}
+            rel = str(garden["file"])
+            if rel in taken or (config / rel).exists():  # that file is another garden's here: a file of its own
+                n = 2
+                while f"gardens/restored-{n}.json" in taken or (config / f"gardens/restored-{n}.json").exists():
+                    n += 1
+                rel = f"gardens/restored-{n}.json"
+            ids = {str(e.get("id")) for e in entries}
+            new_id = str(garden.get("id") or "garden-restored")
+            while new_id in ids:
+                new_id += "-2"
+            mine = {"id": new_id, "name": name, "file": rel}
+            index["gardens"].append(mine)
+        (config / mine["file"]).parent.mkdir(parents=True, exist_ok=True)
+        _write(config / mine["file"], saved)
+        index["garden"] = mine["id"]
+    known = {str(e.get("file")) for e in index["paths"] if isinstance(e, dict)}
+    for entry in body.get("paths") or []:
+        rel = entry.get("file") if isinstance(entry, dict) else None
+        if isinstance(files.get(rel), dict) and isinstance(rel, str) and rel.startswith("paths/") and _shelf_name(rel):
+            (config / rel).parent.mkdir(parents=True, exist_ok=True)
+            _write(config / rel, files[rel])
+            if rel not in known:
+                index["paths"].append({"id": str(entry.get("id") or rel), "name": str(entry.get("name") or "Path")[:40],
+                                       "file": rel})
+    _write(config / SHELF_INDEX, index)
 
 
 def put_backup(data: bytes, config: Path, settings, now: float) -> Path:
@@ -771,10 +970,13 @@ def put_backup(data: bytes, config: Path, settings, now: float) -> Path:
     (kept / "options.json").write_text(json.dumps(_options(settings), indent=1), encoding="utf-8")
     gardens_dir.mkdir(parents=True, exist_ok=True)
     plugins_dir.mkdir(parents=True, exist_ok=True)
-    for rel, saved in (body.get("files") or {}).items():
-        if _shelf_name(rel) and isinstance(saved, dict):
-            (config / rel).parent.mkdir(parents=True, exist_ok=True)
-            _write(config / rel, saved)
+    if body.get("version") == 2:  # every garden and the whole list, as it was then
+        for rel, saved in (body.get("files") or {}).items():
+            if _shelf_name(rel) and isinstance(saved, dict):
+                (config / rel).parent.mkdir(parents=True, exist_ok=True)
+                _write(config / rel, saved)
+    else:
+        _put_one_garden(body, config)
     for name, saved in (body.get("plugins") or {}).items():
         if name in SETTINGS_FILES and isinstance(saved, dict):
             here = plugins_dir / name

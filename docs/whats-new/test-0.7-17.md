@@ -1,0 +1,23 @@
+- Plugin settings are simpler: the same tidy layout in every plugin, one Preview size, a unit on every number, and only the reward lists wait for sign-in.
+- Spanish and French: decimals in number boxes are saved right (2.5 no longer becomes 25).
+- Switching gardens, switching to Main and switching to Live hold less, and Alerts settings open quicker.
+- Going live while recording no longer loses the recording's first frames or warns that the PC is behind.
+- Clips and recordings keep the sound of their first moments.
+- Ending a stream with Clips on no longer slows drawing for half a minute.
+- A long stream with a few short dips is called clean, and an old stream history no longer stops you going live.
+- The News ticker and other sliding words move evenly.
+- Linux: a captured screen that stands still isn't redrawn again and again, so Build uses far less CPU.
+- Tier Vote's settings preview can be read close up, and the Tier Board keeps one height.
+- Letter Race: the first game no longer holds the window, and answers are bigger when there are only a few.
+- Chat Walkers' bubbles are easier to read, and Countdown's words at zero stay on one line.
+- Random Clip Player's and Picture's settings open again.
+- Hotkeys follow the garden's keys after linking, removing or Undo.
+- Many smaller look and menu fixes from the build 16 review, including Starter Kit and Live States.
+- Chat Walkers move in even steps, and fights stay smooth (also on the 24/7 Mac).
+- Alert sounds load one at a time, so the first switch to Main holds less.
+- Accounts: a backup holds the garden you have open, restoring leaves your other gardens alone, and a backup asked for too soon waits quietly instead of saying it didn't work.
+- Garden Check's encoder line says only what is true.
+- Pond Cast's settings say how each site's viewers cast.
+- Hotkeys search waits until you stop typing.
+
+Known: a short pause the first time Settings or Plugins opens, and at the first switch to Main. Fixed in build 18.

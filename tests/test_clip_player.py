@@ -386,3 +386,166 @@ def test_no_store_plugin_adds_a_hidden_part_from_its_card(tmp_path):
             plugin_store.remove(tmp_path / "plugins", plugin.id)
             sys.modules.pop(f"sprigcast_plugin_{plugin.id}", None)
     assert checked >= 5
+
+
+def test_the_frames_settings_open_the_clip_players(tmp_path, monkeypatch, caplog):
+    """(Petal 12-31) Settings on the frame said "'clip_frame' sources have no settings to edit"."""
+    from test_build_easy import _window
+
+    from sprigcast.core.scene import SourceConfig
+
+    col, w = _window(tmp_path, monkeypatch, "ClipFrameSettings")
+    try:
+        from sprigcast.core import source
+        from sprigcast.store import clip_player
+
+        monkeypatch.setitem(source._REGISTRY, "clip_player", clip_player.ClipPlayerSource)  # (a test above took it out)
+        monkeypatch.setitem(source._REGISTRY, "clip_frame", clip_player.ClipFrameSource)
+        col.sources += [SourceConfig(id="clips", kind="clip_player", name="Clips"),
+                        SourceConfig(id="frame", kind="clip_frame", name="Clips frame")]
+        caplog.set_level("INFO")
+        assert w._settings_owner(next(s for s in col.sources if s.id == "frame")).id == "clips"
+        assert "clip_frame has none of its own, its clip_player's open" in caplog.text
+    finally:
+        w.close()
+
+
+def test_a_small_clips_title_is_drawn_bigger_and_never_past_two_lines(qapp):
+    """(Petal 12-31) the title's words were too small to read on a clip shown small."""
+    from PySide6.QtGui import QFont
+
+    from sprigcast.store import clip_player as cp
+
+    assert cp.title_grow(1.0, "strip") == 1.0 and 1.6 < cp.title_grow(0.5, "strip") <= 1.7
+    assert cp.title_grow(0.2, "caption") == 1.4  # its tab stays in the room under the clip
+    font = QFont()
+    font.setPixelSize(20)
+    words, lines = cp._two_lines("one very long clip name " * 6, font, 300)
+    assert lines == 2 and words.endswith("\u2026")
+
+
+def test_the_captions_words_read_on_any_border_and_a_long_one_reaches_the_clips_edge(qapp):
+    """(Petal 12-31) white on Twitch's purple was too faint; a full caption stopped 10 px short of the clip's edge."""
+    from PySide6.QtGui import QColor
+
+    from sprigcast.store import clip_player as cp
+
+    assert cp._ink_for(QColor("#a970ff")).lightness() < 40 and cp._ink_for(QColor("#1d3b8a")).lightness() > 240
+    look = cp.frame_settings({**cp.ClipPlayerSource.defaults, "title_style": "caption"})
+    words = ("When you try to speedrun the whole swamp level with a broken controller and chat keeps sending bees",
+             "Raid from TheLongestNameOnTwitch25 · Clipped by AnotherVeryLongName25", True)
+    for detail in (1.0, 0.5):
+        image = cp.paint_frame(look, "", detail, words)
+        at = round((cp.MARGIN + cp.VIDEO_H + 26) * detail)
+        shown = [x for x in range(image.width()) if image.pixelColor(x, at).alpha() > 128]
+        edge = look["border_width"] / 2
+        assert abs(shown[0] - (cp.MARGIN - edge) * detail) <= 2
+        assert abs(shown[-1] - (cp.MARGIN + cp.VIDEO_W + edge) * detail) <= 2
+        last = max(y for y in range(image.height()) if image.pixelColor(image.width() // 2, y).alpha() > 128)
+        assert last < image.height() - 1  # it ends inside the picture
+
+
+def test_added_from_sprigs_it_is_its_own_sprig_not_one_inside_another(cp):
+    """(Lichen, Linux build 16) added from the Sprigs side, the clip player's sprig went inside an empty sprig: that
+    sprig held only another sprig, so it had no gear and Properties opened it as a group."""
+    from sprigcast.app.main_window import MainWindow
+    from sprigcast.core.scene import PART_KIND, Canvas, Scene, SceneCollection, SourceConfig
+
+    col = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)],
+                          scenes=[Scene(id="b", name="Break", canvas="horizontal")])
+    folder = SimpleNamespace(id="plugins-folder")
+    did = []
+    window = SimpleNamespace(collection=col, sprig_canvas="horizontal", selected_scene_id=None,
+                             _plugins_folder=lambda: folder, _changed=lambda: did.append("changed"),
+                             _refresh_all=lambda: None, _show_part_editor=lambda: did.append("editor"),
+                             _say=lambda text: None, _refresh_scenes=lambda: None)
+    config = SourceConfig(id="clips-1", kind="clip_player", name="Random Clip Player", settings={})
+    cls = type(create_source("clip_player", "x", {}))
+    assert MainWindow._new_plugin_sprig(window, cls, config) is True
+    parts = [s for s in col.scenes if s.kind == "part"]
+    assert len(parts) == 1  # one sprig, the clip player's own
+    sprig = parts[0]
+    assert window.selected_scene_id == sprig.id and sprig.folder == "plugins-folder"
+    kinds = [col.source(i.source).kind for i in sprig.items]
+    assert kinds == ["clip_player", "clip_frame"]  # the clip and its frame, no sprig inside it
+    assert not any(c.kind == PART_KIND for c in col.sources)  # placed in no bloom yet, and no stray placement
+    assert not col.scenes[0].items
+    placed = SourceConfig(id="p", kind=PART_KIND, name="x", settings={"scene": sprig.id})
+    col.sources.append(placed)
+    assert MainWindow._sprig_settings_leaf(window, placed, "horizontal") is config  # its gear opens its settings
+
+
+def test_a_double_click_on_the_canvas_opens_its_settings_not_the_group(cp):
+    """(Dew, build 16) a double-click on Random Clip Player in Build opened its sprig as a group ("Esc to finish")."""
+    from types import SimpleNamespace
+
+    from sprigcast.app.main_window import MainWindow
+    from sprigcast.core.scene import Canvas, Scene, SceneCollection, SourceConfig
+
+    col = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)],
+                          scenes=[Scene(id="b", name="Break", canvas="horizontal")])
+    config = SourceConfig(id="clips-1", kind="clip_player", name="Random Clip Player", settings={})
+    col.sources.append(config)
+    type(create_source("clip_player", "x", {})).place_new(col, col.scenes[0], config)
+    did = []
+    window = SimpleNamespace(collection=col, in_place=None, _shown_scene=lambda _c: col.scenes[0],
+                             _edit_source_settings=lambda leaf: did.append(("settings", leaf.id)),
+                             _enter_in_place=lambda *a: did.append(("group",)))
+    window._sprig_settings_leaf = lambda c, canvas: MainWindow._sprig_settings_leaf(window, c, canvas)
+    MainWindow._on_preview_opened(window, "horizontal", len(col.scenes[0].items) - 1)
+    assert did == [("settings", "clips-1")]
+
+
+def test_added_to_a_bloom_it_is_one_sprig_with_a_gear_filed_in_plugins(cp):
+    """(Lichen, Linux build 17) added from Tools > Plugins into a bloom, the clip player's sprig showed as "Group · 2
+    sprigs" with no gear (its frame counted as a second thing), and it wasn't filed in Plugins, so Add a Sprig didn't
+    list it and its search didn't find it."""
+    from sprigcast.app import main_window as mw
+    from sprigcast.app.main_window import MainWindow
+    from sprigcast.core.scene import PART_KIND, Canvas, Scene, SceneCollection, SourceConfig
+
+    col = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)],
+                          scenes=[Scene(id="b", name="Break", canvas="horizontal")])
+    config = SourceConfig(id="clips-1", kind="clip_player", name="Random Clip Player", settings={})
+    col.sources.append(config)
+    before = {s.id for s in col.scenes}
+    type(create_source("clip_player", "x", {})).place_new(col, col.scenes[0], config)
+    placed = next(c for c in col.sources if c.kind == PART_KIND)
+    window = SimpleNamespace(collection=col)
+    window._sprig_settings_leaf = lambda c, canvas: MainWindow._sprig_settings_leaf(window, c, canvas)
+    assert MainWindow._group_inside(window, placed, "horizontal") is None  # one thing, not a group
+    assert window._sprig_settings_leaf(placed, "horizontal") is config  # its row's gear opens the player's settings
+    made = [s for s in col.scenes if s.id not in before and s.kind == "part"]
+    assert made and all(mw._settings_elsewhere(col.source(i.source)) for i in made[0].items
+                        if col.source(i.source).kind != "clip_player")
+    # a real group of two things stays a group
+    two = Scene(id="g", name="Two", canvas="horizontal", kind="part")
+    col.scenes.append(two)
+    for sid in ("t1", "t2"):
+        col.sources.append(SourceConfig(id=sid, kind="text", name=sid, settings={}))
+        two.items.append(type(col.scenes[0].items[0])(source=sid))
+    group = SourceConfig(id="pg", kind=PART_KIND, name="Two", settings={"scene": "g"})
+    col.sources.append(group)
+    assert MainWindow._group_inside(window, group, "horizontal") is not None
+
+
+def test_the_bloom_path_files_the_new_sprig_in_plugins(cp, caplog):
+    """(Lichen, Linux build 17) the same sprig, added to the bloom you're on (Tools > Plugins > Add), is filed in Plugins."""
+    import logging
+
+    from sprigcast.app.main_window import MainWindow
+    from sprigcast.core.scene import Canvas, Scene, SceneCollection, SourceConfig
+
+    col = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)],
+                          scenes=[Scene(id="b", name="Break", canvas="horizontal")])
+    folder = col.plugins_folder("horizontal")
+    config = SourceConfig(id="clips-1", kind="clip_player", name="Random Clip Player", settings={})
+    cls = type(create_source("clip_player", "x", {}))
+    before = {s.id for s in col.scenes}
+    window = SimpleNamespace(collection=col, _plugins_folder=lambda: folder, _changed=lambda: None,
+                             _refresh_all=lambda: None)
+    caplog.set_level(logging.INFO)
+    MainWindow._place_itself(window, cls, config, col.scenes[0])
+    made = [s for s in col.scenes if s.id not in before and s.kind == "part"]
+    assert made and all(s.folder == folder.id for s in made)
+    assert "filed in Plugins" in caplog.text

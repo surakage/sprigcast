@@ -280,3 +280,47 @@ def test_the_listener_takes_the_gardens_keys_when_they_change():
     col.remove_sprig(col.scene("s1"))
     MainWindow._keys_follow(window)
     assert told[-1] == {}
+
+
+def test_the_log_says_what_happens_to_a_sprigs_keys(caplog):
+    """(user 12-31: "make sure the log is updated to track it and similar issues") builds 15 and 16 lost, kept and
+    shadowed sprig keys with nothing in the log: linking, unlinking and removing say how many keys moved, and keys
+    left on a sprig the garden no longer has are named when the keys are applied."""
+    import logging
+    from types import SimpleNamespace
+
+    from sprigcast.app.main_window import MainWindow
+
+    caplog.set_level(logging.INFO)
+    col = _garden()
+    col.hotkeys = {"plugin:freeze:sprig:sv": "Ctrl+F", "plugin:freeze:item:sv/cv": "F9"}
+    col.link_sprig(col.scene("sv"), col.scene("s1"))
+    assert "link: sv lends 1 key(s) on itself to s1 while linked" in caplog.text
+    col.unlink_sprig(col.scene("sv"))
+    assert "unlink: sv takes back 1 key(s) it lent to s1" in caplog.text
+    col.remove_sprig(col.scene("sv"))
+    assert "remove: 2 hotkey(s) on sv went with it" in caplog.text
+
+    col.hotkeys = {"plugin:freeze:sprig:gone-1": "F7", "plugin:freeze:item:s1/gone-2": "F8", "scene:bv": "F11"}
+    assert col.keys_aimed_at_nothing() == ["plugin:freeze:sprig:gone-1", "plugin:freeze:item:s1/gone-2"]
+    told = []
+    window = SimpleNamespace(collection=col, hotkeys=SimpleNamespace(apply=told.append, mode="global"))
+    window.statusBar = lambda: SimpleNamespace(showMessage=lambda *a: None)
+    caplog.clear()
+    MainWindow._apply_hotkeys(window)
+    MainWindow._apply_hotkeys(window)
+    assert caplog.text.count("name a sprig or thing the garden no longer has") == 1  # once, not at every apply
+    col.hotkeys = {"scene:bv": "F11"}
+    window._apply_hotkeys = lambda: MainWindow._apply_hotkeys(window)
+    caplog.clear()
+    MainWindow._keys_follow(window)
+    assert "the listener follows the garden's keys (0 new, 2 gone, 0 changed)" in caplog.text
+    assert "no longer has" not in caplog.text
+
+
+def test_removing_a_sprig_names_only_the_things_that_went():
+    """Dew, build 16: sprig.remove answered "sources_removed": ["T Sound"], a bloom's name, and that bloom stayed."""
+    col = _garden()
+    col.sources.append(SourceConfig(id="px", kind=PART_KIND, name="T Sound", settings={"scene": "s2"}))
+    col.scene("sv").items.append(SceneItem(source="px"))  # another sprig placed only inside it
+    assert col.remove_sprig(col.scene("sv")) == ["Camera"]  # its camera cv, not the sprig placed in it

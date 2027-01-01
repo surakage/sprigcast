@@ -15,7 +15,7 @@ import threading
 from types import SimpleNamespace
 from typing import Any, Callable
 
-from PySide6.QtCore import QSettings, QSize, Qt, QTimer, QUrl
+from PySide6.QtCore import QEvent, QSettings, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtWidgets import (
     QFrame,
@@ -148,6 +148,9 @@ SNUG_EDIT_W = 420  # (es/fr at 1024x768: 422 left the Commands page 1 px wider t
 
 
 def _widths(parent: QWidget | None) -> tuple[int, int]:
+    page_room = getattr(parent, "page_room", None)
+    if callable(page_room) and page_room() < LIST_W + EDIT_W + 16:  # (the Chat window's page beside its full rail)
+        return SNUG_W, SNUG_EDIT_W
     room = screen_room(parent)
     # (One Chat) inside the Chat window its rail takes HOST_SIDE px of the screen's width too
     if room is not None and room.width() - getattr(parent, "HOST_SIDE", 0) < WIDTH + 2 * 24:
@@ -186,16 +189,50 @@ SMALL_PILL = ("QPushButton { border-radius: 16px; padding: 6px 20px; font-size: 
               " min-height: 18px; }")
 
 
+# (Petal, build 16 review row 21) the fill-ins in six short menus: one long list was 1,336 px wide at 1024x768
+FILL_GROUPS = (
+    ("Viewer", ("{user}", "{target}", "{args}", "{1}", "{points}", "{followage}", "{targetgame}", "{platform}",
+                "{streak}", "{join}")),
+    ("Stream", ("{commands}", "{uptime}", "{game}", "{title}", "{viewers}", "{channel}", "{place}", "{bloom}",
+                "{recording}", "{time}", "{raffle}")),
+    ("Counters", ("{count}", "{deaths}", "{count:name}", "{math:2+2}")),
+    ("Quotes", ("{quote}", "{addquote}", "{editquote}", "{subquote}")),
+    ("Random", ("{randomuser}", "{random:1-100}", "{random:1-12:keep}", "{pick:yes|no|maybe}", "{fact}")),
+    ("Sap", ("{sap:name.field}", "{sap:https://...}")),
+)
+_FILL_SAID: set = set()
+
+
+def fill_groups(fills=None) -> list[tuple[str, list[tuple[str, str]]]]:
+    """FILL_GROUPS filled with chat_bot.FILLS' words; a fill-in no group names goes in Stream's (and the log says)."""
+    fills = list(_bot().FILLS if fills is None else fills)
+    about = dict(fills)
+    placed = {text for _name, texts in FILL_GROUPS for text in texts}
+    groups = [(name, [(t, about[t]) for t in texts if t in about]) for name, texts in FILL_GROUPS]
+    loose = [(t, a) for t, a in fills if t not in placed]
+    if loose:
+        groups[1][1].extend(loose)
+        new = {t for t, _a in loose} - _FILL_SAID
+        if new:
+            _FILL_SAID.update(new)
+            log.warning("chat bot: fill-ins in no group of the menu (put in Stream): %s", ", ".join(sorted(new)))
+    return [(name, items) for name, items in groups if items]
+
+
 def _fill_menu(button: QPushButton, put) -> None:
-    """(user 2026-12-13 "it will also need variables") the bot's fill-ins (chat_bot.FILLS) in a menu on `button`:
-    picking one puts it in at the cursor (put(text))."""
+    """(user 2026-12-13 "it will also need variables") the bot's fill-ins (chat_bot.FILLS) in a menu on `button`, a
+    short menu per kind: picking one puts it in at the cursor (put(text))."""
     from sprigcast.app.menu_look import V1Menu
 
     menu = V1Menu("", button)
     menu.setProperty("menuPlain", True)  # a list of names: no job tiles
-    for text, about in _bot().FILLS:
-        action = menu.addAction(f"{text}    {tr(about)}")
-        action.triggered.connect(lambda _c=False, t=text: put(t))
+    for name, items in fill_groups():
+        inner = V1Menu(tt(name), menu)
+        inner.setProperty("menuPlain", True)
+        for text, about in items:
+            action = inner.addAction(f"{text}    {tr(about)}")
+            action.triggered.connect(lambda _c=False, t=text: put(t))
+        menu.addMenu(inner)
     button.setMenu(menu)
 
 
@@ -903,6 +940,38 @@ class _SnugStack(QStackedWidget):
             self.setMinimumHeight(page.heightForWidth(self.width()))
 
 
+STACKED_ROWS = 8  # Commands' list when stacked: as tall as its rows up to this many, then it scrolls
+
+
+class _RowsScroll(QScrollArea):
+    """A list as tall as its rows, up to `most` px, then scrolling (Commands stacked above its editor)."""
+
+    def __init__(self, inner: QWidget, most: int):
+        super().__init__()
+        self.most = most
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setStyleSheet("QScrollArea { background: transparent; } QScrollArea > QWidget > QWidget"
+                           " { background: transparent; }")
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        self.setWidget(inner)
+        inner.installEventFilter(self)
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if event.type() == QEvent.Type.LayoutRequest:
+            self.updateGeometry()
+        return False
+
+    def sizeHint(self):  # noqa: N802
+        inner = self.widget()
+        high = min(inner.sizeHint().height() if inner is not None else 0, self.most)
+        return QSize(super().sizeHint().width(), max(40, high))
+
+    def minimumSizeHint(self):  # noqa: N802
+        return self.sizeHint()
+
+
 def _scroller(inner: QWidget) -> QScrollArea:
     area = QScrollArea()
     area.setWidgetResizable(True)
@@ -936,6 +1005,9 @@ class ChatBotWindow(CardDialog):
 
     def __init__(self, parent: QWidget | None = None, run: Callable | None = None, page: str = "commands"):
         self.list_w, self.edit_w = _widths(parent)
+        # (Petal, build 16) in a narrow Chat window, whose rail keeps its words, Commands' list and editor sit one
+        # above the other instead of side by side and cut at the right
+        self.stacked = bool(getattr(parent, "stacks_columns", lambda: False)())
         super().__init__("Chat Bot", parent, width=WIDTH - (LIST_W - self.list_w) - (EDIT_W - self.edit_w))
         self.add_close("pack:chat", theme.ACCENT)
         self.run = run or _Runner(self)
@@ -1476,15 +1548,20 @@ class ChatBotWindow(CardDialog):
     def _commands_page(self, page: QWidget) -> None:
         """Fill Commands' page, already in its place in the window (each box here is placed before it's filled)."""
         page.setStyleSheet("background: transparent;")
-        row = QHBoxLayout(page)
+        row = QVBoxLayout(page) if self.stacked else QHBoxLayout(page)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(16)
+        if self.stacked:
+            log.info("chat bot: Commands' list and editor are stacked (narrow Chat window)")
 
         frame, box = section("", 10)
         frame.setObjectName("cmdList")  # (Petal, One Chat) no card: the list starts at the page's left edge
         frame.setStyleSheet("#cmdList { background: transparent; border: none; }")
         box.setContentsMargins(0, 4, 0, 0)
-        frame.setFixedWidth(self.list_w)
+        if self.stacked:  # (Petal, build 16) stacked, the list and the editor fill the page's width
+            frame.setMinimumWidth(self.list_w)
+        else:
+            frame.setFixedWidth(self.list_w)
         row.addWidget(frame)
         top = QHBoxLayout()
         title = QLabel(tt("Commands"))
@@ -1510,7 +1587,10 @@ class ChatBotWindow(CardDialog):
         self.command_rows = QVBoxLayout(inner)
         self.command_rows.setContentsMargins(0, 0, 0, 0)
         self.command_rows.setSpacing(0)
-        box.addWidget(_scroller(inner), 1)
+        if self.stacked:  # as tall as its rows, scrolling past about eight; only the page scrolls round the editor
+            box.addWidget(_RowsScroll(inner, STACKED_ROWS * CommandRow.HIGH + 2 * 28))  # (and two group lines)
+        else:
+            box.addWidget(_scroller(inner), 1)
         box.addWidget(self._stats_card())
         self.no_commands = QLabel(tr("No commands yet. Press + to make your first, like !discord, or Ready-Made "
                                      "for ones like !8ball and !lurk."))
@@ -1523,7 +1603,10 @@ class ChatBotWindow(CardDialog):
         # buttons stay in view at the foot. Every field of the five tabs it replaces is here.
         pane = QFrame()
         pane.setObjectName("cmdPane")
-        pane.setFixedWidth(self.edit_w)
+        if self.stacked:
+            pane.setMinimumWidth(self.edit_w)
+        else:
+            pane.setFixedWidth(self.edit_w)
         pane.setStyleSheet(editor_style())
         row.addWidget(pane)
         shell = QVBoxLayout(pane)
@@ -1800,6 +1883,10 @@ class ChatBotWindow(CardDialog):
         steps = self.more_fold.geometry().bottom() + 1  # the three steps and More's row
         # (Petal 417) all of it when the screen has the room; else the steps and More's row, so the view ends on
         # More's own line and not a few pixels into Try It; else what fits (a short screen: the view scrolls).
+        if self.stacked:  # (Petal, build 16) all of it: the page scrolls, not a box inside it
+            self.edit_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            self.edit_scroll.setMinimumHeight(whole)
+            return
         self.edit_scroll.setMinimumHeight(max(200, whole if high >= whole else steps if high >= steps else high))
 
     def _show_more(self) -> None:

@@ -7,7 +7,7 @@ full release plus decimals (Beta 0.4). Each new section is grouped as Added, Cha
 
 ## Beta 0.7 (not released yet)
 
-Everything merged after Beta 0.6.1. Goes to testers as 0.7 test builds (0.7 test build 1 has #2144 to #2170; build 2 adds #2171 and #2177 to #2183; build 3 adds #2184 to #2280; build 4 adds #2281 to #2540; build 5 adds #2541 to #2654; build 6 adds #2655 to #2789; build 7 adds #2790 to #2831; build 8 adds #2832 to #2872; build 9 adds #2873 to #2878; build 10 adds #2879 and #2880; build 11 adds #2881; build 12 adds #2882 to #2992; build 13 adds #2993 to #3021; build 14 adds #3022 to #3056; build 15 adds #3057 to #3090; build 16 adds #3091 to #3110).
+Everything merged after Beta 0.6.1. Goes to testers as 0.7 test builds (0.7 test build 1 has #2144 to #2170; build 2 adds #2171 and #2177 to #2183; build 3 adds #2184 to #2280; build 4 adds #2281 to #2540; build 5 adds #2541 to #2654; build 6 adds #2655 to #2789; build 7 adds #2790 to #2831; build 8 adds #2832 to #2872; build 9 adds #2873 to #2878; build 10 adds #2879 and #2880; build 11 adds #2881; build 12 adds #2882 to #2992; build 13 adds #2993 to #3021; build 14 adds #3022 to #3056; build 15 adds #3057 to #3090; build 16 adds #3091 to #3110; build 17 adds #3111 to #3157).
 
 In 0.7 test build 12, connect Twitch again once if you want Chat Walkers' "Everyone in Chat", which needs a new
 Twitch permission (#2968). Five games now fetch their pictures when you add them, so the downloads are smaller (#2896).
@@ -144,6 +144,14 @@ become one Blooms list, with a ".before-one-list" copy kept (#2809).
 
 ### Changed
 
+- Plugin settings are simpler: one layout in every plugin, one Preview size, a unit on every number, and only the
+  reward lists wait for sign-in (#3127, #3120, #3121, #3123, #3124, #3134, #3132). Tier Vote's Preview can be read
+  close up (#3129, #3113), Letter Race's answers are bigger when few (#3128), Pond Cast says how each site casts
+  (#3143).
+- Accounts: backups hold the garden you have open, and restoring one leaves your other gardens as they are (#3149).
+- Garden switches, the switch to Main and the switch to Live hold less (#3137, #3140, #3141, #3148), and Alerts
+  settings open quicker (#3133). The log names each build 15 and 16 fault and ones like them (#3122).
+
 - Settings opens without making every page first, and without stray windows (#3094). Store plugin actions are read
   from the code pack, so start no longer holds for them (#3092). Garden Check's All Good says only what is so:
   "CPU Encoding" where there is no graphics card encoder (#3106).
@@ -246,6 +254,18 @@ become one Blooms list, with a ".before-one-list" copy kept (#2809).
   (#2873, #2877, #2895, #2905, #2912, #2919, #2942, #2948, #2950, #2959, #2969).
 
 ### Fixed
+
+- Accounts: a backup asked for within 10 minutes of the last one now waits quietly and says when the next can be
+  made, instead of showing Backup Didn't Work (#3149).
+- Recording and going live: no lost first frames or second (#3115), no "PC is behind" for the first second (#3111),
+  the first moments' sound is kept (#3138), and ending a stream with Clips on no longer slows drawing (#3116). A long
+  stream with a few short dips is clean, and the stream history no longer blocks going live (#3136).
+- Smooth motion: the ticker and sliding words move evenly (#3125), Chat Walkers move in even steps and fights draw
+  every frame (#3151, #3152). Linux: a captured screen that stands still isn't redrawn (#3131).
+- Spanish and French decimals are saved right in number boxes (#3127), and wording matches the rest of the app
+  (#3139, #3147). Random Clip Player and Picture settings open again (#3107, #3112, #3130, #3157). Hotkeys follow
+  the garden's keys after any change (#3114), and their search waits for a pause in typing (#3157). Garden Check's
+  encoder line says only what is so (#3150). Fixes from Dew's build 16 check (#3117, #3119).
 
 - Build 15 checks: Tier Vote 88 and 89 never restart the engine when a vote starts or ends while its card paints,
   and the Tier Board says why it is off (#3096, #3098). A recording that runs into a second stream no longer loses

@@ -20,6 +20,8 @@ while they wait become one card ("Pal gifted 10 subs!").
                    tier, a reward or at random, each with its own words, sound, picture and time. An amount's own
                    version shows even under Fewest bits. The five old Exact Bits slots are read as versions
     My Alerts      alerts you name yourself, played by a chat command, a hotkey, a Sprout or an app (alerts.play)
+    Effect         (user 2026-12-31) a celebration over the whole canvas while it shows (core/alert_effects.py), with its
+                   own sound under the alert's (Effect Sound). An Alert Effects sprig (+ → Plugins) draws it
     A video with sound and no sound file of its own plays its own sound.
     Words can use {name} {subs} {bits} {viewers} {months} {reward} {tier} {amount} {money}; their message is the small line
     Fewest bits / Fewest raiders   smaller cheers and raids get no alert (1 and 1)
@@ -43,6 +45,7 @@ import logging
 import threading
 import time
 import weakref
+import zlib
 from collections import OrderedDict, deque
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -52,7 +55,7 @@ import numpy as np
 
 from sprigcast import community
 from sprigcast.control.native import ApiError, register_action
-from sprigcast.core import alert_stage, alert_versions, avatars, cards, family, painted, style
+from sprigcast.core import alert_effects, alert_stage, alert_versions, avatars, cards, drawn, family, painted, style
 from sprigcast.core import showing as on_screen
 from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import live_for_viewers, register_event_watcher, register_hotkeys
@@ -60,12 +63,12 @@ from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent,
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 88, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 92, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions; "
                         "TikTok follows, subs, gifts, shares and likes through TikFinity",
           "about": "A card and a sound on stream for each follow, sub, gift, cheer, raid and redemption, and alerts of your own.",
-          "new": "A redeem whose points go back, such as a second Roll Call in one day, no longer shows its Points alert. Before: Kick has a Points alert too, off until you switch it on. Before: New settings: every alert is a card, with versions of its own (1,000 Bits, Tier 3, a reward) and alerts you make yourself. Before: A Hype Train alert (off until you switch it on). Before: Test plays the alert in the Preview, moving and with its sound. An alert stays up until its sound has played all the way through. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Simpler settings: a step for each place with its alerts in one list (on, Big Message, sound); the arrow opens one."}
+          "new": "Sounds get ready a moment after you switch gardens, so the switch has less to do. Before: Preview and Test show an alert's Effect and play its sound. Before: Effects: any alert or version can set off a celebration over the whole screen (Fireworks, Confetti Pop, Sparkle Burst, Gem Shower, Balloon Lift, Coin Rain, Heart Rain), with its own sound. Add Alert Effects from Plugins once to show them. Before: A redeem whose points go back, such as a second Roll Call in one day, no longer shows its Points alert. Before: Kick has a Points alert too, off until you switch it on. Before: New settings: every alert is a card, with versions of its own (1,000 Bits, Tier 3, a reward) and alerts you make yourself. Before: A Hype Train alert (off until you switch it on). Before: Test plays the alert in the Preview, moving and with its sound. An alert stays up until its sound has played all the way through. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Simpler settings: a step for each place with its alerts in one list (on, Big Message, sound); the arrow opens one."}
 
 KIND = "alerts"
 EVENT_READERS.add(KIND)  # a bloom with Alerts keeps your Twitch events read
@@ -86,6 +89,10 @@ SOUND_RATE = 48000
 SOUND_MOST_S = 180.0  # (user 2026-12-29 "so it plays all the way through") the alert stays up as long as it plays
 SOUNDS_KEPT = 8
 SOUND_BYTES = 64 * 2**20  # all kept sounds together (~3 minutes); the newest is always kept
+PRELOAD_AFTER_S = 2.0  # a garden just loaded: its own start comes first (Dew, build 17: seven sounds were read in the
+                       # middle of the first switch to Main). An alert that comes meanwhile reads its own at once
+PRELOAD_GAP_S = 0.25  # between sounds read ahead (preload): a first load of Main read eight back to back while every
+                      # thread waited 865 ms (Dew, build 16 trial 3); one an alert needs now goes first, no gap
 PICTURE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".apng", ".bmp"}
 VIDEO_EXTS = {".mp4", ".webm", ".mov", ".mkv", ".m4v", ".avi"}
 MEDIA_KEPT = 4  # pictures kept made (each at most MOST_FRAMES frames)
@@ -234,6 +241,7 @@ class _Sounds:
         self._lock = threading.Lock()
         self._kept: OrderedDict[str, np.ndarray | None] = OrderedDict()
         self._reading: set[str] = set()
+        self._queued: set[str] = set()  # read ahead (preload), not started yet
 
     def get(self, path: str) -> np.ndarray | None:
         """The samples, or None (not read yet: reading starts now; or not a sound)."""
@@ -243,16 +251,50 @@ class _Sounds:
             if path in self._kept:
                 self._kept.move_to_end(path)
                 return self._kept[path]
-            if path in self._reading:
+            now = path in self._queued  # waiting in a read-ahead: an alert wants it, so it goes first
+            if now:
+                self._queued.discard(path)
+            elif path in self._reading:
                 return None
             self._reading.add(path)
-        _sound_lane().submit(self._read, path)
+        if now:
+            threading.Thread(target=self._read, args=(path,), name="alert-sound-now", daemon=True).start()
+        else:
+            _sound_lane().submit(self._read, path)
         return None
 
     def preload(self, paths) -> None:
-        """Start reading these (each once; no more than are kept, or reading the rest would only push out the first)."""
-        for path in list(dict.fromkeys(p for p in paths if p))[:SOUNDS_KEPT]:
-            self.get(path)
+        """Start reading these (each once; no more than are kept, or reading the rest would only push out the first),
+        one at a time with PRELOAD_GAP_S between, on the alert sounds' lane. One an alert asks for meanwhile (get) is
+        read at once, ahead of the rest."""
+        wanted = []
+        with self._lock:
+            for path in list(dict.fromkeys(p for p in paths if p))[:SOUNDS_KEPT]:
+                if path not in self._kept and path not in self._reading:
+                    self._reading.add(path)
+                    self._queued.add(path)
+                    wanted.append(path)
+        if wanted:
+            _sound_lane().submit(self._read_ahead, wanted)
+
+    def _read_ahead(self, paths: list[str]) -> None:
+        pause = threading.Event()  # never set: its wait() is known to the stall watch as waiting, not work
+        pause.wait(PRELOAD_AFTER_S)
+        began, read = time.monotonic(), 0
+        for path in paths:
+            with self._lock:
+                if path not in self._queued:
+                    continue  # an alert asked for it, and it was read then
+            if read:
+                pause.wait(PRELOAD_GAP_S)
+            with self._lock:
+                if path not in self._queued:
+                    continue
+                self._queued.discard(path)
+            self._read(path)
+            read += 1
+        log.info("alert sounds: %d read ahead in %.1f s, one at a time, from %.0f s after the garden loaded (%d asked for "
+                 "by an alert first)", read, time.monotonic() - began, PRELOAD_AFTER_S, len(paths) - read)
 
     def _read(self, path: str) -> None:
         samples = None
@@ -591,6 +633,7 @@ class Showing:
     partner: dict | None = None  # (plan part 5) the viewer's partner critter (partner_of), looked up once
     partnered: bool = False
     heard: float = 0.0  # time.monotonic() its event came in
+    effect: str = ""  # (user 2026-12-31) its celebration over the whole canvas (core/alert_effects.py), "" none
 
 
 _WALLS: weakref.WeakSet = weakref.WeakSet()  # the Alerts leaves on air
@@ -911,14 +954,16 @@ PER_ALERT = ("text_at", "media_size")  # an alert's own picture place and size (
 STAGE_PARTS = ("layout", "text_place", "picture_x", "picture_y", "text_x", "text_y", "scene", "comes", "text_style", "text_font",
                "text_fill_color", "text_edge_color", "text_edge_size", "text_shadow_color", "text_shadow_size",
                "text_shadow_soft", "text_size", "text_anim", "text_delay", "sub_font", "sub_fill_color", "sub_edge_color",
-               "sub_size", "sub_match", "sub_edge_size", "sub_shadow_color", "sub_shadow_size", "sub_shadow_soft")
+               "sub_size", "sub_match", "sub_edge_size", "sub_shadow_color", "sub_shadow_size", "sub_shadow_soft",
+               "effect", "effect_sound")
 SUB_OWN = ("sub_edge_size", "sub_shadow_color", "sub_shadow_size", "sub_shadow_soft")  # with Match Outline and Shadow off
 STAGE_DEFAULTS = {"layout": "over", "text_place": "middle", "picture_x": 50, "picture_y": 50, "text_x": 50, "text_y": 50, "scene": "",
                   "comes": "fade", "text_style": "", "text_font": "", "text_fill_color": "", "text_edge_color": "",
                   "text_edge_size": 100, "text_shadow_color": "", "text_shadow_size": 0, "text_shadow_soft": 4,
                   "text_size": 100, "text_anim": "pop", "text_delay": 0.0, "sub_font": "", "sub_fill_color": "",
                   "sub_edge_color": "", "sub_size": 100, "sub_match": True, "sub_edge_size": 100,
-                  "sub_shadow_color": "", "sub_shadow_size": 0, "sub_shadow_soft": 4}
+                  "sub_shadow_color": "", "sub_shadow_size": 0, "sub_shadow_soft": 4, "effect": "",
+                  "effect_sound": True}
 STAGE_LABELS = {"layout": "Layout", "text_place": "Words At", "picture_x": "Picture X", "picture_y": "Picture Y", "text_x": "Text X",
                 "text_y": "Text Y", "scene": "Moving Scene", "comes": "Comes In", "text_style": "Text Style",
                 "text_font": "Font", "text_fill_color": "Text Color", "text_edge_color": "Outline Color",
@@ -928,7 +973,8 @@ STAGE_LABELS = {"layout": "Layout", "text_place": "Words At", "picture_x": "Pict
                 "text_anim": "Text Animation", "text_delay": "Text Delay", "sub_font": "Font",
                 "sub_fill_color": "Text Color", "sub_edge_color": "Outline Color", "sub_size": "Text Size",
                 "sub_match": "Match Outline and Shadow", "sub_edge_size": "Outline Size", "sub_shadow_color": "Shadow Color",
-                "sub_shadow_size": "Shadow Distance", "sub_shadow_soft": "Shadow Softness"}
+                "sub_shadow_size": "Shadow Distance", "sub_shadow_soft": "Shadow Softness", "effect": "Effect",
+                "effect_sound": "Effect Sound"}
 # (X and Y: small boxes, 0-100). Outline Size: % of the Text Style's own outline, 0 = none
 STAGE_RANGES = {"text_size": (50, 200, 10, "%"), "text_edge_size": (0, alert_stage.EDGE_MOST, 10, "%"),
                 "text_shadow_size": (0, alert_stage.SHADOW_MOST, 1, "px"),
@@ -938,7 +984,8 @@ STAGE_RANGES = {"text_size": (50, 200, 10, "%"), "text_edge_size": (0, alert_sta
                 "sub_shadow_soft": (0, alert_stage.SOFT_MOST, 1, "px")}
 STAGE_CHOICES = {"layout": alert_stage.LAYOUTS, "text_place": TEXT_AT, "scene": alert_stage.SCENE_NAMES, "comes": alert_stage.COMES,
                  "text_style": alert_stage.TEXT_STYLE_NAMES, "text_font": alert_stage.FONTS,
-                 "text_anim": alert_stage.TEXT_ANIMS, "sub_font": (("", "Same as Message"), *alert_stage.FONTS[1:])}
+                 "text_anim": alert_stage.TEXT_ANIMS, "sub_font": (("", "Same as Message"), *alert_stage.FONTS[1:]),
+                 "effect": alert_effects.EFFECT_NAMES}
 PER_ALERT = PER_ALERT + STAGE_PARTS
 # Every setting one version (or one of My Alerts) has of its own, with what a new alert of your own starts from
 VERSION_PARTS = {"text": "", "sub_text": SUB_WORDS, "sound": "", "volume": 100, "media": "", "show_for": 6,
@@ -969,7 +1016,8 @@ CARDS = (*((_card(p, k), (place_key(p, k, "text"), place_key(p, k, "sub_text"), 
                                                 ("sub_font", "sub_fill_color", "sub_edge_color", "sub_size", "sub_match",
                                                  *SUB_OWN))) for p, k in _ALL),
          *((f"Exact Bits {n}", tuple(exact_key(n, part) for part in EXACT_PARTS)) for n in range(1, EXACT_SLOTS + 1)),
-         *((f"{_card(p, k)} Sound", (place_key(p, k, "sound"), place_key(p, k, "volume"))) for p, k in _ALL),
+         *((f"{_card(p, k)} Sound", (place_key(p, k, "sound"), place_key(p, k, "volume"), place_key(p, k, "effect"),
+                                     place_key(p, k, "effect_sound"))) for p, k in _ALL),
          *((f"{_card(p, k)} Style", tuple(place_key(p, k, part) for part in OWN_LOOK)) for p, k in _ALL),
          ("Sound", ("sound_level",)), ("Queue", community.WAIT_KEYS))
 def _alert_tabs(p: str, k: str) -> tuple:
@@ -1036,6 +1084,7 @@ SHOWS_WHEN = {**{place_key(p, k, part): (place_key(p, k, "on"), (True,)) for p, 
                  for part in ("picture_x", "picture_y", "text_x", "text_y")},
               **{exact_key(n, part): (exact_key(n, "amount"), None) for n in range(1, EXACT_SLOTS + 1)
                  for part in EXACT_PARTS if part != "amount"},
+              **{place_key(p, k, "effect_sound"): (place_key(p, k, "effect"), None) for p, k in _ALL},
               "min_bits": ("cheer_on", (True,)), "min_raid": ("raid_on", (True,))}
 
 
@@ -1226,6 +1275,38 @@ def _editing_picture(cls, settings: dict[str, Any], detail: float):
     return cls.sample(settings, detail)
 
 
+PREVIEW_W, PREVIEW_H = 960, 540  # (an effect in the pop-up's Preview: the canvas, smaller)
+EFFECT_TAIL_S = 2.5  # what's in the air when the alert goes finishes
+STILL_AT = {"fireworks": 1.7, "confetti": 0.9, "sparkles": 0.45}  # the Preview's still: when each looks most itself
+
+
+def effect_of(settings: dict[str, Any], event: StreamEvent) -> str:
+    own = with_version(settings, event)
+    effect = str(own.get(place_key(event.platform, event.kind, "effect")) or "")
+    return effect if effect in alert_effects.KNOWN else ""
+
+
+def with_effect(card, effect: str, t: float, lasts: float, seed: int, amount: int, shown: bool = True):
+    """(user 2026-12-27 "make sure the preview actually works") the alert's card in the middle of a small canvas, its
+    Effect over it as the Alert Effects sprig draws it on stream. shown False: the alert has gone, the effect ends."""
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QImage, QPainter
+
+    image = QImage(PREVIEW_W, PREVIEW_H, QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(0)
+    p = QPainter(image)
+    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    if shown and card is not None and card.width() and card.height():
+        k = min(PREVIEW_W * 0.62 / card.width(), PREVIEW_H * 0.5 / card.height(), 1.0)
+        w, h = card.width() * k, card.height() * k
+        p.drawImage(QRectF((PREVIEW_W - w) / 2, PREVIEW_H * 0.45 - h / 2, w, h), card)
+    d = drawn.Drawn(PREVIEW_W, PREVIEW_H)
+    alert_effects.draw(d, effect, t, PREVIEW_W, PREVIEW_H, lasts, seed, amount=amount)
+    p.drawImage(0, 0, d.paint())
+    p.end()
+    return image
+
+
 class Film:
     """An alert as it plays on stream, for the pop-up's own Preview (user 2026-12-29 "alerts preview still does not
     work": Test showed one still, silent picture): it comes in, its GIF or video moves, its sound is heard, and it
@@ -1264,6 +1345,11 @@ class Film:
             size = (self._first.shape[1], self._first.shape[0]) if self._first is not None else None
             self._stage = alert_stage.plan(self._setup, size, *self._words, self._title)
         self._box: tuple[int, int, int, int] | None = None  # the settled card on its canvas: every picture's box
+        self.effect = effect_of(settings, event)
+        self._effect_sound = bool(own.get(place_key(event.platform, event.kind, "effect_sound"), True))
+        self.alert_seconds = self.seconds
+        if self.effect:  # (the Preview plays on until the effect is over)
+            self.seconds += EFFECT_TAIL_S
 
     def _media_at(self, t: float) -> np.ndarray | None:
         if self.player is not None:
@@ -1288,6 +1374,12 @@ class Film:
 
     def picture(self, t: float):
         t = max(0.0, min(t, self.seconds))
+        if self.effect:
+            return with_effect(self._alert(min(t, self.alert_seconds)), self.effect, t, self.alert_seconds, 7,
+                               int(self.event.amount or 0), shown=t < self.alert_seconds)
+        return self._alert(t)
+
+    def _alert(self, t: float):
         if self._stage is not None:
             big, small = self._words
             return alert_stage.paint(self._setup, self._stage, self._media_at(t), big, small, self._title, t, self.seconds)
@@ -1299,13 +1391,25 @@ class Film:
         return as_image(self._card(t)[top:bottom, left:right])
 
     def sound(self) -> np.ndarray | None:
-        """Read on the player's thread, at the alert's own Volume and All Alerts Volume."""
-        if not self._sound or not self._level:
-            return None
-        samples = SOUNDS.get(self._sound)
-        if samples is None:
-            samples = read_sound(self._sound)
-        return np.clip(samples * self._level, -1.0, 1.0)
+        """Read on the player's thread, at the alert's own Volume and All Alerts Volume, with its Effect's sound."""
+        samples = None
+        if self._sound and self._level:
+            samples = SOUNDS.get(self._sound)
+            if samples is None:
+                samples = read_sound(self._sound)
+            samples = samples * self._level if samples is not None else None
+        if self.effect and self._effect_sound:
+            fx = alert_effects.track(self.effect, self.alert_seconds, SOUND_RATE, 7)
+            if fx is not None:
+                fx = fx * (_n(self.settings, "sound_level", 100, 0, 200) / 100)
+                if samples is None:
+                    samples = fx
+                else:
+                    both = np.zeros((max(len(samples), len(fx)), 2), np.float32)
+                    both[:len(samples)] += samples
+                    both[:len(fx)] += fx
+                    samples = both
+        return None if samples is None else np.clip(samples, -1.0, 1.0)
 
     def stop(self) -> None:
         if self.player is not None:
@@ -1382,6 +1486,14 @@ class AlertsSource(Source):
             event = made_event(simulation, s) if simulation else made_up("resub")
         except ValueError:  # (one a later version made)
             event = made_up("resub")
+        effect = effect_of(s, event)
+        if effect:  # (its Effect in the Preview too, a moment in)
+            card = cls.sample({**settings, **{place_key(event.platform, event.kind, "effect"): ""},
+                               "versions": [{**r, "set": {**(r.get("set") or {}), "effect": ""}}
+                                            for r in alert_versions.versions(s, event.platform, event.kind)]},
+                              detail, simulation)
+            card = as_image(card) if isinstance(card, np.ndarray) else card
+            return with_effect(card, effect, STILL_AT.get(effect, 2.0), 6.0, 7, int(event.amount or 0))
         s = event_settings(s, event)
         media = media_of(s, event)
         if staged(s, media):  # (user 2026-12-20) the stage as it stands once its words are in
@@ -1469,6 +1581,9 @@ class AlertsSource(Source):
         self._sound_heard = True  # (log once per sound: _start_sound sets it False)
         self._sound_volume = 1.0  # the playing alert's own Volume
         self._quiet: np.ndarray | None = None
+        self._fx: tuple | None = None  # the effect playing (effect_now)
+        self._fx_sound: np.ndarray | None = None  # its sound, read by the mixer thread
+        self._fx_at = 0
         self.status = "waiting for an alert"
         _WALLS.add(self)  # until the engine puts it to sleep (not on air)
 
@@ -1668,6 +1783,7 @@ class AlertsSource(Source):
                 current = self._now = self._waiting.popleft()
                 current.since = now
                 self._start_sound(current, now)
+                self._start_effect(current, now)
                 if redeem:  # its turn in the queue is as long as it stays up
                     community.stage_hold(KIND, self._lasts(current), now, self.settings)
                 if current.media and is_video(current.media):
@@ -1675,6 +1791,45 @@ class AlertsSource(Source):
             if current is not None and not current.sounded:
                 self._start_sound(current, now)
             return current
+
+    def _start_effect(self, current: Showing, now: float) -> None:
+        """(user 2026-12-31) its Effect, over the whole canvas while it shows (an Alert Effects sprig draws it), with
+        its sound under the alert's own unless Effect Sound is off. The sound is made on a helper (a few ms)."""
+        event = current.event
+        own = with_version(self.settings, event)
+        effect = str(own.get(place_key(event.platform, event.kind, "effect")) or "")
+        if effect not in alert_effects.KNOWN:
+            return
+        current.effect = effect
+        lasts = self._lasts(current)
+        seed = (zlib.crc32(f"{event.id}{event.user}{now}".encode()) & 0xFFFF) or 1
+        self._fx = (effect, now, lasts, seed, int(event.amount or 0))
+        sounded = bool(own.get(place_key(event.platform, event.kind, "effect_sound"), True))
+        log.info("alerts: %s %s plays its %s effect (%.1f s, sound %s)", event.platform, event.kind, effect, lasts,
+                 "on" if sounded else "off")
+        if not sounded:
+            self._fx_sound = None
+            return
+        mine = self._fx
+
+        def make() -> None:
+            try:
+                made = alert_effects.track(effect, lasts, SOUND_RATE, seed)
+            except Exception as exc:  # noqa: BLE001 (the effect still shows; it's only quiet)
+                log.info("alerts: the %s effect's sound wasn't made (%s)", effect, type(exc).__name__)
+                return
+            if self._fx is mine and made is not None:  # (no newer alert took its place meanwhile)
+                self._fx_at = max(0, int((time.monotonic() - now) * SOUND_RATE))
+                self._fx_sound = made
+
+        threading.Thread(target=make, name="alert effect sound", daemon=True).start()
+
+    def effect_now(self) -> tuple | None:
+        """(effect, came on at, the alert's length, seed, amount) while an effect still has something on screen."""
+        fx = self._fx
+        if fx is None or not alert_effects.busy(fx[0], time.monotonic() - fx[1], fx[2]):
+            return None
+        return fx
 
     def _lasts(self, showing: Showing) -> float:
         """How long it stays up: Show For, or until its sound has played all the way through (user 2026-12-29)."""
@@ -1816,6 +1971,22 @@ class AlertsSource(Source):
     # Sound (mixer thread) -------------------------------------------------------------------------------------
 
     def read_block(self, count: int) -> np.ndarray:
+        block = self._alert_block(count)
+        fx = self._fx_sound
+        if fx is None:
+            return block
+        at = self._fx_at
+        part = fx[at:at + count]
+        self._fx_at = at + count
+        if len(part) < count:
+            self._fx_sound = None
+        if not len(part):
+            return block
+        out = block.copy() if block is self._quiet else block
+        out[:len(part)] += part * (_n(self.settings, "sound_level", 100, 0, 200) / 100)
+        return out
+
+    def _alert_block(self, count: int) -> np.ndarray:
         sound = self._sound
         if sound is None:
             if self._quiet is None or len(self._quiet) != count:
@@ -1832,6 +2003,79 @@ class AlertsSource(Source):
             block = np.concatenate([block, np.zeros((count - len(block), 2), dtype=np.float32)])
         level = _n(self.settings, "sound_level", 100, 0, 200) / 100 * self._sound_volume
         return block * level if level != 1 else block.copy()
+
+
+# Alert Effects (user 2026-12-31 "turn that fireworks effect into an alert effect ... triggered with special alerts like
+# a specific bit amount"): a sprig of its own over the whole canvas, where the Effect an alert (or one of its versions)
+# picked is drawn while it shows. Its sound comes with the alert's (Alerts' read_block), so a tall twin is silent.
+
+EFFECTS_KIND = "alert_effects"
+FX_W, FX_H = 1920, 1080
+FX_FPS = 30  # (the list costs about a millisecond to make; nothing at all while no effect plays)
+
+
+def playing_effect() -> tuple | None:
+    """The newest effect still on screen, of every Alerts leaf on air: (effect, since, lasts, seed, amount)."""
+    found = [fx for wall in list(_WALLS) if (fx := wall.effect_now()) is not None]
+    return max(found, key=lambda fx: fx[1]) if found else None
+
+
+@register(EFFECTS_KIND)
+class AlertEffectsSource(Source):
+    label = "Alert Effects"
+    defaults: dict[str, Any] = {}
+    settings_in = KIND  # its Settings opens Alerts', where each alert picks its Effect
+    sleeps = True
+    keeps_picture = True
+    in_screenshots = True
+    own_sprig = (FX_W, FX_H)  # over the whole canvas, on top
+    tall_twin = (FX_H, FX_W)  # a vertical canvas gets its own, shaped for it: never squeezed into the middle
+    channel_order = painted.Frame.channel_order
+
+    @classmethod
+    def sample(cls, settings: dict[str, Any], detail: float = 1.0, simulation: str | None = None):
+        """Fireworks a second and a half in (the pop-up's Preview)."""
+        d = drawn.Drawn(FX_W // 2, FX_H // 2)
+        alert_effects.draw(d, "fireworks", 1.6, FX_W // 2, FX_H // 2, 6.0, seed=3)
+        return d.paint()
+
+    def __init__(self, source_id: str, settings: dict[str, Any]):
+        super().__init__(source_id, settings)
+        self._frame = painted.Frame()
+        self._shown: tuple | None = None  # (effect's start, its step) last drawn
+        self._clear = True
+        self.status = "waiting for an alert with an effect"
+
+    @property
+    def size(self) -> tuple[int, int]:
+        return (FX_H, FX_W) if self.settings.get("follows") else (FX_W, FX_H)
+
+    def sleep(self) -> None:
+        self._frame.release()
+        self._shown = None
+        alert_effects.rest()
+
+    def video_frame(self):
+        fx = playing_effect()
+        w, h = self.size
+        if fx is None:
+            self._shown = None
+            if self._clear:
+                return None
+            self._clear = True
+            self._frame.release()
+            self.status = "waiting for an alert with an effect"
+            return painted.clear_frame(w, h)
+        effect, since, lasts, seed, amount = fx
+        t = time.monotonic() - since
+        step = (since, int(t * FX_FPS))
+        if step == self._shown:
+            return None
+        self._shown, self._clear = step, False
+        self.status = f"playing {effect}"
+        d = drawn.Drawn(w, h)
+        alert_effects.draw(d, effect, t, w, h, lasts, seed, amount=amount)
+        return d if drawn.wanted() else self._frame(d.paint())
 
 
 # Apps ----------------------------------------------------------------------------------------------------------

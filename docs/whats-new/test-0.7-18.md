@@ -1,0 +1,13 @@
+- Settings and Plugins open the first time without a pause, and the first switch to Main holds less.
+- Pop-ups open much quicker on a busy PC.
+- Alert effects: celebrations over the screen for any alert or version, shown in the Preview and Test too.
+- Discord plugin: a going-live post, chat, clips and screenshots through Discord webhooks.
+- Accounts: sign in a phone with Allow on the PC, see your devices, back up the phone, and deleting an account waits a day.
+- Linux: Build uses about half the processor with a screen capture showing, and no stray text cursor blinks in a bloom's name.
+- Enter in Settings search keeps Settings open, and Sound strips are laid out once.
+- An app's or plugin's change during a garden switch gets its own Undo step.
+- Random Clip Player's sprig is one row with a gear, and Video Requests' sprig opens its settings.
+- A capture card in Custom mode no longer refuses a mode each time it opens.
+- Letter Race stays quick during a round.
+- TikFinity: while it's closed, SprigCast tries less often, and tries at once when you open it or go live. TikTok's "Hand Heart" is spelled right.
+- Spanish and French: each alert's versions are translated, and a garden is called garden everywhere.

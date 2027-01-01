@@ -258,6 +258,7 @@ class TikFinityCard(BadgedGroup):
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
+        tikfinity.poke()  # (Dew 12-31) looking at it: try TikFinity now, not at the end of a few minutes' wait
         self.refresh()
         self._look.start()
 

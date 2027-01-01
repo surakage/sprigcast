@@ -65,8 +65,15 @@ def run(job: Callable, *args, name: str = "") -> Future:
     def logged():
         try:
             return job(*args)
-        except Exception:
-            log.exception("background job %s failed", name or getattr(job, "__name__", "?"))
+        except Exception as exc:
+            what = name or getattr(job, "__name__", "?")
+            if getattr(exc, "is_answer", False):
+                # A plain refusal meant for the asker ("Turn on Kick rewards ..."), not a fault: one line, not an
+                # ERROR with a traceback (Maple, 24/7 Mac build 16). Its words may name things, so only its kind.
+                code = getattr(exc, "code", "")
+                log.info("background job %s: refused (%s%s)", what, type(exc).__name__, f" {code}" if code else "")
+            else:
+                log.exception("background job %s failed", what)
             raise
     return pool().submit(logged)
 

@@ -4,10 +4,12 @@ one card with only those that have a key, and each plugin has a card of its own 
 
 from __future__ import annotations
 
+import logging
 import re
 import sys
+import time
 
-from PySide6.QtCore import QEvent, QSize, Qt
+from PySide6.QtCore import QEvent, QSize, Qt, QTimer
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -39,6 +41,7 @@ from sprigcast.app.settings_parts import CardRow
 from sprigcast.core.lang import tr, tt
 from sprigcast.core.scene import SceneCollection
 
+SEARCH_PAUSE_MS = 220  # the pause in typing a Hotkeys search waits for
 KEY_W = 132  # every key box in a list, so the column reads straight down; a long combo widens its own
 LINE = 48
 KINDS = (("all", "All"), ("stream", "Stream"), ("blooms", "Blooms"), ("sound", "Sound"), ("plugins", "Plugins"))
@@ -51,6 +54,8 @@ CARDS = {  # section (hotkeys.sections) -> its card's icon and name
 PLUGIN = "plugin "  # a plugin's own card: "plugin death_count"
 FOUND_MOST = 40  # effects without a key a search shows at once: more words find the rest
 TABLE = (("toggle", "Mute / Unmute"), ("mute", "Mute"), ("unmute", "Unmute"), ("vod", "VOD-Safe"))
+
+log = logging.getLogger(__name__)
 
 
 def shown_name(action: str, label: str) -> str:
@@ -177,6 +182,18 @@ class EffectRow(CardRow):
         self.units = 1.15
         self.sub.setWordWrap(False)  # one line, cut with … when narrow: wrapped, it ran into the row below (Dew, b15)
         self.sub.setMinimumWidth(1)
+        # its own width never pushes the key box (Dew, build 16: it still ran into it): cut to the room it is given,
+        # whenever that changes
+        self.sub.setSizePolicy(QSizePolicy.Policy.Ignored, self.sub.sizePolicy().verticalPolicy())
+        self.sub.installEventFilter(self)
+        # (Dew, build 17 trial 2: "Sound check (label)" wrapped onto two lines beside its key) the sprig's name is
+        # one line too, cut with … to its room, whole in its tooltip
+        self._name_full = effect.name
+        self.label.setWordWrap(False)
+        self.label.setMinimumWidth(1)
+        self.label.setSizePolicy(QSizePolicy.Policy.Ignored, self.label.sizePolicy().verticalPolicy())
+        self.label.setToolTip(effect.name)
+        self.label.installEventFilter(self)
         self.set_sub(effect.line)
         self.sub.setToolTip(effect.line)
         trash = self.trash = QPushButton()
@@ -200,12 +217,17 @@ class EffectRow(CardRow):
         super().resizeEvent(event)
         self._fit_sub()
 
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if watched in (self.sub, self.label) and event.type() == QEvent.Type.Resize:
+            self._fit_sub()
+        return False
+
     def _fit_sub(self) -> None:
-        full = getattr(self, "_sub_full", "")
-        if full and self.sub.width() > 1:
-            fitted = self.sub.fontMetrics().elidedText(full, Qt.TextElideMode.ElideRight, self.sub.width())
-            if fitted != self.sub.text():
-                self.sub.setText(fitted)
+        for line, full in ((self.sub, getattr(self, "_sub_full", "")), (self.label, getattr(self, "_name_full", ""))):
+            if full and line.width() > 1:
+                fitted = line.fontMetrics().elidedText(full, Qt.TextElideMode.ElideRight, line.width())
+                if fitted != line.text():
+                    line.setText(fitted)
 
 
 class SoundRow(CardRow):
@@ -276,7 +298,14 @@ class HotkeysPage(QWidget):
         self.search.setMinimumWidth(110)
         self.search.setMaximumWidth(280)
         self.search.setProperty("snug", True)
-        self.search.textChanged.connect(self._filter)
+        # (Dew, build 17 trial 3: each letter searched at once, "S" 257 ms then "Fr" 156 ms) on screen, the search waits
+        # for a short pause in typing; one typed while the page isn't shown still filters at once
+        self._typed = QTimer(self, singleShot=True, interval=SEARCH_PAUSE_MS)
+        self._typed.timeout.connect(self._filter)
+        self.search.textChanged.connect(lambda _t: self._typed.start() if self.isVisible() else self._filter())
+        # (Dew, build 17 PC) Enter runs the waiting search at once and stays here: with no handler it went to
+        # Settings' Save and closed the window
+        self.search.returnPressed.connect(self._search_now)
         top.addWidget(self.search, 2)
         col.addLayout(top)
         if not heard_everywhere():  # (a Wayland desktop without the system's shortcuts feature)
@@ -600,7 +629,29 @@ class HotkeysPage(QWidget):
         self.finish()
         self._filter()
 
+    def _search_now(self) -> None:
+        if self._typed.isActive():
+            self._typed.stop()
+            self._filter()
+
     def _filter(self, *_args) -> None:
+        from contextlib import ExitStack
+
+        began = time.perf_counter()
+        was_list = getattr(self, "_listed", False)  # (the search's words are already the new ones here)
+        with ExitStack() as held:  # (each part laid out once at the end)
+            for part in (self.top, self.side, self.more, self.below):
+                held.enter_context(part.held())
+            self._filter_now()
+        took = 1000 * (time.perf_counter() - began)
+        now_list, self._listed = self._as_list(), self._as_list()
+        if took >= 100:  # (Dew, build 17 trial 2: "Sound check" held 392 ms, moving the cards into the one list)
+            log.info("hotkeys: the search %r took %.0f ms (%s, %d cards shown, %d rows)", self.search.text(), took,
+                     "cards moved into the one list" if now_list and not was_list else "cards moved back"
+                     if was_list and not now_list else "the same layout",
+                     len(self._shown), sum(len(c.rows) for c in self.cards.values()))
+
+    def _filter_now(self) -> None:
         words = self.search.text().lower().split()
         kinds = self.KINDS.get(self._kind)
         if words and self._waiting:
@@ -617,7 +668,8 @@ class HotkeysPage(QWidget):
                     continue  # (the table's head)
                 asked = mine or (self._kind == "sound" and getattr(row, "action", "") == MUTE_ALL)
                 hit = asked and all(w in row.words for w in words) and (bool(words) or getattr(row, "kept", True))
-                row.setVisible(hit)
+                if row.isHidden() == hit:  # (Dew, build 17 trial 2: "Sound check" held 392 ms; a row shown or hidden
+                    row.setVisible(hit)    # sends Show or Hide to every part of it, so only the ones that change)
                 here += hit
             if here or (mine and section == "Effects" and not words):  # (with no keys yet its Add is there)
                 self._shown.add(section)
@@ -625,7 +677,8 @@ class HotkeysPage(QWidget):
             self._say_effects()
         self._place()
         for section, card in self.cards.items():
-            card.setVisible(section in self._shown)
+            if card.isHidden() == (section in self._shown):
+                card.setVisible(section in self._shown)
         if not self._as_list():  # (an empty part's gap pushed the sounds' table under the card beside it)
             shown = [self.cards[section] for section in self._shown]
             for part in (self.top, self.side, self.more, self.below):

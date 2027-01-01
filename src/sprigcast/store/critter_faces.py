@@ -90,15 +90,15 @@ from sprigcast.events import EVENTS
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 83, "adds": "Tool",
+PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 85, "adds": "Tool",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
+          "sign_in": False,  # (Petal 12-31) those are for viewer picks: the filters need only a webcam
           "works_with": "A webcam sprig (pick it in the settings)",
           "needs": ("A webcam", "SprigCast's new engine",
                     "Channel points, the Chat Bot's Leaves or TikTok gifts for viewer picks (optional)"),
           "about": "Face filters of our own that follow your face: critters, hats, shades, beauty looks and talking fruit.",
-          "new": "A Kick reward can put a filter on too: one to type a filter with, and one for each filter. "
-                 "Before: A TikTok gift can put a filter on, through the TikFinity app on Windows (pick it in Filter Rewards). "
-                 "Before: Now a tool linked to your webcam: no sprig to add, it stays inside the camera's frame and under your overlay."}
+          "new": "Works with only a webcam: no sign-in needed to add it. "
+                 "Before: the Plugin Store asked you to sign in first."}
 
 KIND = "critter_faces"
 W, H = 1920, 1080
@@ -1459,8 +1459,10 @@ def gift(event, settings: dict[str, Any], now: float | None = None) -> str | Non
     """A TikTok gift a Filter Rewards row names puts that filter on (the first, when several name it), as a paid
     pick: nothing cuts it short, and one sent while another paid pick is on waits its turn (GIFTS_WAITING at most).
     A streak ("Rose ×10") is one pick. None: no row names that gift."""
-    sent = str(getattr(event, "reward", "") or "").rsplit(" ×", 1)[0].strip().lower()
-    names = [name for name, wanted in gift_rows(settings) if wanted == sent]
+    from sprigcast.chat import tikfinity
+
+    sent = tikfinity.gift_key(getattr(event, "reward", ""))
+    names = [name for name, wanted in gift_rows(settings) if tikfinity.gift_key(wanted) == sent]
     if not sent or not names:
         return None
     if community.ignored_event(event):

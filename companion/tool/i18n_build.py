@@ -58,6 +58,12 @@ def dart_keys():
         if pack.exists():
             for row in json.loads(pack.read_text(encoding='utf-8')).get(field, []):
                 keys.setdefault(row['name'], f'assets/fun/{name}')
+    # the Face tab's filters and makeup (tool/face_pack.py)
+    faces = ROOT / 'assets/face/faces.json'
+    if faces.exists():
+        pack = json.loads(faces.read_text(encoding='utf-8'))
+        for row in pack.get('filters', []) + [b for b in pack.get('beauty', []) if b.get('makeup')]:
+            keys.setdefault(row['name'], 'assets/face/faces.json')
     return keys
 
 

@@ -38,10 +38,11 @@ from sprigcast.core import workers
 from sprigcast.core import motion
 from sprigcast.core.source import Source, register
 
-PLUGIN = {"id": "audio_visualizer", "name": "Audio Visualizer", "version": 72, "adds": "Source",
+PLUGIN = {"id": "audio_visualizer", "name": "Audio Visualizer", "version": 73, "adds": "Source",
           "works_with": "Any mic or sound in SprigCast",
           "about": "Bars, a wave, a circle or a line that move with your mic, music or the whole stream.",
-          "new": "Simpler settings: one Quick Start with what you set first, the rest under More."}
+          "new": "Smoothing is a percent. "
+                 "Before: it was a number from 0 to 0.95."}
 
 log = logging.getLogger(__name__)
 
@@ -435,6 +436,7 @@ class AudioVisualizerSource(Source):
     # (user 2026-12-22, Petal's 3-step plugin pages) Bramble's page frame reads these
     # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start holds what you set first; the rest is under More
     number_only = ("bars",)
+    as_percent = ("smoothing",)  # (Petal 12-31) kept as 0 to 0.95
     steps = (("Quick Start", ("sound", "style", "bars")),
              ("Pick a Look", ("mirror", "color", "peak_color")))
     sleeps = True  # off air it stops listening and draws nothing

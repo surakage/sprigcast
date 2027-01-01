@@ -15,6 +15,9 @@ by accident: click it to swap. The main window builds the widgets that go in the
 
 from __future__ import annotations
 
+import logging
+import time
+
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSettings, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
@@ -48,6 +51,8 @@ from sprigcast.app import icon_pack, icons, theme
 from sprigcast.app.library import SPRIG_MIME
 from sprigcast.app.live_stage import heading
 from sprigcast.core.lang import tr
+
+log = logging.getLogger(__name__)
 
 LEFT_WIDTH = 276
 # A window too narrow for those (a 1024x768 screen, user 2026-11-28): the side columns and the gaps give up room,
@@ -240,10 +245,16 @@ class BuildStage(QWidget):
         self.left_split.setStretchFactor(0, 0)
         self.left_split.setStretchFactor(1, 1)
         saved = QSettings().value("build/lists_split")
+        self._split_kept = saved is not None  # (read once: Dew, build 17 trial 2, opening Plugins held 327 ms in
+        # hug_lists, which read this setting from the registry each time)
         if saved is not None:
             self.left_split.restoreState(saved)  # where you last left the line
-        self.left_split.splitterMoved.connect(
-            lambda *_: QSettings().setValue("build/lists_split", self.left_split.saveState()))
+
+        def moved(*_args) -> None:
+            self._split_kept = True
+            QSettings().setValue("build/lists_split", self.left_split.saveState())
+
+        self.left_split.splitterMoved.connect(moved)
         body.addWidget(self.rail_panel)
         self._hug_soon = QTimer(self)
         self._hug_soon.setSingleShot(True)
@@ -336,12 +347,16 @@ class BuildStage(QWidget):
     def _hug_library(self) -> None:
         need = getattr(self.library, "rows_need", None)
         if need is not None:
+            began = time.perf_counter()
             self.hug_lists(need())
+            took = 1000 * (time.perf_counter() - began)
+            if took >= 50:
+                log.info("build: fitting the lists to their rows took %.0f ms", took)
 
     def hug_lists(self, need: int) -> None:
         """(Petal pc-08) until you drag the line yourself, the top list is as tall as its rows (`need`, at most half
         the column); what's inside the open one gets the rest."""
-        if QSettings().value("build/lists_split") is not None or self.inside_card.isHidden():
+        if getattr(self, "_split_kept", False) or self.inside_card.isHidden():
             return  # (one list now: the Blooms card has the whole column)
         sizes = self.left_split.sizes()
         total = sum(sizes)
@@ -546,7 +561,7 @@ KIND_TILES = {  # (user 2026-12-04) every kind drawn from the pack, so the tiles
     "countdown_timer": ("hourglass", "yellow"), "stream_timer": ("stopwatch", "teal"), "local_time": ("clock", "blue"),
     "next_stream": ("calendar", "violet"), "cover_art": ("album", "magenta"), "now_playing": ("disc", "cocoa"),
     "playing_now": ("gamepad", "lime"), "death_count": ("skull", "slate"), "goal_tracker": ("target", "green"),
-    "voice_changer": ("mic", "teal"),
+    "voice_changer": ("mic", "teal"), "discord_hooks": ("share", "blue"),
     "hydration": ("drop", "blue"), "live_captions": ("captions", "teal"), "live_count": ("people", "rose"),
     "name_tag": ("nametag", "yellow"), "pinned": ("pinmsg", "orange"), "socials": ("share", "violet"),
     "sponsors": ("star", "amber"), "ticker": ("ticker", "blue"), "word_count": ("counter", "lime"),
@@ -554,7 +569,7 @@ KIND_TILES = {  # (user 2026-12-04) every kind drawn from the pack, so the tiles
     "instant_replay": ("replay", "magenta"), "clip_player": ("clipplay", "magenta"), "clip_frame": ("clipplay", "magenta"),
     "video_requests": ("play", "violet"),
     "clip_title": ("clipplay", "magenta"), "snap": ("snap", "cocoa"),
-    "alerts": ("bulb", "amber"), "chat_walkers": ("walkers", "lime"), "critter_catch": ("bug", "green"), "critter_battles": ("gamepad", "rose"),
+    "alerts": ("bell", "amber"), "chat_walkers": ("walkers", "lime"), "critter_catch": ("bug", "green"), "critter_battles": ("gamepad", "rose"),
     "emote_wall": ("shapes", "magenta"), "fan_crown": ("health", "rose"), "first_five": ("flag", "teal"),
     "punishments": ("ban", "orange"), "roll_call": ("people", "teal"), "text_to_speech": ("sound", "blue"),
     "ending_cards": ("power", "violet"), "word_bloom": ("bloom", "rose"), "points_games": ("gamepad", "amber"),

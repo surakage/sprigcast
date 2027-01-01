@@ -1583,6 +1583,9 @@ def test_stream_place_cards_fit_their_words(app):
             app.processEvents()
 
     settle()
+    end = time.monotonic() + 5  # (a slow CI runner lays the page's cards a slice a tick: wait for it, not a set time)
+    while time.monotonic() < end and not (w.place_grid.cards and w.place_grid.cards[0].isVisible()):
+        settle(0.05)
     card = w.place_grid.cards[0]
     assert card.isVisible() and card.sizeHint().width() <= card.width()  # its name and state whole
     w.close()

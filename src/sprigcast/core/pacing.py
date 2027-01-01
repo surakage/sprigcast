@@ -279,8 +279,12 @@ def _note_kept(kinds: list[type], now: float | None = None) -> str | None:
     """Count the kinds of the objects about to be frozen; once an hour, log what piled up. Returns the line."""
     global _kept_since
     now = time.monotonic() if now is None else now
-    for kind in kinds:
-        _kept_kinds[kind] = _kept_kinds.get(kind, 0) + 1
+    # Counted in C (Counter's own loop): a Python loop over every object held the window 427 ms at rest after a
+    # python cleanup on the PC (Dew, build 16 trial 4: pacing._note_kept <- tidy <- housekeeping)
+    from collections import Counter
+
+    for kind, n in Counter(kinds).items():
+        _kept_kinds[kind] = _kept_kinds.get(kind, 0) + n
     count = gc.get_freeze_count()
     if _kept_since is None:
         _kept_since = (now, count)
@@ -313,7 +317,7 @@ _frame_at = 0.0  # perf_counter time of the last frame
 # the window's thread: when the frame's end didn't come in time (the new engine's render tick, a busy moment), the
 # window stood still the whole 50 ms and then did its work on top (71 ms as Settings opened, PC 2026-11-19).
 FRAME_WAIT_S = 0.02
-HOUSEKEEPING_SLOW_MS = 16.0  # a frame at 60 fps (5 ms wrote 2,264 lines in two days on the PC, Dew 2026-12-12)
+HOUSEKEEPING_SLOW_MS = 50.0  # three frames at 60 fps: 16 ms wrote "tidy took" 918 times in a day (Dew, build 16)
 _housekeeping_logged = float("-inf")
 
 
@@ -994,7 +998,9 @@ STALL_EVERY_S = 10.0
 # SprigCast is ending anyway. (thread_stacks holds the lock while the lines are written: no thread runs Python then.)
 STALL_DUMPS_ENV = ("SPRIGCAST_STALL_DUMPS", "SPRIGCAST_STALL_DUMP_MS")  # no longer read: said once at start
 _IDLE_CALLS = {"_write_lines",  # (the stream report's writer waiting for a line: it was in every stall line)
-               "wait", "sleep", "get", "select", "_wait_for_tstate_lock", "join", "acquire", "run_forever",
+               "wait", "sleep", "get", "select",
+               "_select",  # (a local page only listening, on Windows: Video Requests' was named in 16 waits, 12-31)
+               "_wait_for_tstate_lock", "join", "acquire", "run_forever",
                "_run_once", "_poll", "accept", "recv", "read", "readinto", "wait_for", "exec", "_worker",
                "_next_chunk",  # (Linux sound's reader waiting on parec / pw-record, sources/pulse.py)
                "_x11_packets"}  # (X11 screen capture waiting for its next picture, sources/capture.py)
@@ -1097,6 +1103,85 @@ def note_freezes(file, lib=None, seconds: int = FREEZE_S) -> bool:
     return True
 
 
+# "Everything waited" with no name: the stacks are read after the wait, when the thread that held Python's lock has
+# moved on (three switches to Main on the PC, 471 to 748 ms, build 17, 2026-12-31). The engine's own thread, which needs
+# no lock, notes each Python thread's CPU while it lasts (native/core/src/stall_look.cpp), so the line can say whether
+# only Python waited or the whole of SprigCast did, and who worked. SPRIGCAST_NO_STALL_LOOK=1 turns it off.
+LOOK_ROOM = 128  # threads asked about at most
+
+
+class _StallLook:
+    def __init__(self, lib):
+        import ctypes
+
+        self.lib, self.told = lib, ()
+        ids, ms = ctypes.POINTER(ctypes.c_uint64), ctypes.POINTER(ctypes.c_double)
+        lib.sc_stall_watch.restype, lib.sc_stall_watch.argtypes = ctypes.c_int, [ids, ctypes.c_int]
+        lib.sc_stall_beat.restype, lib.sc_stall_beat.argtypes = None, []
+        lib.sc_stall_read.restype, lib.sc_stall_read.argtypes = ctypes.c_int, [ms, ids, ms, ms, ctypes.c_int]
+
+    def beat(self) -> None:
+        import ctypes
+
+        ids = tuple(t.native_id for t in threading.enumerate() if t.native_id)[:LOOK_ROOM]
+        if ids != self.told:
+            self.told = ids
+            self.lib.sc_stall_watch((ctypes.c_uint64 * len(ids))(*ids), len(ids))
+        self.lib.sc_stall_beat()
+
+    def words(self, late_ms: float) -> str:
+        import ctypes
+
+        facts, ids = (ctypes.c_double * 4)(), (ctypes.c_uint64 * LOOK_ROOM)()
+        cpu, system = (ctypes.c_double * LOOK_ROOM)(), (ctypes.c_double * LOOK_ROOM)()
+        n = self.lib.sc_stall_read(facts, ids, cpu, system, LOOK_ROOM)
+        if n < 0:
+            return ""
+        threads = {t.native_id: t for t in threading.enumerate()}
+        used = [(cpu[i], system[i], threads.get(ids[i])) for i in range(n)]
+        return look_words(late_ms, list(facts), [(ms, in_system, t.name if t else "a thread that has ended",
+                                                  t.ident if t else None) for ms, in_system, t in used])
+
+
+def look_words(late_ms: float, facts, used) -> str:
+    """"; only Python waited: in its last 430 ms MainThread used 410 ms of CPU (300 in the system itself), now at ...".
+    facts and used: as sc_stall_read fills them, used with each thread's name and ident."""
+    kept, looked, whole, _whole_system = facts
+    if kept >= late_ms / 2:
+        return f"; the whole of SprigCast was kept from running for {kept:.0f} ms of it, not only Python"
+    if looked <= 0:
+        return "; only Python waited"
+    busy = sorted((u for u in used if u[0] >= looked / 5), key=lambda u: -u[0])[:2]
+    if not busy:
+        if whole >= looked / 2:  # one just started, or the engine's own: the numbers can't say that it was Python's
+            return (f"; only Python waited, and in its last {looked:.0f} ms none of Python's known threads worked, "
+                    f"though all of SprigCast used {whole:.0f} ms of CPU")
+        rest = f" (all of SprigCast: {whole:.0f} ms)" if whole >= 0 else ""
+        return (f"; only Python waited, and in its last {looked:.0f} ms no Python thread worked{rest}: one held "
+                "Python's lock while it waited for something else")
+    stacks = thread_stacks()
+    parts = []
+    for ms, in_system, name, ident in busy:
+        inside = f" ({in_system:.0f} in the system itself)" if in_system >= 0 else ""
+        place = _told(stacks.get(ident) or [], 3)
+        parts.append(f"{name} used {ms:.0f} ms of CPU{inside}" + (f", now at {place}" if place else ""))
+    return f"; only Python waited: in its last {looked:.0f} ms " + "; ".join(parts)
+
+
+def stall_look():
+    """The engine's look at who holds everything up, or None (an older engine, switched off)."""
+    if os.environ.get("SPRIGCAST_NO_STALL_LOOK"):
+        return None
+    try:
+        from sprigcast import sprigcore
+
+        lib = sprigcore._media_lib()
+        return _StallLook(lib) if lib is not None and hasattr(lib, "sc_stall_read") else None
+    except Exception as exc:  # noqa: BLE001 (a diagnostic: never in the way)
+        log.info("the log won't say who held everything up: %s", exc)
+        return None
+
+
 def watch_stalls(clock=time.perf_counter, interval: float = 0.05) -> None:
     """Start the stall watch (once). Logs at most one line every STALL_EVERY_S."""
     import threading
@@ -1112,6 +1197,7 @@ def watch_stalls(clock=time.perf_counter, interval: float = 0.05) -> None:
         logged = float("-inf")
         last = clock()
         failed_at = float("-inf")
+        look = stall_look()
         while True:
             time.sleep(interval)
             try:  # nothing here may ever stop the watch
@@ -1124,8 +1210,11 @@ def watch_stalls(clock=time.perf_counter, interval: float = 0.05) -> None:
                     note_stall(late)
                 if late >= STALL_MS and now - logged >= STALL_EVERY_S:
                     logged = now
-                    log.info("everything waited %.0f ms; busy then: %s%s%s%s", late, busy_stacks(me),
+                    who = look.words(late) if look is not None else ""
+                    log.info("everything waited %.0f ms%s; busy then: %s%s%s%s", late, who, busy_stacks(me),
                              memory_pressure(), work_meanwhile(now) if late >= LONG_WAIT_MS else "", screens_note())
+                if look is not None:
+                    look.beat()
                 note_work(now)
                 _check_window(now)
                 _check_busy(now)

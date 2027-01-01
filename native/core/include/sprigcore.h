@@ -1427,6 +1427,16 @@ SC_API double sc_faces_clock(void);
 /* Stops looking and lets go of the models now (the off switch; sc_faces_want starts it again). */
 SC_API int sc_faces_stop(void);
 
+/* Who held everything up, for the log's "everything waited" line (stall_look.cpp, core/pacing.py). sc_stall_watch names
+ * Python's threads by the system's own numbers and starts the look (once; called again when the threads change).
+ * sc_stall_beat is called again and again by a thread that needs Python's lock. sc_stall_read, called after a long wait
+ * and before the next beat, fills facts[4]: ms the look was itself kept from running, ms since the CPU was noted (0: it
+ * wasn't), and the CPU ms the whole of SprigCast used since then, in all and in the system itself (-1: not known); then
+ * up to `room` threads with the same two each. Returns how many. Looked up by name (no interface bump). */
+SC_API int sc_stall_watch(const uint64_t *threads, int count);
+SC_API void sc_stall_beat(void);
+SC_API int sc_stall_read(double *facts, uint64_t *threads, double *cpu, double *system, int room);
+
 #ifndef _WIN32
 /* Mac and Linux: sc_freeze_beat is called again and again by a thread that needs Python's lock. Once it hasn't been for
  * `seconds`, a line goes to `file` and `with_signal` is raised on the watching thread (Python's faulthandler answers

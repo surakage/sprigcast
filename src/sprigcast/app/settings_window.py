@@ -926,6 +926,9 @@ class SettingsWindow(SimplePages, QDialog):
             # (Dew, PC build 14) Enter in the search goes to what it found and stays there: the search had moved
             # the keyboard to that setting by the time the key reached the window, which pressed Save and closed
             event.accept()  # (user 2026-12-17) Enter stays in a box that takes it, the window stays open
+            focus = self.focusWidget()
+            log.info("settings: Enter stayed in %s (Save not pressed)",
+                     (focus.accessibleName() or focus.placeholderText()) if isinstance(focus, QLineEdit) else "the search")
             return
         super().keyPressEvent(event)
 
@@ -1112,6 +1115,7 @@ class SettingsWindow(SimplePages, QDialog):
             button.clicked.connect(slot)
             foot.addWidget(button)
         self.save_button.setDefault(True)
+        self.save_button.setProperty("enterPresses", True)  # (card.EnterRule: Enter presses it)
         short = getattr(self, "_short", False)
         # (0.8 flat, user 12-23 "Flat style everywhere"): a header bar and a footer bar, the page rail as a flat pane,
         # the page on the well shade; one hairline between each (the window's own colour behind them)
@@ -1172,9 +1176,24 @@ class SettingsWindow(SimplePages, QDialog):
         self._compact = compact
         self._side_panel.setFixedWidth(SIDE_COMPACT if compact else SIDE_WIDTH)
         self._side_layout.setContentsMargins(*((10, 12, 10, 14) if compact else (12, 12, 12, 14)))
-        self._expert_label.setVisible(not compact)
+        # (Petal, build 16) folded, the switch keeps a short label: its word sits above it, small, not gone
+        from PySide6.QtWidgets import QBoxLayout
+
+        row = self._expert_row
+        row.setDirection(QBoxLayout.Direction.TopToBottom if compact else QBoxLayout.Direction.LeftToRight)
+        row.setSpacing(2 if compact else 10)
+        stretch = row.itemAt(1)
+        if stretch is not None and stretch.spacerItem() is not None:
+            grow = QSizePolicy.Policy.Minimum if compact else QSizePolicy.Policy.Expanding
+            stretch.spacerItem().changeSize(0, 0, grow, QSizePolicy.Policy.Minimum)
+            row.invalidate()
+        align = Qt.AlignmentFlag.AlignHCenter if compact else Qt.AlignmentFlag(0)
+        row.setAlignment(self._expert_label, align)
+        row.setAlignment(self.expert, align)
+        self._expert_label.setStyleSheet("font-size: 11px;" if compact else "")
+        self._expert_label.setVisible(True)
         more = self._expert_label.toolTip()
-        self.expert.setToolTip(f"{tt('Expert')}: {more}" if compact else more)  # (its name isn't beside it then)
+        self.expert.setToolTip(more)
         self._say_page()
         for row, name in enumerate(TABS):
             item = self.tabs.item(row)
@@ -1209,14 +1228,11 @@ class SettingsWindow(SimplePages, QDialog):
 
     @staticmethod
     def _titled(name: str, page: QWidget) -> QWidget:
-        """A page with its title and a one-line note about what it holds."""
-        holder = QWidget()
-        holder.setAccessibleDescription(tr(ABOUT.get(name, "")))  # the title sits in the window's top row now
-        col = QVBoxLayout(holder)
-        col.setContentsMargins(0, 0, 0, 0)
-        col.setSpacing(0)
-        col.addWidget(page, 1)
-        return holder
+        """A page with a one-line note about what it holds (the title sits in the window's top row now). The page
+        itself, not in a holder of its own: (Dew, build 17 last trial, Settings held 517 ms here) each move to a new
+        parent sends every part of a page its new font and colours, and a holder made two moves of one."""
+        page.setAccessibleDescription(tr(ABOUT.get(name, "")))
+        return page
 
     # Opening a page ----------------------------------------------------------------
 
@@ -1529,7 +1545,11 @@ class SettingsWindow(SimplePages, QDialog):
             index = TABS.index(name)
             current = self.stack.currentIndex()
             placeholder = self.stack.widget(index)
+            placing = time.perf_counter()
             self.stack.insertWidget(index, self._titled(name, page))
+            moved = 1000 * (time.perf_counter() - placing)
+            if moved >= 50:  # (Dew, build 17 last trial: 517 ms in a holder's move)
+                log.info("settings: putting the %s page in its place took %.0f ms", name, moved)
             self.stack.removeWidget(placeholder)
             placeholder.deleteLater()
             self.stack.setCurrentIndex(current)
@@ -1870,17 +1890,18 @@ class SettingsWindow(SimplePages, QDialog):
 
     def _show_encoder_room(self) -> None:
         """The encoder's load (Garden check's last reading) on Picture's Load line; hidden when there is none."""
-        from sprigcast.app.destinations import encoder_room, room_line
+        from sprigcast.app.destinations import room_line
 
         main = self.parent()
         load = (getattr(main, "last_resources", None) or {}).get("encoder")
         sessions = main._encode_sessions() if hasattr(main, "_encode_sessions") else 0
-        line = room_line(load, sessions)
+        clips, give_way = main._clip_encodes() if hasattr(main, "_clip_encodes") else (0, False)
+        line = room_line(load, sessions, clips, give_way)
         form = self.stream_quality.stream_form
         if line is None or not load:
             form.set_room(None)
         else:
-            form.set_room(load, (encoder_room(load, sessions) or 0) > 0, line[1])
+            form.set_room(load, line[0], line[1])
 
     def _recording_page(self) -> QWidget:
         from sprigcast.app.recording_cards import RecordingCards
@@ -1918,8 +1939,13 @@ class SettingsWindow(SimplePages, QDialog):
             why = lowend.fps_too_high(fps, cpu)
         except Exception:  # noqa: BLE001 (only a note)
             why = ""
-        row.set_sub(tr("Try {fps}", fps=lowend.LIGHT_FPS) if why else "", need=bool(why))
+        # (Petal, build 16) the reason in the line, as Garden Check says it: "Try 30" alone didn't say why
+        row.set_sub(tr("Try {fps}: {target} is too much for this computer", fps=lowend.LIGHT_FPS, target=fps)
+                    if why else "", need=bool(why))
         row.sub.setToolTip(tr(why) if why else "")
+        if why and self.__dict__.setdefault("_fps_said", {}).get(canvas_id) != fps:  # (log rule, user 12-31)
+            self._fps_said[canvas_id] = fps
+            log.info("settings: %s at %d fps is more than this computer can encode (%s)", canvas_id, fps, why)
 
     def _video_page(self) -> QWidget:
         """Canvas: a card for each canvas (its size, frame rate, who gets it and, for experts, what's sent out) and

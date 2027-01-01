@@ -57,16 +57,15 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "canopy_quiz", "name": "Canopy Quiz", "version": 80, "adds": "Source",
+PLUGIN = {"id": "canopy_quiz", "name": "Canopy Quiz", "version": 81, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "needs": ("The internet, to fetch questions from the Open Trivia Database (kept on your computer after)",
                     "Chat Bot points (Leaves), for paying out scores (optional)",),
           "about": "A quiz-board game show chat plays together: real trivia questions, you host, viewers answer in "
                    "chat and earn Leaves.",
-          "new": "After each clue, chat hears who got it right and who got it wrong. "
-                 "Before: Your own question packs, written in its settings or imported from a spreadsheet (CSV), 10 themes "
-                 "of official questions to turn on or off, and chat votes for a category before each game."}
+          "new": "The time left on the board is marked in seconds. "
+                 "Before: it was a bare number."}
 
 KIND = "canopy_quiz"
 CHAT_READERS.add(KIND)
@@ -126,6 +125,11 @@ def _reward(key: str, name: str, leaves: int, settings: dict[str, Any]) -> int:
     except Exception:
         log.debug("canopy quiz: no Leaves given", exc_info=True)
         return 0
+
+
+def _left(clock: str) -> str:
+    """The time left as the board says it: "12 s", "1:05" (Petal 12-31: "12 · 14 answered" read as two counts)."""
+    return clock if ":" in clock else f"{clock} s"
 
 
 def _command_word(settings: dict[str, Any]) -> str:
@@ -1401,12 +1405,12 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
             golden_acorn(area.center().x(), area.y() + 120, 62)
             head = "Golden Acorn!"
             lines = (f"{wager['name']} found it and plays it alone", f"Category: {wager['category']}",
-                     f"Wager up to {wager['most']:,} points  ·  {wager['secs']}")
+                     f"Wager up to {wager['most']:,} points  ·  {_left(wager['secs'])}")
         else:
             canopy_mark(area.center().x(), area.y() + 112, 62)
             head = "Final Bloom"
             lines = ("Everyone with points wagers in chat", f"Category: {wager['category']}",
-                     f"{wager['count']} of {wager['of']} in  ·  {wager['secs']}")
+                     f"{wager['count']} of {wager['of']} in  ·  {_left(wager['secs'])}")
         text(QRectF(area.x(), area.y() + 196, area.width(), 84), head, 64, gold, Qt.AlignmentFlag.AlignHCenter,
              QFont.Weight.Black, shadow=True)
         y = area.y() + 300
@@ -1471,7 +1475,7 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
                     p.setBrush(gold)
                     p.drawRoundedRect(QRectF(bar.x(), bar.y(), max(18.0, bar.width() * who["left"]), bar.height()),
                                       9, 9)
-                line = f"{who['name']} buzzed in: answer now!  ·  {who['secs']}"
+                line = f"{who['name']} buzzed in: answer now!  ·  {_left(who['secs'])}"
                 row = QRectF(foot.x() + 30, foot.y() + 70, foot.width() - 30, 50)
                 size = fitted(line, 32, row, QFont.Weight.Black)
                 wide = QFontMetricsF(font(size, QFont.Weight.Black)).horizontalAdvance(line)
@@ -1489,20 +1493,20 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
                     p.drawRoundedRect(QRectF(bar.x(), bar.y(), max(18.0, bar.width() * clue["left"]), bar.height()), 9, 9)
                 counts = dict(clue.get("counts") or ())
                 total = sum(counts.values())
-                line = f"Answer in chat! · {clue['secs']}" + (
-                    f" · {total} answered (" + ", ".join(f"{PLACE_NAMES[k]} {counts[k]}" for k in PLACES
+                line = f"Answer in chat! · {_left(clue['secs'])}" + (
+                    f" · {total:,} answered (" + ", ".join(f"{PLACE_NAMES[k]} {counts[k]:,}" for k in PLACES
                                                         if counts.get(k)) + ")" if total else "")
                 if clue.get("buzzed"):
                     line = "Buzz!  ·  Who was first?"
                 elif clue.get("buzz"):
-                    line = f"Contestants: type !buzz  ·  {clue['secs']}" + (
+                    line = f"Contestants: type !buzz  ·  {_left(clue['secs'])}" + (
                         "  ·  Everyone else: play along in chat" if settings.get("play_along", True) else "")
                 text(QRectF(foot.x(), foot.y() + 70, foot.width(), 50), line,
                      fitted(line, 30, QRectF(0, 0, foot.width(), 50)), QColor("#ff9a8e") if hurry else text_color,
                      Qt.AlignmentFlag.AlignHCenter)
             else:  # the answer: who got it, sliding in one after another
                 n = clue.get("right", 0)
-                line = "Nobody got it" if not n else f"{n} of {clue.get('answered', 0)} got it"
+                line = "Nobody got it" if not n else f"{n:,} of {clue.get('answered', 0):,} got it"
                 text(QRectF(foot.x(), foot.y(), foot.width(), 44), line, 30, accent if n else muted,
                      Qt.AlignmentFlag.AlignHCenter)
                 names = clue.get("first") or ()
@@ -1575,7 +1579,7 @@ def paint(v: dict[str, Any], settings: dict[str, Any], detail: float = 1.0):
             canopy_mark(area.center().x(), area.y() + 112, 62)
             text(QRectF(area.x(), area.y() + 196, area.width(), 84), "Contestants Wanted", 60, gold,
                  Qt.AlignmentFlag.AlignHCenter, QFont.Weight.Black, shadow=True)
-            ask = f"Type !{_command_word(settings)} join to play  ·  {join['secs']}"
+            ask = f"Type !{_command_word(settings)} join to play  ·  {_left(join['secs'])}"
             box = QRectF(area.x() + 30, area.y() + 296, area.width() - 60, 56)
             text(box, ask, fitted(ask, 36, box, QFont.Weight.Black), text_color, Qt.AlignmentFlag.AlignHCenter,
                  QFont.Weight.Black)

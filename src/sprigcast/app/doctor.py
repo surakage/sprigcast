@@ -288,16 +288,15 @@ def planned_kbps(collection: SceneCollection) -> int:
 
 def usable_upload(settings) -> int | None:
     """The upload to check against: the test's result with headroom, or what a clean stream carried."""
-    from sprigcast.app.optimize import MEASURED, UPLOAD_SHARE, load_history, load_proven, trouble_limit
+    from sprigcast.app.optimize import MEASURED, UPLOAD_SHARE, load_proven
 
     try:
         measured = int(settings.value(MEASURED, 0) or 0)
     except (TypeError, ValueError):
         measured = 0
     best = max(int(measured * UPLOAD_SHARE), load_proven(settings))
-    limit = trouble_limit(load_history(settings))  # real streams that kept losing frames on the network say less
-    if best and limit:
-        best = min(best, limit)
+    # (No stream-history limit here: it only guides Optimize. As a check it stopped the 24/7 going live, "your upload
+    # carries about 3.3 Mbps" on a line that carried 9.9 for 32 hours; Maple, Mac, build 16.)
     return best or None
 
 
@@ -440,7 +439,7 @@ def _sources(c: Checkup) -> list[Finding]:
             found.append(Finding("warning", tr("Sources"), tr("{name} is left out: {value}.", name=s.name, value=status.removeprefix('unavailable: '))))
             continue
         if status and "needs Windows" in status:  # nothing to plug in: this Windows is too old for it
-            found.append(Finding("bad", tr("Sources"), tr(systems.on_windows("{name} doesn't work on this Windows ({value}): remove it in Sources.", "{name} doesn't work on this system ({value}): remove it in Sources."), name=s.name, value=status.removeprefix('unavailable: '))))
+            found.append(Finding("bad", tr("Sources"), tr(systems.on_windows("{name} doesn't work on this Windows ({value}): remove it in Build.", "{name} doesn't work on this system ({value}): remove it in Build."), name=s.name, value=status.removeprefix('unavailable: '))))
             continue
         if status and status.startswith("Sound plays on desktop"):  # a page's note, not a problem
             continue
@@ -458,10 +457,10 @@ def _sources(c: Checkup) -> list[Finding]:
             continue
         if status and not status.lower().startswith(OK_STATUSES) and from_a_plugin(getattr(s, "kind", "")):
             if plugin_trouble(status):
-                found.append(Finding("warning", tr("Sources"), tr("{name} needs a look ({value}): open it in Sources.", name=s.name, value=plain_why(status))))
+                found.append(Finding("warning", tr("Sources"), tr("{name} needs a look ({value}): open it in Build.", name=s.name, value=plain_why(status))))
             continue
         if status and not status.lower().startswith(OK_STATUSES):
-            found.append(Finding("bad", tr("Sources"), tr("{name} isn't working ({value}): check it's plugged in or open, or edit it in Sources.", name=s.name, value=plain_why(status))))
+            found.append(Finding("bad", tr("Sources"), tr("{name} isn't working ({value}): check it's plugged in or open, or edit it in Build.", name=s.name, value=plain_why(status))))
     return found
 
 
@@ -866,6 +865,7 @@ class DoctorDialog(CardWindow):
         self.again.clicked.connect(self.start)
         done = self.done_button = pop_look.button("Done", pop_look.CLOSE_PILL)
         done.setDefault(True)
+        done.setProperty("enterPresses", True)  # (card.EnterRule: Enter presses it)
         done.clicked.connect(self.accept)
         buttons.addWidget(self.again)
         buttons.addWidget(done)
