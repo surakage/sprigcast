@@ -156,6 +156,9 @@ void main() {
         await tester.tap(find.text(t('Death +1')));
         await settle(tester);
         expect(pc.got.any((m) => m['do'] == 'deaths.add'), isTrue);
+        // its message floats above the buttons now (Petal's review 7): out of the way before the next key is added
+        ScaffoldMessenger.of(tester.element(find.text(t('Death +1')).first)).removeCurrentSnackBar();
+        await settle(tester);
 
         // a garden key
         await tester.tap(find.bySemanticsLabel(t('Add a button here')).first);

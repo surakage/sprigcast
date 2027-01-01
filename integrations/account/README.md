@@ -61,7 +61,10 @@ Sign In a Phone (the phone has no account buttons of its own, so Apple's Sign in
    `410 ran_out`, `409 used`, `429 slow_down` (5 tries a minute per address).
 3. The PC asks `GET /v1/me/phone-code/<id>` every 2 s while the code is on screen → `{"state": "waiting" | "asking" |
    "allowed" | "denied" | "ran_out" | "used", "kind"}`. On `asking`, it asks "Let this phone in?" with the kind, then
-   `POST /v1/me/phone-code/<id>/allow` or `/deny`.
+   `POST /v1/me/phone-code/<id>/allow` or `/deny`. Allow answers `{"state": "allowed", "device", "kind"}`, and the
+   state then carries `device` too: the phone's device id (the same as its own `this` device, and in its wait
+   answer), so the PC can pair with that phone. A pairing secret goes in the QR after the code (`#CODE.KEY`, made on
+   the PC); the phone sends only CODE, so this service never sees it.
 4. The phone asks `POST /v1/phone/wait {"claim"}` every 2 s: `202 {"state": "asking"}` until the answer, then `200
    {"state": "allowed", "session", "session_expires_in", "account"}`, or `403 denied` / `410 ran_out`.
 

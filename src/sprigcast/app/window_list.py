@@ -24,6 +24,7 @@ from PySide6.QtGui import QColor, QFont, QPainter
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFrame, QLineEdit, QListWidget, QListWidgetItem,
                                QStyle, QStyledItemDelegate, QStyleOptionViewItem, QVBoxLayout)
 
+from sprigcast.app import a11y
 from sprigcast.app import theme
 from sprigcast.core.lang import tr
 
@@ -118,6 +119,7 @@ class WindowListPopup(QFrame):
             self.search.setPlaceholderText(tr("Search"))
             self.search.setAccessibleName(tr("Search windows"))
             self.search.setClearButtonEnabled(True)
+            a11y.name_field(self.search)  # (Dew, trial 3) its search and clear buttons named for screen readers
             self.search.setStyleSheet(FIELD_STYLE)
             self.search.textChanged.connect(self._filter)
             self.search.returnPressed.connect(self._pick_current)

@@ -207,3 +207,63 @@ def test_one_canvas_on_leaves_no_empty_shape_pill(qapp, tmp_path, monkeypatch):
         assert pill.isVisible() and w.canvas_tabs.isVisible()
     finally:
         w.close()
+
+
+def _plugin_sprig(w, col, monkeypatch, nested):
+    """Video Requests' own sprig in the bloom: its player beside its card; nested: inside a sprig holding just it."""
+    from sprigcast.app import main_window
+    from sprigcast.core.scene import PART_KIND, Scene
+
+    monkeypatch.setattr(main_window, "_from_plugin", lambda c: c.id == "vr-1")
+    col.sources += [SourceConfig(id="player-1", kind="browser", name="Video Requests player", settings={"url": ""}),
+                    SourceConfig(id="vr-1", kind="color", name="Video Requests", settings={"player": "player-1"}),
+                    SourceConfig(id="ps-1", kind=PART_KIND, name="Video Requests", settings={"scene": "vr-part"}),
+                    SourceConfig(id="ps-2", kind=PART_KIND, name="Video Requests", settings={"scene": "vr-outer"})]
+    col.scenes += [Scene(id="vr-part", name="Video Requests", canvas="horizontal", kind="part",
+                         items=[SceneItem(source="player-1"), SceneItem(source="vr-1", visible=False)]),
+                   Scene(id="vr-outer", name="Video Requests", canvas="horizontal", kind="part",
+                         items=[SceneItem(source="ps-1")])]
+    show = col.active_scene("horizontal")
+    show.items.append(SceneItem(source="ps-2" if nested else "ps-1"))
+    w.selected_scene_id = show.id
+    w._refresh_sources()
+    return next(r for r in range(w.source_list.count())
+                if (w.source_list.setCurrentRow(r) or True) and w._item() is show.items[-1])
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_a_plugin_beside_its_own_player_opens_its_settings(qapp, tmp_path, monkeypatch, nested):
+    """(user 2026-12-31, build 17) "when i press settings for video request nothing pops up": the sprig opened in place,
+    with no pop-up and no log line, as the plugin sits beside its player; in the user's garden, one sprig deeper too."""
+    from sprigcast.app.build_stage import ROLE_OPENS
+
+    col, w = _window(qapp, tmp_path, monkeypatch, "SweepGear3")
+    try:
+        w.show()
+        row = _plugin_sprig(w, col, monkeypatch, nested)
+        assert not w.source_list.item(row).data(ROLE_OPENS)
+        owned = []
+        monkeypatch.setattr(w, "_settings_owner", lambda c: owned.append(c.id) or col.source("sound"))
+        col.sources.append(SourceConfig(id="sound", kind="app_audio", name="x", settings={}))
+        monkeypatch.setattr(w, "_pick_app_sound_apps", lambda source_id: None)  # (stops before a real pop-up)
+        w._edit_source_settings()  # Settings… in its right-click menu, and Ctrl+Enter
+        w._row_action(row, "settings")  # its row's gear
+        assert owned == ["vr-1", "vr-1"] and w.in_place is None
+    finally:
+        w.close()
+
+
+def test_a_group_with_something_else_in_it_still_opens_in_place_and_the_log_says_so(qapp, tmp_path, monkeypatch, caplog):
+    col, w = _window(qapp, tmp_path, monkeypatch, "SweepGear4")
+    try:
+        w.show()
+        _plugin_sprig(w, col, monkeypatch, False)
+        col.sources.append(SourceConfig(id="logo", kind="color", name="Logo", settings={}))
+        col.scene("vr-part").items.append(SceneItem(source="logo"))
+        with caplog.at_level("INFO", logger="sprigcast.app.main_window"):
+            w._edit_source_settings()
+        assert w.in_place is not None
+        assert "settings: ps-1 is a group of things, so it opens in place, with no pop-up" in caplog.text
+        w._exit_in_place()
+    finally:
+        w.close()

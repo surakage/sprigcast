@@ -53,6 +53,8 @@ class CaptureRate:
 
     LOOK_S = 60.0
     SAY_S = 600.0
+    CHANGE_S = 10.0  # one picture this often is looked at for what changed in it (a few ms at 1080p)
+    SMALL = 0.01
 
     def __init__(self, name: str, how: str, canvas_fps: float, now: float | None = None) -> None:
         self.name, self.how, self.canvas_fps = name, how, float(canvas_fps or 60)
@@ -63,7 +65,24 @@ class CaptureRate:
         self.same_said = 0
         self.minutes: list[float] = []
         self.first = True
+        self._change_at = now
+        self._looks = self._small = 0
+        self._small_box: tuple[int, int, int, int] | None = None
         self.off = os.environ.get("SPRIGCAST_NO_CAPTURE_RATE_LINE", "0") not in ("", "0")
+
+    def wants_change(self, now: float | None = None) -> bool:
+        """Whether the next picture should be looked at for what changed in it (pictures Python reads only)."""
+        now = time.monotonic() if now is None else now
+        return not self.off and now - self._change_at >= self.CHANGE_S
+
+    def changed(self, box: tuple[int, int, int, int], width: int, height: int, now: float | None = None) -> None:
+        """What changed in a new picture of width x height. A screen that looks still and yet brings new pictures had
+        a blinking text cursor on it (Lichen, build 17: two screenshots 1 s apart, one blink, were the same)."""
+        self._change_at = time.monotonic() if now is None else now
+        self._looks += 1
+        if box[2] * box[3] < self.SMALL * width * height:
+            self._small += 1
+            self._small_box = box
 
     def feed(self, frames: int, now: float | None = None, same: int = 0) -> str | None:
         """The capture's picture count now (and how many came that were the same as the one before, not counted in
@@ -91,6 +110,12 @@ class CaptureRate:
                    else "nothing new (a still or covered window)")
                 + (f"; {same - self.same_said} more were the same as the one before and weren't drawn again"
                    if same > self.same_said else ""))
+        if self._small_box is not None:
+            x, y, wide, high = self._small_box
+            line += (f"; {self._small} of {self._looks} new ones looked at changed in one small spot only "
+                     f"(the last {wide}x{high} at {x},{y})")
+        self._looks = self._small = 0
+        self._small_box = None
         self.same_said = same
         log.info("capture: %s", line)
         self.first = False
@@ -239,12 +264,15 @@ class _CaptureSource(Source):
         if os.environ.get("SPRIGCAST_SAME_SCREENS", "0") not in ("", "0"):
             self._frames.put(picture)
             return
+        if self._rate is None or self._rate.how != how:
+            self._rate = CaptureRate(self.id, how, self.canvas_fps)
+        box = self._frames.changed(picture) if self._rate.wants_change() else None
         if self._frames.put_new(picture):
             self._new += 1
         else:
             self._same += 1
-        if self._rate is None or self._rate.how != how:
-            self._rate = CaptureRate(self.id, how, self.canvas_fps)
+        if box is not None:
+            self._rate.changed(box, picture.shape[1], picture.shape[0])
         self._rate.feed(self._new, same=self._same)
 
     def _closed(self) -> None:

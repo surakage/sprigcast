@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import shutil
 import subprocess
 import threading
@@ -42,9 +43,22 @@ _lock = threading.Lock()
 _cached: dict[str, tuple[float, list[dict]]] = {}
 
 
+TOOLS_TTL_S = 5.0  # asked for every desktop sound at every step of the mixer: PATH is looked through this often
+_tools: tuple[float, str, str] | None = None  # when, in which PATH, and the answer
+
+
 def tools() -> str:
     """Which tools this Linux has: "pulse" (pactl and parec, on PulseAudio or PipeWire), "pipewire" (PipeWire's own
-    pw-dump and pw-record) or "" (no sound)."""
+    pw-dump and pw-record) or "" (no sound). Kept for TOOLS_TTL_S: looking through PATH each time was a seventh of the
+    sound thread's Python."""
+    global _tools
+    now, path = time.monotonic(), os.environ.get("PATH", "")
+    if _tools is None or _tools[1] != path or not 0 <= now - _tools[0] < TOOLS_TTL_S:
+        _tools = now, path, _look_for_tools()
+    return _tools[2]
+
+
+def _look_for_tools() -> str:
     if shutil.which("pactl") and shutil.which("parec"):
         return "pulse"
     if shutil.which("pw-dump") and shutil.which("pw-record"):

@@ -287,10 +287,11 @@ Future<bool> resumeScreenLive(NavigatorState? nav, {PhoneLive? live, GoSetup? se
   if (stats == null || !nav.mounted) return false;
   final s = setup ?? goSetup;
   l.resumeScreen(stats);
+  final details = PhoneDetails(s);
   ownChat
     ..clear()
-    ..twitchCount = PhoneDetails(s).twitchViewers
-    ..start(s.chatToRead);
+    ..twitchCount = details.twitchViewers
+    ..start(s.chatToRead, youtube: details.youtubeChatToken);
   SystemChrome.setPreferredOrientations(anyWay);
   nav.push(
     MaterialPageRoute(
@@ -1691,7 +1692,7 @@ class LiveScreenState extends State<LiveScreen> with TickerProviderStateMixin {
                   Icon(Icons.stop_outlined, color: Colors.white, size: 20),
                   SizedBox(width: 8),
                   Text(
-                    held ? t('Keep Holding… {0} s', [left]) : t('Hold to End'),
+                    held ? t('Keep Holding… {0} s', [left]) : t('Hold To End Stream'),
                     style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 17),
                   ),
                 ],

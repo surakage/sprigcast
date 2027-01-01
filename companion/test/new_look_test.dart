@@ -519,10 +519,10 @@ void main() {
     await settle(tester);
     expect(find.byType(KitSheet), findsNothing);
     expect(tester.getTopLeft(find.byType(PlacesPage)).dx, greaterThanOrEqualTo(middle));
-    await tester.tap(find.byKey(const Key('meLook')));
+    await tester.tap(find.byKey(const Key('meApp')));
     await settle(tester);
     expect(find.byType(PlacesPage), findsNothing);
-    expect(tester.getTopLeft(find.byType(LookPage)).dx, greaterThanOrEqualTo(middle));
+    expect(tester.getTopLeft(find.byType(AppSettingsPage)).dx, greaterThanOrEqualTo(middle));
     expect(tester.getRect(find.byType(MeTab)).right, lessThanOrEqualTo(middle), reason: 'Me stays');
     await tester.tap(find.byIcon(Icons.chat_bubble_rounded).last);
     await settle(tester);
@@ -554,9 +554,9 @@ void main() {
     await tester.tap(find.byIcon(Icons.person_rounded).last);
     await settle(tester);
     expect(find.byType(ChatTab), findsNothing);
-    await tester.tap(find.byKey(const Key('meLook')));
+    await tester.tap(find.byKey(const Key('meApp')));
     await settle(tester);
-    expect(tester.getTopLeft(find.byType(LookPage)).dx, greaterThan(tester.getRect(find.byType(MeTab)).right));
+    expect(tester.getTopLeft(find.byType(AppSettingsPage)).dx, greaterThan(tester.getRect(find.byType(MeTab)).right));
     expect(tester.takeException(), isNull);
     await closeHome(tester, model);
   });

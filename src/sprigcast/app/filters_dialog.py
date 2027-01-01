@@ -53,6 +53,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from sprigcast.app import a11y
 from sprigcast.app import theme
 from sprigcast.app.menu_look import V1Menu
 from sprigcast.app.card import CardWindow
@@ -606,6 +607,7 @@ class AddPicker(QFrame):
         self.search = QLineEdit()
         self.search.setPlaceholderText(tr("Search"))
         self.search.addAction(icons.icon("search", theme.MUTED, 16), QLineEdit.ActionPosition.LeadingPosition)
+        a11y.name_field(self.search)  # (Dew, trial 3) its search and clear buttons named for screen readers
         self.search.textChanged.connect(self._narrow)
         self.search.returnPressed.connect(self._first)
         lay.addWidget(self.search)

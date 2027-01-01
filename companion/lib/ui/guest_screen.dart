@@ -164,7 +164,7 @@ class _GuestScreenState extends State<GuestScreen> {
             const SizedBox(height: 4),
             Text(
               scan
-                  ? t('Your friend opens Tools > Guest Link in SprigCast and shows you its code.')
+                  ? t('Your friend opens Tools > Phone & Guests > Guest Link in SprigCast and shows you its code.')
                   : t('Paste the guest link your friend sent you.'),
               textAlign: TextAlign.center,
               style: TextStyle(color: Canopy.muted, fontSize: 15.5, fontWeight: FontWeight.w700, height: 1.35),

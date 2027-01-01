@@ -96,7 +96,7 @@ class Titles extends ChangeNotifier {
     final said = <String>[];
     for (final p in places) {
       final data = <String, dynamic>{};
-      final most = read[p]?.titleMax ?? 140;
+      final most = read[p]?.titleMax ?? (p == 'youtube' ? 100 : 140);
       if (title != null) data['title'] = title.length > most ? title.substring(0, most) : title;
       try {
         if (category != null && p != 'youtube') {

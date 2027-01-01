@@ -53,6 +53,13 @@ FEATURES = (
     "youtube.viewers",     # youtube.viewers: how many watch on YouTube while live there
     "viewers.counts",      # viewers.counts: how many watch on YouTube, Twitch and Kick while live there
     "screenshot.source",   # screenshot.take with source or bloom
+    "away.mode",           # away.start, away.back, away.toggle, away.set, away.status; away.changed events
+    "phone.anywhere",      # Control From Anywhere: phone.anywhere gives a paired phone its secret (home network only)
+    "phone.needs",         # Needs You from a phone: needs.list, needs.allow, needs.skip and the needs.changed event
+    "chat.unban",          # chat.unban undoes a chat.ban (chat.ban answers banId on YouTube)
+    "phone.handoff",       # move the stream to the phone: handoff.start (held; dry: true tests it) and handoff.cancel
+    "phone.handoff.youtube",  # handoff.start answers youtube {broadcastId, streamId}: the phone joins that broadcast
+    "details.youtubeLive",  # details.get youtubeLive: YouTube shows the stream live now (waiting is then false)
     "plugins.enabled",     # plugins.list: id, enabled, store plugins not added
     "plugin.missing",      # plugin_missing error
     "effects.autoend",     # hide.*, roll.spin, freeze.* end by themselves after seconds (1-600); a new call restarts the time
@@ -103,6 +110,7 @@ FEATURES = (
     "app.optimize",        # app.optimize opens Optimize without holding the answer; optimize.finished when it closes
     "app.checkUpdates",    # app.checkUpdates: available, version, current; the update pop-up shows when one is out
     "sound.ducking",       # sounds.list ducking, sound.micFirst answers on, sound.ducking event {on}
+    "chat.batch",          # away from home (Control From Anywhere): chat events come together in chat.batch
     "chat.parts",          # chat.received parts (words and emote pictures), badgeInfo, first
     "chat.moderate",       # chat.delete, chat.timeout, chat.ban
     "chat.pin",            # chat.pin, chat.unpin; events chat.pinned, chat.unpinned (Pinned message plugin)
@@ -805,13 +813,10 @@ class NativeApi:
             from sprigcast.sources.android_screen import sound_on
 
             return sound_on(source.settings)
-        try:  # a plugin with a sound of its own (Text to Speech, Alerts...), as control/api.py and the Sound page
-            from sprigcast.audio.split import plugin_sound  # (audio/split.py) count it (Alder, build 12)
-            from sprigcast.core.source import source_class
+        from sprigcast.audio.split import plugin_heard  # a plugin with a sound of its own, as control/api.py and the
+        # Sound page count it (Alder, build 12)
 
-            return bool(getattr(source_class(source.kind), "listed_sound", False)) or plugin_sound(source.kind)
-        except Exception:  # noqa: BLE001 (a plugin removed since)
-            return False
+        return plugin_heard(source)
 
     def _sound(self, data: dict[str, Any]) -> SourceConfig:
         source = self._source(data, "sound")
@@ -1393,7 +1398,8 @@ class NativeApi:
     def item_toggle_lock(self, data):
         return self.item_lock({k: v for k, v in data.items() if k != "locked"})
 
-    @action("item.remove", "Take something out of a bloom or sprig. Its source stays (source.remove removes that).",
+    @action("item.remove", "Take something out of a bloom or sprig. Its source stays (source.remove removes that); "
+            "a sprig put there goes with its last place.",
             item="name or id", bloom="?bloom it's in", sprig="?sprig it's in",
             shape="?both (default), horizontal or vertical")
     def item_remove(self, data):
@@ -1401,6 +1407,12 @@ class NativeApi:
         name = self._item_name(placed[0][1].source)
         for scene, item in placed:
             scene.items[:] = [i for i in scene.items if i is not item]
+        source = next((s for s in self.col.sources if s.id == placed[0][1].source), None)
+        if source is not None and source.kind == PART_KIND:
+            # A sprig's placement is its own entry, which only item.remove reaches: it goes with its last place
+            # (Dew 12-31: six were left behind, and source.remove can't see them)
+            if self.col.drop_unused_placements():
+                log.info("control: item.remove took a sprig out; its placement went too")
         self.host.commit("items")
         return {"removed": name, "shapes": sorted({scene.canvas for scene, _ in placed})}
 
@@ -2198,6 +2210,8 @@ class NativeApi:
         from sprigcast.core.scene import SceneCollection
 
         real_host, committed = self.host, []
+        if not dry_run and (waiting := getattr(real_host, "undo_now", None)) is not None:
+            waiting()  # an earlier change still waiting for its Undo step gets it before this batch changes anything
         copy = SceneCollection.model_validate_json(self.col.to_text())
 
         class Quiet:  # the host, showing the copy, with saving and redrawing held back
@@ -2289,7 +2303,8 @@ class NativeApi:
     # Chat and channel point rewards (2026-12-09). Twitch and Kick answer over the network, so an app's own message
     # waits for them off the window's thread (Later); a web link or a step list gets what SprigCast knows already.
 
-    @action("chat.send", "Say something in chat. It goes out on a helper thread; sent lists where it's going.",
+    @action("chat.send", "Say something in chat. It goes out on a helper thread; sent lists where it's going (only places "
+            "with a chat connected; none is not_allowed).",
             text="what to say", platform="?twitch, youtube, kick, tiktok or all (default all; all has TikTok while "
             "Tools › Chat › TikFinity sends TikTok chat)",
             room="?YouTube: one live stream's chat (a chat.received line's room); without it each live stream's",
@@ -2317,8 +2332,14 @@ class NativeApi:
             if platform != "youtube":
                 raise _bad("room goes with platform youtube.")
             places = (f"youtube@{room}",)
-        chat_bot.say(text, places, as_bot=who == "bot")  # TikTok: cut to its 150 characters, 2 parts at most
-        return {"sent": list(places)}
+        # only where the line can go (phone live try 2027-01-01: with no chat connected it said sent on all three, the
+        # phone cleared the box, and nothing went out)
+        ready = tuple(p for p in places if chat_bot.can_say(p))
+        if not ready:
+            log.info("control: a chat line wasn't sent: no chat connected for %s", platform if not room else "youtube@")
+            raise ApiError("not_allowed", "Not sent: SprigCast isn't connected to that chat.")
+        chat_bot.say(text, ready, as_bot=who == "bot")  # TikTok: cut to its 150 characters, 2 parts at most
+        return {"sent": list(ready)}
 
     def _phone_cameras(self) -> list[SourceConfig]:
         from sprigcast.app.phone_camera import is_phone
@@ -2644,8 +2665,8 @@ class NativeApi:
         text = message.text if message is not None else ""
 
         def job():
-            moderation.act(platform, channel, action, user_id=user_id, message_id=message_id, seconds=seconds,
-                           text=text)
+            return moderation.act(platform, channel, action, user_id=user_id, message_id=message_id,
+                                  seconds=seconds, text=text)
 
         def done(future):
             try:
@@ -2656,7 +2677,8 @@ class NativeApi:
                 raise ApiError("not_allowed", str(exc) or "That didn't work.", reason="platform") from None
             if hub is not None:  # at once here, as the Chat panel does (the platform says so too)
                 (hub._deleted(platform, message_id) if action == "delete" else hub._cleared(platform, user_id))
-            return {"done": action}
+            ban_id = future.result()
+            return {"done": action, **({"banId": ban_id} if action == "ban" and ban_id else {})}
 
         if self.later_ok:
             return Later(job, done)
@@ -2699,6 +2721,44 @@ class NativeApi:
 
         platform, user_id = _get(data, "platform", str), _get(data, "userId", str)
         return self._moderate(platform, "ban", to_apps.by_user(platform, user_id), user_id)
+
+    @action("chat.unban", "Undo a chat.ban (the phone's Undo after \"{name} Banned\"). YouTube needs the banId that "
+            "chat.ban answered.", platform="twitch, youtube or kick", userId="the chatter's id",
+            banId="?YouTube: chat.ban's banId")
+    def chat_unban(self, data):
+        from sprigcast.chat import moderation, to_apps
+
+        platform, user_id = _get(data, "platform", str), _get(data, "userId", str)
+        ban_id = _get(data, "banId", str, True, "")
+        if platform not in to_apps.PLACES:
+            raise _bad("platform must be one of twitch, youtube, kick.")
+        hub = to_apps.HUB
+        channel = hub.names().get(platform) if hub is not None else ""
+        if platform == "youtube":
+            channel = "youtube"  # unban works on the ban's id alone
+        if not channel:
+            raise ApiError("not_allowed", f"SprigCast isn't reading {platform.title()} chat right now.",
+                           reason="not_reading")
+
+        def job():
+            moderation.unban(platform, channel, user_id=user_id, ban_id=ban_id)
+
+        def done(future):
+            try:
+                future.result()
+            except moderation.NeedsAllow as exc:
+                raise ApiError("not_allowed", str(exc), reason="sign_in_again") from None
+            except moderation.ModerationError as exc:
+                raise ApiError("not_allowed", str(exc) or "That didn't work.", reason="platform") from None
+            log.info("control: %s ban undone from an app", platform)
+            return {"undone": True}
+
+        if self.later_ok:
+            return Later(job, done)
+        from sprigcast.core import workers
+
+        workers.run(job, name="chat-unban")
+        return {"queued": True}
 
     # The phone's Bot tab --------------------------------------------------------------------------------------
 
@@ -3601,15 +3661,18 @@ class NativeApi:
         out: dict[str, Any] = {
             "platform": platform, "title": d.title, "tags": list(d.tags),
             "category": {"id": d.category_id, "name": d.category} if d.category_id or d.category else None,
-            "canCategory": platform in ("twitch", "kick"), "canTags": platform in ("twitch", "youtube"),
+            "canCategory": platform in ("twitch", "kick"), "canTags": True,
             "limits": {"title": sd.TITLE_MAX[platform],
-                       "tags": sd.TWITCH_TAGS_MAX if platform == "twitch" else None,
+                       "tags": {"twitch": sd.TWITCH_TAGS_MAX, "kick": sd.KICK_TAGS_MAX}.get(platform),
                        "tagLength": sd.TWITCH_TAG_LEN if platform == "twitch" else None,
                        "tagLetters": sd.YOUTUBE_TAGS_MAX if platform == "youtube" else None}}
         if platform == "youtube":
             out.update(description=d.description, privacy=d.privacy, latency=d.latency, videoCategoryId=d.video_category,
                        videoCategories=[{"id": k, "name": v} for k, v in sd.YOUTUBE_CATEGORIES.items()],
-                       waiting=bool(d.broadcast_id),
+                       # waiting: a stream set up and not live yet; youtubeLive: YouTube shows it live now (Dew
+                       # 01-01: waiting said true 45 s in, while Studio showed Live)
+                       waiting=bool(d.broadcast_id) and not sd.youtube_is_live(d),
+                       youtubeLive=sd.youtube_is_live(d),
                        # what the stream waiting on YouTube really has (privacy is your choice for it), so a script
                        # can check "private" before going live (Dew, build 6); null with nothing waiting
                        youtubePrivacy=(d.youtube_privacy or d.privacy) if d.broadcast_id else None)
@@ -3631,7 +3694,7 @@ class NativeApi:
             "Save does. Only the fields sent change. Answers the details as saved.",
             platform="twitch, youtube or kick", title="?the title (not empty)",
             categoryId="?Twitch, Kick: the category's id (details.categories), \"\" for none",
-            tags="?Twitch (up to 10, 25 letters each), YouTube (500 letters in all); Kick has none",
+            tags="?Twitch (up to 10, 25 letters each), YouTube (500 letters in all), Kick (up to 10)",
             description="?YouTube", privacy="?YouTube: public, unlisted or private",
             latency="?YouTube: normal, low or ultraLow (set before the stream starts)",
             videoCategoryId="?YouTube: one of details.get's videoCategories")
@@ -3654,12 +3717,10 @@ class NativeApi:
             raise _bad("Kick's category ids are numbers (details.categories).", field="categoryId")
         tags = _get(data, "tags", list, optional=True)
         if tags is not None:
-            if platform == "kick":
-                raise _bad("Kick has no tags.", field="tags")
             if not all(isinstance(t, str) for t in tags):
                 raise _bad("tags must be text.", field="tags")
             tags = sd.clean_tags(tags) if platform == "twitch" else sd.split_tags(tags)
-            problem = sd.tag_problem(tags) if platform == "twitch" else sd.youtube_tag_problem(tags)
+            problem = {"twitch": sd.tag_problem, "kick": sd.kick_tag_problem}.get(platform, sd.youtube_tag_problem)(tags)
             if problem:
                 raise _bad(problem, field="tags", reason="out_of_range")
         youtube_only = {k: _get(data, k, str, optional=True)
@@ -3684,6 +3745,8 @@ class NativeApi:
                 details.category = details.category if category_id else ""
             if tags is not None:
                 details.tags = tags
+            elif platform == "kick":
+                details.keep_tags = True  # only what was sent changes: the channel's tags stay
             if youtube_only["description"] is not None:
                 details.description = youtube_only["description"]
             if youtube_only["privacy"] is not None:
@@ -3696,6 +3759,12 @@ class NativeApi:
                 raise sd.DetailsError("Add a title.")
             saved = sd.save(platform, details, "", keys[0])
             # a new category: read back, so the answer names it (the platform knows its name, not the id sent)
+            if tags is not None and platform == "kick":
+                # Kick's tag rules aren't in its API docs: read back what it kept and say so when it differs
+                kept = sd.load(platform, *keys)
+                if [t.lower() for t in kept.tags] != [t.lower() for t in tags] and not kept.unread:
+                    log.info("details: Kick kept %d of the %d tags sent", len(kept.tags), len(tags))
+                return kept
             return sd.load(platform, *keys) if category_id and platform != "youtube" else saved
 
         return self._details_later(job, lambda d: self._details_out(platform, d))
@@ -4342,6 +4411,12 @@ class NativeApi:
             out["shuffle"] = bool(source.settings.get("shuffle"))
             out["loopList"] = playlist.loops(source.settings)
             out["crossfade"] = playlist.crossfade_seconds(source.settings)
+        if getattr(getattr(self, "caller", None), "anywhere", False):  # a phone away from home: names, never the
+            import os  # PC's folders (Cedar, 2027-01-01)
+
+            out["file"] = os.path.basename(out["file"])
+            if "playlist" in out:
+                out["playlist"] = [os.path.basename(str(t)) for t in out["playlist"]]
         from sprigcast.sources import media as media_files
 
         if media_files.is_sound_file(str(source.settings.get("path", ""))):  # how a sound file plays (Sound)

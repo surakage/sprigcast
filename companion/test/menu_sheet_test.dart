@@ -69,6 +69,8 @@ void main() {
     );
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('meApp')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('meLook')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const Key('menuLanguage')));
@@ -133,7 +135,7 @@ void main() {
         );
         await tester.tap(find.text('open'));
         await tester.pumpAndSettle();
-        for (final k in ['meMyPc', 'meFriend', 'meLook', 'meUpdates', 'meHelp']) {
+        for (final k in ['meMyPc', 'meFriend', 'meApp']) {
           expect(find.byKey(Key(k)), findsOneWidget);
         }
         await tester.tap(find.byKey(const Key('meMyPc')));
@@ -143,6 +145,10 @@ void main() {
         await tester.tap(find.byKey(const Key('pageBack')).last);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
+        await tester.ensureVisible(find.byKey(const Key('meApp')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('meApp')));
+        await tester.pumpAndSettle();
         await tester.ensureVisible(find.byKey(const Key('meHelp')));
         await tester.pump(const Duration(milliseconds: 400));
         await tester.tap(find.byKey(const Key('meHelp')));

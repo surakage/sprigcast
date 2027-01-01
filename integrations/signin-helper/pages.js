@@ -5,7 +5,7 @@
 
 import { LOGO } from "./logo.js";
 
-export const UPDATED = "December 28, 2026";
+export const UPDATED = "January 1, 2027";
 // People are always sent to the website, never to GitHub (user, 2026-11-25). /source links to the code (GPL).
 const SITE = "https://sprigcast.slothbloom.com";
 const SOURCE = `${SITE}/source`;
@@ -256,7 +256,7 @@ export const HOME = page("SprigCast: free streaming and recording for Windows", 
   lists each one.</p>
   <div class="never">${icon("shield")}<p><strong>What SprigCast never does.</strong> It never uploads or deletes
   videos, reads your comments under videos or your private messages, or touches other Google services. Your YouTube
-  data goes only between your computer and YouTube, unless you link it to a SprigCast account (see SprigCast accounts in the privacy policy). Read the <a href="/privacy">privacy policy</a>.</p></div>
+  data goes only between your computer or phone and YouTube, unless you link it to a SprigCast account (see SprigCast accounts in the privacy policy). Read the <a href="/privacy">privacy policy</a>.</p></div>
 </div></section>
 
 <section><div class="wrap">
@@ -279,7 +279,7 @@ export const PRIVACY = page("Privacy policy · SprigCast", "/privacy", policy("P
   <li>SprigCast runs on your computer. There are no ads, analytics or tracking. A SprigCast account is optional, and
   SprigCast works the same without one.</li>
   <li>We don't sell, rent or share your data, and we don't use it for advertising or to train AI models.</li>
-  <li>Your YouTube and TikTok data goes only between your computer and that service. We don't keep a copy of it, except the sealed account details listed under SprigCast accounts if you make one.</li>
+  <li>Your YouTube and TikTok data goes only between your computer (or, for YouTube, your phone) and that service. We don't keep a copy of it, except the sealed account details listed under SprigCast accounts if you make one.</li>
   <li>Your sign-in is encrypted on your computer by your system's keychain and always sent over HTTPS. Sign out
   deletes it.</li>
 </ul>
@@ -302,7 +302,8 @@ export const PRIVACY = page("Privacy policy · SprigCast", "/privacy", policy("P
   <li><strong>A thumbnail you pick</strong>, uploaded to your stream when you press Save.</li>
   <li><strong>Live chat on your own live streams</strong>: SprigCast reads the chat so you can see it, sends the
   lines you and your chat bot write, deletes chat lines you or your chat bot's rules remove, and runs YouTube polls
-  you start.</li>
+  you start. The SprigCast phone app uses the same YouTube sign-in to read your live chat while you go live from your
+  phone.</li>
   <li><strong>Chat moderation on your own channel</strong>: timeouts, bans and unbans, and adding or removing
   moderators, when you or your chat bot's rules ask for them.</li>
   <li><strong>Your newest public subscribers</strong>, to show subscriber alerts on stream.</li>
@@ -328,7 +329,7 @@ decisions or training AI or machine learning models.</p>
 
 <h2>Sharing and transfer</h2>
 <p>We don't sell, rent, share or transfer your Google user data, raw or aggregated, to anyone. It goes only
-between your computer and Google's YouTube API. No person at Sloth Bloom can see it.</p>
+between your computer or phone and Google's YouTube API. No person at Sloth Bloom can see it.</p>
 <p>The one thing that passes through our servers is the last step of signing in. Google gives each app a secret
 that mustn't ship inside the app, so that step goes through SprigCast's sign-in helper at signin.slothbloom.com,
 which adds the secret and passes Google's answer straight back to your computer. The helper doesn't store or log your
@@ -341,8 +342,8 @@ does.</p>
 <ul>
   <li><strong>Encrypted on your computer.</strong> Tokens and stream keys are stored only in your system's
   keychain: Windows Credential Manager (encrypted with Windows Data Protection, DPAPI), the macOS Keychain, or the
-  Linux keyring (Secret Service). Each is tied to your own account, so other users and other computers can't read
-  them. They're never written to SprigCast's settings files or logs.</li>
+  Linux keyring (Secret Service), or your phone's secure storage (the Android Keystore or the iPhone Keychain). Each is
+  tied to your own account, so other users and other devices can't read them. They're never written to SprigCast's settings files or logs.</li>
   <li><strong>Encrypted in transit.</strong> Every call to Google, YouTube and the sign-in helper uses HTTPS (TLS).
   Signing in uses OAuth 2.0 with PKCE, and Google's answer comes back to a one-time address on your own computer
   (127.0.0.1) that's open only while you sign in.</li>
@@ -364,7 +365,8 @@ can.</p>
   settings until you change them or uninstall.</li>
   <li><strong>On our servers:</strong> nothing, unless you make a SprigCast account. Then we keep only what
   "SprigCast accounts" below lists, until you delete the account.</li>
-  <li><strong>Sign out</strong> deletes the tokens from your computer and asks Google to cancel them. Stream keys you've
+  <li><strong>Sign out</strong> deletes the tokens from your computer or phone. On the computer it also asks Google to
+  cancel them, which signs SprigCast out of YouTube on your phone too. Stream keys you've
   already filled in keep working until you remove them.</li>
   <li><strong>Uninstalling</strong> on Windows deletes every key and token SprigCast saved in Credential Manager, and
   "Also delete my SprigCast data" removes the rest.</li>
@@ -428,6 +430,15 @@ gives each membership tier its role. The sign-in helper checks those roles and h
 the extras you have, good for one day. The pass holds only your Discord user ID, the extras and when it runs out:
 no name, email or payment details. We don't store your roles or the pass, and payments stay with Ko-fi. The Discord
 sign-in stays on your PC like the others, and <strong>Sign out</strong> deletes it.</p>
+
+<h2>Linking a Discord channel (Discord plugin)</h2>
+<p>SprigCast's Discord plugin can post your going-live message, chat (chat messages from your stream, with the chatters' names), clips and screenshots in channels of your own
+Discord server. Its <strong>Connect</strong> button asks Discord for one permission, <code>webhook.incoming</code>:
+Discord shows its own page where you pick the server and channel, and makes a webhook there. The sign-in helper passes
+that webhook's address back to SprigCast and keeps nothing; it isn't logged. SprigCast keeps the address encrypted on
+your PC (never in a backup) and throws the Discord sign-in away. To stop it, delete the webhook in the channel's
+settings (Integrations › Webhooks). What the plugin posts is then on Discord, under Discord's own privacy policy
+(<a href="https://discord.com/privacy">https://discord.com/privacy</a>).</p>
 
 <h2>Signing in as a viewer (SprigCast phone app)</h2>
 <p>In the SprigCast phone app, viewers can sign in with Twitch or Kick to play a streamer's Critter Catch from their

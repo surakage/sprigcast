@@ -38,7 +38,7 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 77, "adds": "Source",
+PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 78, "adds": "Source",
           "platforms": ("twitch", "kick"),
           "works_with": "Twitch channel points and Kick rewards",
           "about": "A daily check-in for your viewers with channel points, and a monthly leaderboard.",
@@ -124,9 +124,7 @@ def _winner(winner: dict | None, settings: dict[str, Any]) -> None:
         text = community.words(str(settings.get("winner_words") or WINNER), name=winner["name"],
                                count=winner["count"], checkins=_checkins(winner["count"]),
                                month=community.month_name(winner["month"]))
-        community.say(text)
-        if KICK_REWARD.id:
-            community.say_on("kick", text)
+        community.tell(("twitch", "kick") if KICK_REWARD.id else ("twitch",), text, "the winner")
 
 
 def heard(event: StreamEvent, now: float | None = None) -> str | None:

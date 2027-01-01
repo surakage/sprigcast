@@ -290,6 +290,7 @@ struct Fx::State {
             glEnableVertexAttribArray(i);
         }
         glBindVertexArray(0);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);  // LiveGl's vertices come from the app's memory
         return true;
     }
 
@@ -324,6 +325,7 @@ struct Fx::State {
         glEnableVertexAttribArray(0);
         glEnableVertexAttribArray(1);
         glBindVertexArray(0);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);  // LiveGl's vertices come from the app's memory
         return true;
     }
 
@@ -347,6 +349,7 @@ struct Fx::State {
         glBufferData(GL_ARRAY_BUFFER, sizeof v, v, GL_STREAM_DRAW);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
         glBindVertexArray(0);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);  // LiveGl's vertices come from the app's memory
     }
 
     // A new look: steadied (One Euro, as the PC's Look.follow), or a fresh start when it jumped.
@@ -447,6 +450,7 @@ struct Fx::State {
                      shape.corners.data(), GL_STREAM_DRAW);
         glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(shape.corners.size()), GL_UNSIGNED_SHORT, nullptr);
         glBindVertexArray(0);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);  // LiveGl's vertices come from the app's memory
     }
 };
 
@@ -729,15 +733,17 @@ int Fx::draw(unsigned camera, int width, int height, const Look &look, double no
                 tilt = roll, bx = 0, by = 0;
             }
             if (s.pose_ok) {
-                s.level += (tilt - s.level) * 0.5, s.back_x += (bx - s.back_x) * 0.5, s.back_y += (by - s.back_y) * 0.5;
-                s.broad += (broad_now - s.broad) * 0.3;
+                s.level += (tilt - s.level) * 0.85, s.back_x += (bx - s.back_x) * 0.8, s.back_y += (by - s.back_y) * 0.8;
+                s.broad += (broad_now - s.broad) * 0.6;
                 s.roll_speed = (roll - s.roll_was) / std::max(1e-3, now - s.roll_time);
             } else {
                 s.level = tilt, s.back_x = bx, s.back_y = by, s.broad = broad_now, s.roll_speed = 0;
             }
             s.roll_was = roll, s.roll_time = now, s.pose_look = s.taken, s.pose_ok = true;
         }
-        const double lv = s.level;
+        // held tighter to the head (user 2027-01-01, trial 2679: ears floated off): steadied less, and between looks the
+        // pose turns with the led mesh's own roll instead of waiting for the next look
+        const double lv = s.level + std::remainder(roll - s.roll_was, 2 * M_PI);
         const double Rx = std::cos(lv), Ry = std::sin(lv), Ux = std::sin(lv), Uy = -std::cos(lv);
         const double tilt_deg = lv * 180 / M_PI;
         // where a picture goes: scaled by k (across by k * squash), its pivot on (ax, ay), turned by deg
@@ -777,7 +783,7 @@ int Fx::draw(unsigned camera, int width, int height, const Look &look, double no
                 double x, y;
                 root(e, x, y);
                 const double k = e.size * tall * whole / std::max(1.0f, e.box_h);
-                double angle = e.side * cr.bounce * std::sin(t * 9.0 + e.side) + s.ear_lag * 180 / M_PI * 0.6;
+                double angle = e.side * cr.bounce * std::sin(t * 9.0 + e.side) + s.ear_lag * 180 / M_PI * 0.3;
                 const double beat = std::fmod(t, 3.2);
                 if (cr.flick && beat < 0.25) angle -= e.side * 14 * std::sin(M_PI * beat / 0.25);
                 image_at(e.texture, e.w, e.h, x, y, e.pivot_x, e.pivot_y, k, tilt_deg + angle, turn, float(fade));

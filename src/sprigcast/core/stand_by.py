@@ -284,14 +284,14 @@ def _fit(texts, family, weight, px, room):
     """The biggest font (up to px) at which every text fits in room."""
     from PySide6.QtGui import QFont, QFontMetricsF
 
-    from sprigcast.core import style
+    from sprigcast.core import style, system_fonts
 
     if family == "press start 2p":
         family = style.bundled_family("press start 2p") or "Press Start 2P"
     px = max(8, int(px))
     while True:
         f = QFont()
-        f.setFamilies([family, "Nunito", "sans-serif"])
+        f.setFamilies([family, "Nunito", *system_fonts.sans()])
         f.setPixelSize(px)
         f.setWeight(QFont.Weight(weight))
         fm = QFontMetricsF(f)

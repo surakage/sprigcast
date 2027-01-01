@@ -12,8 +12,8 @@ import 'package:material_ui/material_ui.dart';
 import '../feel.dart';
 import '../api/client.dart';
 import '../api/model.dart';
-import 'chat_tab.dart' show PlatformMark;
-import 'kit.dart' show CanopyToggle;
+import 'chat_tab.dart' show PlatformMark, banWithUndo;
+import 'kit.dart' show CanopyToggle, SmallButton;
 import 'raised.dart';
 import 'theme.dart';
 import '../i18n.dart';
@@ -141,19 +141,32 @@ class _BotTabState extends State<BotTab> {
           padding: EdgeInsets.fromLTRB(pad, pad, pad, 0),
           sliver: SliverList.list(
             children: [
+              // Timed Messages on its own row, Find beside a named Organize (Petal's review 13)
+              _timers(bot, connected),
+              const SizedBox(height: 10),
               Row(
                 children: [
-                  Expanded(child: _timers(bot, connected)),
-                  if (bot.timerList.isNotEmpty && !organize) ...[
-                    const SizedBox(width: 9),
-                    ToolTile(
-                      key: const Key('botTimerList'),
-                      color: Canopy.menu,
-                      icon: Icons.list_rounded,
-                      tip: t('Timed Messages'),
-                      onTap: () => _timerSheet(bot),
-                    ),
-                  ],
+                  if (all.length > 12)
+                    Expanded(
+                      child: TextField(
+                        key: const Key('botFind'),
+                        onChanged: (v) => setState(() => find = v),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          hintText: t('Find'),
+                          prefixIcon: const Icon(Icons.search_rounded),
+                          filled: true,
+                          fillColor: Canopy.field,
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: BorderSide(color: Canopy.fieldEdge),
+                          ),
+                        ),
+                      ),
+                    )
+                  else
+                    const Spacer(),
                   const SizedBox(width: 9),
                   organize
                       ? CanopyButton.job(
@@ -162,11 +175,10 @@ class _BotTabState extends State<BotTab> {
                           label: t('Done'),
                           onTap: () => setState(() => organize = false),
                         )
-                      : ToolTile(
+                      : SmallButton(
                           key: const Key('botOrganize'),
-                          color: Canopy.edit,
                           icon: Icons.edit_rounded,
-                          tip: t('Organize'),
+                          label: t('Organize'),
                           onTap: all.isEmpty ? null : () => setState(() => organize = true),
                         ),
                 ],
@@ -195,25 +207,6 @@ class _BotTabState extends State<BotTab> {
                           ),
                         ),
                     ],
-                  ),
-                ),
-              ],
-              if (all.length > 12) ...[
-                const SizedBox(height: 10),
-                TextField(
-                  key: const Key('botFind'),
-                  onChanged: (v) => setState(() => find = v),
-                  decoration: InputDecoration(
-                    isDense: true,
-                    hintText: t('Find a command'),
-                    prefixIcon: const Icon(Icons.search_rounded),
-                    filled: true,
-                    fillColor: Canopy.field,
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: BorderSide(color: Canopy.fieldEdge),
-                    ),
                   ),
                 ),
               ],
@@ -292,7 +285,7 @@ class _BotTabState extends State<BotTab> {
     key: const Key('botTimers'),
     icon: bot.timersPaused ? Icons.pause_circle_rounded : Icons.schedule_rounded,
     iconColor: bot.timersPaused ? Canopy.standBy : Canopy.muted,
-    label: t('Timers'),
+    label: t('Timed Messages'),
     sub: bot.timers == 0
         ? t('None set')
         : bot.timersPaused
@@ -300,6 +293,8 @@ class _BotTabState extends State<BotTab> {
         : t('{0} running', [bot.timers]),
     value: !bot.timersPaused,
     onTap: connected && bot.timers > 0 ? () => _flipTimers(bot) : null,
+    // a tap on the row opens the list; the switch pauses them (Petal's review 13)
+    onOpen: bot.timerList.isNotEmpty && !organize ? () => _timerSheet(bot) : null,
   );
 
   Future<void> _flipTimers(ChatBot bot) async {
@@ -422,6 +417,7 @@ class BotSwitch extends StatelessWidget {
     required this.sub,
     required this.value,
     required this.onTap,
+    this.onOpen,
   });
   final IconData icon;
   final Color iconColor;
@@ -429,13 +425,16 @@ class BotSwitch extends StatelessWidget {
   final bool value;
   final VoidCallback? onTap;
 
+  /// A tap on the row (not the switch) opens what it is about; the switch alone flips it.
+  final VoidCallback? onOpen;
+
   @override
   Widget build(BuildContext context) => Semantics(
     toggled: value,
     label: '$label, $sub',
     excludeSemantics: true,
     child: Opacity(
-      opacity: onTap == null ? 0.55 : 1,
+      opacity: onTap == null && onOpen == null ? 0.55 : 1,
       child: Material(
         color: Canopy.button,
         shape: RoundedRectangleBorder(
@@ -444,7 +443,7 @@ class BotSwitch extends StatelessWidget {
         ),
         child: InkWell(
           borderRadius: BorderRadius.circular(16),
-          onTap: onTap,
+          onTap: onOpen ?? onTap,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
             child: Row(
@@ -471,7 +470,21 @@ class BotSwitch extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                CanopyToggle(value: value),
+                if (onOpen == null)
+                  CanopyToggle(value: value)
+                else ...[
+                  GestureDetector(
+                    key: const Key('botSwitchFlip'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onTap,
+                    child: Opacity(
+                      opacity: onTap == null ? 0.55 : 1,
+                      child: CanopyToggle(value: value),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(Icons.chevron_right_rounded, color: Canopy.muted),
+                ],
               ],
             ),
           ),
@@ -780,9 +793,18 @@ class _ModSideState extends State<ModSide> {
     return ListView(
       padding: EdgeInsets.all(pad),
       children: [
-        Wrap(
-          spacing: 8,
-          children: [for (final p in parts) Chip2(label: t(p), on: part == p, onTap: () => _pick(p))],
+        // one row that scrolls sideways, never a tab alone on a second line (Petal, SE)
+        SingleChildScrollView(
+          key: const Key('modTabs'),
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (final (i, p) in parts.indexed) ...[
+                if (i > 0) const SizedBox(width: 8),
+                Chip2(label: t(p), on: part == p, onTap: () => _pick(p)),
+              ],
+            ],
+          ),
         ),
         const SizedBox(height: 12),
         ...switch (part) {
@@ -952,8 +974,8 @@ class _ModSideState extends State<ModSide> {
           platform: p.platform,
           name: p.user,
           why: p.text,
-          action: t('Act'),
-          // (TikTok's chat is read through TikFinity: nothing can be done to a chatter there)
+          // (TikTok's chat is read through TikFinity: nothing can be done to a chatter there, and it says so)
+          action: p.platform == 'tiktok' ? t('Reading only') : t('Moderate'),
           onTap: connected && p.platform != 'tiktok' ? () => _chatter(p) : null,
         ),
     ];
@@ -1122,7 +1144,7 @@ class _ModSideState extends State<ModSide> {
         ],
       ),
     );
-    if (yes == true) await _ask('chat.ban', {'platform': p.platform, 'userId': p.userId}, t('{0} Banned', [p.user]));
+    if (yes == true && mounted) await banWithUndo(context, m, p.platform, p.userId, p.user);
   }
 }
 

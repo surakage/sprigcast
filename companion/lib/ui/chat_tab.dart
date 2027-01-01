@@ -11,17 +11,23 @@ import 'package:material_ui/material_ui.dart';
 import '../feel.dart';
 import '../api/client.dart';
 import '../api/model.dart';
+import '../golive/own_chat.dart' show OwnChat, ownChat, pcOnly;
 import 'chat_look.dart';
 import 'event_look.dart';
 import 'bot_tab.dart' show botColor, modesOn, sendBotCommand;
+import 'kit.dart' show SmallButton;
 import 'raised.dart';
+import 'anywhere_ui.dart';
 import 'theme.dart';
 import '../log.dart';
 import '../i18n.dart';
 
 class ChatTab extends StatefulWidget {
-  const ChatTab({super.key, required this.model, this.me, this.keeper = const ChatLookKeeper()});
+  const ChatTab({super.key, required this.model, this.me, this.keeper = const ChatLookKeeper(), this.own});
   final CompanionModel model;
+
+  /// The chat readers used away from home (tests hand in their own).
+  final OwnChat? own;
 
   /// The streamer's name as chat shows it, so lines that mention it are marked.
   final String? me;
@@ -67,12 +73,47 @@ class _ChatTabState extends State<ChatTab> {
       if (t.tick.isEven) m.refreshViewers();
     });
     if (m.link == Link.connected) m.refreshViewers();
+    m.addListener(_awayCheck);
+    _awayCheck();
   }
 
   Timer? _look;
 
+  /// Away from home (user 2027-01-01: chat on mobile data while the PC is live): the PC can't be reached, so this tab
+  /// reads the PC's channels itself, as a guest, with the Go Live On Phone readers. Twitch and Kick; YouTube's chat only
+  /// comes through the PC. Sending waits for home Wi-Fi. Stops the moment the PC answers again.
+  OwnChat get _own => widget.own ?? ownChat;
+  bool _awayOn = false;
+  bool get _reading => _awayOn || (_own.on && m.link != Link.connected);
+
+  Future<void> _awayCheck() async {
+    final away = m.awayFromPc;
+    if (away && !_awayOn && !_own.on) {
+      final names = await m.awayChannels.read();
+      if (!mounted || !m.awayFromPc || _awayOn || _own.on || names.isEmpty) return;
+      _awayOn = true;
+      PhoneLog.add('chat: away from the PC, reading ${names.keys.join(', ')} here');
+      _own
+        ..clear()
+        ..start(names);
+      setState(() => _held = null);
+    } else if (!away && _awayOn) {
+      _stopAway('the PC answers again');
+    }
+  }
+
+  void _stopAway(String why, {bool closing = false}) {
+    if (!_awayOn) return;
+    _awayOn = false;
+    _own.stop();
+    PhoneLog.add('chat: away reading stopped ($why)');
+    if (mounted && !closing) setState(() => _held = null);
+  }
+
   @override
   void dispose() {
+    m.removeListener(_awayCheck);
+    _stopAway('chat closed', closing: true);
     _look?.cancel();
     _guardTimer?.cancel();
     scroll.dispose();
@@ -91,8 +132,9 @@ class _ChatTabState extends State<ChatTab> {
     }
   }
 
-  List<ChatLine> _shown() =>
-      m.chat.where((l) => (show == 'all' || l.platform == show) && (!eventsOnly || l.isEvent)).toList();
+  List<ChatLine> _shown() => (_reading ? _own.lines : m.chat)
+      .where((l) => (show == 'all' || l.platform == show) && (!eventsOnly || l.isEvent))
+      .toList();
 
   void _backDown() {
     setState(() => _held = null);
@@ -327,8 +369,8 @@ class _ChatTabState extends State<ChatTab> {
       case 'timeout':
         await _timeout(line);
       case 'ban':
-        if (await _confirmBan(line)) {
-          await _ask('chat.ban', {'platform': line.platform, 'userId': line.userId}, t('{0} Banned', [line.user]));
+        if (await _confirmBan(line) && mounted) {
+          await banWithUndo(context, m, line.platform, line.userId, line.user, inChat: true);
         }
     }
   }
@@ -429,7 +471,12 @@ class _ChatTabState extends State<ChatTab> {
             child: Padding(
               padding: EdgeInsets.all(16),
               child: Text(
-                eventsOnly ? t('Follows, subs and raids show here.') : t('Chat shows here as it comes in.'),
+                eventsOnly
+                    ? t('Follows, subs and raids show here.')
+                    // away with only YouTube named: nothing here can read it (Petal 2027-01-01)
+                    : _reading && _own.reading.isNotEmpty && _own.reading.values.every((v) => v == pcOnly)
+                    ? t('{0} chat needs SprigCast running on your PC', [Canopy.platformName('youtube')])
+                    : t('Chat shows here as it comes in.'),
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Canopy.muted, fontSize: 16),
               ),
@@ -458,12 +505,13 @@ class _ChatTabState extends State<ChatTab> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: m,
+      listenable: Listenable.merge([m, _own]),
       builder: (context, _) {
         final live = _shown();
         final lines = _held ?? live;
         final held = _held;
-        final health = chatHealth(m.reading);
+        final reading = _reading;
+        final health = chatHealth(reading ? _own.reading : m.reading);
         final fresh = held == null
             ? 0
             : held.isEmpty
@@ -523,7 +571,8 @@ class _ChatTabState extends State<ChatTab> {
                     },
                   ),
                 ),
-                if (!connected)
+                // (PC Offline and Switched Off say it beside this, on a tablet)
+                if (!connected && !reading && !AnywhereStatePage.showsFor(m))
                   _StatusLine(
                     children: [
                       TextSpan(
@@ -531,12 +580,13 @@ class _ChatTabState extends State<ChatTab> {
                         style: TextStyle(color: Canopy.bad),
                       ),
                     ],
-                  )
-                else if (!health.isEmpty)
+                  ),
+                if ((connected || reading) && !health.isEmpty)
                   // user 2026-12-15 (iPad): the long line was clipped, "best we shrink the wording or remove
                   // completly": a dot and one logo per place (bright = chat reads, dim = not yet, red ring = off),
                   // short words only while one is connecting or off; a tap tells each place's whole story
                   _StatusLine(
+                    key: reading && !connected ? const Key('chatAway') : null,
                     dot: health.live.isEmpty ? null : Canopy.add,
                     words: health.words,
                     onTap: () => _healthSheet(health),
@@ -561,6 +611,12 @@ class _ChatTabState extends State<ChatTab> {
                         TextSpan(
                           text: health.short,
                           style: TextStyle(color: health.anyBad ? Canopy.bad : Canopy.muted),
+                        ),
+                      // away from the PC (Petal 2027-01-01): said once here, never beside "Connecting…"
+                      if (health.short == null && reading && !connected)
+                        TextSpan(
+                          text: t('Away from your PC'),
+                          style: TextStyle(color: Canopy.muted),
                         ),
                     ],
                   ),
@@ -640,6 +696,31 @@ class _ChatTabState extends State<ChatTab> {
                       ],
                     ),
                   ),
+                ValueListenableBuilder<BanNote?>(
+                  valueListenable: banNote,
+                  builder: (context, note, _) => note == null
+                      ? const SizedBox.shrink()
+                      : Container(
+                          key: const Key('banNote'),
+                          padding: const EdgeInsets.fromLTRB(14, 6, 10, 6),
+                          decoration: BoxDecoration(
+                            color: Canopy.panel,
+                            border: Border(top: BorderSide(color: Canopy.edge)),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  note.words,
+                                  style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w700, fontSize: 14),
+                                ),
+                              ),
+                              if (note.undo case final undo?)
+                                SmallButton(key: const Key('banUndo'), label: t('Undo'), onTap: () => undo()),
+                            ],
+                          ),
+                        ),
+                ),
                 if ((look.quick.isNotEmpty || botQuick.isNotEmpty) && connected && !short)
                   SizedBox(
                     height: 44,
@@ -704,9 +785,12 @@ class _ChatTabState extends State<ChatTab> {
                       GestureDetector(
                         key: const Key('sendTo'),
                         behavior: HitTestBehavior.opaque, // the gap between the logo and the arrow too
-                        onTap: _pickTarget,
+                        onTap: connected ? _pickTarget : null,
                         child: Container(
                           padding: EdgeInsets.symmetric(horizontal: 6, vertical: 11),
+                          foregroundDecoration: connected
+                              ? null
+                              : BoxDecoration(color: Canopy.chrome.withValues(alpha: 0.45)),
                           child: Semantics(
                             button: true,
                             label: t('Send to {0}', [Canopy.platformName(sendTo)]),
@@ -725,6 +809,7 @@ class _ChatTabState extends State<ChatTab> {
                       ),
                       SizedBox(width: 8),
                       Expanded(
+                        // away from the PC (Petal 2027-01-01): the box dims, its hint stays readable
                         child: TextField(
                           controller: text,
                           focusNode: typing,
@@ -736,10 +821,18 @@ class _ChatTabState extends State<ChatTab> {
                           decoration: InputDecoration(
                             isDense: true,
                             counterText: '',
-                            hintText: t('Say something…'),
+                            hintText: !connected && reading ? null : t('Say something…'),
+                            // the longer away hint shrinks a little rather than being cut on a small phone
+                            hint: !connected && reading
+                                ? OneLine(
+                                    t("Send on your PC's Wi-Fi"),
+                                    least: 0.7,
+                                    style: TextStyle(color: Canopy.muted, fontSize: 16),
+                                  )
+                                : null,
                             hintStyle: TextStyle(color: Canopy.muted),
                             filled: true,
-                            fillColor: Canopy.field,
+                            fillColor: connected ? Canopy.field : Canopy.field.withValues(alpha: 0.5),
                             contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                             enabledBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(12),
@@ -1276,6 +1369,8 @@ ChatHealth chatHealth(Map<String, dynamic> reading) {
       other.add((p, t('{0} Connecting…', [name]), false));
     } else if (state.startsWith('waiting:')) {
       other.add((p, '$name: ${state.substring(8).trim()}', false));
+    } else if (state == pcOnly) {
+      other.add((p, t('{0} chat needs SprigCast running on your PC', [name]), false));
     } else if (state.startsWith('unset:')) {
       other.add((p, t('{0}: Add Your Channel On The PC (Chat, Names)', [name]), false));
     } else if (state.startsWith('offline:')) {
@@ -1288,7 +1383,7 @@ ChatHealth chatHealth(Map<String, dynamic> reading) {
 }
 
 class _StatusLine extends StatelessWidget {
-  const _StatusLine({required this.children, this.dot, this.words, this.onTap});
+  const _StatusLine({super.key, required this.children, this.dot, this.words, this.onTap});
   final List<InlineSpan> children;
   final Color? dot;
   final String? words;
@@ -1378,5 +1473,85 @@ class _Faded extends StatelessWidget {
         ),
       ),
     ],
+  );
+}
+
+/// Bans, then says so with an Undo for 8 seconds where the PC can undo it (features list chat.unban, PR 3233;
+/// Petal's review 16). YouTube's undo needs the ban's id, which the ban's answer gives.
+/// The last ban from Chat, on its own row between the chat and the quick replies for its 8 seconds (Petal: a
+/// floating message covered the quick replies, and on a tablet Home's sound words).
+class BanNote {
+  BanNote(this.words, {this.undo});
+  final String words;
+  final Future<void> Function()? undo;
+}
+
+final banNote = ValueNotifier<BanNote?>(null);
+Timer? _banGone;
+
+Future<void> banWithUndo(
+  BuildContext context,
+  CompanionModel m,
+  String platform,
+  String userId,
+  String name, {
+  bool inChat = false,
+}) async {
+  final say = ScaffoldMessenger.of(context);
+  void show(String words, {SnackBarAction? action}) {
+    if (inChat) {
+      _banGone?.cancel();
+      banNote.value = BanNote(words, undo: action == null ? null : () async => action.onPressed());
+      _banGone = Timer(
+        action == null ? const Duration(seconds: 4) : const Duration(seconds: 8),
+        () => banNote.value = null,
+      );
+      return;
+    }
+    say
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(words, style: TextStyle(color: Canopy.bright)),
+          backgroundColor: Canopy.panel,
+          duration: action == null ? const Duration(seconds: 4) : const Duration(seconds: 8),
+          action: action,
+        ),
+      );
+  }
+
+  Map<String, dynamic> got;
+  try {
+    got = await m.client.ask('chat.ban', {'platform': platform, 'userId': userId});
+  } on ApiError catch (e) {
+    return show(e.message);
+  } catch (_) {
+    return show(t("SprigCast didn't answer. Try again."));
+  }
+  final undo = m.features.contains('chat.unban');
+  PhoneLog.add('chat: banned on $platform${undo ? ', undo offered' : ''}');
+  show(
+    t('{0} Banned', [name]),
+    action: !undo
+        ? null
+        : SnackBarAction(
+            label: t('Undo'),
+            textColor: Canopy.accent,
+            onPressed: () async {
+              try {
+                await m.client.ask('chat.unban', {
+                  'platform': platform,
+                  'userId': userId,
+                  if (got['banId'] != null) 'banId': '${got['banId']}',
+                });
+                PhoneLog.add('chat: ban undone on $platform');
+                show(t('{0} Unbanned', [name]));
+              } on ApiError catch (e) {
+                show(e.message);
+              } catch (_) {
+                show(t("SprigCast didn't answer. Try again."));
+              }
+            },
+          ),
   );
 }

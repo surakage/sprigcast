@@ -304,13 +304,9 @@ class ControlApi:
             from sprigcast.sources.android_screen import sound_on
 
             return sound_on(source.settings)
-        try:  # a plugin with a sound of its own (Text to Speech, Alerts...), as the Sound page lists it (audio/split.py)
-            from sprigcast.audio.split import plugin_sound
-            from sprigcast.core.source import source_class
+        from sprigcast.audio.split import plugin_heard  # a plugin with a sound of its own, as the Sound page lists it
 
-            return bool(getattr(source_class(source.kind), "listed_sound", False)) or plugin_sound(source.kind)
-        except Exception:  # noqa: BLE001 (a plugin removed since)
-            return False
+        return plugin_heard(source)
 
     def _input_kind(self, source: SourceConfig) -> str:
         return INPUT_KINDS.get(source.kind, source.kind)

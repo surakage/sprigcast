@@ -19,7 +19,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **blockedWord**: [`blockedWords.sync`](#blockedwordssync)
   - **bloom**: [`bloom.current`](#bloomcurrent), [`bloom.new`](#bloomnew), [`bloom.quickLayout`](#bloomquicklayout), [`bloom.remove`](#bloomremove), [`bloom.rename`](#bloomrename), [`bloom.show`](#bloomshow), [`bloom.startFromCanvas`](#bloomstartfromcanvas), [`blooms.list`](#bloomslist)
   - **camera**: [`camera.set`](#cameraset), [`camera.status`](#camerastatus), [`camera.toggle`](#cameratoggle)
-  - **chat**: [`chat.announce`](#chatannounce), [`chat.ban`](#chatban), [`chat.checkNow`](#chatchecknow), [`chat.clear`](#chatclear), [`chat.delete`](#chatdelete), [`chat.modes.get`](#chatmodesget), [`chat.modes.set`](#chatmodesset), [`chat.pin`](#chatpin), [`chat.recent`](#chatrecent), [`chat.send`](#chatsend), [`chat.status`](#chatstatus), [`chat.timeout`](#chattimeout), [`chat.unpin`](#chatunpin)
+  - **chat**: [`chat.announce`](#chatannounce), [`chat.ban`](#chatban), [`chat.checkNow`](#chatchecknow), [`chat.clear`](#chatclear), [`chat.delete`](#chatdelete), [`chat.modes.get`](#chatmodesget), [`chat.modes.set`](#chatmodesset), [`chat.pin`](#chatpin), [`chat.recent`](#chatrecent), [`chat.send`](#chatsend), [`chat.status`](#chatstatus), [`chat.timeout`](#chattimeout), [`chat.unban`](#chatunban), [`chat.unpin`](#chatunpin)
   - **chatbot**: [`chatbot.games`](#chatbotgames), [`chatbot.list`](#chatbotlist), [`chatbot.quotes`](#chatbotquotes), [`chatbot.raffle`](#chatbotraffle), [`chatbot.run`](#chatbotrun), [`chatbot.sap`](#chatbotsap), [`chatbot.saps`](#chatbotsaps), [`chatbot.stats`](#chatbotstats), [`chatbot.timers`](#chatbottimers), [`chatbot.try`](#chatbottry), [`chatbot.unfollows`](#chatbotunfollows)
   - **clip**: [`clip.save`](#clipsave), [`clips.set`](#clipsset), [`clips.status`](#clipsstatus)
   - **detail**: [`details.categories`](#detailscategories), [`details.get`](#detailsget), [`details.set`](#detailsset)
@@ -74,6 +74,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **[Critter Faces](#critter-faces)**: [`faces.off`](#facesoff), [`faces.wear`](#faceswear)
   - **[Critter Memes](#critter-memes)**: [`memes.show`](#memesshow), [`memes.skip`](#memesskip)
   - **[Death Count](#death-count)**: [`deaths.add`](#deathsadd), [`deaths.get`](#deathsget), [`deaths.remove`](#deathsremove), [`deaths.reset`](#deathsreset), [`deaths.set`](#deathsset), [`deaths.show`](#deathsshow)
+  - **[Discord](#discord)**: [`discord.get`](#discordget), [`discord.post`](#discordpost)
   - **[Doodle Patch](#doodle-patch)**: [`doodles.take_down`](#doodlestake_down)
   - **[Emote Wall](#emote-wall)**: [`emotes.burst`](#emotesburst), [`emotes.clear`](#emotesclear)
   - **[Fan Crown](#fan-crown)**: [`fancrown.get`](#fancrownget), [`fancrown.reset`](#fancrownreset), [`fancrown.resetMonth`](#fancrownresetmonth)
@@ -668,6 +669,7 @@ Ban a chatter (Twitch, YouTube, Kick), as the Chat panel does.
 | Answer | Type | About |
 | --- | --- | --- |
 | `done` | string | ban: the place did it |
+| `banId` | string | YouTube only: the ban's id, for chat.unban |
 | `queued` | string | ban: sent on (in a batch, where the answer can't wait) |
 
 ```json
@@ -784,7 +786,7 @@ The last chat lines (up to 50, oldest first) and how each chat's reading is goin
 
 #### `chat.send`
 
-Say something in chat. It goes out on a helper thread; sent lists where it's going.
+Say something in chat. It goes out on a helper thread; sent lists where it's going (only places with a chat connected; none is not_allowed).
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
@@ -826,6 +828,25 @@ Time a chatter out (Twitch, YouTube, Kick), as the Chat panel does.
 
 ```json
 {"id": "1", "do": "chat.timeout", "platform": "Name", "userId": "Name", "seconds": 1.0}
+```
+
+#### `chat.unban`
+
+Undo a chat.ban (the phone's Undo after "{name} Banned"). YouTube needs the banId that chat.ban answered.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `platform` | yes | string | twitch, youtube or kick |
+| `userId` | yes | string | the chatter's id |
+| `banId` | no | string | YouTube: chat.ban's banId (chat.ban's banId (YouTube)) |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `undone` | boolean | the place lifted the ban |
+| `queued` | boolean | sent on (in a batch, where the answer can't wait) |
+
+```json
+{"id": "1", "do": "chat.unban", "platform": "Name", "userId": "Name"}
 ```
 
 #### `chat.unpin`
@@ -1104,7 +1125,7 @@ Your stream's title, category and tags on Twitch, YouTube or Kick, as the Stream
 | `category` | object | {id, name}, or null when none (Twitch, Kick) |
 | `tags` | array | the tags (Twitch, YouTube) |
 | `canCategory` | boolean | details.categories works here (Twitch, Kick) |
-| `canTags` | boolean | tags can be set here (Twitch, YouTube; Kick has none) |
+| `canTags` | boolean | tags can be set here (Twitch, YouTube and Kick) |
 | `limits` | object | {title, tags, tagLength, tagLetters}: most letters in a title, most tags and letters per tag (Twitch), letters of all tags together (YouTube); null where none |
 | `description` | string | YouTube |
 | `privacy` | string | YouTube: public, unlisted, private |
@@ -1128,7 +1149,7 @@ Change your stream's details on Twitch, YouTube or Kick, as the Stream Details c
 | `platform` | yes | string | twitch, youtube or kick |
 | `title` | no | string | the title (not empty) |
 | `categoryId` | no | string | Twitch, Kick: the category's id (details.categories), "" for none |
-| `tags` | no | array | Twitch (up to 10, 25 letters each), YouTube (500 letters in all); Kick has none |
+| `tags` | no | array | Twitch (up to 10, 25 letters each), YouTube (500 letters in all), Kick (up to 10) |
 | `description` | no | string | YouTube |
 | `privacy` | no | `public` \| `unlisted` \| `private` | YouTube: public, unlisted or private |
 | `latency` | no | `normal` \| `low` \| `ultraLow` | YouTube: normal, low or ultraLow (set before the stream starts) |
@@ -1731,7 +1752,7 @@ Move, size or turn something inside a bloom or sprig (only the fields you give c
 
 #### `item.remove`
 
-Take something out of a bloom or sprig. Its source stays (source.remove removes that). *(can be in one_step)*
+Take something out of a bloom or sprig. Its source stays (source.remove removes that); a sprig put there goes with its last place. *(can be in one_step)*
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
@@ -4488,6 +4509,28 @@ Pop the gravestone up with the count as it is.
 {"id": "1", "do": "deaths.show"}
 ```
 
+### Discord
+
+#### `discord.get`
+
+What the Discord plugin sends: on, and each of live, chat, clips, screenshots, alerts, recap and mod_log (switched on and linked to a channel). *(looks only)*
+
+```json
+{"id": "1", "do": "discord.get"}
+```
+
+#### `discord.post`
+
+Post a message in the Discord plugin's Going Live channel.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `text` | yes | string | the message |
+
+```json
+{"id": "1", "do": "discord.post", "text": "Name"}
+```
+
 ### Doodle Patch
 
 #### `doodles.take_down`
@@ -6109,6 +6152,7 @@ High volume: only when asked for by name.
 
 | Event | Fields | About |
 | --- | --- | --- |
+| `chat.batch` | `events` array, `skipped` integer | A phone linked from away from home gets every chat event in these, never one by one: events is the events in order, each just as it would have come alone; skipped is how many older lines a flood left out. At most one about every 1.5 seconds. |
 | `chat.cleared` | `platform` string, `userId` string | A chatter's lines were removed (a timeout or ban), or the whole chat when userId is empty. |
 | `chat.deleted` | `platform` string, `id` string | A moderator deleted one line. |
 | `chat.modes.changed` | `places` array | Chat modes changed (chat.modes.set): places as chat.modes.get. |

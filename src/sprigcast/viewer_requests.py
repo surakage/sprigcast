@@ -274,6 +274,9 @@ def ask(kind: str, key: str, name: str, what: str, cost: int, place: str = "twit
     from sprigcast import needs_you
 
     needs_you.ping(kind, "" if more.get("anon") else name)  # SprigCast's alert: only the streamer sees it
+    from sprigcast import phone_actions
+
+    phone_actions.came_in(row)  # a linked phone's alert, with Allow and Skip (nothing while no phone is linked)
     return True, "Sent! The streamer will say yes or no." if kind == "request" else "Sent! It shows once the streamer says yes."
 
 

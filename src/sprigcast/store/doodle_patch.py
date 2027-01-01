@@ -46,7 +46,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "doodle_patch", "name": "Doodle Patch", "version": 6, "adds": "Source",
+PLUGIN = {"id": "doodle_patch", "name": "Doodle Patch", "version": 7, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension (Play › Draw)",
           "needs": ("The SprigCast Twitch extension, for viewers to draw",
@@ -694,7 +694,8 @@ class DoodlePatchSource(Source):
         if self.settings.get("say_chat", True) and not row.get("made_up"):  # a Preview's never reaches the real chat
             from sprigcast import community
 
-            community.say(f"{row['name']}'s drawing is on screen!" if row.get("name") else "A viewer's drawing is on screen!")
+            community.tell(("twitch",), f"{row['name']}'s drawing is on screen!" if row.get("name") else "A viewer's drawing is on screen!",
+                           "a drawing's line")
 
     # Sound (mixer thread): a soft two-note chime as a Big Card or Spotlight shows ---------------------------------
 

@@ -64,7 +64,7 @@ Future<String?> goLiveOnPhone(BuildContext context, {GoSetup? setup, PhoneLive? 
   ownChat
     ..clear()
     ..twitchCount = details.twitchViewers
-    ..start(s.chatToRead);
+    ..start(s.chatToRead, youtube: details.youtubeChatToken);
   model?.checkChatNow(); // the PC's chat finds the phone's stream now, not in a minute or three
   // iPhone Screen turns freely: iOS's own Start Broadcast sheet is still up and a landscape lock squeezed it into a
   // thin strip (Hawthorn 2026-12-11); the stream is one landscape box either way
@@ -84,6 +84,7 @@ Future<String?> goLiveOnPhone(BuildContext context, {GoSetup? setup, PhoneLive? 
 }
 
 Future<void> showGoLive(BuildContext context, CompanionModel? model, {String? problem}) {
+  goSetup.only = null; // a hand-off's places only
   if (pcRuns(model)) {
     pcPlaces.load(model!);
   } else {
@@ -177,7 +178,8 @@ class _GoLiveSheetState extends State<GoLiveSheet> {
     PhoneLog.add('go live: held (${pc ? 'my PC' : 'this phone, ${goSetup.source}'})');
     if (pc) {
       try {
-        await m!.client.ask('stream.start', {if (force) 'force': true});
+        // (the sheet's button is a hold: from anywhere the PC needs to hear that)
+        await m!.client.ask('stream.start', {if (force) 'force': true}, true);
         if (record && !m!.recording) {
           await m!.client.ask('record.start', {'force': true}).catchError((Object _) => <String, dynamic>{});
         }
@@ -502,11 +504,7 @@ class _GoLiveSheetState extends State<GoLiveSheet> {
                       : t('Add A Title'),
                   sub: sub.isEmpty ? null : sub,
                   keepSub: true,
-                  onTap: titles.loading
-                      ? null
-                      : () => goSetup.sameTitle
-                            ? showTitleSheet(context, titles, where)
-                            : openPage(context, PlacesPage(model: m)),
+                  onTap: titles.loading ? null : () => showTitleSheet(context, titles, where),
                 ),
               ],
             ),

@@ -401,6 +401,10 @@ def test_plugin_sounds_have_their_own_type_once(tmp_path):
         assert auto_group("Mic", "audio_input") == "Voice" and auto_group("Spotify", "app_audio") == "Music"
         crit = SourceConfig(id="cc", kind="critter_catch", name="Critter Catch")
         assert has_sound(col, crit)  # listed in Sound now, not only Text to Speech
+        crit.settings["on_screen"] = "chat"  # Hide, Chat Only: it makes no sound, so no strip (live 2026-12-31)
+        assert not has_sound(col, crit)
+        crit.settings["on_screen"] = "show"
+        assert has_sound(col, crit)
         # pages plugins make for their sound (raider's clip, Video Requests' player) go there too
         assert sound_home("Raider's clip", "browser") == sound_home("Video Requests player", "browser") == "Plugins"
         assert sound_home("Overlay", "browser") == "Web Pages"

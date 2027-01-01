@@ -17,6 +17,7 @@ class MainActivity : FlutterActivity() {
     private var shareAction: ((String) -> Unit)? = null
     private var cardPress: ((String) -> Unit)? = null
     private var homeWatch: HomeWatch? = null
+    private var alertsChannel: MethodChannel? = null
 
     /** The app was swiped away: the notifications' buttons act by themselves (Stop) instead of asking a closed app. */
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
@@ -24,12 +25,18 @@ class MainActivity : FlutterActivity() {
         if (LiveCard.onPress === cardPress) LiveCard.onPress = null
         homeWatch?.stop()
         homeWatch = null
+        Alerts.detach(alertsChannel)
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         AppLog.attach(MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/appLog"))
+        // the PC's alerts with the app closed (Alerts.kt); a press that started the app waits for Dart's "ready"
+        alertsChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/alerts").also {
+            Alerts.attach(this, it)
+        }
+        Alerts.pressed(this, intent)
         ReadAloud.attach(applicationContext, MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/readAloud"))
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sprigcast/signIn").setMethodCallHandler { call, result ->
             when (call.method) {
@@ -187,6 +194,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (Alerts.pressed(this, intent)) return
         intent.getStringExtra("open")?.let { tab ->
             val d = openChannel
             if (d != null) d.invokeMethod("open", tab) else openWanted = tab
@@ -639,6 +647,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == Alerts.ASK) Alerts.asked(this)
         if (requestCode == ASK_SOUND) askScreen() // no sound is fine: the screen goes without it
         if (requestCode == ASK_CARD) {
             cardAsk?.success(LiveCard.allowed(applicationContext))

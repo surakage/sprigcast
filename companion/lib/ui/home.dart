@@ -34,6 +34,8 @@ import '../whats_new.dart';
 import '../golive/phone_live.dart' show GoSetup, goSetup;
 import '../golive/places_page.dart' show PlacesPage, pcRuns;
 import 'form.dart';
+import 'away_ui.dart' show AwayBar;
+import 'anywhere_ui.dart';
 import 'theme.dart';
 import '../i18n.dart';
 
@@ -181,8 +183,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   }
 
   /// The clock at the top, drawn again each second by itself (not the whole page with it).
+  // (PC Offline: the last live time isn't live any more, so no counting pill)
   Widget _pill(CompanionModel m, {bool brief = false}) =>
-      m.live || m.recording ? Ticking(build: () => _clock(m, brief)) : const SizedBox.shrink();
+      (m.live || m.recording) && !m.pcUnsure && !AnywhereStatePage.showsFor(m)
+      ? Ticking(build: () => _clock(m, brief))
+      : const SizedBox.shrink();
 
   Widget _clock(CompanionModel m, bool brief) {
     final now = DateTime.now();
@@ -194,7 +199,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     }
     if (m.recording) {
       return OnAirPill(
-        label: m.recordPaused ? t('REC PAUSED') : t('REC {0}', [clock(now.difference(m.recordSince!))]),
+        label: m.recordPaused
+            ? t('REC PAUSED')
+            : brief || small(context)
+            ? clock(now.difference(m.recordSince!)) // as LIVE: the page's name keeps its room
+            : t('REC {0}', [clock(now.difference(m.recordSince!))]),
         filled: false,
       );
     }
@@ -207,6 +216,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   Widget _page(CompanionModel m, int tab, {bool beside = false, bool tablet = false}) => switch (tab) {
     0 => HomeTab(
       model: m,
+      awayBar: !beside,
       shown: !_covered,
       onChat: beside ? null : () => setState(() => this.tab = 1),
       tablet: tablet,
@@ -217,6 +227,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     ),
     2 || 3 => KeyedSubtree(key: tourKeys['share'], child: _share(m)),
     6 => MeTab(model: m, guided: true),
+    // PC Offline and Switched Off: the Deck says so too, under its own title (Petal), instead of keys that can't work
+    _ when AnywhereStatePage.showsFor(m) => AnywhereStatePage(model: m, title: false),
     _ => KeyedSubtree(
       key: tourKeys['deck'],
       child: DeckTab(model: m, chat: !beside),
@@ -312,20 +324,44 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(
-                            tabs[at].$1,
-                            maxLines: 1,
-                            style: TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: slim ? 21 : 26,
-                              color: Canopy.bright,
+                          // linked from outside the home: the globe "Anywhere" above the Deck's and Chat's title, as on Home
+                          // (Chat beside a page leaves it to that page)
+                          if ((at == 4 || (at == 1 && !beside)) && m.viaAnywhere)
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                AnywhereMark(size: slim ? 12.5 : 14),
+                                Text(
+                                  tabs[at].$1,
+                                  maxLines: 1,
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: slim ? 20 : 26,
+                                    height: 1.15,
+                                    color: Canopy.bright,
+                                  ),
+                                ),
+                              ],
+                            )
+                          else
+                            Text(
+                              tabs[at].$1,
+                              maxLines: 1,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: slim ? 21 : 26,
+                                color: Canopy.bright,
+                              ),
                             ),
-                          ),
-                          // the Deck's page name and dots (Petal deck-pages); a tap renames or deletes it
+                          // the Deck's page name and dots (Petal deck-pages); a tap renames or deletes it. From
+                          // anywhere on a narrow phone, the dots alone, so nothing shrinks
                           if (at == 4)
                             ValueListenableBuilder<DeckTitle?>(
                               valueListenable: deckTitle,
-                              builder: (context, t, _) => t == null ? const SizedBox.shrink() : _DeckTitle(t),
+                              builder: (context, t, _) => t == null
+                                  ? const SizedBox.shrink()
+                                  : _DeckTitle(t, name: !(m.viaAnywhere && room.maxWidth < 240)),
                             ),
                         ],
                       ),
@@ -420,6 +456,16 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 : left,
             right: at == 6 ? Pane(name: 'beside-$_shown', child: beside) : _side(m, 1, pill: false),
           );
+    // Away Mode's bar once, across both sides (Petal)
+    final away = m.awayMode && m.link == Link.connected && at != 2 && at != 3 && !AnywhereStatePage.showsFor(m);
+    final both = away
+        ? Column(
+            children: [
+              AwayBar(m),
+              Expanded(child: sides),
+            ],
+          )
+        : sides;
     return Scaffold(
       body: SafeArea(
         bottom: false,
@@ -428,10 +474,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _rail(tabletOrder, at, big: true),
-                  Expanded(child: sides),
+                  Expanded(child: both),
                 ],
               )
-            : sides,
+            : both,
       ),
       bottomNavigationBar: tablet ? null : _nav(order, at, shape.short),
     );
@@ -459,7 +505,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         // This Phone mode streams on its own and reads chat itself: no PC warning on Home or Chat (user 2026-12-17:
         // "on the road this warning makes no sense"). Deck, Bot and Share still need the PC, so they keep the line.
         final phoneOnly = GoSetup.supported && goSetup.mode == 'phone' && (at == 0 || at == 1 || at == 6);
-        final bar = m.link != Link.connected && !phoneOnly;
+        // PC Offline and Switched Off fill Home (and the tablet's sides) with their own words: no bar over them
+        final bar =
+            m.link != Link.connected &&
+            !phoneOnly &&
+            !((at == 0 || at == 4 || two) && AnywhereStatePage.showsFor(m)) &&
+            // Home's picture area says it already (Petal)
+            !((at == 0 || two) && pcOffSays(m) != null);
         final page = two
             ? _twoSides(m, shape, at, bar: bar)
             : Scaffold(
@@ -469,6 +521,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                     children: [
                       _head(context, m, at, short: short),
                       if (bar) _LinkBar(m),
+                      if (_awayBar(m, at)) AwayBar(m),
                       Expanded(
                         child: rail
                             ? Row(
@@ -555,14 +608,31 @@ class Shape {
   }
 }
 
+/// Away Mode's amber bar stays on Chat and the Deck while away (Home has it under its own head), never on Share
+/// or Me (Petal's board 2).
+bool _awayBar(CompanionModel m, int at) =>
+    m.awayMode &&
+    m.link == Link.connected &&
+    at != 0 &&
+    at != 2 &&
+    at != 3 &&
+    at != 6 &&
+    !AnywhereStatePage.showsFor(m);
+
 class _LinkBar extends StatelessWidget {
   const _LinkBar(this.model);
   final CompanionModel model;
 
   static String _cantReach(CompanionModel m) => switch (m.client.why) {
-    Why.blocked => t(
-      'Local Network is off for this app, so your iPhone keeps it from SprigCast. Tap to open Settings.',
+    Why.blocked => onDevice(
+      t('Local Network is off for this app, so your iPhone keeps it from SprigCast. Tap to open Settings.'),
+      ipad: t('Local Network is off for this app, so your iPad keeps it from SprigCast. Tap to open Settings.'),
+      tablet: t('Local Network is off for this app, so your iPhone keeps it from SprigCast. Tap to open Settings.'),
     ),
+    Why.pcOffline => t('Your PC Is Offline'),
+    Why.anywhereOff => t('Control From Anywhere Is Off'),
+    // through the room (Control From Anywhere): home Wi-Fi isn't what's missing
+    _ when m.client.tryingAnywhere => t('Connecting to SprigCast…'),
     Why.elsewhere => t("This phone is on a different network than SprigCast. It reconnects when you're back."),
     // the first tries: SprigCast restarting or a short Wi-Fi drop, nothing to do yet
     _ when m.pcClosed =>
@@ -578,7 +648,12 @@ class _LinkBar extends StatelessWidget {
     final text = switch (link) {
       Link.connecting => t('Connecting to SprigCast…'),
       Link.reconnecting => _cantReach(model),
-      Link.needsWifi => t('PC link needs Wi-Fi. It reconnects when this phone is back on the same Wi-Fi as SprigCast.'),
+      Link.needsWifi when model.anywhereOn => t('Connecting to SprigCast…'),
+      Link.needsWifi => onDevice(
+        t('PC link needs Wi-Fi. It reconnects when this phone is back on the same Wi-Fi as SprigCast.'),
+        ipad: t('PC link needs Wi-Fi. It reconnects when this iPad is back on the same Wi-Fi as SprigCast.'),
+        tablet: t('PC link needs Wi-Fi. It reconnects when this tablet is back on the same Wi-Fi as SprigCast.'),
+      ),
       _ => t('Not paired'),
     };
     // off Wi-Fi nothing is wrong, so the line is calm: quieter words, a Wi-Fi icon, no bright warning text
@@ -611,8 +686,9 @@ class _LinkBar extends StatelessWidget {
 }
 
 class _DeckTitle extends StatelessWidget {
-  const _DeckTitle(this.t);
+  const _DeckTitle(this.t, {this.name = true});
   final DeckTitle t;
+  final bool name;
 
   @override
   Widget build(BuildContext context) => GestureDetector(
@@ -623,11 +699,13 @@ class _DeckTitle extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            t.text,
-            style: TextStyle(color: Canopy.muted, fontSize: 16, fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(width: 10),
+          if (name) ...[
+            Text(
+              t.text,
+              style: TextStyle(color: Canopy.muted, fontSize: 16, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(width: 10),
+          ],
           for (var i = 0; i < t.dots; i++)
             Container(
               key: i == t.dots - 1 ? const Key('deckDots') : null,

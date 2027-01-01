@@ -58,6 +58,18 @@ void main() {
     }
   });
 
+  test('Spanish says la 01:00 but las 02:00 and las 11:00', () {
+    addTearDown(() => appLang.value = 'en');
+    appLang.value = 'es';
+    expect(t('Paused until {0}', ['01:00']).endsWith('01:00'), isTrue);
+    expect(t('x a las {0}', ['01:00']), 'x a la 01:00');
+    expect(t('Las {0}', ['1:30']), 'La 1:30');
+    expect(t('x a las {0}', ['11:00']), 'x a las 11:00');
+    expect(t('x a las {0}', ['02:00']), 'x a las 02:00');
+    appLang.value = 'fr';
+    expect(t('x a las {0}', ['01:00']), 'x a las 01:00');
+  });
+
   test('t() fills slots, falls back to English and drops a | note', () {
     addTearDown(() => appLang.value = 'en');
     appLang.value = 'es';

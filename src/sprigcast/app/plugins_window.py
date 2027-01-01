@@ -19,6 +19,7 @@ from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
                                QVBoxLayout, QWidget)
 
+from sprigcast.app import a11y
 from sprigcast.app import theme
 from sprigcast.app.rail_window import RailWindow
 from sprigcast.core.lang import tr, tt
@@ -93,6 +94,7 @@ class PluginsWindow(RailWindow):
         self.search.setPlaceholderText(tt("Search Plugins"))
         self.search.setClearButtonEnabled(True)
         self.search.addAction(icons.icon("search", theme.LABEL, 16), QLineEdit.ActionPosition.LeadingPosition)
+        a11y.name_field(self.search)  # (Dew, trial 3) its search and clear buttons named for screen readers
         self.search.setFixedWidth(240)
         self.search.textChanged.connect(self._searched)
         row.addWidget(self.search)
@@ -597,7 +599,31 @@ class PluginsWindow(RailWindow):
         add(plugin_kind(plugin.id), tt(plugin.name), bloom)
         if len(self.leaves_of(plugin.id)) != before:  # added: its card says where now, and offers Settings
             self.changed_any = True
+            self._refresh_card(plugin)
+
+    def _refresh_card(self, plugin) -> None:
+        """(Dew, build 17 PC: saving a new Random Clip Player held the window 441 ms making every card again) only
+        that plugin's card is made again, in its place; all of them only if it isn't there."""
+        at = next((i for i, c in enumerate(self._cards) if c.property("plugin") == plugin.id), None)
+        if at is None or "yours" not in self._built:
             self._refresh(read=False)
+            return
+        began = time.perf_counter()
+        self._where = self._placed = None  # (the garden changed: walked again for this card)
+        self._sort_leaves()
+        try:
+            new = self._card(plugin)
+        finally:
+            self._placed = self._by_module = None
+        old = self._cards[at]
+        self._cards[at] = new
+        new.setParent(old.parentWidget())  # (in its page before it shows: never a window of its own)
+        self._lay_cards()
+        old.hide()
+        old.setParent(None)
+        old.deleteLater()
+        log.info("plugins: %s's card made again after it was added (%.0f ms)", plugin.id,
+                 1000 * (time.perf_counter() - began))
 
     def _run_after(self, fn) -> None:
         """A plugin's own window: opened once this one has closed (never a second window from a first)."""

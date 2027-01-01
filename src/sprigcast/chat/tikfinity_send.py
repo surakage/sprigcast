@@ -49,12 +49,20 @@ WAIT_S = 120.0  # a line waits this long for TikFinity to connect (the first cha
 QUEUE_MOST = 12
 ECHO_S = 30.0
 TICK_MS = 500
+TELL_AGAIN_S = 3600.0  # the streamer hears that TikTok lines aren't getting out at most this often, while it lasts
+LOOK_S = 15.0  # while TikFinity is closed: how often it's tried for a waiting viewer, and the LIVE looked at
+CLOSED = "TikFinity isn't open, so SprigCast can't read or answer TikTok chat. Open TikFinity on this PC."
+UNLINKED = "TikFinity isn't linked for sending. In its Setup, click Test Connection under Streamer.bot."
+PORT_TAKEN = "The Streamer.bot port is taken. Close Streamer.bot or pick another port in Tools › Chat › TikFinity."
 
 STATUS = ["off"]  # "off", "waiting" (no TikFinity yet), "connected", "error: ..."
 _QUEUE: deque = deque()  # (text, when) waiting to go out; any thread puts, the window's thread takes
 _LOCK = threading.Lock()
 _SENT: deque = deque(maxlen=40)  # (text, when) posted lately: TikFinity echoes them back as chat
 _SERVER: list = [None]
+ON_LOST: list = [None]  # fn(why), from any thread: the window tells the streamer TikTok lines aren't getting out
+_TRY = [False]  # a line found TikFinity closed: try it again soon, not at the end of the reader's long wait
+_TOLD: dict[str, float] = {}  # why -> when that was last told; empty again once a line goes out
 INFO = {"instanceId": str(uuid.uuid4()), "name": "Streamer.bot", "os": "windows", "osVersion": "",
         "version": "0.2.5", "source": "websocketServer"}
 EVENTS = {"General": ["Custom"]}
@@ -95,6 +103,34 @@ def ready() -> bool:
 def clip(text: str) -> str:
     """One line as TikTok takes it: spaces tidied, at most TEXT_MAX characters."""
     return " ".join(str(text or "").split())[:TEXT_MAX]
+
+
+def blocked() -> str:
+    """Why a line can't go out now, in the streamer's words; "" when it can, or may soon. New Year live, 2026-12-31:
+    TikFinity was closed for the whole LIVE, 18 lines waited 2 minutes each and were dropped, and nobody was told."""
+    from sprigcast.chat import tikfinity
+
+    server = _SERVER[0]
+    if server is not None and server.clients:
+        return ""
+    if STATUS[0].startswith("error"):
+        return PORT_TAKEN
+    return CLOSED if tikfinity.STATUS[0] == f"offline: {tikfinity.NOT_OPEN}" else ""
+
+
+def lost(why: str) -> None:
+    """TikTok lines aren't getting out (any thread): the streamer is told, once per TELL_AGAIN_S while it lasts."""
+    now = time.monotonic()
+    _TRY[0] = True
+    with _LOCK:
+        if now - _TOLD.get(why, -1e9) < TELL_AGAIN_S:
+            return
+        _TOLD[why] = now
+    log.info("tiktok send: the streamer is told lines aren't getting out (%s)",
+             {CLOSED: "TikFinity isn't open", UNLINKED: "TikFinity hasn't linked", PORT_TAKEN: "the port is taken"}
+             .get(why, "another reason"))
+    if ON_LOST[0] is not None:
+        ON_LOST[0](why)
 
 
 def say(text: str) -> bool:
@@ -174,6 +210,7 @@ class TikFinitySender(QObject):
         self.server = None
         self.clients: list = []
         self.times: deque = deque()
+        self.looked = -1e9
         self.tick = QTimer(self)
         self.tick.setInterval(TICK_MS)
         self.tick.timeout.connect(self.drain)
@@ -244,15 +281,30 @@ class TikFinitySender(QObject):
         if not self.clients and self.server is not None and _alive(self.server):
             STATUS[0] = "waiting"
 
+    def _look(self) -> None:
+        """TikFinity isn't linked: closed while you're live on TikTok, you hear it before a viewer's answer is lost;
+        and a line that found it closed has it tried again now."""
+        if blocked() != CLOSED:
+            return
+        from sprigcast import chat_extras
+        from sprigcast.chat import tikfinity
+
+        if "tiktok" in (chat_extras.live_places() or ()):
+            lost(CLOSED)
+        if _TRY[0]:
+            _TRY[0] = False
+            tikfinity.poke()
+
     def drain(self, now: float | None = None) -> int:
         """Send what's waiting while TikFinity is there, inside the rate limit. Returns how many went."""
         now = time.monotonic() if now is None else now
         while self.times and now - self.times[0] >= RATE_S:
             self.times.popleft()
-        sent = 0
+        sent = dropped = 0
         with _LOCK:
             while _QUEUE and now - _QUEUE[0][1] > WAIT_S:
                 text, at = _QUEUE.popleft()
+                dropped += 1
                 log.info("tiktok send: a line waited %.0f s for TikFinity and was dropped (%d characters)",
                          now - at, len(text))
             while _QUEUE and self.clients and len(self.times) < RATE_COUNT:
@@ -263,6 +315,13 @@ class TikFinitySender(QObject):
                 self.times.append(now)
                 _SENT.append((text, now))
                 sent += 1
+            if sent:
+                _TOLD.clear()
+        if dropped and not self.clients:
+            lost(blocked() or UNLINKED)
+        if not self.clients and now - self.looked >= LOOK_S:
+            self.looked = now
+            self._look()
         if sent:
             log.info("tiktok send: %d line%s handed to TikFinity", sent, "" if sent == 1 else "s")
         return sent

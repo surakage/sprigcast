@@ -371,9 +371,12 @@ class _Grown extends StatelessWidget {
 
 /// The tinted bar over a group of rows, from edge to edge, with a thin line over and under it.
 class GroupLabel extends StatelessWidget {
-  const GroupLabel(this.text, {super.key, this.trailing});
+  const GroupLabel(this.text, {super.key, this.trailing, this.icon});
   final String text;
   final Widget? trailing;
+
+  /// A small picture before the words (Places: On My PC or On This Phone).
+  final IconData? icon;
 
   @override
   Widget build(BuildContext context) {
@@ -388,6 +391,7 @@ class GroupLabel extends StatelessWidget {
         ),
         child: Row(
           children: [
+            if (icon != null) ...[Icon(icon, size: tight ? 14 : 17, color: Canopy.text), const SizedBox(width: 7)],
             Expanded(
               child: Text(
                 text.toUpperCase(),
@@ -411,8 +415,9 @@ class GroupLabel extends StatelessWidget {
 
 /// Rows, picks or a box under their title bar. On small phones without the bar, unless [keep] says the words matter.
 class Group extends StatelessWidget {
-  const Group({super.key, this.label, this.trailing, this.keep = false, this.rows, required this.child});
+  const Group({super.key, this.label, this.icon, this.trailing, this.keep = false, this.rows, required this.child});
   final String? label;
+  final IconData? icon;
 
   /// At the right end of the bar: a small button.
   final Widget? trailing;
@@ -431,7 +436,7 @@ class Group extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        GroupLabel(label!, trailing: trailing),
+        GroupLabel(label!, trailing: trailing, icon: icon),
         // rows start right under the bar, whose line is theirs too; anything else stands off it
         if (!rows) SizedBox(height: tight ? 7 : 11),
         _UnderBar(on: rows, child: child),
@@ -555,7 +560,7 @@ class KitRow extends StatelessWidget {
                 minHeight: big ? (tight ? 58 : 70) : (RowsAtLeast.of(context) ?? (tight ? 42 : 56)),
               ),
               child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: (side == 0 ? 14 : side) - inset, vertical: tight ? 3 : 7),
+                padding: EdgeInsets.symmetric(horizontal: (side == 0 ? 14 : side) - inset, vertical: tight ? 6 : 7),
                 child: Row(
                   children: [
                     if (leading != null) ...[leading!, SizedBox(width: tight ? 12 : 14)],
@@ -672,12 +677,16 @@ class BigButton extends StatelessWidget {
     this.job,
     this.sub,
     this.twoLines = false,
+    this.narrow = false,
   });
   final String label;
   final IconData? icon;
   final Color? iconColor;
   final VoidCallback? onTap;
   final String? sub;
+
+  /// A third of a small phone's row: one fixed, smaller size, so buttons side by side never shrink apart (Petal).
+  final bool narrow;
 
   /// Its job's colour; null = the quiet raised button.
   final Job? job;
@@ -693,6 +702,7 @@ class BigButton extends StatelessWidget {
     job: job,
     sub: sub,
     twoLines: twoLines,
+    narrow: narrow,
     off: onTap == null,
     onTap: onTap,
   );
@@ -706,6 +716,7 @@ class _BigFace extends StatelessWidget {
     this.job,
     this.sub,
     this.twoLines = false,
+    this.narrow = false,
     this.off = false,
     this.fill,
     this.onTap,
@@ -715,7 +726,7 @@ class _BigFace extends StatelessWidget {
   final Color? iconColor;
   final Job? job;
   final String? sub;
-  final bool off, twoLines;
+  final bool off, twoLines, narrow;
 
   /// How far a held button has filled up; null: a button that is just pressed.
   final double? fill;
@@ -770,7 +781,7 @@ class _BigFace extends StatelessWidget {
             ),
           Center(
             child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: twoLines ? 10 : 16),
+              padding: EdgeInsets.symmetric(horizontal: twoLines || narrow ? 8 : 16),
               child: twoLines
                   ? _lines(context, ink, tight)
                   : FittedBox(
@@ -787,7 +798,11 @@ class _BigFace extends StatelessWidget {
                               ],
                               Text(
                                 label,
-                                style: TextStyle(fontWeight: FontWeight.w800, fontSize: tight ? 17 : 18.5, color: ink),
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: narrow ? 14.5 : (tight ? 17 : 18.5),
+                                  color: ink,
+                                ),
                               ),
                             ],
                           ),
@@ -1111,12 +1126,13 @@ class KitSheet extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          OneLine(
+                          // a long title wraps at full size, never shrinks (Petal's round 1: "Replace Kick's Own Title?")
+                          Text(
                             title,
-                            least: 0.5,
                             style: TextStyle(
                               fontWeight: FontWeight.w800,
                               fontSize: tight ? 19 : 22,
+                              height: 1.15,
                               color: Canopy.bright,
                             ),
                           ),
@@ -1178,36 +1194,40 @@ class Picks<T> extends StatelessWidget {
       borderRadius: BorderRadius.circular(12),
       border: Border.all(color: Canopy.buttonEdge),
     ),
-    child: Row(
-      children: [
-        for (final (v, label) in items)
-          Expanded(
-            child: Semantics(
-              button: true,
-              selected: v == value,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: onPick == null
-                    ? null
-                    : () {
-                        Buzz.selectionClick();
-                        onPick!(v);
-                      },
-                child: Container(
-                  height: small(context) ? 38 : 44,
-                  alignment: Alignment.center,
-                  padding: EdgeInsets.symmetric(horizontal: small(context) ? 7 : 6),
-                  decoration: BoxDecoration(
-                    color: v == value ? Canopy.pick : Colors.transparent,
-                    borderRadius: BorderRadius.circular(9),
-                  ),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
+    child: IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch, // every pick as tall as the tallest
+        children: [
+          for (final (v, label) in items)
+            Expanded(
+              child: Semantics(
+                button: true,
+                selected: v == value,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: onPick == null
+                      ? null
+                      : () {
+                          Buzz.selectionClick();
+                          onPick!(v);
+                        },
+                  // a long pick ("Non répertorié") wraps onto two lines at full size, never shrinks (Petal's round 1)
+                  child: Container(
+                    constraints: BoxConstraints(minHeight: small(context) ? 38 : 44),
+                    alignment: Alignment.center,
+                    padding: EdgeInsets.symmetric(horizontal: small(context) ? 7 : 6, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: v == value ? Canopy.pick : Colors.transparent,
+                      borderRadius: BorderRadius.circular(9),
+                    ),
                     child: Text(
                       label,
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
                       style: TextStyle(
                         fontWeight: FontWeight.w800,
                         fontSize: 15.5,
+                        height: 1.1,
                         color: v == value ? Canopy.pickText : Canopy.text,
                       ),
                     ),
@@ -1215,8 +1235,8 @@ class Picks<T> extends StatelessWidget {
                 ),
               ),
             ),
-          ),
-      ],
+        ],
+      ),
     ),
   );
 }
@@ -1266,6 +1286,19 @@ class RadioDot extends StatelessWidget {
   );
 }
 
+/// A tick box for picks that aren't one-of.
+class TickBox extends StatelessWidget {
+  const TickBox({super.key, required this.on});
+  final bool on;
+
+  @override
+  Widget build(BuildContext context) => Icon(
+    on ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
+    size: 26,
+    color: on ? Canopy.accent : Canopy.muted,
+  );
+}
+
 /// A big choice: tile, title, what it does and how it is now. The picked one has the silver ring.
 class PickCard extends StatelessWidget {
   const PickCard({
@@ -1278,6 +1311,7 @@ class PickCard extends StatelessWidget {
     this.noteColor,
     required this.picked,
     required this.onTap,
+    this.many = false,
   });
   final Widget? leading;
   final String title, text;
@@ -1285,6 +1319,9 @@ class PickCard extends StatelessWidget {
   final Color? noteColor;
   final bool picked;
   final VoidCallback? onTap;
+
+  /// One of several that can all be picked: a tick box, not a round dot (Petal's review 14).
+  final bool many;
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -1350,7 +1387,7 @@ class PickCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 10),
-              RadioDot(on: picked),
+              many ? TickBox(on: picked) : RadioDot(on: picked),
             ],
           ),
         ),

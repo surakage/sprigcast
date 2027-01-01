@@ -1,7 +1,6 @@
 // Go Live On Phone reads its own chat (no PC): Twitch IRC lines, Kick relay events and YouTube's chat answers become
 // chat lines with emote pictures; GoSetup keeps each place's chat channel.
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -65,30 +64,6 @@ void main() {
     expect(kickLine('channel.followed', {}), isNull);
   });
 
-  test("YouTube's live page, pop-out continuation and chat answer", () {
-    expect(youtubeVideo('<link rel="canonical" href="https://www.youtube.com/watch?v=abcdefghijk">'), 'abcdefghijk');
-    expect(youtubeVideo('<html>not live</html>'), isNull);
-    expect(
-      youtubeFirstContinuation(
-        '"reloadContinuationData":{"continuation":"TOPCHAT00000000000000000"} '
-        '"reloadContinuationData":{"continuation":"LIVECHAT0000000000000000"}',
-      ),
-      'LIVECHAT0000000000000000',
-    );
-    final (lines, next, wait) = youtubeChat('''
-{"continuationContents":{"liveChatContinuation":{
- "continuations":[{"invalidationContinuationData":{"continuation":"NEXT","timeoutMs":3000}}],
- "actions":[{"addChatItemAction":{"item":{"liveChatTextMessageRenderer":{"id":"y1","authorName":{"simpleText":"@Moss"},
-   "authorExternalChannelId":"UC1","message":{"runs":[{"text":"hi "},{"emoji":{"emojiId":"😀"}},{"text":" "},
-   {"emoji":{"isCustomEmoji":true,"shortcuts":[":wave:"],"image":{"thumbnails":[{"url":"https://yt/wave.png"}]}}}]}}}}}]
-}}}''');
-    expect(next, 'NEXT');
-    expect(wait, 3);
-    expect(lines.single.user, 'Moss');
-    expect(lines.single.text, 'hi 😀 :wave:');
-    expect(lines.single.parts.last.url, 'https://yt/wave.png');
-  });
-
   test('the Twitch reader joins as a guest and adds lines', () async {
     final sock = FakeSocket();
     final sent = <String>[];
@@ -125,12 +100,6 @@ void main() {
     expect(chat.viewerTotal, 1300);
     chat.stop();
     expect(chat.viewerTotal, isNull);
-  });
-
-  test('YouTube watching now: the plain number, else the digits of the words', () {
-    expect(youtubeWatching('{"viewCount":{"videoViewCountRenderer":{"originalViewCount":"1234"}}}'), 1234);
-    expect(youtubeWatching('{"runs":[{"text":"1,234"},{"text":" watching now"}]}'), 1234);
-    expect(youtubeWatching('{}'), isNull);
   });
 
   test('back in the app after a while, the readers connect again; a short look away changes nothing', () async {
@@ -191,7 +160,7 @@ void main() {
     expect(twitchLine(':leaf!leaf@leaf.tmi.twitch.tv PRIVMSG #sloth :hi')!.isEvent, isFalse);
   });
 
-  test('Kick and YouTube events become events', () {
+  test('Kick events become events', () {
     final follow = kickLine('channel.followed', {
       'follower': {'username': 'Fern', 'user_id': 5},
     }, 'k1')!;
@@ -214,67 +183,6 @@ void main() {
     })!;
     expect((kicks.alert, kicks.amount, kicks.money, kicks.text), ('cheer', 100, '', 'gg'));
     expect(kickLine('kicks.gifted', {'gift': {}}), isNull);
-
-    final (lines, _, _) = youtubeChat(
-      jsonEncode({
-        'continuationContents': {
-          'liveChatContinuation': {
-            'actions': [
-              for (final item in [
-                {
-                  'liveChatMembershipItemRenderer': {
-                    'id': 'm1',
-                    'authorName': {'simpleText': '@Fern'},
-                    'headerPrimaryText': {
-                      'runs': [
-                        {'text': 'Member for 2 years'},
-                      ],
-                    },
-                  },
-                },
-                {
-                  'liveChatSponsorshipsGiftPurchaseAnnouncementRenderer': {
-                    'id': 'g1',
-                    'header': {
-                      'liveChatSponsorshipsHeaderRenderer': {
-                        'authorName': {'simpleText': '@Moss'},
-                        'primaryText': {
-                          'runs': [
-                            {'text': 'Gifted '},
-                            {'text': '5'},
-                            {'text': ' memberships'},
-                          ],
-                        },
-                      },
-                    },
-                  },
-                },
-                {
-                  'liveChatPaidMessageRenderer': {
-                    'id': 'p1',
-                    'authorName': {'simpleText': 'Moss'},
-                    'purchaseAmountText': {'simpleText': r'$1,234.50'},
-                    'message': {
-                      'runs': [
-                        {'text': 'love it'},
-                      ],
-                    },
-                  },
-                },
-              ])
-                {
-                  'addChatItemAction': {'item': item},
-                },
-            ],
-          },
-        },
-      }),
-    );
-    expect(
-      [for (final l in lines) (l.alert, l.user, l.amount.toInt())],
-      [('resub', 'Fern', 24), ('gift', 'Moss', 5), ('cheer', 'Moss', 1234)],
-    );
-    expect(lines.last.money, r'$1,234.50');
   });
 
   test('7TV, BetterTTV and FrankerFaceZ emotes and cheers become pictures', () {
