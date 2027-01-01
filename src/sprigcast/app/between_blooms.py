@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from sprigcast.app import a11y
 from sprigcast.app import card, icons, theme
 from sprigcast.app.menu_look import V1Menu
 from sprigcast.app.card import PRIMARY_PILL, CardDialog
@@ -275,6 +276,7 @@ class BetweenBloomsDialog(CardDialog):
         self.search = QLineEdit()
         self.search.setPlaceholderText(tt("Find a Bloom or Transition"))
         self.search.setClearButtonEnabled(True)
+        a11y.name_field(self.search)  # (Dew, trial 3) its search and clear buttons named for screen readers
         self.search.setStyleSheet(card.FIELD_STYLE)
         self.search.setMinimumHeight(34)
         self.search.textChanged.connect(lambda _text: self.refresh())
