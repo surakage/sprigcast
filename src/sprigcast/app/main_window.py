@@ -9574,6 +9574,31 @@ class MainWindow(QMainWindow):
         elif part == "trash":
             self._row_action(row, "remove")
 
+    def _kids_wait_for_popup(self) -> bool:
+        """(Dew, build 17 New Year log: "Remove 'Window Capture'?" held the window 357 ms) a pick queued the open
+        bloom's rows again, and they were made inside the question's own loop as it opened. While a pop-up waits for
+        an answer the rows wait too (the list is behind it), and are made once it has gone."""
+        import time
+
+        from PySide6.QtWidgets import QApplication
+
+        if QApplication.activeModalWidget() is None:
+            began = self.__dict__.pop("_kids_waited_at", None)
+            if began is not None:
+                waited = 1000 * (time.monotonic() - began)
+                if waited >= 500:
+                    log.info("blooms list: a bloom's rows were made %.0f ms late, after a pop-up closed", waited)
+            return False
+        self.__dict__.setdefault("_kids_waited_at", time.monotonic())
+        later = self.__dict__.get("_kids_later")
+        if later is None:
+            later = self._kids_later = QTimer(self)
+            later.setSingleShot(True)
+            later.setInterval(150)
+            later.timeout.connect(self._refresh_kids)
+        later.start()
+        return True
+
     def _refresh_kids(self) -> None:
         """The open bloom's rows again (a sprig added, hidden, locked, picked): only those, not the whole list."""
         if getattr(self.scene_tree, "dragging", False) or getattr(self.scene_tree, "holding", False):
@@ -9581,6 +9606,8 @@ class MainWindow(QMainWindow):
             return
         if self._updating:
             self._kids_soon.start()
+            return
+        if self._kids_wait_for_popup():
             return
         open_id = self._open_bloom_id()
         rows = [r for r in self._library_rows() if r.data(0, ROLE_ROW) == "bloom"]

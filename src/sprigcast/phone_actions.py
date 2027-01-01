@@ -15,7 +15,8 @@ those are answered in SprigCast. Only what the phone shows goes out, never a fil
 
 Hand-off, the stream moves to the phone:
     {"do": "handoff.start", "held": true}  -> {"endsIn": 5, "bloom", "details": [...]}
-    {"do": "handoff.cancel"}               -> {"canceled"}: stay live on the PC (only before the end)
+    {"do": "handoff.cancel"}               -> {"canceled", "bloom"}: stay live on the PC (only before the end);
+                                           the bloom that was on air before Be Right Back comes back
     {"do": "handoff.start", "held": true, "dry": true}  -> the same, but the stream never ends: ENDS_IN_S later the
                                            bloom that was on air comes back (a test nobody notices but the BRB)
 
@@ -104,34 +105,36 @@ def came_in(row: dict[str, Any]) -> None:
 
 def changed() -> None:
     """Something came in or was answered (any thread): one needs.changed for a burst of them."""
-    server = _state["server"]
-    if server is None:
+    state = _state  # the burst belongs to this state (and its server): a later attach starts its own
+    if state["server"] is None:
         return
     with _LOCK:
-        if _state["soon"]:
+        if state["soon"]:
             return
-        _state["soon"] = True
+        state["soon"] = True
     from PySide6.QtCore import QCoreApplication, QTimer
 
     app = QCoreApplication.instance()
     if app is None:
-        _state["soon"] = False
+        state["soon"] = False
         return
-    QTimer.singleShot(0, app, _tell)  # (to the window's thread: the timer and sockets live there)
+    QTimer.singleShot(0, app, lambda: _tell(state))  # (to the window's thread: the timer and sockets live there)
 
 
-def _tell() -> None:
+def _tell(state: dict[str, Any]) -> None:
     from PySide6.QtCore import QTimer
 
-    QTimer.singleShot(200, _send)  # a burst (Skip All, a raid of memes) is one event
+    QTimer.singleShot(200, lambda: _send(state))  # a burst (Skip All, a raid of memes) is one event
 
 
-def _send() -> None:
+def _send(state: dict[str, Any]) -> None:
     from sprigcast.control.native import send_event
 
     with _LOCK:
-        _state["soon"] = False
-    server = _state["server"]
+        state["soon"] = False
+    if state is not _state:  # attached again since (a new window, or a test): that one tells its own apps
+        return
+    server = state["server"]
     if server is None or getattr(server, "native", None) is None:
         return
     now = needs_list()
@@ -185,7 +188,7 @@ def handoff_start(api, data: dict[str, Any]) -> Any:
     dry = data.get("dry") is True
     bloom = _brb_bloom(api)
     before = ""
-    if bloom and dry:
+    if bloom:  # kept for a dry run and for Cancel, which both put it back (Dew 01-01: Cancel left BRB up)
         try:
             on_air = (api.run("bloom.current", {}) or {}).get("onAir") or {}
             before = str((next((b for b in on_air.values() if b), None) or {}).get("name") or "")
@@ -234,6 +237,17 @@ def handoff_start(api, data: dict[str, Any]) -> Any:
     return Later(job, then)
 
 
+def _put_back(api, before: str) -> bool:
+    """The bloom that was on air before Be Right Back, on air again. False when it couldn't be."""
+    try:
+        api.run("bloom.show", {"bloom": before})
+        return True
+    except Exception as exc:  # noqa: BLE001 - it may have been removed meanwhile
+        log.info("hand-off: the bloom before Be Right Back couldn't come back (%s)",
+                 getattr(exc, "code", type(exc).__name__))
+        return False
+
+
 def _end() -> None:
     run = _state["handoff"]
     _state["handoff"] = None
@@ -242,13 +256,9 @@ def _end() -> None:
     api = run["api"]
     took = 1000 * (time.monotonic() - run["at"])
     if run["dry"]:
-        if run["before"]:
-            try:
-                api.run("bloom.show", {"bloom": run["before"]})
-            except Exception as exc:  # noqa: BLE001
-                log.info("hand-off: dry run couldn't put the bloom back (%s)", getattr(exc, "code", type(exc).__name__))
+        back = bool(run["before"]) and _put_back(api, run["before"])
         log.info("hand-off: dry run done after %.0f ms, the stream stays live (bloom %s)", took,
-                 "back" if run["before"] else "left")
+                 "back" if back else "left")
         return
     if api.host.stream_status() is None:
         log.info("hand-off: the stream had already ended")
@@ -263,8 +273,10 @@ def handoff_cancel(api, data: dict[str, Any]) -> dict[str, Any]:
     if run is None:
         return {"canceled": False}
     run["timer"].stop()
-    log.info("hand-off: canceled, the stream stays live on the PC")
-    return {"canceled": True}
+    back = bool(run["before"]) and _put_back(run["api"], run["before"])
+    log.info("hand-off: canceled, the stream stays live on the PC (bloom %s)",
+             "back" if back else "left" if not run["before"] else "not back")
+    return {"canceled": True, "bloom": run["before"] if back else None}
 
 
 def register_actions() -> None:
@@ -278,7 +290,7 @@ def register_actions() -> None:
                     {"id": "its id from needs.list"}, lambda api, data: _answer(data, False, api))
     register_action("handoff.start", f"Move the stream to the phone: Be Right Back goes on air and the stream ends "
                     f"{ENDS_IN_S} s later; answers each platform's title, category and tags.", {}, handoff_start)
-    register_action("handoff.cancel", "Stay live on the PC: stops a hand-off before the stream ends.", {},
+    register_action("handoff.cancel", "Stay live on the PC: stops a hand-off before the stream ends and puts back the bloom that was on air.", {},
                     handoff_cancel)
 
 

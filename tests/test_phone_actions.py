@@ -156,7 +156,7 @@ def test_cancel_keeps_the_pc_live_and_not_live_is_refused(hand, caplog):
     caplog.set_level(logging.INFO, logger="sprigcast.phone_actions")
     api = HandApi(blooms=("Main",))
     assert phone_actions.handoff_start(api, {})["bloom"] is None  # no Be Right Back: what's on air stays
-    assert phone_actions.handoff_cancel(api, {}) == {"canceled": True}
+    assert phone_actions.handoff_cancel(api, {}) == {"canceled": True, "bloom": None}
     _wait(lambda: False)
     assert api.host.stopped == 0
     assert "hand-off: canceled" in caplog.text
@@ -206,3 +206,34 @@ def test_a_dry_run_shows_be_right_back_and_puts_the_bloom_back_but_stays_live(ha
     _wait(lambda: len(api.shown) == 2)
     assert api.shown == ["BRB", "Main"] and api.host.stopped == 0 and api.host.live
     assert "hand-off: dry run done after" in caplog.text and "the stream stays live (bloom back)" in caplog.text
+
+
+def test_a_burst_from_before_a_new_attach_never_reaches_the_new_server(requests, monkeypatch):  # noqa: F811
+    """(Bramble's PR 3219) a needs.changed still on its way from an earlier window went to the next one's apps."""
+    from PySide6.QtCore import QCoreApplication, QElapsedTimer
+
+    _app()
+    old, new = [], []
+
+    def server(into):
+        return type("S", (), {"native": type("N", (), {"plugin_event": staticmethod(
+            lambda name, data: into.append(name))})()})()
+
+    monkeypatch.setattr(phone_actions, "_state", {"server": server(old), "soon": False, "timer": None, "handoff": None})
+    phone_actions.changed()  # on its way when the next window attaches
+    monkeypatch.setattr(phone_actions, "_state", {"server": server(new), "soon": False, "timer": None, "handoff": None})
+    clock = QElapsedTimer()
+    clock.start()
+    while clock.elapsed() < 500:
+        QCoreApplication.processEvents()
+    assert old == [] and new == []
+
+
+def test_cancel_puts_the_bloom_before_be_right_back_back(hand, caplog):
+    """(Dew, PC trial 01-01) Cancel kept the stream live but left Be Right Back on screen."""
+    caplog.set_level(logging.INFO, logger="sprigcast.phone_actions")
+    api = HandApi()
+    phone_actions.handoff_start(api, {})
+    assert phone_actions.handoff_cancel(api, {}) == {"canceled": True, "bloom": "Main"}
+    assert api.shown == ["BRB", "Main"] and api.host.stopped == 0
+    assert "hand-off: canceled, the stream stays live on the PC (bloom back)" in caplog.text

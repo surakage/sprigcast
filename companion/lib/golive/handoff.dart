@@ -12,6 +12,7 @@ import 'package:flutter/foundation.dart';
 
 import '../i18n.dart';
 import '../log.dart';
+import '../ui/form.dart' show onDevice;
 import 'phone_live.dart';
 
 typedef HandoffAsk = Future<Map<String, dynamic>> Function(String action, [Map<String, dynamic> data, bool held]);
@@ -96,7 +97,13 @@ class Handoff extends ChangeNotifier {
       _set(HandoffStep.waiting);
       _giveUp = Timer(Duration(seconds: waitMore), () {
         PhoneLog.add('hand-off: the PC didn\'t end its stream in time, nothing started here');
-        _fail(t('Your PC is still live, so this phone didn\'t start.'));
+        _fail(
+          onDevice(
+            t('Your PC is still live, so this phone didn\'t start.'),
+            ipad: t('Your PC is still live, so this iPad didn\'t start.'),
+            tablet: t('Your PC is still live, so this tablet didn\'t start.'),
+          ),
+        );
       });
     });
     _pcChanged();

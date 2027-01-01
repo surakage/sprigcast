@@ -70,6 +70,7 @@ issues in the future so that it can be as accurate as possible".
 | 3213 | An app's item.remove left a sprig's placement behind each time (six in the user's build 17 garden), which source.remove couldn't reach | **New:** `control: item.remove took a sprig out; its placement went too` and, at a garden's load, `garden: N placed-sprig entries nothing used were removed` (kept when anything else in the garden names it) |
 | 3207 | Approve from the phone: a viewer's request, meme or drawing allowed or skipped from the phone left no line, so "it showed by itself" couldn't be told from a phone's Allow | **New:** `needs you: a <kind> allowed from an app` / `... skipped from an app` (`needs: answered from a phone (anywhere): a <kind> allowed / skipped` when a phone away from home answered) (the kind only, never the viewer's name or what they asked); an old list's second answer is refused `not_found` |
 | 3207 | Hand-off to the phone: nothing said why the PC's stream ended, or how long the hand-off took | **New:** `hand-off: the stream ends in 5 s (Be Right Back on air / not set, details of N places asked)` (or `dry run, the stream stays live; ...`), `hand-off: details of N places ready M ms after the start`, then `hand-off: ended the stream on the PC M ms after the start` or `hand-off: dry run done after M ms, the stream stays live (bloom back / left)`, `hand-off: canceled, the stream stays live on the PC`, `hand-off: the stream had already ended`, `hand-off: <platform>'s details didn't come (<error>)`, `hand-off: Be Right Back didn't go on air (<code>)` |
+| (this PR) | Canceling a hand-off to the phone kept the stream live but left Be Right Back on screen (Dew, PC trial of 2292d8f4) | **Changed:** `hand-off: canceled, the stream stays live on the PC (bloom back / left / not back)`; **new:** `hand-off: the bloom before Be Right Back couldn't come back (<code>)` |
 
 Looks only, nothing for the log to say: 3098 and 3113 (Tier Board), 3105 (status pill), 3106 (Garden Check
 words), 3120 and 3121 (plugin settings, open).
@@ -273,3 +274,8 @@ stream ends (liveBroadcasts 1, each streamList 5, viewers 1); `own chat: youtube
 next day`; `own chat: youtube chat ended or not found (404), looking again`; `own chat: youtube turned the sign-in down
 (401)` and `own chat: youtube has no sign-in now`. Away chat (from the PC's names) still leaves YouTube to the PC: `own
 chat: YouTube left to the PC (no YouTube sign-in on the phone)`. Never a token, a chat id or words.
+Build 18, the user's build 17 note ("Remove 'Window Capture'?" had a green Remove, and held the window 357 ms): every
+pop-up whose main button removes or deletes (Remove, Delete, Clear, Forget, Uninstall) makes it red with Enter on
+Cancel, `pop-up: ChoiceDialog's Remove is red, and Enter keeps`; a green Yes for one still warns `asked … with a green
+Yes`. The open bloom's rows wait while a pop-up asks: `blooms list: a bloom's rows were made N ms late, after a pop-up
+closed` (at 500 ms or more); core.pacing's hold line should no longer point at ask_choice -> _refresh_kids.

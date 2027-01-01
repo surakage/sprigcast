@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/model.dart';
 import '../golive/phone_live.dart';
 import '../i18n.dart';
+import 'form.dart' show onDevice;
 import 'kit.dart';
 import 'theme.dart';
 
@@ -176,7 +177,11 @@ class AnywhereStatePage extends StatelessWidget {
                           ? (time != null
                                 ? t('It was live at {0}. Your stream may have ended.', [time])
                                 : t('Looking for it…'))
-                          : t('Turn it on for this phone in SprigCast on your PC.'),
+                          : onDevice(
+                              t('Turn it on for this phone in SprigCast on your PC.'),
+                              ipad: t('Turn it on for this iPad in SprigCast on your PC.'),
+                              tablet: t('Turn it on for this tablet in SprigCast on your PC.'),
+                            ),
                       style: TextStyle(color: Canopy.text, height: 1.35),
                     ),
                     if (offline && time != null) ...[
@@ -190,7 +195,11 @@ class AnywhereStatePage extends StatelessWidget {
                       const SizedBox(height: 22),
                       BigButton(
                         key: const Key('goLiveFromPhone'),
-                        label: t('Go Live From This Phone'),
+                        label: onDevice(
+                          t('Go Live From This Phone'),
+                          ipad: t('Go Live From This iPad'),
+                          tablet: t('Go Live From This Tablet'),
+                        ),
                         icon: Icons.sensors_rounded,
                         onTap: () => goSetup.setMode('phone'),
                       ),

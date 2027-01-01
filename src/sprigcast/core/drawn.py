@@ -28,6 +28,7 @@ it a rectangle). A clip box is in the box's own units and is kept for pictures t
 
 from __future__ import annotations
 
+import itertools
 import math
 from dataclasses import dataclass
 
@@ -141,15 +142,48 @@ def flipped(image):
     return image.flipped(Qt.Orientation.Horizontal) if hasattr(image, "flipped") else image.mirrored(True, False)
 
 
+_MARKS = itertools.count(1)
+
+
 class Parts:
     """The parts of a card that a QPainter draws (its words, a bar, a burst), each kept as a small picture and
     painted again only when what it shows changes: a card that was painted whole becomes a Drawn part by part, and
-    looks the same (Critter Catch, user 2026-12-30). One for each source; used by one thread at a time."""
+    looks the same (Critter Catch, user 2026-12-30). One for each source; used by one thread at a time.
+
+    A part painted again and again goes on two papers in turn, each under a name of its own: the card and the engine
+    keep the memory they have for a name, and the list on screen still has its own paper while the next one is painted.
+    A new picture and name each time made 1 to 2.5 MB of the pond anew each frame, in Python and on the graphics card
+    (Maple's 24/7 Mac, build 17: 5,000 to 11,000 page faults a second)."""
+
+    SPARE_LISTS = 30  # a part that hasn't changed for this many lists lets its second paper go
 
     def __init__(self):
-        self._kept: dict[str, tuple] = {}  # a part's name -> (what it shows, its picture, x, y, width, height)
+        self._papers: dict[str, list] = {}  # a part's name -> [paper, paper, which was used last, in which list]
+        self._lists = 0
+        self._mark = next(_MARKS)  # in every name: a card that starts over never paints on a name still on screen
+        # a part's name -> (what it shows, its name in the list, its picture, x, y, width, height)
+        self._kept: dict[str, tuple] = {}
         self._used: set[str] = set()
         self.sheet = None  # what a Layered paints its shapes on
+
+    def paper(self, name: str, wide: int, high: int, loose: bool = False):
+        """(its name in the list, a picture to paint on, not wiped): the one that isn't on screen. loose: it may be a
+        bit bigger than asked, so a part that changes size a little each time keeps its papers."""
+        from PySide6.QtGui import QImage
+
+        papers = self._papers.setdefault(name, [None, None, 1, 0])
+        turn = papers[2] = 1 - papers[2]
+        papers[3] = self._lists
+        image = papers[turn]
+        if loose:
+            wide, high = -(-wide // 64) * 64, -(-high // 64) * 64
+            fits = image is not None and image.width() >= wide and image.height() >= high \
+                and image.width() * image.height() <= 2 * wide * high
+        else:
+            fits = image is not None and image.width() == wide and image.height() == high
+        if not fits:
+            image = papers[turn] = QImage(wide, high, QImage.Format.Format_ARGB32_Premultiplied)
+        return f"{name}:{self._mark}.{turn}", image
 
     def put(self, d: "Drawn", name: str, shows, box: tuple[float, float, float, float], detail: float, paint) -> None:
         """paint(p), in d's coordinates now, inside box (x0, y0, x1, y1), at `detail` pixels a unit. shows: painted
@@ -164,9 +198,9 @@ class Parts:
         kept = self._kept.get(name)
         if kept is None or shows is None or kept[0] != shows:
             from PySide6.QtCore import Qt
-            from PySide6.QtGui import QImage, QPainter
+            from PySide6.QtGui import QPainter
 
-            image = QImage(x1 - x0, y1 - y0, QImage.Format.Format_ARGB32_Premultiplied)
+            key, image = self.paper(name, x1 - x0, y1 - y0)
             image.fill(Qt.GlobalColor.transparent)
             p = QPainter(image)
             for hint in (QPainter.RenderHint.Antialiasing, QPainter.RenderHint.TextAntialiasing,
@@ -178,18 +212,31 @@ class Parts:
                 paint(p)
             finally:
                 p.end()
-            kept = self._kept[name] = (shows, image, x0 / k, y0 / k, (x1 - x0) / k, (y1 - y0) / k)
-        # (named by its picture too: a new one never shows for a moment in the last one's place)
-        d.image(f"{name}:{kept[1].cacheKey()}", *kept[1:])
+            kept = self._kept[name] = (shows, key, image, x0 / k, y0 / k, (x1 - x0) / k, (y1 - y0) / k)
+        # (named by its paper too: a new one never shows for a moment in the last one's place)
+        d.image(*kept[1:])
 
     def done(self) -> None:
         """The list is finished: parts it didn't use are let go."""
         for name in set(self._kept) - self._used:
             del self._kept[name]
+            self._papers.pop(name, None)
+        for name, papers in self._papers.items():
+            if name in self._kept and self._lists - papers[3] > self.SPARE_LISTS:
+                papers[1 - papers[2]] = None
         self._used.clear()
+        self._lists += 1
+
+    def put_away(self) -> None:
+        """Nothing is painted between the pictures now: a Layered's sheet and its pieces' papers are let go."""
+        self.sheet = None
+        for name in [n for n in self._papers if n not in self._kept]:
+            del self._papers[name]
 
     def clear(self) -> None:
         self._kept.clear()
+        self._papers.clear()
+        self._mark = next(_MARKS)
         self.sheet = None
 
 
@@ -669,12 +716,21 @@ class Layered:
 
     def _flush(self) -> None:
         """What's on the sheet becomes one piece of the list, and the sheet is clean again."""
+        from PySide6.QtCore import QPoint
         from PySide6.QtGui import QPainter
 
         cut = self._touched
         if cut.isEmpty():
             return
-        piece = self._sheet.copy(cut)
+        self._cut += 1
+        key, piece = self.parts.paper(f"piece{self._cut}", cut.width() + 2, cut.height() + 2, loose=True)
+        q = QPainter(piece)
+        q.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
+        # (the rest of the paper is wiped: where the piece ends, nothing of an older one shines through)
+        q.drawImage(QPoint(0, 0), self._sheet, cut)
+        q.fillRect(cut.width(), 0, piece.width() - cut.width(), piece.height(), 0)
+        q.fillRect(0, cut.height(), cut.width(), piece.height() - cut.height(), 0)
+        q.end()
         p = self._p
         p.save()
         p.resetTransform()
@@ -683,10 +739,9 @@ class Layered:
         p.fillRect(cut, 0)
         p.restore()
         self._touched = type(cut)()
-        self._cut += 1
         across, down = self._all.width() / self.drawn.width, self._all.height() / self.drawn.height
-        self.drawn.image(f"piece{self._cut}:{piece.cacheKey()}", piece, cut.x() / across, cut.y() / down,
-                         cut.width() / across, cut.height() / down)
+        self.drawn.image(key, piece, cut.x() / across, cut.y() / down, cut.width() / across, cut.height() / down,
+                         (0, 0, cut.width(), cut.height()))
 
     # Pictures: placed by the engine ----------------------------------------------------------------------------------
 
@@ -727,9 +782,11 @@ class Layered:
         painted = self._cut > 0 or not self._touched.isEmpty()
         self._flush()
         self._p.end()
-        if painted:  # a quiet card doesn't keep it
-            self.parts.sheet = self._sheet
         self.parts.done()
+        if painted:
+            self.parts.sheet = self._sheet
+        else:  # a quiet card doesn't keep them
+            self.parts.put_away()
         return self.drawn
 
     def end(self) -> None:
