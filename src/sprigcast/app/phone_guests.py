@@ -394,6 +394,15 @@ class PhoneGuestsWindow(RailWindow):
 
     # The window -----------------------------------------------------------------------------------------------
 
+    def _page_edge(self) -> None:
+        """(Petal) Your Phones' cards sit on the dark well, as Settings' do; the other pages keep the pane."""
+        super()._page_edge()
+        key = next((k for k, h in self._holders.items() if h is self.stack.currentWidget()), "")
+        body = self.findChild(QWidget, "railPage")
+        if body is not None:
+            fill = theme.BG if key == "phones" else theme.PANE_FILL
+            body.setStyleSheet(f"#railPage {{ background: {fill}; border: none; }}")
+
     def page_shown(self, key: str) -> None:
         if key == "add":
             pairer = self.pairer

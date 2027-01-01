@@ -543,11 +543,12 @@ class PhonePopup(CardDialog):
         from sprigcast.app.account_ui import _try
 
         code_id = str((self.made or {}).get("id") or "")
-        if self.made and _try(self, lambda: account.phone_allow(code_id)):
+        said: dict = {}
+        if self.made and _try(self, lambda: said.update(account.phone_allow(code_id) or {})):
             if self.anywhere.isChecked():
-                from sprigcast.app.phone_link import wish_anywhere
+                from sprigcast.app.phone_link import let_in_anywhere
 
-                wish_anywhere(None, code_id)  # (the main window: this opens from Settings)
+                let_in_anywhere(None, str(said.get("device") or ""))  # (the main window: this opens from Settings)
             self._signed_in(self.kind)
 
     def _signed_in(self, kind: str) -> None:

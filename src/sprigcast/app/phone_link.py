@@ -178,6 +178,15 @@ def phone_card(page, device, connected: bool):
     return card
 
 
+def _wrap_say(card) -> None:
+    """(Poppy) the Away summary wraps onto a second line instead of ending in "…": in Spanish and French it's longer,
+    and "shows {bloom}" takes any name."""
+    card.say.setWordWrap(True)
+    card.say.setText(getattr(card, "_words", card.say.text()))
+    card.say.setToolTip("")
+    card._fit = lambda: None
+
+
 def _phone_kind(device) -> str:
     """Android Phone or iPhone when the app said which, else Phone."""
     platform = str(getattr(device, "platform", "") or getattr(device, "os", "") or "").lower()
@@ -199,8 +208,10 @@ def _camera_row(page, device, connected: bool):
     code = leaf.settings["phone"] if leaf is not None else ""
     if state == phone_away.OFF or connected:
         pairer._unfinished.discard(code)
-    if leaf is None:
-        words = tr("Add a Phone Camera sprig and pick it in the app's Camera tab once, then switch this on.")
+    tip = ""
+    if leaf is None:  # (Petal) one short line; the rest in the tooltip
+        words = tr("Add a Phone Camera sprig first.")
+        tip = tr("Then pick it in the app's Camera tab once, and switch this on.")
     elif state == phone_away.OFF:
         words = ""
     elif code in pairer._unfinished:
@@ -212,6 +223,8 @@ def _camera_row(page, device, connected: bool):
     row = line("Camera From Anywhere", switch)
     if words:
         row.set_sub(words)
+    if tip:
+        row.setToolTip(tip)
     return row
 
 
@@ -228,6 +241,7 @@ def away_card(page):
     card = SetCard("moon", "Away Mode", "", press)
     since = away_mode.status().get("since") if on else None
     card.set_say(tr("Away for {time}", time=away_minutes(since)) if on else away_words(away_mode.settings()))
+    _wrap_say(card)
 
     def pressed() -> None:
         (end_away if away_mode.is_away() else start_away)(window, "Your Phones")
@@ -252,7 +266,9 @@ def alerts_card(page):
     main.setAccessibleName(tt("Phone Alerts"))
     card = SetCard("bell", "Phone Alerts", "", main)
     rows = []
-    for kind, name, tip in ALERTS:
+    names = {kind: (name, tip) for kind, name, tip in ALERTS}
+    for kind in anywhere_alerts.KINDS:  # (Honeysuckle) the link's own list: a kind it adds gets its switch
+        name, tip = names.get(kind, (kind.replace("_", " ").title(), ""))
         switch = _switch(settings["kinds"].get(kind, True),
                          lambda on, k=kind: anywhere_alerts.set_settings({"kinds": {k: on}}), settings["on"])
         row = line(name, switch, tip=tip)
@@ -279,13 +295,17 @@ ALERTS = (("pc_offline", "PC Went Offline", "Can take up to 4 minutes"),
           ("platform", "Platform Disconnected", ""),
           ("recording", "Recording Stopped", "Only when it stopped by itself"),
           ("mic_away", "Mic On While Away", ""),
-          ("ends_soon", "Stream Ends in 5 Minutes", ""))
+          ("ends_soon", "Stream Ends in 5 Minutes", ""),
+          ("needs", "Needs You", "Something waits for you to allow or skip it, from the phone"))
 
 
 def open_away_settings(page) -> None:
     from sprigcast.app.away_settings import AwaySettings
 
     QTimer.singleShot(0, page, lambda: AwaySettings.ask(page.window_, page))
+
+
+ROW_H_ALERTS = 56
 
 
 def phones_page(page) -> QWidget:
@@ -303,7 +323,7 @@ def phones_page(page) -> QWidget:
         right.append(alerts_card(page))
     except Exception:  # noqa: BLE001 - (the alerts' settings come with the link)
         log.exception("phone link: Phone Alerts couldn't be shown")
-    cards = PageCards(left, right)
+    cards = PageCards(left, right, most=ROW_H_ALERTS, even=True)  # (Petal) phone rows as tall as the alert rows
     cards.phone_cards = left[:len(phones)]
     return cards
 
@@ -369,6 +389,9 @@ class _PhoneMark(QWidget):
         self.button.setFixedSize(self.SIZE, self.SIZE)
         self.button.setIconSize(self.button.size() * 0.47)
         self.button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.dot = _Dot(self)  # (Petal) drawn over the button, whole: the window's own paint sat under it
+        self.dot.move(self.SIZE - 10, 0)
+        self.dot.raise_()
         self._restyle()
 
     def _restyle(self) -> None:
@@ -379,24 +402,33 @@ class _PhoneMark(QWidget):
                                   f"QToolButton:hover {{ border-color: {theme.TEXT}; }}")
         self.button.setIcon(line_icon("phone", 18, theme.TEXT_BRIGHT))
 
-    def paintEvent(self, event) -> None:  # noqa: N802
-        from PySide6.QtGui import QColor, QPainter, QPen
-
-        super().paintEvent(event)
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(QPen(QColor(theme.BG), 2))
-        p.setBrush(QColor(BLUE_DOT))
-        p.drawEllipse(self.SIZE - 11, 1, 10, 10)
-        p.end()
-
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         self.button.move(0, 0)
         self.button.lower()
+        self.dot.raise_()
 
 
 BLUE_DOT = "#4f9dff"
+
+
+class _Dot(QWidget):
+    """The phone mark's blue dot, a child of its own on top of the round button."""
+
+    def __init__(self, parent: QWidget):
+        super().__init__(parent)
+        self.setFixedSize(12, 12)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        from PySide6.QtGui import QColor, QPainter, QPen
+
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(QColor(theme.PANEL), 2))
+        p.setBrush(QColor(BLUE_DOT))
+        p.drawEllipse(1, 1, 10, 10)
+        p.end()
 
 
 class LinkMarks(QWidget):
@@ -514,11 +546,6 @@ class LinkMarks(QWidget):
 
 # Let This Phone In? with Control From Anywhere on ------------------------------------------------------------------
 
-WISH_MINUTES = 10  # a phone that pairs later than this after Allow is another sign-in: its wish is dropped
-_wishes: dict[str, tuple[float, set[str]]] = {}  # code_id: (when Allow was pressed, the phones paired then)
-_wish_timer: QTimer | None = None
-
-
 def _main_window():
     from PySide6.QtWidgets import QApplication
 
@@ -526,41 +553,12 @@ def _main_window():
                 None)
 
 
-def _paired_ids(window) -> set[str]:
-    pairing = getattr(getattr(window, "control", None), "pairing", None)
-    return {d.id for d in getattr(pairing, "devices", None) or ()}
-
-
-def wish_anywhere(window, code_id: str) -> None:
-    """Allow with Control From Anywhere on: the phone isn't paired yet, so the wish waits (by the code, never the
-    code itself in the log) until a new phone pairs, then switches it on (Honeysuckle, 2027-01-01)."""
-    global _wish_timer
-    import time
-
+def let_in_anywhere(window, device_id: str) -> bool:
+    """Allow with Control From Anywhere on: the phone the service names (Myrtle's PR 3205) is switched on at once
+    (Honeysuckle pairs under that id). Without a name (an older service) it's left off and the log says so. Never
+    logs the phone or the code."""
     window = window or _main_window()
-    _wishes[code_id] = (time.monotonic(), _paired_ids(window))
-    log.info("phone link: Control From Anywhere waits for the phone just let in to pair (%d waiting)", len(_wishes))
-    if _wish_timer is None:
-        _wish_timer = QTimer()
-        _wish_timer.setInterval(2000)
-        _wish_timer.timeout.connect(lambda: _check_wishes(window))
-    _wish_timer.start()
-
-
-def _check_wishes(window) -> None:
-    import time
-
-    now = _paired_ids(window)
-    for code_id, (when, before) in list(_wishes.items()):
-        new = sorted(now - before)
-        if new:
-            del _wishes[code_id]
-            set_anywhere(window, new[0], True, "Let This Phone In?")
-            log.info("phone link: the phone let in paired %.0f s after Allow, Control From Anywhere switched on",
-                     time.monotonic() - when)
-        elif time.monotonic() - when > WISH_MINUTES * 60:
-            del _wishes[code_id]
-            log.info("phone link: the phone let in didn't pair within %d min, Control From Anywhere left off",
-                     WISH_MINUTES)
-    if not _wishes and _wish_timer is not None:
-        _wish_timer.stop()
+    if not device_id:
+        log.info("phone link: the phone was let in, but the service didn't name it: Control From Anywhere left off")
+        return False
+    return set_anywhere(window, device_id, True, "Let This Phone In?")

@@ -142,7 +142,7 @@ def test_away_mode_settings_list_only_this_gardens_things_and_save_them():
     box.key_box.setKeySequence(QKeySequence("Ctrl+Shift+A"))
     for step in range(4):
         box.go(step)
-        assert [not p.scroll.isHidden() for p in box.pages] == [n == step for n in range(4)]
+        assert [not p.isHidden() for p in box.pages] == [n == step for n in range(4)]
     box._save()
     got = away_mode.settings()
     assert got["hide"] == [{"item": "Webcam"}] and got["mute"] == ["Mic"]
@@ -158,17 +158,28 @@ def test_the_away_back_hotkey_is_listed():
     assert listed[hotkeys.AWAY_TOGGLE] == "Away / Back"
 
 
-def test_let_this_phone_in_switches_control_from_anywhere_on_once_the_phone_pairs(caplog):
+def test_let_this_phone_in_switches_on_the_phone_the_service_names(caplog):
     _app()
     from sprigcast.app import phone_link
 
     win = _window([_phone("d1")])
-    phone_link.wish_anywhere(win, "code-1")
-    assert any("waits for the phone just let in" in r.getMessage() for r in caplog.records)
-    phone_link._check_wishes(win)
-    assert win.control.anywhere.calls == []  # nothing new has paired yet
-    win.control.pairing.devices.append(_phone("d2", "ios"))
-    phone_link._check_wishes(win)
-    assert win.control.anywhere.calls == [("d2", True)]
-    assert not phone_link._wishes
-    assert "code-1" not in caplog.text
+    assert phone_link.let_in_anywhere(win, "d3")
+    assert win.control.anywhere.calls == [("d3", True)]
+    assert any("switched on from Let This Phone In?" in r.getMessage() for r in caplog.records)
+    assert not phone_link.let_in_anywhere(win, "")  # an older service names no phone: left off, and said
+    assert win.control.anywhere.calls == [("d3", True)]
+    assert any("didn't name it" in r.getMessage() for r in caplog.records)
+    assert "d3" not in caplog.text
+
+
+def test_phone_alerts_has_a_switch_for_every_kind_the_link_sends():
+    _app()
+    from sprigcast import anywhere_alerts
+    from sprigcast.app.phone_link import alerts_card
+
+    from PySide6.QtWidgets import QWidget
+
+    page = QWidget()
+    page._fill_phones = lambda: None
+    card = alerts_card(page)
+    assert [row.kind for row in card.alert_rows] == list(anywhere_alerts.KINDS)
