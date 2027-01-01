@@ -29,6 +29,16 @@ SIGN_IN_NAMES = {**NAMES, "youtube": "YouTube (Google)"}  # Google's sign-in is 
 
 # What the account keeps online and what never leaves this PC (Cedar's privacy wording).
 KEPT_ONLINE = ("Name and Picture", "Linked Sign-Ins", "Last 3 Backups", "Date You Joined")
+# (Petal ACCOUNT-SPEC part 3) shown once the service keeps phones' sessions: their backup and each device's last day
+PHONE_KEPT = ("Phone Backup", "Devices and Last Use")
+# (Myrtle 01-01) a device is named by its kind only: no model, no device name is kept
+KINDS = {"android": "Android Phone", "iphone": "iPhone", "ipad": "iPad", "windows": "Windows PC", "mac": "Mac",
+         "linux": "Linux PC"}
+# (Myrtle, Cypress's free-plan review) the code's state is asked only while it's on screen: every 2 s for its first
+# 30 s, then every 4 s, and never after allowed, denied, ran out or used
+PHONE_POLL_MS = 2000
+PHONE_POLL_FAST_S = 30
+PHONE_POLL_SLOW_MS = 4000
 TWO_STEP_KEPT = "Two-Step Setup"  # in Kept Online while two-step is on
 STAYS_HERE = ("Stream Keys", "Channel Sign-Ins", "Media Files", "Chat Logs")
 PRIVACY_URL = "https://sprigcast.slothbloom.com/privacy#account"
@@ -36,7 +46,11 @@ PRIVACY_URL = "https://sprigcast.slothbloom.com/privacy#account"
 _listeners: list[Callable[[], None]] = []
 _fake: dict[str, Any] | None = None  # (tests and picture tools) a state to show instead of the client's
 _faked = False
-_pictures: dict[str, str] = {}  # a picture's address or upload version -> the file it was saved to
+_pictures: dict[str, str] = {}
+_signed_in_at = {"at": 0.0}  # (part 3b) when this run last signed in: Delete goes at once only under 15 minutes
+FRESH_SIGN_IN_S = 14 * 60  # (the service's 15 minutes, less a minute for the clocks and the way there)
+REREAD_EVERY_S = 6 * 3600  # (Petal part 3b) the account read again every 6 hours, and on coming back to the front,
+REREAD_LEAST_S = 15 * 60  # at most once every 15 minutes, so a delete started on a phone shows in time  # a picture's address or upload version -> the file it was saved to
 
 
 class NotReady(RuntimeError):
@@ -57,6 +71,15 @@ class TooSoon(RuntimeError):
     def __init__(self, next_at: float, ago: float):
         super().__init__("too soon")
         self.next_at, self.ago = next_at, ago
+
+
+class SignInAgain(RuntimeError):
+    """(Myrtle, part 3b) a careful action needs a sign-in in the last 15 minutes. can_wait: Delete Account can start
+    a delete that runs in 24 hours instead (delete_account(wait=True))."""
+
+    def __init__(self, can_wait: bool = False):
+        super().__init__("sign in again")
+        self.can_wait = can_wait
 
 
 class NeedsSignIn(RuntimeError):
@@ -138,7 +161,45 @@ def state() -> dict[str, Any] | None:
             "name": str(seen.get("name") or ""), "picture": picture, "picture_from": picture_from, "linked": links,
             "last_backup": backups_seen[0]["at"] if backups_seen else None, "auto_backup": bool(real.get("auto_backup")),
             "trouble": "backup_failed" if real.get("problem") else None, "two_step": bool(seen.get("two_step")),
-            "recovery_codes_left": seen.get("recovery_codes_left") if seen.get("two_step") else None}
+            "recovery_codes_left": seen.get("recovery_codes_left") if seen.get("two_step") else None,
+            "devices": _devices(seen.get("devices")) if phones_offered() else None,
+            "deleting_at": _deleting(seen.get("deleting_at"))}
+
+
+_deleting_seen: dict[str, float] = {"at": 0.0}
+
+
+def _deleting(found: Any) -> float:
+    """(part 3b) when a delete that waits its 24 hours runs (epoch s), or 0. Logged once, when the app first sees it."""
+    try:
+        at = float(found or 0)
+    except (TypeError, ValueError):
+        at = 0.0
+    if at and at != _deleting_seen["at"]:
+        log.info("account: this account is waiting to be deleted (at %s, this PC's time)",
+                 time.strftime("%Y-%m-%d %H:%M", time.localtime(at)))
+    _deleting_seen["at"] = at
+    return at
+
+
+def _devices(found: Any) -> list[dict[str, Any]] | None:
+    """(Myrtle 01-01) [{"id", "kind", "last_used" (the UTC day's start, epoch s), "this"}]; None: not kept yet."""
+    if not isinstance(found, list):
+        return None
+    return [{"id": str(item.get("id") or ""), "kind": str(item.get("kind") or "unknown"),
+             "last_used": float(item.get("last_used") or 0), "this": bool(item.get("this"))}
+            for item in found if isinstance(item, dict)]
+
+
+def phones_offered() -> bool:
+    """Whether the service can sign in a phone and list devices (Devices card and its pop-up hidden until then)."""
+    if _faked:
+        return bool((_fake or {}).get("devices") is not None)
+    client = _client()
+    if client is None:
+        return False
+    return all(hasattr(type(one()), name) for name in ("devices", "phone_code", "phone_code_state", "phone_allow",
+                                                         "phone_deny", "sign_out_device"))
 
 
 _reading: dict[str, Any] = {}  # {"thread": the read under way, "failed": the last one didn't answer}
@@ -323,6 +384,8 @@ def _ours(exc: BaseException) -> BaseException:
         return NeedsSignIn(exc.service)
     if hasattr(client, "TooSoon") and isinstance(exc, client.TooSoon):
         return TooSoon(exc.next_at, exc.ago)
+    if isinstance(exc, client.SignInAgain) and getattr(exc, "can_wait", False):
+        return SignInAgain(True)
     if isinstance(exc, (client.CodeNeeded, client.SignInAgain)):
         return CodeNeeded(str(exc))
     if isinstance(exc, client.NoAccount):
@@ -378,12 +441,14 @@ def finish_sign_in(service: str, code: str | None = None, create: bool = False) 
         note = getattr(account, "_note", None)
         name = str((note[1] if note else {}).get("name") or "")
         raise NoAccount(service, name) from None
+    _signed_in_at["at"] = time.time()
     work(fetch_pictures)
 
 
 def recover(code: str, service: str) -> None:
     account = _need()
     work(lambda: account.recover(code, service))
+    _signed_in_at["at"] = time.time()
     work(fetch_pictures)
 
 
@@ -507,6 +572,129 @@ def download_my_data(path: str) -> None:
     work(lambda: account.download_my_data(Path(path)))
 
 
-def delete_account(code: str | None = None) -> None:
+def fresh_sign_in() -> bool:
+    """Whether this PC signed in under 15 minutes ago (so Delete goes at once). Unknown after a restart: False."""
+    return time.time() - _signed_in_at["at"] < FRESH_SIGN_IN_S
+
+
+def delete_account(code: str | None = None, wait: bool = False) -> float:
+    """Delete now (0), or with wait, start a delete that runs in 24 hours and return when. Raises SignInAgain
+    (can_wait) when the sign-in here is too old to delete at once."""
+    if _faked:
+        if wait:
+            at = time.time() + 86400
+            (_fake or {})["deleting_at"] = at
+            _changed()
+            return at
+        if (_fake or {}).get("sign_in_old"):
+            raise SignInAgain(True)
+        fake(None)
+        return 0.0
     account = _need()
-    work(lambda: account.delete_account(code or ""))
+    if wait:
+        return float(work(lambda: account.delete_account(code or "", wait=True)) or 0)
+    return float(work(lambda: account.delete_account(code or "")) or 0)
+
+
+def keep_account() -> None:
+    """Stop a delete that is waiting its 24 hours."""
+    try:
+        if _faked:
+            (_fake or {})["deleting_at"] = 0
+            _changed()
+        else:
+            account = _need()
+            work(account.keep_account)
+            _refresh_soon()
+    except Exception:
+        log.info("account: Keep My Account didn't work; the delete still waits")
+        raise
+    log.info("account: Keep My Account worked; the delete was stopped")
+
+
+_reread = {"at": 0.0}
+
+
+def reread_if_due(why: str, least: float = REREAD_LEAST_S) -> bool:
+    """Read the account again on a worker if the last read was over `least` seconds ago (coming back to the front,
+    and every 6 hours), so a delete started elsewhere shows in the top bar in time."""
+    if _faked or _client() is None or not signed_in():
+        return False
+    now = time.monotonic()
+    if _reread["at"] and now - _reread["at"] < least:
+        return False
+    _reread["at"] = now
+    log.debug("account: read again (%s)", why)
+    _refresh_soon()
+    return True
+
+
+# Signing in a phone (Petal ACCOUNT-SPEC part 3, Myrtle's calls) --------------------------------------------------
+# The code and its link open the account: they never go to the log, only the step and the device's kind.
+
+def sign_out_device(device_id: str) -> None:
+    """Sign one device out at once (it can sign in again)."""
+    if _faked:
+        kept = [d for d in (_fake or {}).get("devices") or () if d.get("id") != device_id]
+        (_fake or {})["devices"] = kept
+        _changed()
+        return
+    account = _need()
+    work(lambda: account.sign_out_device(device_id))
+    log.info("account: a device was signed out (one session)")
+    _refresh_soon()
+
+
+def phone_code(code: str | None = None) -> dict[str, Any]:
+    """A new one-time code for a phone: {"id", "code", "link", "expires_at" (epoch s)}. Raises CodeNeeded while
+    two-step is on and the sign-in on this PC is over 15 minutes old (the service's rule)."""
+    if _faked:
+        made = dict((_fake or {}).get("phone_code") or {})
+        if made.get("two_step") and not code:
+            raise CodeNeeded("")
+        made.setdefault("expires_at", time.time() + 300)
+        log.info("account: a phone sign-in code was made (works once, %d s)", max(0, made["expires_at"] - time.time()))
+        return made
+    account = _need()
+    made = dict(work(lambda: account.phone_code(code or "")) or {})
+    log.info("account: a phone sign-in code was made (works once, %d s)",
+             max(0, float(made.get("expires_at") or 0) - time.time()))
+    return made
+
+
+def phone_code_state(code_id: str) -> dict[str, Any]:
+    """{"state": waiting|asking|allowed|denied|ran_out|used, "kind"}. Blocks: call it off the window's thread."""
+    if _faked:
+        return dict((_fake or {}).get("phone_state") or {"state": "waiting"})
+    return dict(_need().phone_code_state(code_id) or {})
+
+
+def phone_allow(code_id: str) -> None:
+    if not _faked:
+        account = _need()
+        work(lambda: account.phone_allow(code_id))
+    log.info("account: the phone was allowed in")
+    _refresh_soon()
+
+
+def phone_deny(code_id: str, why: str = "denied") -> None:
+    """Deny the phone, or end a code nobody used (why "cancelled"): the code stops working either way."""
+    if not _faked:
+        account = _need()
+        work(lambda: account.phone_deny(code_id))
+    log.info("account: the phone sign-in was %s (the code ended)", why)
+
+
+def _refresh_soon() -> None:
+    """Read the account again on a worker, so the Devices card shows the change."""
+    if _faked or _client() is None:
+        return
+
+    def read() -> None:
+        try:
+            one().refresh()
+        except Exception:  # noqa: BLE001 (offline: the card shows what it had)
+            log.info("account: couldn't read the account after a device change", exc_info=True)
+        _changed()
+
+    threading.Thread(target=read, name="account read", daemon=True).start()

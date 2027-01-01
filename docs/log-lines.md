@@ -102,3 +102,11 @@ pop-up's scroll is read once, a turn later and only once it is on screen; `plugi
 lines then come at most once per change, never in a cascade.
 Build 17 last trial (Dew): a Hotkeys search on screen waits SEARCH_PAUSE_MS (220 ms) after the last letter; the
 `hotkeys: the search …` line now names the layout change correctly (the words are already new when it reads them).
+Phone accounts (Petal ACCOUNT-SPEC part 3, user 2027-01-01): each Sign In a Phone step has one line and never the
+code or its link: `account: a phone sign-in code was made (works once, N s)`, `… the phone code is hidden (live or
+recording) until Show Code`, `… a phone asks to sign in (android)`, `… the phone was allowed in`, `… the phone
+sign-in was denied|cancelled (the code ended)`, `… the phone sign-in code ran out`; `account: a device was signed
+out (one session)`. The code's state is asked every 2 s for 30 s, then every 4 s, only while it is on screen.
+Account waiting to be deleted (part 3b): `account: this account is waiting to be deleted (at …, this PC's time)`
+once when first seen; `account: Keep My Account worked|didn't work …`; `account: the sign-in here is over 15
+minutes old: Delete waits 24 hours`; `account: delete starts in 24 hours|done at once`.
