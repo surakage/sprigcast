@@ -4679,6 +4679,7 @@
  "the small words were in one list under More.": "las palabras pequeñas estaban en una lista en Más.",
  "The clip's title stays readable when the clip is shown small.": "El título del clip se lee bien aunque el clip se vea pequeño.",
  "its words shrank with the clip.": "sus palabras encogían con el clip.",
+ "A chat whose stream has ended is no longer told when a critter comes or leaves.": "Un chat cuyo directo ya terminó deja de recibir avisos cuando un critter llega o se va.",
  "Each rarity shows its real chance, and Quick Start says how each chat plays.": "Cada rareza muestra su probabilidad real, e Inicio rápido dice cómo juega cada chat.",
  "chances were in parts.": "las probabilidades iban en partes.",
  "The time left on the board is marked in seconds.": "El tiempo restante del tablero indica los segundos.",
