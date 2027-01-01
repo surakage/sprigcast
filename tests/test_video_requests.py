@@ -268,6 +268,40 @@ def test_added_as_a_sprig_with_the_player_and_its_card(vr):
     assert col.source(col.scenes[0].items[-1].source).kind == PART_KIND
 
 
+def test_the_player_gets_its_address_with_no_undo_step_and_keeps_it_all_run(vr, monkeypatch, caplog):
+    """Dew's PC, build 17: every switch to Main gave the page a new port and wrote it as an edit, which packed an Undo
+    step (396 ms on the window's thread) that put back a dead address."""
+    from types import SimpleNamespace
+
+    from sprigcast.core.scene import SourceConfig
+
+    config = SourceConfig(id="vr-1", kind=vr.KIND, name="Video Requests", settings={"player": "browser-1"})
+    player = SourceConfig(id="browser-1", kind="browser", name=vr.PLAYER_NAME,
+                          settings={"url": "http://localhost:1/vr", "width": 1280})
+    light = []
+
+    class Host:
+        def commit_settings(self, sources):
+            light.append([s.id for s in sources])
+
+        def commit(self, what):
+            raise AssertionError("an Undo step")
+
+    monkeypatch.setattr(vr, "read_chat", lambda settings: None)
+    for reward in (vr.REWARD, vr.KICK_REWARD):
+        monkeypatch.setattr(reward, "ensure", lambda picked=None: None)
+    main = SimpleNamespace(col=SimpleNamespace(sources=[config, player]), host=Host())
+    other = SimpleNamespace(col=SimpleNamespace(sources=[]), host=Host())
+    with caplog.at_level("INFO", logger=vr.log.name):
+        vr.look_now(main)
+        address = vr.page_address()
+        assert player.settings == {"url": address, "width": 1280} and light == [["browser-1"]]
+        vr.look_now(other)  # a garden without it, and back
+        vr.look_now(main)
+    assert player.settings["url"] == address == vr.page_address() and len(light) == 1
+    assert caplog.text.count("the player has this run's page address (browser-1), with no Undo step") == 1
+
+
 # Song requests (user 2026-12-28) --------------------------------------------------------------------------------------
 
 @pytest.fixture

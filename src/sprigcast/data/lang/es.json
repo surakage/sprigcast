@@ -4709,6 +4709,8 @@
  "Messes Wipe on Their Own": "Las manchas se limpian solas",
  "For All Messes": "Para todas las manchas",
  "Viewers Can Use It": "El público puede usarlo",
+ "Switching gardens no longer pauses for the player, and Undo leaves it alone.": "Cambiar de garden ya no se detiene por el reproductor, y Deshacer ya no lo altera.",
+ "Sounds get ready a moment after you switch gardens, so the switch has less to do.": "Los sonidos se preparan un momento después de cambiar de garden, así que el cambio es más ligero.",
  "1st Place": "1.er puesto",
  "2nd Place": "2.º puesto",
  "3rd Place": "3.er puesto",
