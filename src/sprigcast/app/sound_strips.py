@@ -1487,6 +1487,7 @@ class SoundStrips(QFrame):
         self.empty.setFixedHeight(STRIP_H)
         col.addWidget(self.empty)
         self._held: list = []  # (sound id, strip) made a turn at a time, hidden until the last (_show_held)
+        self._row_rested: float | None = None  # when the row's layout was set to rest for them
         self._batch_timer = QTimer(self, singleShot=True, interval=0)
         self._batch_timer.timeout.connect(self._next_batch)
         self._rest_timer = QTimer(self, singleShot=True, interval=0)
@@ -2175,6 +2176,10 @@ class SoundStrips(QFrame):
             if hold:  # (Dew, build 17 trial: each strip shown on its own turn cost the window 130-170 ms of
                 # laying out and drawing, three times on a garden switch) hidden now, all shown at once at the end
                 strip.setVisible(False)
+                if self.row.isEnabled():  # (Dew, build 17 PC: 156-299 ms between turns even with the strips
+                    # hidden, the row laid out again after each insert) the row rests until they're all shown
+                    self.row.setEnabled(False)
+                    self._row_rested = time.perf_counter()
                 self._held.append((sound.id, strip))
             else:
                 strip.setVisible(self._lets(sound.id, strip))  # in the row first: a strip shown with no parent
@@ -2193,7 +2198,10 @@ class SoundStrips(QFrame):
     def _show_held(self) -> None:
         """The strips made a turn at a time, shown together: the window lays out and draws once for all of them."""
         held, self._held = self._held, []
+        rested = self._row_rested
+        self._row_rested = None
         if not held:
+            self._row_back()
             return
         began = time.perf_counter()
         host = self.window()
@@ -2202,12 +2210,22 @@ class SoundStrips(QFrame):
             for sid, strip in held:
                 if self.strips.get(sid) is strip:
                     strip.setVisible(self._lets(sid, strip))
+            self._row_back()  # laid out once, for all of them
             self._widths()
         finally:
             host.setUpdatesEnabled(True)
         took = 1000 * (time.perf_counter() - began)
-        log.log(logging.INFO if took >= 50 else logging.DEBUG, "sound: %d strips shown together in %.0f ms",
-                len(held), took)
+        log.log(logging.INFO if took >= 50 else logging.DEBUG, "sound: %d strips shown together in %.0f ms%s",
+                len(held), took, "" if rested is None else
+                f" (the row rested {1000 * (began - rested):.0f} ms while they were made)")
+
+    def _row_back(self) -> None:
+        """The row's layout back from its rest, laid out now (the requests it skipped meanwhile are gone)."""
+        if self.row.isEnabled():
+            return
+        self.row.setEnabled(True)
+        self.row.invalidate()
+        self.row.activate()
 
     def _fill_strip(self, strip: Strip, sound, tags: dict[str, str] | None) -> None:
         group = getattr(sound, "group", "Other") or "Other"

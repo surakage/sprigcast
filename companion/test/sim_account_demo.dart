@@ -104,10 +104,10 @@ Future<void> main() async {
   restOrientation();
   await Future.wait([loadLanguage(), feel.load(), loadDevice()]);
   appLang.value = lang;
-  final out = const {'me-out', 'intro', 'scan', 'wait'}.contains(page);
+  final out = const {'me-out', 'intro', 'scan', 'wait', 'deleted'}.contains(page);
   final view = _view(
-    two: page != 'delete-typed' && page != 'deleting',
-    deleting: page == 'deleting' ? _now + 86000 : 0,
+    two: page != 'delete-typed' && !page.startsWith('deleting'),
+    deleting: page.startsWith('deleting') ? _now + 86000 : 0,
   );
   final svc = FakeService()
     ..on('POST /v1/phone/claim', Answer(200, {'claim': 'c1'}))
@@ -131,6 +131,9 @@ Future<void> main() async {
       navigatorKey: nav,
       debugShowCheckedModeBanner: false,
       theme: Canopy.theme(),
+      locale: Locale(lang),
+      supportedLocales: const [Locale('en'), Locale('es'), Locale('fr')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       builder: (context, child) => FormWatcher(
         child: WithDuoFold(child: Builder(builder: (context) => fitTextToScreen(context, child))),
       ),
@@ -163,4 +166,15 @@ Future<void> main() async {
     'privacy': 'accountPrivacy',
   };
   if (opens[page] != null) await key(opens[page]!);
+  if (page == 'deleting-end') {
+    await wait();
+    void look(Element e) {
+      if (e is StatefulElement && e.state is ScrollableState) {
+        final p = (e.state as ScrollableState).position;
+        p.jumpTo(p.maxScrollExtent);
+      }
+      e.visitChildren(look);
+    }
+    WidgetsBinding.instance.rootElement!.visitChildren(look);
+  }
 }
