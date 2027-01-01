@@ -2305,5 +2305,18 @@
  "PC link needs Wi-Fi. It reconnects when this iPad is back on the same Wi-Fi as SprigCast.": "La conexión con el PC necesita Wi-Fi. Se reconecta cuando este iPad vuelve al mismo Wi-Fi que SprigCast.",
  "PC link needs Wi-Fi. It reconnects when this tablet is back on the same Wi-Fi as SprigCast.": "La conexión con el PC necesita Wi-Fi. Se reconecta cuando esta tableta vuelve al mismo Wi-Fi que SprigCast.",
  "Your PC is still live. Your YouTube stream is {0}. Sign in to YouTube on this phone to move it.": "Tu PC sigue en directo. Tu directo de YouTube está en «{0}». Inicia sesión en YouTube en este teléfono para pasarlo.",
- "Local Network is off for this app, so your iPad keeps it from SprigCast. Tap to open Settings.": "Red local está desactivada para esta app, así que tu iPad no la deja llegar a SprigCast. Toca para abrir Ajustes."
+ "Local Network is off for this app, so your iPad keeps it from SprigCast. Tap to open Settings.": "Red local está desactivada para esta app, así que tu iPad no la deja llegar a SprigCast. Toca para abrir Ajustes.",
+ "My PC has From Anywhere, to control your stream and send your camera from outside your Wi-Fi too.": "Mi PC tiene A distancia, para controlar tu stream y enviar tu cámara también fuera de tu Wi-Fi.",
+ "Tap Stream From, then My PC, to link SprigCast. This phone becomes its remote.": "Toca Emitir desde y luego Mi PC para conectar SprigCast. Este teléfono será su control remoto.",
+ "Your places, your own stream and cards, and friends to stream with.": "Tus sitios, tu propio directo y tus tarjetas, y amigos con quienes transmitir.",
+ "Your places, Critter Catch, and friends to stream with.": "Tus sitios, Critter Catch y amigos con quienes transmitir.",
+ "Your places and friends to stream with.": "Tus sitios y amigos con quienes transmitir.",
+ "Your places, your own stream and cards, Critter Catch, and friends to stream with.": "Tus sitios, tu propio directo y tus tarjetas, Critter Catch y amigos con quienes transmitir.",
+ "Replay the tour any time from Me, then App Settings and Help And Logs. My Critters As A Viewer is in App Settings too, for when you watch.": "Repite la visita cuando quieras en Yo, luego Ajustes de la app y Ayuda y registros. Mis critters como espectador también está en Ajustes de la app, para cuando miras.",
+ "Your places, your own stream and cards, streaming with friends, and App Settings, where Help And Logs replays this tour.": "Tus sitios, tu propio directo y tus tarjetas, transmitir con amigos, y Ajustes de la app, donde Ayuda y registros te deja repetir esta visita.",
+ "Your YouTube stream is {0}. Sign in to YouTube on this phone to move it.": "Tu directo de YouTube está en «{0}». Inicia sesión en YouTube en este teléfono para pasarlo.",
+ "Turn On Local Network": "Activa Red local",
+ "Your iPhone needs it to find SprigCast.": "Tu iPhone la necesita para encontrar SprigCast.",
+ "Your iPad needs it to find SprigCast.": "Tu iPad la necesita para encontrar SprigCast.",
+ "Open Settings": "Abrir Ajustes"
 }

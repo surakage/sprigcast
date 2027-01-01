@@ -336,6 +336,9 @@ Move a private or unlisted YouTube stream (Dew, 2027-01-01: a bare key goes live
 may be public). Without the phone's YouTube sign-in nothing moves: `hand-off: the PC's YouTube is private and this phone
 has no YouTube sign-in, nothing moved`. Signed in, a failed set-up leaves YouTube off rather than go live blind:
 `go live: youtube left off, it is private and couldn't be set up`. The countdown names it "YouTube (private)".
+Pip's phone tour (Briar, 2027-01-01: Me's rows moved in the easier setup). A stop whose part isn't on screen a second
+after it opens shows its card with nothing lit and logs `tour: stop N "<part>" has nothing on screen to point at`, once
+per stop.
 Build 18, the 24/7's Kick tags (Root's PR 3231): Stream Details' Kick page has the tag box (10 tags; a tag too long for its
 chip is shortened, whole in its tooltip: `tags: a N-letter tag is shown shortened`). When Kick read
 nothing back and the box was left empty and untouched, the save keeps Kick's own tags:
@@ -356,3 +359,6 @@ that). After 10 s without the PC the LIVE pill, On Air and On/Muted go; shorter 
 Chat's ban message now sits on its own row above the quick replies with a raised Undo (Petal D, Hawthorn: the floating
 message covered the quick replies, and Home's sound words on a tablet); the Chat Bot's Mod tabs are one row that scrolls
 on small phones. The ban and undo keep their `chat: banned on …` / `chat: ban undone on …` lines.
+iPhone's Local Network switch (Hawthorn, 2027-01-01): with it off, Home said "Open SprigCast On Your PC" and hid the line
+that opens Settings (now Home says Turn On Local Network, with Open Settings), and that line's words also changed back between checks. The phone log says it once each way:
+`link: Local Network is off for this app`, `link: Local Network is on again for this app`.

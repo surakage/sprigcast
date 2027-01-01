@@ -8,7 +8,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../api/client.dart' show Link;
+import '../api/client.dart' show Link, Why;
 import '../account/account_pages.dart' show AccountIntroPage, AccountPage, AccountRow;
 import '../api/model.dart';
 import '../feel.dart';
@@ -63,6 +63,7 @@ Future<void> openMe(BuildContext context, CompanionModel? model) => openPage(
   _ when m != null && m.anywhereSwitchedOff && m.awayFromPc => (t('Control From Anywhere Is Off'), Canopy.muted),
   Link.connecting => (t('Connecting…'), Canopy.warn),
   Link.reconnecting when m!.pcClosed => (t("SprigCast Isn't Open"), Canopy.warn),
+  Link.reconnecting when m!.client.why == Why.blocked => (t('Not Connected'), Canopy.warn),
   Link.reconnecting => (t('Trying Again…'), Canopy.warn),
   // with Control From Anywhere on, off Wi-Fi is only a moment before the link goes through the room (user 2027-01-01:
   // "it says pc link needs wifi when first open and then a few seconds it switches to anywhere")

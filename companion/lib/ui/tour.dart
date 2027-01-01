@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../feel.dart';
 import '../golive/phone_live.dart' show GoSetup;
 import '../i18n.dart';
+import '../log.dart';
 import 'kit.dart';
 import 'theme.dart';
 
@@ -154,17 +155,21 @@ List<TourStop> tourStops({
       'mypc',
       'garden-check',
       t('Away From Home?'),
-      t('My PC has Camera From Anywhere, so your camera reaches your stream from outside too.'),
+      t('My PC has From Anywhere, to control your stream and send your camera from outside your Wi-Fi too.'),
     ),
     TourStop(
       6,
       'streaming',
       'hello',
       t('Make It Yours'),
-      // Critter Catch has its row under Me > Streaming once the PC has the plugin
-      critters
-          ? t('Your own Stand By and Privacy cards, picture quality, Critter Catch, and friends to stream with.')
-          : t('Your own Stand By and Privacy cards, picture quality, and friends to stream with.'),
+      // Me > Streaming: Places, This Phone's Stream (only where this phone can stream), Critter Catch once the PC has
+      // the plugin, Join A Friend's Stream
+      switch ((GoSetup.supported, critters)) {
+        (true, true) => t('Your places, your own stream and cards, Critter Catch, and friends to stream with.'),
+        (true, false) => t('Your places, your own stream and cards, and friends to stream with.'),
+        (false, true) => t('Your places, Critter Catch, and friends to stream with.'),
+        (false, false) => t('Your places and friends to stream with.'),
+      },
     ),
     TourStop(
       6,
@@ -172,7 +177,7 @@ List<TourStop> tourStops({
       'with-sloth',
       t('Need Me Again?'),
       t(
-        'Replay the tour any time from Me, then Help And Logs. My Critters As A Viewer is there too, for when you watch.',
+        'Replay the tour any time from Me, then App Settings and Help And Logs. My Critters As A Viewer is in App Settings too, for when you watch.',
       ),
     ),
   ] else ...[
@@ -182,7 +187,7 @@ List<TourStop> tourStops({
       'hello',
       t('Everything Else Is Here'),
       t(
-        'Your own cards, picture quality, streaming with friends, My Critters As A Viewer, and Help And Logs to replay this tour.',
+        'Your places, your own stream and cards, streaming with friends, and App Settings, where Help And Logs replays this tour.',
       ),
     ),
     TourStop(
@@ -190,7 +195,7 @@ List<TourStop> tourStops({
       'change',
       'idle',
       t('Got A PC Too?'),
-      t('Tap Change to link SprigCast. This phone becomes its remote.'),
+      t('Tap Stream From, then My PC, to link SprigCast. This phone becomes its remote.'),
     ),
   ],
 ];
@@ -301,12 +306,28 @@ class TourState extends State<Tour> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _find());
   }
 
+  final _unlit = <int>{};
+
   /// Where the part is now, in this layer's points.
   void _find() {
     if (!mounted || at < 0) return;
     final box = tourKeys[_stops[at].at]?.currentContext?.findRenderObject();
     final mine = context.findRenderObject();
-    if (box is! RenderBox || !box.hasSize || mine is! RenderBox) return setState(() => _spot = null);
+    if (box is! RenderBox || !box.hasSize || mine is! RenderBox) {
+      // a part that moved or lost its key shows as a card with nothing lit (Briar, log-every-fix rule): logged once
+      // per stop, if it's still missing a second later (a tab that just opened needs a frame or two)
+      final stop = at;
+      if (_unlit.add(stop)) {
+        Timer(const Duration(seconds: 1), () {
+          if (mounted && at == stop && _spot == null) {
+            PhoneLog.add('tour: stop ${stop + 1} "${_stops[stop].at}" has nothing on screen to point at');
+          } else {
+            _unlit.remove(stop);
+          }
+        });
+      }
+      return setState(() => _spot = null);
+    }
     final r = MatrixUtils.transformRect(box.getTransformTo(mine), Offset.zero & box.size);
     setState(() => _spot = r.inflate(6).intersect(Offset.zero & mine.size));
   }
