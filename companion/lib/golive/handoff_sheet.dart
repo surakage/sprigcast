@@ -60,6 +60,10 @@ List<MovingPlace> movingPlaces(CompanionModel m, GoSetup setup) {
   return out;
 }
 
+/// "Kick", "Kick and TikTok", "Twitch, Kick and TikTok".
+String namesList(List<String> names) =>
+    names.length < 2 ? names.join() : '${names.sublist(0, names.length - 1).join(', ')}${t(' and ')}${names.last}';
+
 /// The phone's places a hand-off goes live on: only where the PC is live now (never a new stream elsewhere).
 Set<String> movingIds(List<MovingPlace> places) => {
   for (final p in places)
@@ -153,7 +157,7 @@ class _HandoffSheetState extends State<HandoffSheet> {
                   Padding(
                     padding: const EdgeInsets.only(bottom: 4),
                     child: Text(
-                      t('{0} will end.', [ending.join(', ')]),
+                      t('{0} will end.', [namesList(ending)]),
                       key: const Key('handoffEnding'),
                       style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Canopy.warn),
                     ),
