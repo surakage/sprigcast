@@ -156,7 +156,7 @@ def test_cancel_keeps_the_pc_live_and_not_live_is_refused(hand, caplog):
     caplog.set_level(logging.INFO, logger="sprigcast.phone_actions")
     api = HandApi(blooms=("Main",))
     assert phone_actions.handoff_start(api, {})["bloom"] is None  # no Be Right Back: what's on air stays
-    assert phone_actions.handoff_cancel(api, {}) == {"canceled": True}
+    assert phone_actions.handoff_cancel(api, {}) == {"canceled": True, "bloom": None}
     _wait(lambda: False)
     assert api.host.stopped == 0
     assert "hand-off: canceled" in caplog.text
@@ -227,3 +227,13 @@ def test_a_burst_from_before_a_new_attach_never_reaches_the_new_server(requests,
     while clock.elapsed() < 500:
         QCoreApplication.processEvents()
     assert old == [] and new == []
+
+
+def test_cancel_puts_the_bloom_before_be_right_back_back(hand, caplog):
+    """(Dew, PC trial 01-01) Cancel kept the stream live but left Be Right Back on screen."""
+    caplog.set_level(logging.INFO, logger="sprigcast.phone_actions")
+    api = HandApi()
+    phone_actions.handoff_start(api, {})
+    assert phone_actions.handoff_cancel(api, {}) == {"canceled": True, "bloom": "Main"}
+    assert api.shown == ["BRB", "Main"] and api.host.stopped == 0
+    assert "hand-off: canceled, the stream stays live on the PC (bloom back)" in caplog.text
