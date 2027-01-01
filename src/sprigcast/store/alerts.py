@@ -63,12 +63,12 @@ from sprigcast.events import EVENT_READERS, EVENTS, TWITCH_MISSING, StreamEvent,
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "alerts", "name": "Alerts", "version": 90, "adds": "Source",
+PLUGIN = {"id": "alerts", "name": "Alerts", "version": 91, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick follows, subs, gifts, cheers, raids, Super Chats and redemptions; "
                         "TikTok follows, subs, gifts, shares and likes through TikFinity",
           "about": "A card and a sound on stream for each follow, sub, gift, cheer, raid and redemption, and alerts of your own.",
-          "new": "Effects: any alert or version can set off a celebration over the whole screen (Fireworks, Confetti Pop, Sparkle Burst, Gem Shower, Balloon Lift, Coin Rain, Heart Rain), with its own sound. Add Alert Effects from Plugins once to show them. Before: A redeem whose points go back, such as a second Roll Call in one day, no longer shows its Points alert. Before: Kick has a Points alert too, off until you switch it on. Before: New settings: every alert is a card, with versions of its own (1,000 Bits, Tier 3, a reward) and alerts you make yourself. Before: A Hype Train alert (off until you switch it on). Before: Test plays the alert in the Preview, moving and with its sound. An alert stays up until its sound has played all the way through. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Simpler settings: a step for each place with its alerts in one list (on, Big Message, sound); the arrow opens one."}
+          "new": "Preview and Test show an alert's Effect and play its sound. Before: Effects: any alert or version can set off a celebration over the whole screen (Fireworks, Confetti Pop, Sparkle Burst, Gem Shower, Balloon Lift, Coin Rain, Heart Rain), with its own sound. Add Alert Effects from Plugins once to show them. Before: A redeem whose points go back, such as a second Roll Call in one day, no longer shows its Points alert. Before: Kick has a Points alert too, off until you switch it on. Before: New settings: every alert is a card, with versions of its own (1,000 Bits, Tier 3, a reward) and alerts you make yourself. Before: A Hype Train alert (off until you switch it on). Before: Test plays the alert in the Preview, moving and with its sound. An alert stays up until its sound has played all the way through. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Simpler settings: a step for each place with its alerts in one list (on, Big Message, sound); the arrow opens one."}
 
 KIND = "alerts"
 EVENT_READERS.add(KIND)  # a bloom with Alerts keeps your Twitch events read
@@ -1271,6 +1271,38 @@ def _editing_picture(cls, settings: dict[str, Any], detail: float):
     return cls.sample(settings, detail)
 
 
+PREVIEW_W, PREVIEW_H = 960, 540  # (an effect in the pop-up's Preview: the canvas, smaller)
+EFFECT_TAIL_S = 2.5  # what's in the air when the alert goes finishes
+STILL_AT = {"fireworks": 1.7, "confetti": 0.9, "sparkles": 0.45}  # the Preview's still: when each looks most itself
+
+
+def effect_of(settings: dict[str, Any], event: StreamEvent) -> str:
+    own = with_version(settings, event)
+    effect = str(own.get(place_key(event.platform, event.kind, "effect")) or "")
+    return effect if effect in alert_effects.KNOWN else ""
+
+
+def with_effect(card, effect: str, t: float, lasts: float, seed: int, amount: int, shown: bool = True):
+    """(user 2026-12-27 "make sure the preview actually works") the alert's card in the middle of a small canvas, its
+    Effect over it as the Alert Effects sprig draws it on stream. shown False: the alert has gone, the effect ends."""
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QImage, QPainter
+
+    image = QImage(PREVIEW_W, PREVIEW_H, QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(0)
+    p = QPainter(image)
+    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    if shown and card is not None and card.width() and card.height():
+        k = min(PREVIEW_W * 0.62 / card.width(), PREVIEW_H * 0.5 / card.height(), 1.0)
+        w, h = card.width() * k, card.height() * k
+        p.drawImage(QRectF((PREVIEW_W - w) / 2, PREVIEW_H * 0.45 - h / 2, w, h), card)
+    d = drawn.Drawn(PREVIEW_W, PREVIEW_H)
+    alert_effects.draw(d, effect, t, PREVIEW_W, PREVIEW_H, lasts, seed, amount=amount)
+    p.drawImage(0, 0, d.paint())
+    p.end()
+    return image
+
+
 class Film:
     """An alert as it plays on stream, for the pop-up's own Preview (user 2026-12-29 "alerts preview still does not
     work": Test showed one still, silent picture): it comes in, its GIF or video moves, its sound is heard, and it
@@ -1309,6 +1341,11 @@ class Film:
             size = (self._first.shape[1], self._first.shape[0]) if self._first is not None else None
             self._stage = alert_stage.plan(self._setup, size, *self._words, self._title)
         self._box: tuple[int, int, int, int] | None = None  # the settled card on its canvas: every picture's box
+        self.effect = effect_of(settings, event)
+        self._effect_sound = bool(own.get(place_key(event.platform, event.kind, "effect_sound"), True))
+        self.alert_seconds = self.seconds
+        if self.effect:  # (the Preview plays on until the effect is over)
+            self.seconds += EFFECT_TAIL_S
 
     def _media_at(self, t: float) -> np.ndarray | None:
         if self.player is not None:
@@ -1333,6 +1370,12 @@ class Film:
 
     def picture(self, t: float):
         t = max(0.0, min(t, self.seconds))
+        if self.effect:
+            return with_effect(self._alert(min(t, self.alert_seconds)), self.effect, t, self.alert_seconds, 7,
+                               int(self.event.amount or 0), shown=t < self.alert_seconds)
+        return self._alert(t)
+
+    def _alert(self, t: float):
         if self._stage is not None:
             big, small = self._words
             return alert_stage.paint(self._setup, self._stage, self._media_at(t), big, small, self._title, t, self.seconds)
@@ -1344,13 +1387,25 @@ class Film:
         return as_image(self._card(t)[top:bottom, left:right])
 
     def sound(self) -> np.ndarray | None:
-        """Read on the player's thread, at the alert's own Volume and All Alerts Volume."""
-        if not self._sound or not self._level:
-            return None
-        samples = SOUNDS.get(self._sound)
-        if samples is None:
-            samples = read_sound(self._sound)
-        return np.clip(samples * self._level, -1.0, 1.0)
+        """Read on the player's thread, at the alert's own Volume and All Alerts Volume, with its Effect's sound."""
+        samples = None
+        if self._sound and self._level:
+            samples = SOUNDS.get(self._sound)
+            if samples is None:
+                samples = read_sound(self._sound)
+            samples = samples * self._level if samples is not None else None
+        if self.effect and self._effect_sound:
+            fx = alert_effects.track(self.effect, self.alert_seconds, SOUND_RATE, 7)
+            if fx is not None:
+                fx = fx * (_n(self.settings, "sound_level", 100, 0, 200) / 100)
+                if samples is None:
+                    samples = fx
+                else:
+                    both = np.zeros((max(len(samples), len(fx)), 2), np.float32)
+                    both[:len(samples)] += samples
+                    both[:len(fx)] += fx
+                    samples = both
+        return None if samples is None else np.clip(samples, -1.0, 1.0)
 
     def stop(self) -> None:
         if self.player is not None:
@@ -1427,6 +1482,14 @@ class AlertsSource(Source):
             event = made_event(simulation, s) if simulation else made_up("resub")
         except ValueError:  # (one a later version made)
             event = made_up("resub")
+        effect = effect_of(s, event)
+        if effect:  # (its Effect in the Preview too, a moment in)
+            card = cls.sample({**settings, **{place_key(event.platform, event.kind, "effect"): ""},
+                               "versions": [{**r, "set": {**(r.get("set") or {}), "effect": ""}}
+                                            for r in alert_versions.versions(s, event.platform, event.kind)]},
+                              detail, simulation)
+            card = as_image(card) if isinstance(card, np.ndarray) else card
+            return with_effect(card, effect, STILL_AT.get(effect, 2.0), 6.0, 7, int(event.amount or 0))
         s = event_settings(s, event)
         media = media_of(s, event)
         if staged(s, media):  # (user 2026-12-20) the stage as it stands once its words are in
