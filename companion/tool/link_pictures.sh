@@ -23,10 +23,7 @@ one() {
   done
   xcrun simctl shutdown "$D"
 }
-ALL="en:home en:deck en:hold-end en:hold-record en:my-pc en:pc-offline en:off en:away en:away-deck en:away-chat en:away-list en:on-air en:move en:move-nokeys en:moving"
-SMALL="fr:home fr:deck fr:hold-end fr:hold-record fr:my-pc fr:pc-offline fr:off fr:away fr:away-deck fr:away-chat fr:away-list fr:on-air fr:move fr:move-nokeys fr:moving es:off es:away es:away-list es:move es:moving"
-LIGHT="en:home en:deck en:hold-end en:pc-offline en:off en:away en:away-list en:move"
-one big "$ALL" "$LIGHT" iPhone-17-Pro-Max iPhone-16-Pro-Max
-one small "$SMALL" "" iPhone-SE-3rd-generation iPhone-16e
-one pad "$ALL" "" iPad-Pro-13-inch-M4-8GB iPad-Pro-13-inch-M5
+one big "en:home en:away en:away-deck en:away-chat en:away-list" "en:away en:away-chat en:away-list" iPhone-17-Pro-Max iPhone-16-Pro-Max
+one small "fr:away fr:away-deck fr:away-chat fr:away-list es:away es:away-chat" "" iPhone-SE-3rd-generation iPhone-16e
+one pad "en:away en:away-list en:move en:moving en:off fr:move es:moving" "" iPad-Pro-13-inch-M4-8GB iPad-Pro-13-inch-M5
 ls "$OUT"

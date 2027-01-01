@@ -74,6 +74,13 @@ Future<void> main() async {
       away = true;
       return status();
     };
+  pc.answers['sounds.list'] = {
+    'sounds': [
+      {'id': 's1', 'name': 'Mic', 'kind': 'audio_input', 'muted': true},
+      {'id': 's2', 'name': 'Desktop', 'muted': false},
+      {'id': 's3', 'name': 'Music', 'muted': true},
+    ],
+  };
   goSetup.setMode('pc');
   final model = CompanionModel(
     SprigCastClient(host: 'pc', port: 4455, key: 'k', events: CompanionModel.wanted, socket: pc.connect),
@@ -140,10 +147,9 @@ Future<void> main() async {
     case 'away' || 'away-list' || 'away-deck' || 'away-chat':
       link();
       await wait();
-      await word('Deck');
-      await word('Away|mode');
+      await model.goAway();
       await wait();
-      if (page == 'away') await word('Home');
+      if (page == 'away-deck') await word('Deck');
       if (page == 'away-chat') await word('Chat');
       if (page == 'away-list') showAwaySheet(ctx, model);
     case 'on-air':
