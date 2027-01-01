@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import ctypes
 import functools
+import hashlib
 import logging
 import os
 import sys
@@ -339,10 +340,9 @@ class Snapshot(ctypes.Structure):
                 ("effects", ctypes.POINTER(Effects)), ("effects_count", ctypes.c_int)]
 
 
+@functools.lru_cache(maxsize=4096)  # (the same few hundred ids, asked for some 500 times a second while live)
 def key(name: str) -> int:
     """The engine's 64-bit id for one of SprigCast's string ids (never 0)."""
-    import hashlib
-
     return int.from_bytes(hashlib.blake2b(name.encode("utf-8"), digest_size=8).digest(), "little") or 1
 
 
