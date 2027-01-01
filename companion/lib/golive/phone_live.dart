@@ -365,10 +365,13 @@ class GoSetup extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// The places whose chat a phone stream reads: picked, with a channel.
+  /// The places whose chat a phone stream reads: picked, with a channel (YouTube: signed in, its own live chat).
   Map<String, String> get chatToRead => {
     for (final p in picked)
-      if ((chatNames[p.id] ?? '').isNotEmpty) p.id: chatNames[p.id]!,
+      if ((chatNames[p.id] ?? '').isNotEmpty)
+        p.id: chatNames[p.id]!
+      else if (p.id == 'youtube' && youtubeSignIn != null)
+        p.id: 'mine',
   };
 
   /// Keep (or with null forget) YouTube's sign-in for Go Live.

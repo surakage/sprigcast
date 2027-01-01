@@ -31,7 +31,7 @@ from sprigcast.app.live_stage import Elided, Switch
 from sprigcast.app.settings_cards import Block, PageCards, SetCard, held, line, number
 from sprigcast.app.settings_parts import CardRow
 from sprigcast.control.protocol import new_password
-from sprigcast.core.lang import tr, tt
+from sprigcast.core.lang import day_words, tr, tt
 
 LOOK_MS = 1500  # who's connected is read again this often, only while the page shows (a few names in memory)
 
@@ -100,8 +100,8 @@ def paired_on(added: str) -> str:
     try:
         day = date.fromisoformat(added)
     except ValueError:
-        return f"Paired {added}".strip()
-    return f"Paired {day.strftime('%b')} {day.day}"
+        return tr("Paired {date}", date=added).strip()
+    return tr("Paired {date}", date=day_words(day))
 
 
 SEEN_MS = 30_000  # "Last seen" is worked out again this often, and only while the page is on screen
@@ -120,19 +120,17 @@ def last_seen(seen: str, now=None) -> str:
     now = now or datetime.now(timezone.utc)
     seconds = max(0.0, (now - when).total_seconds())  # (a clock set back never reads "in the future")
     if seconds < 60:
-        ago = "just now"
+        ago = tr("just now")
     elif seconds < 3600:
-        ago = f"{int(seconds // 60)} min ago"
+        ago = tr("{n} min ago", n=int(seconds // 60))
     elif seconds < 86400:
-        ago = f"{int(seconds // 3600)} h ago"
+        ago = tr("{n} h ago", n=int(seconds // 3600))
     elif seconds < 2 * 86400:
-        ago = "yesterday"
+        ago = tr("yesterday")
     else:
         local = when.astimezone()
-        ago = f"{local.strftime('%b')} {local.day}"
-        if local.year != now.astimezone().year:
-            ago += f", {local.year}"
-    return f"Last seen {ago}"
+        ago = day_words(local, year=local.year != now.astimezone().year)
+    return tr("Last seen {when}", when=ago)
 
 
 class OpenRow(CardRow):

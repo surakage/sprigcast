@@ -307,6 +307,9 @@ int main() {
         CHECK(check.see(120, true, 1, 5.0) == 0);
         CHECK(check.pictures == 5 && check.keys == 3 && check.backwards == 1 && check.not_fresh == 1);
         CHECK(check.longest_gap > 2.9 && check.longest_gap < 3.1);
+        // a sum says the time it is really about (a 14 minute one said "the last 5 minutes", Dew, build 17)
+        CHECK(sc::last_minutes(300.4) == "in the last 5 minutes" && sc::last_minutes(840.0) == "in the last 14 minutes");
+        CHECK(sc::last_minutes(1800.0) == "in the last 30 minutes" && sc::last_minutes(61.0) == "in the last minute");
     }
     {  // A device whose clock runs slow (the HD60 X: 47,450 a second of 48,000) is measured and evened out; a good
        // clock, a pause with no signal and wild bursts are left alone.

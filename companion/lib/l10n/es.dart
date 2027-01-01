@@ -23,13 +23,15 @@ const es = <String, String>{
   '60 fps works at 720p.': '60 fps funciona a 720p.',
   '7TV': '7TV',
   '7TV channel': 'Canal de 7TV',
-  '<!doctype html><meta name=viewport content="width=device-width"><body style="font-family:sans-serif;background:#0A0E0C;color:#E3EBE6;text-align:center;padding:48px 20px"><h2>{0}</h2><p>Go back to SprigCast Companion.</p></body>': '<!doctype html><meta name=viewport content="width=device-width"><body style="font-family:sans-serif;background:#0A0E0C;color:#E3EBE6;text-align:center;padding:48px 20px"><h2>{0}</h2><p>Vuelve a SprigCast Companion.</p></body>',
+  '<!doctype html><meta name=viewport content="width=device-width"><body style="font-family:sans-serif;background:#0A0E0C;color:#E3EBE6;text-align:center;padding:48px 20px"><h2>{0}</h2><p>Go back to SprigCast Companion.</p></body>':
+      '<!doctype html><meta name=viewport content="width=device-width"><body style="font-family:sans-serif;background:#0A0E0C;color:#E3EBE6;text-align:center;padding:48px 20px"><h2>{0}</h2><p>Vuelve a SprigCast Companion.</p></body>',
   '@handle (Sign In fills it in)': '@usuario (Iniciar sesión lo rellena)',
   'A New Look': 'Un aspecto nuevo',
   'A Quick Check': 'Una revisión rápida',
   'A chat line': 'Un mensaje del chat',
   'A demo with pretend critters': 'Una demo con critters de prueba',
-  'A lost phone? Sign it out here. Its channel sign-ins and PC link are cleared the next time it goes online.': '¿Has perdido un teléfono? Cierra su sesión aquí. Sus sesiones de canales y su conexión con el PC se borran la próxima vez que se conecte.',
+  'A lost phone? Sign it out here. Its channel sign-ins and PC link are cleared the next time it goes online.':
+      '¿Has perdido un teléfono? Cierra su sesión aquí. Sus sesiones de canales y su conexión con el PC se borran la próxima vez que se conecte.',
   'A plain woven Basket.': 'Una Cesta sencilla de mimbre.',
   'A simpler app: one thing per screen, big buttons, and your settings all in Me.':
       'Una app más sencilla: una cosa por pantalla, botones grandes y tus ajustes en Yo.',
@@ -79,9 +81,11 @@ const es = <String, String>{
   'All Lights': 'Todas las luces',
   'All Places, From SprigCast': 'Todos los sitios, desde SprigCast',
   'All paused right now.': 'Todo en pausa ahora mismo.',
+  'Allow': 'Permitir',
   'Allow "Display over other apps" for SprigCast Companion to show it.':
       'Permite "Mostrar sobre otras apps" para SprigCast Companion para verlo.',
-  'Allow "Display over other apps" so your face bubble floats over your games, then tap Go Live again.': 'Permite "Mostrar sobre otras apps" para que la burbuja de tu cara flote sobre tus juegos y luego toca Iniciar directo otra vez.',
+  'Allow "Display over other apps" so your face bubble floats over your games, then tap Go Live again.':
+      'Permite "Mostrar sobre otras apps" para que la burbuja de tu cara flote sobre tus juegos y luego toca Iniciar directo otra vez.',
   'Already Added': 'Ya añadida',
   'Already Sent': 'Ya enviado',
   'An item is faster.': 'Con un objeto es más rápido.',
@@ -166,6 +170,7 @@ const es = <String, String>{
   'Both': 'Ambas',
   'Both Cameras': 'Ambas cámaras',
   'Bravenut': 'Nuez valiente',
+  'Break & End Guard is running.': 'Guardián de pausa y final está en marcha.',
   'Brighten': 'Iluminar',
   'Brighter': 'Más brillo',
   'Bring Back': 'Recuperar',
@@ -298,7 +303,8 @@ const es = <String, String>{
   'Couldn\'t Read YouTube': 'No se pudo leer YouTube',
   'Couldn\'t Save: {0}': 'No se pudo guardar: {0}',
   'Couldn\'t Send. Try Again.': 'No se pudo enviar. Inténtalo otra vez.',
-  'Couldn\'t Send: This SprigCast Is Too Old for Phone Logs. Update SprigCast First.': 'No se pudo enviar: este SprigCast es demasiado antiguo para los registros del teléfono. Actualiza SprigCast primero.',
+  'Couldn\'t Send: This SprigCast Is Too Old for Phone Logs. Update SprigCast First.':
+      'No se pudo enviar: este SprigCast es demasiado antiguo para los registros del teléfono. Actualiza SprigCast primero.',
   'Couldn\'t Send: Your PC Didn\'t Answer. Check SprigCast Is Open.':
       'No se pudo enviar: tu PC no respondió. Comprueba que SprigCast está abierto.',
   'Couldn\'t Send: {0}': 'No se pudo enviar: {0}',
@@ -385,6 +391,7 @@ const es = <String, String>{
       'Arrastra la burbuja de tu cara a donde quieras · Usa Inicio para salir',
   'Drag, or double tap to reset': 'Arrastra, o toca dos veces para restablecer',
   'Dragon': 'Dragón',
+  'Drawing': 'Dibujo',
   'Driving through a no-bars zone. Hang tight.': 'Pasando por una zona sin cobertura. Aguanta.',
   'Dropped Frames': 'Fotogramas perdidos',
   'Drowsy': 'Somnoliento',
@@ -467,6 +474,7 @@ const es = <String, String>{
   'Forget every unfollow?': '¿Olvidar todos los unfollows?',
   'Fox': 'Zorro',
   'Frames Dropped': 'Fotogramas perdidos',
+  'Frames Dropping': 'Se pierden fotogramas',
   'Frog Croak': 'Croar de rana',
   'From Start': 'Desde el inicio',
   'Front Camera': 'Cámara frontal',
@@ -576,7 +584,8 @@ const es = <String, String>{
   'Hold To Stop Recording': 'Mantén para detener',
   'Hold To Unlock': 'Mantén para desbloquear',
   'Hold a button to change its volume.': 'Mantén un botón para cambiar su volumen.',
-  'Hold a key and drag it to move it. Tap a key to star it for the Chat page or hide it.': 'Mantén una tecla y arrástrala para moverla. Toca una tecla para marcarla con estrella en la página de chat u ocultarla.',
+  'Hold a key and drag it to move it. Tap a key to star it for the Chat page or hide it.':
+      'Mantén una tecla y arrástrala para moverla. Toca una tecla para marcarla con estrella en la página de chat u ocultarla.',
   'Hold for one second': 'Mantén un segundo',
   'Hold one to show it on one shape only': 'Mantén uno para mostrarlo en un solo formato',
   'Hold the Button for 1 s': 'Mantén el botón 1 s',
@@ -616,7 +625,8 @@ const es = <String, String>{
   'In {0}': 'En {0}',
   'Instant Replay': 'Repetición instantánea',
   'Intergalactic': 'Intergaláctico',
-  'It can’t open your account anymore. Its channel sign-ins and PC link are cleared the next time it goes online.': 'Ya no podrá abrir tu cuenta. Sus sesiones de canales y su conexión con el PC se borran la próxima vez que se conecte.',
+  'It can’t open your account anymore. Its channel sign-ins and PC link are cleared the next time it goes online.':
+      'Ya no podrá abrir tu cuenta. Sus sesiones de canales y su conexión con el PC se borran la próxima vez que se conecte.',
   'It heals by itself. Full in about {0} min.': 'Se cura solo. Al completo en unos {0} min.',
   'It levels up as you chat. Swap its moves or change it here.':
       'Sube de nivel cuando chateas. Cambia aquí sus ataques o elige otro.',
@@ -718,10 +728,12 @@ const es = <String, String>{
   'Live in SprigCast': 'En directo en SprigCast',
   'Live in SprigCast for {0}': 'En directo en SprigCast desde hace {0}',
   'Live on {0}': 'En directo en {0}',
-  'Live streaming isn\'t on for this YouTube channel yet. Turn it on at youtube.com/features (it can take up to a day), then try again.': 'Este canal de YouTube aún no tiene activados los directos. Actívalos en youtube.com/features (puede tardar hasta un día) e inténtalo de nuevo.',
+  'Live streaming isn\'t on for this YouTube channel yet. Turn it on at youtube.com/features (it can take up to a day), then try again.':
+      'Este canal de YouTube aún no tiene activados los directos. Actívalos en youtube.com/features (puede tardar hasta un día) e inténtalo de nuevo.',
   'Lives In': 'Vive en',
   'Live|state': 'En directo',
-  'Local Network is off for this app, so your iPhone keeps it from SprigCast. Tap to open Settings.': 'Red local está desactivada para esta app, así que tu iPhone no la deja llegar a SprigCast. Toca para abrir Ajustes.',
+  'Local Network is off for this app, so your iPhone keeps it from SprigCast. Tap to open Settings.':
+      'Red local está desactivada para esta app, así que tu iPhone no la deja llegar a SprigCast. Toca para abrir Ajustes.',
   'Lock': 'Bloquear',
   'Lock Prediction': 'Bloquear predicción',
   'Lock Screen Controls': 'Controles en pantalla bloqueada',
@@ -778,6 +790,7 @@ const es = <String, String>{
   'Me': 'Yo',
   'Meadow Balm': 'Bálsamo del prado',
   'Megaphone': 'Megáfono',
+  'Meme': 'Meme',
   'Menu': 'Menú',
   'Mermaid': 'Sirena',
   'Messages and pop-ups': 'Mensajes y notificaciones',
@@ -848,6 +861,7 @@ const es = <String, String>{
   'Name it Phone Screen.': 'Ponle el nombre Phone Screen.',
   'Need Me Again?': '¿Me necesitas otra vez?',
   'Needs Wi-Fi': 'Necesita Wi-Fi',
+  'Needs You': 'Te necesita',
   'Network Better · Back Up To {0}': 'La red mejora · Sube de nuevo a {0}',
   'Network Slow · {0} Until It Recovers': 'Red lenta · {0} hasta que se recupere',
   'Never Grows': 'Nunca crece',
@@ -1111,6 +1125,7 @@ const es = <String, String>{
   'Places': 'Sitios',
   'Places And Title': 'Sitios y título',
   'Places, cards, titles and effects come back': 'Vuelven los sitios, las tarjetas, los títulos y los efectos',
+  'Platform Disconnected': 'Plataforma desconectada',
   'Play / Pause': 'Play / Pausa',
   'Play Videos': 'Reanudar vídeos',
   'Play a File': 'Reproducir archivo',
@@ -1125,7 +1140,8 @@ const es = <String, String>{
   'Pond Cast': 'Pond Cast',
   'Pop-ups Off': 'Sin avisos',
   'Pop-ups On': 'Con avisos',
-  'Port {0} on this phone is busy, so {1} sign-in can\'t finish. Try again.': 'El puerto {0} de este teléfono está ocupado, así que el inicio de sesión de {1} no puede terminar. Inténtalo de nuevo.',
+  'Port {0} on this phone is busy, so {1} sign-in can\'t finish. Try again.':
+      'El puerto {0} de este teléfono está ocupado, así que el inicio de sesión de {1} no puede terminar. Inténtalo de nuevo.',
   'Possessed': 'Poseído',
   'Power': 'Fuerza',
   'Power Up': 'Más fuerza',
@@ -1180,6 +1196,7 @@ const es = <String, String>{
   'Record Off': 'Sin grabar',
   'Record On': 'Grabar activado',
   'Recording': 'Grabando',
+  'Recording Stopped': 'La grabación se detuvo',
   'Recording|deck key': 'Grabando',
   'Record|disc': 'Grabar',
   'Recovery Codes': 'Códigos de recuperación',
@@ -1190,7 +1207,8 @@ const es = <String, String>{
   'Remove This Place': 'Quitar este sitio',
   'Rename Page': 'Renombrar página',
   'Replay The Tour': 'Repetir la visita',
-  'Replay the tour any time from Me, then Help And Logs. My Critters As A Viewer is there too, for when you watch.': 'Repite la visita cuando quieras en Yo, luego Ayuda y registros. Mis critters como espectador también está ahí, para cuando miras.',
+  'Replay the tour any time from Me, then Help And Logs. My Critters As A Viewer is there too, for when you watch.':
+      'Repite la visita cuando quieras en Yo, luego Ayuda y registros. Mis critters como espectador también está ahí, para cuando miras.',
   'Reply': 'Responder',
   'Report A Problem': 'Informar de un problema',
   'Reset Countdown': 'Reiniciar cuenta atrás',
@@ -1456,8 +1474,10 @@ const es = <String, String>{
   'SprigCast isn\'t showing this sprig right now. Waiting…': 'SprigCast no está mostrando este sprig ahora. Esperando…',
   'SprigCast may not use the camera. Paste the key instead.': 'SprigCast no puede usar la cámara. Pega la clave.',
   'SprigCast may not use the camera. Type the code instead.': 'SprigCast no puede usar la cámara. Escribe el código.',
-  'SprigCast on your PC isn\'t answering yet. Make sure it\'s open and Camera From Anywhere is on for this phone. Still waiting…': 'SprigCast en tu PC aún no responde. Asegúrate de que esté abierto y de que Cámara a distancia esté activada para este teléfono. Seguimos esperando…',
-  'SprigCast on your PC never answered, so the camera stopped to save your battery. Tap Send Again when it\'s open.': 'SprigCast en tu PC no respondió, así que la cámara se detuvo para ahorrar batería. Toca Enviar de nuevo cuando esté abierto.',
+  'SprigCast on your PC isn\'t answering yet. Make sure it\'s open and Camera From Anywhere is on for this phone. Still waiting…':
+      'SprigCast en tu PC aún no responde. Asegúrate de que esté abierto y de que Cámara a distancia esté activada para este teléfono. Seguimos esperando…',
+  'SprigCast on your PC never answered, so the camera stopped to save your battery. Tap Send Again when it\'s open.':
+      'SprigCast en tu PC no respondió, así que la cámara se detuvo para ahorrar batería. Toca Enviar de nuevo cuando esté abierto.',
   'SprigCast on your PC runs the stream. The phone is the remote.':
       'SprigCast en tu PC hace el directo. El teléfono es el mando.',
   'SprigCast only reads your name. It never posts for you.': 'SprigCast solo lee tu nombre. Nunca publica por ti.',
@@ -1500,6 +1520,7 @@ const es = <String, String>{
   'Step {0} of 4': 'Paso {0} de 4',
   'Sticky: 1.5 times the catch chance.': 'Pegajosa: 1,5 veces más posibilidades de atrapar.',
   'Still Paused': 'Aún en pausa',
+  'Still live on {0}.': 'Sigues en directo en {0}.',
   'Still talking, just not showing. Trust us.': 'Seguimos hablando, solo que sin imagen. Confía.',
   'Stop': 'Detener',
   'Stop All': 'Parar todo',
@@ -1518,6 +1539,9 @@ const es = <String, String>{
   'Stream Delay': 'Retardo del directo',
   'Stream Details': 'Detalles del directo',
   'Stream Ended': 'Directo terminado',
+  'Stream Ends Soon': 'El directo acaba pronto',
+  'Stream Ends in 1 Minute': 'El directo acaba en 1 min',
+  'Stream Ends in {0} Minutes': 'El directo acaba en {0} min',
   'Stream From': 'Emitir desde',
   'Stream Is Fine · Back Soon': 'El directo va bien · Vuelvo pronto',
   'Stream Key': 'Clave de directo',
@@ -1589,7 +1613,8 @@ const es = <String, String>{
   'Tap to go back to SprigCast Companion. Your key is saved.':
       'Toca para volver a SprigCast Companion. Tu clave está guardada.',
   'Tap to turn it off': 'Toca para desactivarlo',
-  'Tap your name to switch to your own stream. This App, there too, has Help, this tour and Delete My Data.': 'Toca tu nombre para ir a tu propio directo. Ahí también está Esta app, con la ayuda, esta visita y Borrar mis datos.',
+  'Tap your name to switch to your own stream. This App, there too, has Help, this tour and Delete My Data.':
+      'Toca tu nombre para ir a tu propio directo. Ahí también está Esta app, con la ayuda, esta visita y Borrar mis datos.',
   'Technical Difficulties': 'Problemas técnicos',
   'Tell Me About Updates': 'Avisarme de actualizaciones',
   'Tell us what went wrong': 'Cuéntanos qué falló',
@@ -1624,7 +1649,8 @@ const es = <String, String>{
   'The Shop Is Closed': 'La tienda está cerrada',
   'The Twitch code ran out. Try again.': 'El código de Twitch caducó. Inténtalo de nuevo.',
   'The Vault': 'La cámara acorazada',
-  'The YouTube channel "{0}" has no stream key yet. Open YouTube Studio, tap Go Live once so it makes one, then try again. Signed in to the wrong channel? Sign in again and pick the other one.': 'El canal de YouTube "{0}" aún no tiene clave de directo. Abre YouTube Studio, toca Emitir en directo una vez para que cree una y vuelve a intentarlo. ¿Iniciaste sesión en el canal equivocado? Inicia sesión otra vez y elige el otro.',
+  'The YouTube channel "{0}" has no stream key yet. Open YouTube Studio, tap Go Live once so it makes one, then try again. Signed in to the wrong channel? Sign in again and pick the other one.':
+      'El canal de YouTube "{0}" aún no tiene clave de directo. Abre YouTube Studio, toca Emitir en directo una vez para que cree una y vuelve a intentarlo. ¿Iniciaste sesión en el canal equivocado? Inicia sesión otra vez y elige el otro.',
   'The app checks it is talking to your own PC from the first connect.':
       'La app comprueba que habla con tu propio PC desde la primera conexión.',
   'The app closed unexpectedly last time.': 'La app se cerró inesperadamente la última vez.',
@@ -1650,6 +1676,7 @@ const es = <String, String>{
   'The code from your sign-in app': 'El código de tu app de autenticación',
   'The code is 6 digits.': 'El código tiene 6 dígitos.',
   'The connection dropped. Try again.': 'Se cortó la conexión. Prueba otra vez.',
+  'The drive is almost full.': 'El disco está casi lleno.',
   'The file is saved and closed.': 'El archivo está guardado y cerrado.',
   'The garden open in SprigCast has no Phone Camera sprig.':
       'El garden abierto en SprigCast no tiene un sprig Cámara del teléfono.',
@@ -1660,12 +1687,14 @@ const es = <String, String>{
   'The list empties. Tracking stays on.': 'La lista se vacía. El seguimiento sigue activo.',
   'The microphone isn\'t allowed, so the stream would have no voice.':
       'El micrófono no está permitido, así que el directo no tendría voz.',
-  'The phone\'s sound goes to SprigCast and the phone stays quiet (Android 10 or later). Android shows a notification while you share.': 'El sonido del teléfono va a SprigCast y el teléfono queda en silencio (Android 10 o posterior). Android muestra una notificación mientras compartes.',
+  'The phone\'s sound goes to SprigCast and the phone stays quiet (Android 10 or later). Android shows a notification while you share.':
+      'El sonido del teléfono va a SprigCast y el teléfono queda en silencio (Android 10 o posterior). Android muestra una notificación mientras compartes.',
   'The plant in the trench coat will take your questions.': 'La planta de la gabardina responderá a tus preguntas.',
   'The screen share ended.': 'La pantalla compartida terminó.',
   'The screen share wasn\'t allowed, so nothing went live.':
       'No se permitió compartir la pantalla, así que nada salió en directo.',
-  'The shared app closed, so Android ended the share. Leave it with Home, not Back, to keep sharing.': 'La app compartida se cerró, así que Android terminó la transmisión. Sal con Inicio, no con Atrás, para seguir compartiendo.',
+  'The shared app closed, so Android ended the share. Leave it with Home, not Back, to keep sharing.':
+      'La app compartida se cerró, así que Android terminó la transmisión. Sal con Inicio, no con Atrás, para seguir compartiendo.',
   'The shop is closed': 'La tienda está cerrada',
   'The shop is open': 'La tienda está abierta',
   'The signal took a scenic detour.': 'La señal tomó el camino panorámico.',
@@ -1711,7 +1740,8 @@ const es = <String, String>{
       'Este teléfono está en una red distinta a la de SprigCast. Se reconecta cuando vuelvas.',
   'This phone isn\'t on Wi-Fi. Join the same Wi-Fi as your PC, then scan the code again.':
       'Este teléfono no está en Wi-Fi. Conéctate al mismo Wi-Fi que tu PC y vuelve a escanear el código.',
-  'This phone looks to be on a different network than your PC. Join the same Wi-Fi (not a guest network), then scan the code again.': 'Parece que este teléfono está en una red distinta a la de tu PC. Conéctate al mismo Wi-Fi (no a una red de invitados) y vuelve a escanear el código.',
+  'This phone looks to be on a different network than your PC. Join the same Wi-Fi (not a guest network), then scan the code again.':
+      'Parece que este teléfono está en una red distinta a la de tu PC. Conéctate al mismo Wi-Fi (no a una red de invitados) y vuelve a escanear el código.',
   'This phone was removed in SprigCast. Pair it again.': 'Este teléfono se quitó en SprigCast. Emparéjalo de nuevo.',
   'This phone\'s sprig isn\'t in the garden open in SprigCast.':
       'El sprig de este teléfono no está en el garden abierto en SprigCast.',
@@ -1818,7 +1848,8 @@ const es = <String, String>{
   'Update Now downloads it and reopens the app.': 'Actualizar ahora la descarga y vuelve a abrir la app.',
   'Update Now opens the App Store.': 'Actualizar ahora abre la App Store.',
   'Update Ready': 'Actualización lista',
-  'Update SprigCast on your PC to send your phone sound too. Stop any time from the red sign at the top of your iPhone.': 'Actualiza SprigCast en tu PC para enviar también el sonido del teléfono. Para cuando quieras con la señal roja de arriba del iPhone.',
+  'Update SprigCast on your PC to send your phone sound too. Stop any time from the red sign at the top of your iPhone.':
+      'Actualiza SprigCast en tu PC para enviar también el sonido del teléfono. Para cuando quieras con la señal roja de arriba del iPhone.',
   'Updates': 'Actualizar',
   'Upload': 'Subida',
   'Upload Needed': 'Subida necesaria',
@@ -1844,6 +1875,7 @@ const es = <String, String>{
   'Version {0} · Build {1} ({2})': 'Versión {0} · Build {1} ({2})',
   'Vertical': 'Vertical',
   'Videos & Sound Files': 'Videos y sonidos',
+  'Viewer Request': 'Petición del público',
   'Viewers': 'Espectadores',
   'Viewers Can\'t See Or Hear You': 'Los espectadores no te ven ni te oyen',
   'Viewers See Your Privacy Break Card': 'Los espectadores ven tu tarjeta de pausa de privacidad',
@@ -1852,6 +1884,7 @@ const es = <String, String>{
   'Viewers hear this voice. You hear your own.': 'El público oye esta voz. Tú oyes la tuya.',
   'Viewers may see a short break.': 'Puede haber un corte breve.',
   'Viewers may see stutters unless you pick a fix.': 'Tu público puede ver cortes si no eliges un arreglo.',
+  'Viewers may see stutters.': 'Puede verse a tirones.',
   'Viewers pay with Chat Bot Points': 'Los espectadores pagan con puntos del Bot de chat',
   'Viewers see everything on your screen.': 'Tu público ve todo lo que hay en tu pantalla.',
   'Viewers see this during Privacy Lock and when you leave the app.':
@@ -1868,6 +1901,7 @@ const es = <String, String>{
   'Volume 0': 'Volumen 0',
   'Waiting for SprigCast on your PC…': 'Esperando a SprigCast en tu PC…',
   'Waiting for SprigCast…': 'Esperando a SprigCast…',
+  'Waiting for YouTube to go live': 'Esperando a que YouTube salga en directo',
   'Waiting for the streamer…': 'Esperando al streamer…',
   'Waiting for your PC to end its stream…': 'Esperando a que tu PC termine su directo…',
   'Waiting for {0}…': 'Esperando a {0}…',
@@ -1935,6 +1969,7 @@ const es = <String, String>{
   'You can switch to any critter you catch later.': 'Luego puedes cambiar a cualquier critter que atrapes.',
   'You carry nothing that heals yet.': 'Aún no llevas nada que cure.',
   'You caught every one of them!': '¡Los has atrapado a todos!',
+  'You didn\'t stop it.': 'No la paraste tú.',
   'You have no Baskets left. Free ones come with your first chat message each day.':
       'No te quedan Cestas. Recibes algunas gratis con tu primer mensaje del día en el chat.',
   'You have {0}': 'Tienes {0}',
@@ -1946,7 +1981,9 @@ const es = <String, String>{
       'Te faltan {0} puntos para {1}. Chatea para ganar más o compra menos.',
   'You need {0} more points. Chat to earn more.': 'Te faltan {0} puntos. Chatea para ganar más.',
   'You saw nothing. Good job.': 'No viste nada. Buen trabajo.',
-  'You set your title first. While live, Mute, Stand By, Privacy and Effects, with face looks, voices and sounds, are one tap away.': 'Primero pones tu título. En directo, Silenciar, En Espera, Privacidad y Efectos, con filtros de cara, voces y sonidos, están a un toque.',
+  'You set your title first. While live, Mute, Stand By, Privacy and Effects, with face looks, voices and sounds, are one tap away.':
+      'Primero pones tu título. En directo, Silenciar, En Espera, Privacidad y Efectos, con filtros de cara, voces y sonidos, están a un toque.',
+  'You were live.': 'Estabas en directo.',
   'You will need its code to pair again. Your places and cards stay on this phone.':
       'Necesitarás su código para emparejar otra vez. Tus sitios y tarjetas se quedan en este teléfono.',
   'You\'re Live': 'Estás en directo',
@@ -1959,6 +1996,7 @@ const es = <String, String>{
   'You\'re not live yet. That\'s one more button, when you want it.':
       'Aún no estás en directo. Es un botón más, cuando quieras.',
   'You\'re on. The streamer can see and hear you.': 'Estás dentro. El streamer te ve y te oye.',
+  'You\'re still Away.': 'Ausente sigue activado.',
   'You, front or back camera': 'Tú, cámara frontal o trasera',
   'YouTube Didn\'t Answer: Check Studio If It Stays Off': 'YouTube no respondió: revisa Studio si sigue apagado',
   'YouTube Settings': 'Ajustes de YouTube',
@@ -1970,26 +2008,33 @@ const es = <String, String>{
   'YouTube turns off chat and comments': 'YouTube desactiva el chat y los comentarios',
   'YouTube turns off chat and comments on streams made for kids.':
       'YouTube desactiva el chat y los comentarios en directos para niños.',
+  'YouTube\'s daily limit is used up. YouTube chat is paused until {0}.':
+      'Se agotó el límite diario de YouTube. El chat de YouTube está en pausa hasta las {0}.',
   'YouTube\'s own list': 'Lista propia de YouTube',
   'YouTube: {0}': 'YouTube: {0}',
   'Your Account': 'Tu cuenta',
   'Your Account Was Deleted': 'Tu cuenta se ha borrado',
   'Your Bag': 'Tu bolsa',
   'Your Basket worked': 'Tu Cesta ha funcionado',
-  'Your Baskets and healing items, and your partner\'s health when it\'s hurt. Shop, at the top, buys more with your points.': 'Tus Cestas y objetos para curar, y la salud de tu compañero cuando está herido. Con Tienda, arriba, compras más con tus puntos.',
+  'Your Baskets and healing items, and your partner\'s health when it\'s hurt. Shop, at the top, buys more with your points.':
+      'Tus Cestas y objetos para curar, y la salud de tu compañero cuando está herido. Con Tienda, arriba, compras más con tus puntos.',
   'Your Blooms': 'Tus blooms',
   'Your Critters': 'Tus critters',
   'Your Deck': 'Tu Deck',
   'Your Devices': 'Tus dispositivos',
+  'Your Mic Is On': 'Tu micro está activado',
   'Your Name': 'Tu nombre',
   'Your PC Didn\'t Answer': 'Tu PC no respondió',
   'Your PC Didn\'t Answer. Check SprigCast Is Open.': 'Tu PC no respondió. Comprueba que SprigCast está abierto.',
   'Your PC Is Offline': 'Tu PC está sin conexión',
   'Your PC Said No': 'Tu PC dijo que no',
-  'Your PC didn\'t answer. Pause any VPN on the phone and the PC, and look in Tools > Phone Companion: it says if Windows keeps phones out.': 'Tu PC no respondió. Pausa cualquier VPN en el teléfono y en el PC, y mira en Herramientas > Phone Companion: dice si Windows no deja entrar a los teléfonos.',
+  'Your PC Went Offline': 'Tu PC se desconectó',
+  'Your PC didn\'t answer. Pause any VPN on the phone and the PC, and look in Tools > Phone Companion: it says if Windows keeps phones out.':
+      'Tu PC no respondió. Pausa cualquier VPN en el teléfono y en el PC, y mira en Herramientas > Phone Companion: dice si Windows no deja entrar a los teléfonos.',
   'Your PC is still live, so this phone didn\'t start.':
       'Tu PC sigue en directo, así que este teléfono no ha iniciado.',
-  'Your PC is there, but SprigCast isn\'t answering. Open Tools > Phone Companion again and scan the new code.': 'Tu PC está ahí, pero SprigCast no responde. Vuelve a abrir Herramientas > Phone Companion y escanea el código nuevo.',
+  'Your PC is there, but SprigCast isn\'t answering. Open Tools > Phone Companion again and scan the new code.':
+      'Tu PC está ahí, pero SprigCast no responde. Vuelve a abrir Herramientas > Phone Companion y escanea el código nuevo.',
   'Your PC isn\'t connected. Tap My PC to stream from this phone instead.':
       'Tu PC no está conectado. Toca Mi PC para emitir desde este teléfono.',
   'Your PC stayed live, and its bloom is back.': 'Tu PC siguió en directo y su bloom ha vuelto.',
@@ -2012,7 +2057,8 @@ const es = <String, String>{
   'Your camera and mic in their stream': 'Tu cámara y micro en su directo',
   'Your camera goes straight to SprigCast, lighter on your PC.':
       'Tu cámara va directa a SprigCast, más ligera para tu PC.',
-  'Your camera goes to {0} in SprigCast over mobile data or any Wi-Fi. If it won\'t connect, try your hotspot or another network.': 'Tu cámara va a {0} en SprigCast por datos móviles o cualquier Wi-Fi. Si no conecta, prueba con tu punto de acceso u otra red.',
+  'Your camera goes to {0} in SprigCast over mobile data or any Wi-Fi. If it won\'t connect, try your hotspot or another network.':
+      'Tu cámara va a {0} en SprigCast por datos móviles o cualquier Wi-Fi. Si no conecta, prueba con tu punto de acceso u otra red.',
   'Your camera or your screen.': 'Tu cámara o tu pantalla.',
   'Your camera, your screen, or both at once.': 'Tu cámara, tu pantalla o las dos a la vez.',
   'Your critters are open on another phone.': 'Tus critters están abiertos en otro móvil.',
@@ -2021,27 +2067,38 @@ const es = <String, String>{
   'Your friend opens Tools > Guest Link in SprigCast and shows you its code.':
       'Tu amigo abre Herramientas > Enlace de invitado en SprigCast y te enseña su código.',
   'Your game or any app': 'Tu juego o cualquier app',
-  'Your iPhone keeps this app off your home network. In Settings, open this app and turn on Local Network, then scan the code again.': 'Tu iPhone no deja que esta app use tu red de casa. En Ajustes, abre esta app y activa Red local; luego vuelve a escanear el código.',
-  'Your iPhone\'s sound goes too. Hear it twice? Turn off Monitor for this sprig in SprigCast. Apple Music can\'t be shared.': 'El sonido del iPhone también va. ¿Lo oyes dos veces? Desactiva Monitor para este sprig en SprigCast. Apple Music no se puede compartir.',
+  'Your iPhone keeps this app off your home network. In Settings, open this app and turn on Local Network, then scan the code again.':
+      'Tu iPhone no deja que esta app use tu red de casa. En Ajustes, abre esta app y activa Red local; luego vuelve a escanear el código.',
+  'Your iPhone\'s sound goes too. Hear it twice? Turn off Monitor for this sprig in SprigCast. Apple Music can\'t be shared.':
+      'El sonido del iPhone también va. ¿Lo oyes dos veces? Desactiva Monitor para este sprig en SprigCast. Apple Music no se puede compartir.',
   'Your line, like "Back in a leaf"': 'Tu frase, como "Vuelvo en una hoja"',
   'Your logs arrived. An answer shows here.': 'Tus registros llegaron. La respuesta aparecerá aquí.',
-  'Your name, picture, linked sign-ins and every backup are deleted in 24 hours. Until then, any signed-in device can cancel. What’s on this iPad and your PC stays.': 'Tu nombre, tu imagen, tus cuentas vinculadas y todas las copias se borran en 24 horas. Hasta entonces puedes cancelarlo desde cualquier dispositivo con sesión. Lo que hay en el iPad y el PC se queda.',
-  'Your name, picture, linked sign-ins and every backup are deleted in 24 hours. Until then, any signed-in device can cancel. What’s on this phone and your PC stays.': 'Tu nombre, tu imagen, tus cuentas vinculadas y todas las copias se borran en 24 horas. Hasta entonces puedes cancelarlo desde cualquier dispositivo con sesión. Lo que hay en el teléfono y el PC se queda.',
-  'Your name, picture, linked sign-ins and every backup are deleted in 24 hours. Until then, any signed-in device can cancel. What’s on this tablet and your PC stays.': 'Tu nombre, tu imagen, tus cuentas vinculadas y todas las copias se borran en 24 horas. Hasta entonces puedes cancelarlo desde cualquier dispositivo con sesión. Lo que hay en la tableta y el PC se queda.',
-  'Your name, picture, linked sign-ins and every backup are deleted now. What’s on this iPad and your PC stays.': 'Tu nombre, tu imagen, tus cuentas vinculadas y todas las copias se borran ahora. Lo que hay en el iPad y el PC se queda.',
-  'Your name, picture, linked sign-ins and every backup are deleted now. What’s on this phone and your PC stays.': 'Tu nombre, tu imagen, tus cuentas vinculadas y todas las copias se borran ahora. Lo que hay en el teléfono y el PC se queda.',
-  'Your name, picture, linked sign-ins and every backup are deleted now. What’s on this tablet and your PC stays.': 'Tu nombre, tu imagen, tus cuentas vinculadas y todas las copias se borran ahora. Lo que hay en la tableta y el PC se queda.',
-  'Your own Stand By and Privacy cards, picture quality, Critter Catch, and friends to stream with.': 'Tus propias tarjetas de En Espera y Privacidad, la calidad de imagen, Critter Catch y amigos con quienes transmitir.',
+  'Your name, picture, linked sign-ins and every backup are deleted in 24 hours. Until then, any signed-in device can cancel. What’s on this iPad and your PC stays.':
+      'Tu nombre, tu imagen, tus cuentas vinculadas y todas las copias se borran en 24 horas. Hasta entonces puedes cancelarlo desde cualquier dispositivo con sesión. Lo que hay en el iPad y el PC se queda.',
+  'Your name, picture, linked sign-ins and every backup are deleted in 24 hours. Until then, any signed-in device can cancel. What’s on this phone and your PC stays.':
+      'Tu nombre, tu imagen, tus cuentas vinculadas y todas las copias se borran en 24 horas. Hasta entonces puedes cancelarlo desde cualquier dispositivo con sesión. Lo que hay en el teléfono y el PC se queda.',
+  'Your name, picture, linked sign-ins and every backup are deleted in 24 hours. Until then, any signed-in device can cancel. What’s on this tablet and your PC stays.':
+      'Tu nombre, tu imagen, tus cuentas vinculadas y todas las copias se borran en 24 horas. Hasta entonces puedes cancelarlo desde cualquier dispositivo con sesión. Lo que hay en la tableta y el PC se queda.',
+  'Your name, picture, linked sign-ins and every backup are deleted now. What’s on this iPad and your PC stays.':
+      'Tu nombre, tu imagen, tus cuentas vinculadas y todas las copias se borran ahora. Lo que hay en el iPad y el PC se queda.',
+  'Your name, picture, linked sign-ins and every backup are deleted now. What’s on this phone and your PC stays.':
+      'Tu nombre, tu imagen, tus cuentas vinculadas y todas las copias se borran ahora. Lo que hay en el teléfono y el PC se queda.',
+  'Your name, picture, linked sign-ins and every backup are deleted now. What’s on this tablet and your PC stays.':
+      'Tu nombre, tu imagen, tus cuentas vinculadas y todas las copias se borran ahora. Lo que hay en la tableta y el PC se queda.',
+  'Your own Stand By and Privacy cards, picture quality, Critter Catch, and friends to stream with.':
+      'Tus propias tarjetas de En Espera y Privacidad, la calidad de imagen, Critter Catch y amigos con quienes transmitir.',
   'Your own Stand By and Privacy cards, picture quality, and friends to stream with.':
       'Tus propias tarjetas de En Espera y Privacidad, la calidad de imagen y amigos con quienes transmitir.',
-  'Your own cards, picture quality, streaming with friends, My Critters As A Viewer, and Help And Logs to replay this tour.': 'Tus tarjetas, la calidad de imagen, transmitir con amigos, Mis critters como espectador, y Ayuda y registros para repetir esta visita.',
+  'Your own cards, picture quality, streaming with friends, My Critters As A Viewer, and Help And Logs to replay this tour.':
+      'Tus tarjetas, la calidad de imagen, transmitir con amigos, Mis critters como espectador, y Ayuda y registros para repetir esta visita.',
   'Your partner, critters and items are deleted for every streamer in this app. This can\'t be undone.':
       'Se borran tu compañero, tus critters y tus objetos con cada streamer de esta app. No se puede deshacer.',
   'Your phone is on 2.4 GHz Wi-Fi. A 5 GHz network gives a smoother picture.':
       'Tu teléfono está en Wi-Fi de 2,4 GHz. Una red de 5 GHz da una imagen más fluida.',
   'Your phone is warm, so sharing is lighter until it cools down.':
       'Tu teléfono está caliente, así que compartir es más ligero hasta que se enfríe.',
-  'Your phone left Wi-Fi, so sharing stopped. Join the same Wi-Fi as SprigCast and start again.': 'Tu teléfono salió del Wi-Fi, así que se dejó de compartir. Conéctate al mismo Wi-Fi que SprigCast y vuelve a empezar.',
+  'Your phone left Wi-Fi, so sharing stopped. Join the same Wi-Fi as SprigCast and start again.':
+      'Tu teléfono salió del Wi-Fi, así que se dejó de compartir. Conéctate al mismo Wi-Fi que SprigCast y vuelve a empezar.',
   'Your phone screen': 'La pantalla de tu teléfono',
   'Your phone setup is back.': 'Tu configuración del teléfono ha vuelto.',
   'Your phone shows up as a sprig in this bloom.': 'Tu teléfono aparece como un sprig en este bloom.',
@@ -2052,6 +2109,7 @@ const es = <String, String>{
       'Tus sitios, las sesiones de canales y tu PC se quedan en este teléfono.',
   'Your places, channel sign-ins and PC stay on this tablet.':
       'Tus sitios, las sesiones de canales y tu PC se quedan en esta tableta.',
+  'Your recording is losing frames.': 'Tu grabación pierde fotogramas.',
   'Your screen is going to SprigCast': 'Tu pantalla va a SprigCast',
   'Your screen share sends at the size you pick (720p or 1080p).':
       'Tu pantalla compartida se envía al tamaño que elijas (720p o 1080p).',
@@ -2090,6 +2148,7 @@ const es = <String, String>{
   '{0} Blooms': '{0} blooms',
   '{0} Connecting…': '{0} conectando…',
   '{0} Dead Zones · Longest {1} · At {2}': '{0} zonas sin señal · La más larga {1} · A las {2}',
+  '{0} Disconnected': '{0} se desconectó',
   '{0} GB': '{0} GB',
   '{0} Is On': '{0} está activado',
   '{0} Key': 'Clave de {0}',

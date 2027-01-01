@@ -71,6 +71,7 @@ def test_only_sources_on_screen_work_and_the_rest_sleep_after_a_moment():
 
     col.active_scenes["h"] = "b"  # a cut: what's on air now wakes, what left sleeps as the cut lands
     col.scenes[1].items[0].visible = True
+    engine._walks_of = None  # (edited in place: the app sends a new collection)
     fake.uploaded.clear()
     engine._tick(fake, 101.0)
     assert engine._sources["soon"].log == ["sleep", "wake"] and "soon" in fake.uploaded
@@ -82,11 +83,13 @@ def test_an_eye_off_source_on_air_sleeps_after_a_moment():
     engine, col = _engine()
     fake = FakePictures()
     col.scenes[0].items[0].visible = False  # game's eye off, in the bloom on air
+    engine._walks_of = None  # (edited in place: the app sends a new collection)
     engine._tick(fake, 100.0)
     assert not engine._sources["game"].asleep  # a quick hide and show stays instant
     engine._tick(fake, 100.0 + SLEEP_AFTER + 0.1)
     assert engine._sources["game"].asleep  # then it lets everything go
     col.scenes[0].items[0].visible = True
+    engine._walks_of = None  # (edited in place: the app sends a new collection)
     engine._tick(fake, 110.0)
     assert engine._sources["game"].log == ["sleep", "wake"]
 
@@ -779,8 +782,44 @@ def test_a_web_page_with_its_eye_off_sleeps_at_once_and_opens_fresh_when_shown()
     engine._sources["game"].eye_off_sleeps_now = True
     engine._tick(fake, 100.0)
     col.scenes[0].items[0].visible = False
+    engine._walks_of = None  # (edited in place: the app sends a new collection)
     engine._tick(fake, 100.5)
     assert engine._sources["game"].asleep  # no 5 s wait
     col.scenes[0].items[0].visible = True
+    engine._walks_of = None  # (edited in place: the app sends a new collection)
     engine._tick(fake, 101.0)
     assert engine._sources["game"].log == ["sleep", "wake"]
+
+
+def test_a_garden_is_walked_once_until_it_changes(monkeypatch):
+    """Every frame walked the whole garden again to see what shows: two thirds of the render thread's Python on a garden
+    like the user's Main (185 blooms and sprigs), and a switch to it kept the window waiting (build 17, 2026-12-31)."""
+    import sprigcast.render.engine as module
+    from sprigcast.core.events import ReplaceCollection, UpdateSourceSettings
+
+    monkeypatch.delenv("SPRIGCAST_WALK_ALWAYS", raising=False)
+    engine, col = _engine()
+    walks = []
+    real = module._walk_visible
+    monkeypatch.setattr(module, "_walk_visible", lambda *a: walks.append(a[3].id) or real(*a))
+    for _ in range(5):
+        assert engine._visible_sources() == {"game", "cam"} and engine._shown_sources() == {"game", "cam"}
+    assert set(walks) == {"a"} and len(walks) == 1
+
+    monkeypatch.setattr(engine, "_sync_sources", lambda pictures, *_: None)
+    hidden = col.model_copy(deep=True)
+    hidden.scenes[0].items[0].visible = False
+    engine.send(ReplaceCollection(hidden))
+    engine._drain_commands(FakePictures())
+    assert engine._visible_sources() == {"cam"} and engine._shown_sources() == {"game", "cam"}
+    before = len(walks)
+    engine.send(UpdateSourceSettings({"game": {"seconds": 5}}))
+    engine._drain_commands(FakePictures())
+    engine._visible_sources()
+    assert len(walks) > before  # a setting can show or hide what's in a sprig
+
+    monkeypatch.setenv("SPRIGCAST_WALK_ALWAYS", "1")
+    before = len(walks)
+    engine._visible_sources()
+    engine._visible_sources()
+    assert len(walks) >= before + 2

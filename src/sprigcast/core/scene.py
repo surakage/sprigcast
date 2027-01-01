@@ -3768,6 +3768,25 @@ class SceneCollection(BaseModel):
             self.sources = [s for s in self.sources
                             if s.id != source_id and s.settings.get("capture_of") != source_id]
 
+    def drop_unused_placements(self) -> int:
+        """Placed-sprig entries (kind "scene", one per place a sprig is put) that no bloom or sprig holds any more,
+        and that nothing else in the garden names, go. They draw nothing, and source.remove can't reach them (it
+        lists real sources only). The user's build 17 garden kept six after an app's item.remove (Dew, 12-31)."""
+        unused = [s for s in self.sources if s.kind == PART_KIND and s.id != OVERLAY_SOURCE]
+        if not unused:
+            return 0
+        held = {item.source for scene in self.scenes for item in scene.items}
+        unused = [s for s in unused if s.id not in held]
+        if not unused:
+            return 0
+        text = self.model_dump_json()
+        gone = {s.id for s in unused
+                if len(re.findall(r"(?<![\w-])" + re.escape(s.id) + r"(?![\w-])", text)) == 1}  # only its own id
+        if gone:
+            self.sources = [s for s in self.sources if s.id not in gone]
+            log.info("garden: %d placed-sprig entries nothing used were removed", len(gone))
+        return len(gone)
+
     # Files ---------------------------------------------------------------
 
     @classmethod
@@ -3782,6 +3801,7 @@ class SceneCollection(BaseModel):
         key = b'"sprigs_by_hand"' if isinstance(text, (bytes, bytearray)) else '"sprigs_by_hand"'
         if key not in text:
             collection.sprigs_by_hand = 0
+        collection.drop_unused_placements()
         for folder in collection.folders:  # (Petal, build 16 row 31) SprigCast's word: a bloom, not a scene
             if folder.name == OLD_NESTED:
                 folder.name = NESTED_FOLDER

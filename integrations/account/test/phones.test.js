@@ -85,14 +85,20 @@ test("sign in a phone: code, asking with the phone's kind, Allow, then the phone
     { state: "asking", kind: "iphone" });
   // nothing for the phone until the PC answers
   assert.equal((await call(e, "POST", "/v1/phone/wait", { body: { claim: secret } })).status, 202);
-  assert.equal((await call(e, "POST", `/v1/me/phone-code/${code.id}/allow`, { session, body: {} })).status, 200);
+  const allowed = await (await call(e, "POST", `/v1/me/phone-code/${code.id}/allow`, { session, body: {} })).json();
+  assert.equal(allowed.state, "allowed");
+  assert.equal(allowed.kind, "iphone");
+  const seen = await (await call(e, "GET", `/v1/me/phone-code/${code.id}`, { session })).json();
+  assert.equal(seen.device, allowed.device);
   const phone = await (await call(e, "POST", "/v1/phone/wait", { body: { claim: secret } })).json();
   assert.equal(phone.state, "allowed");
+  assert.equal(phone.device, allowed.device);
   assert.ok(phone.session);
   assert.equal(phone.account.name, "Suraruisuh");
   const devices = phone.account.devices;
   assert.deepEqual(devices.map((d) => d.kind).sort(), ["iphone", "windows"]);
   assert.equal(devices.find((d) => d.this).kind, "iphone");
+  assert.equal(devices.find((d) => d.this).id, allowed.device);
   // collected once; the code is gone
   assert.equal((await call(e, "POST", "/v1/phone/wait", { body: { claim: secret } })).status, 409);
   assert.equal(e.DB.raw.prepare("SELECT COUNT(*) AS n FROM phone_codes").get().n, 0);

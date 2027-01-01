@@ -6861,7 +6861,7 @@
     {
       "name": "item.remove",
       "group": "item",
-      "about": "Take something out of a bloom or sprig. Its source stays (source.remove removes that).",
+      "about": "Take something out of a bloom or sprig. Its source stays (source.remove removes that); a sprig put there goes with its last place.",
       "fields": [
         {
           "name": "item",
