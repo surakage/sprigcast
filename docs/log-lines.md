@@ -58,6 +58,7 @@ issues in the future so that it can be as accurate as possible".
 | 3165 | A capture card's silence (the console off) was a WARNING 13 times a day, after every bloom switch | **Changed:** `sound <id>: only silence from ... Is the console sending sound over HDMI` is INFO for a capture card and said once a run per input |
 | 3165 | `community: a plugin reward picked` 114 times named nothing | **Changed:** `community: <plugin key>'s reward picked` (the key, never the reward's title or id) |
 | 3165 | `housekeeping: tidy took N ms` 918 times a day at 16 ms | **Changed:** said only from 50 ms (three frames), once a minute at most |
+| 3185 | Switching to a big garden made everything wait 470 to 750 ms, and no line could name what held it | `everything waited N ms` now goes on: **new** `only Python waited: in its last M ms <thread> used X ms of CPU (Y in the system itself), now at ...`, or `... no Python thread worked ...: one held Python's lock while it waited for something else`, or `the whole of SprigCast was kept from running for N ms of it` (the PC, not Python) |
 
 Looks only, nothing for the log to say: 3098 and 3113 (Tier Board), 3105 (status pill), 3106 (Garden Check
 words), 3120 and 3121 (plugin settings, open).
@@ -123,6 +124,15 @@ out (one session)`. The code's state is asked every 2 s for 30 s, then every 4 s
 Account waiting to be deleted (part 3b): `account: this account is waiting to be deleted (at …, this PC's time)`
 once when first seen; `account: Keep My Account worked|didn't work …`; `account: the sign-in here is over 15
 minutes old: Delete waits 24 hours`; `account: delete starts in 24 hours|done at once`.
+Build 18, Dew's build 17 PC list: `settings: Enter stayed in <box> (Save not pressed)` (Enter in a search box, which
+used to press Save and close Settings; Hotkeys' search runs at once on Enter); `plugins: <id>'s card made again
+after it was added (N ms)` (only that card, not all of them); `undo: a step of N KB took N ms to pack (on a worker)`
+(an Undo step is packed off the window's thread); plugin number boxes take their setting's name, so `pop-up …: N
+controls have no name for screen readers` no longer lists CountBox.
 Build 18 first openings (Dew, build 17 last trial): `settings: putting the <page> page in its place took N ms` (50 ms
 or more) shows a page moved into Settings slowly (its own page now, no holder: one move, not two); the Plugins
 window reads the store on a worker after a save (`background job plugin store failed` if that read fails).
+Build 18, the third Main switch pause (Dew, build 17 PC, 340 ms with 156-299 ms between strips' turns): while strips
+are made a turn at a time the row's layout rests and is laid out once with the last; `sound: N strips shown together
+in N ms (the row rested N ms while they were made)` shows it, and `sound: N ms between two strips' turns` should
+now stay under 100 ms.

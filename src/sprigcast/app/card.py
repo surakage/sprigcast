@@ -659,9 +659,12 @@ class FitScroll(QScrollArea):
 
 
 def takes_enter(widget) -> bool:
-    """A text box that does something with Enter itself: a returnPressed handler or a completer list."""
+    """A text box that does something with Enter itself: a returnPressed handler or a completer list, or a search box
+    (one with a clear button: Enter there never presses the window's Save, Dew build 17 PC)."""
     if not isinstance(widget, QLineEdit):
         return False
+    if widget.isClearButtonEnabled() or widget.objectName() == "settingsSearch":
+        return True
     from PySide6.QtCore import SIGNAL
 
     return widget.completer() is not None or widget.receivers(SIGNAL("returnPressed()")) > 0
