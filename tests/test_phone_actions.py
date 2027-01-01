@@ -143,7 +143,7 @@ def test_hand_off_shows_be_right_back_then_ends(hand, caplog):
     caplog.set_level(logging.INFO, logger="sprigcast.phone_actions")
     api = HandApi()
     out = phone_actions.handoff_start(api, {})
-    assert out == {"endsIn": 0, "bloom": "BRB", "details": None, "dry": False} and api.shown == ["BRB"]
+    assert out == {"endsIn": 0, "bloom": "BRB", "details": None, "dry": False, "live": []} and api.shown == ["BRB"]
     with pytest.raises(ApiError):
         phone_actions.handoff_start(api, {})  # one at a time
     _wait(lambda: api.host.stopped)
@@ -172,7 +172,9 @@ def test_hand_off_answers_each_platforms_details(hand, monkeypatch):
 
     api = HandApi()
     api.later_ok = True
-    monkeypatch.setattr(phone_actions, "_places", lambda api: ["twitch"])
+    monkeypatch.setattr(phone_actions, "_places", lambda api: ["twitch", "youtube"])
+    api.col.outputs = [SimpleNamespace(id="o1", service="twitch"), SimpleNamespace(id="o2", service="youtube")]
+    api.host.stream_places = lambda: {"o1": {"on": True}}  # only Twitch is live: YouTube's details aren't asked
     api._details_keys = lambda platform: (None, None)
     api._details_out = lambda platform, d: {"platform": platform, "title": d.title, "tags": d.tags}
     monkeypatch.setattr(sd, "load", lambda platform, *keys: SimpleNamespace(title="Cozy", tags=["chill"]))
@@ -182,7 +184,23 @@ def test_hand_off_answers_each_platforms_details(hand, monkeypatch):
 
     future = Future()
     future.set_result(later.job())
-    assert later.then(future)["details"] == [{"platform": "twitch", "title": "Cozy", "tags": ["chill"]}]
+    out = later.then(future)
+    assert out["details"] == [{"platform": "twitch", "title": "Cozy", "tags": ["chill"]}]
+    assert out["live"] == ["twitch"]
+
+
+def test_hand_off_names_only_the_places_the_pc_is_live_on(hand):
+    """Dew 01-01: the PC live on hidden Twitch only, the phone went live on YouTube and Kick too. "live" lists only
+    the outputs the PC's stream really sends to, never switched-off places."""
+    from types import SimpleNamespace
+
+    api = HandApi()
+    def out(id_, service):
+        return SimpleNamespace(id=id_, service=service, canvas="horizontal", key_ref=None)
+
+    api.col.outputs = [out("t", "twitch"), out("y", "youtube"), out("k", "kick"), out("t2", "twitch")]
+    api.host.stream_places = lambda: {"t": {"on": True}, "t2": {"on": True}}
+    assert phone_actions.handoff_start(api, {"dry": True})["live"] == ["twitch"]
 
 
 def test_each_new_one_alerts_a_linked_phone_with_the_viewers_words(requests, monkeypatch):  # noqa: F811
