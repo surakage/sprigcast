@@ -304,3 +304,7 @@ handoff.start's "live" names (none named, as on an older PC: nothing starts, han
 `hand-off: the PC ended its stream N ms after the ask, starting here on twitch, twitch test on`; a `go live: … places`
 line naming more than that is this fault again. Refusals: `hand-off: the PC isn't live on a place this phone has a
 key for, nothing asked`, `hand-off: none of those is on this phone, nothing will start here`.
+Build 18, the 24/7's Kick tags (Root's PR 3231): Stream Details' Kick page has the tag box (10 tags; a tag too long for its
+chip is shortened, whole in its tooltip: `tags: a N-letter tag is shown shortened`). When Kick read
+nothing back and the box was left empty and untouched, the save keeps Kick's own tags:
+`details: Kick's tags left as they are (none read back, the box untouched)`.
