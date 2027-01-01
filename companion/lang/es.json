@@ -2129,5 +2129,7 @@
  "Saved {0}": "Guardada: {0}",
  "{0} chat needs SprigCast running on your PC": "El chat de {0} necesita SprigCast abierto en tu PC",
  "Away from your PC": "Lejos del PC",
- "Send on your PC's Wi-Fi": "Usa el Wi-Fi del PC"
+ "Send on your PC's Wi-Fi": "Usa el Wi-Fi del PC",
+ "Waiting for YouTube to go live": "Esperando a que YouTube salga en directo",
+ "YouTube's daily limit is used up. YouTube chat is paused until {0}.": "Se agotó el límite diario de YouTube. El chat de YouTube está en pausa hasta las {0}."
 }
