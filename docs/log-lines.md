@@ -195,3 +195,9 @@ away from home kept (twitch, kick)` (info) once when chat.status names new chann
 `chat: away from the PC, reading twitch, kick here` and `chat: away reading stopped (the PC answers again | chat
 closed)`. YouTube on the phone (Cedar 2027-01-01, YouTube policy III.D.7/III.E.6): the youtubei reader is gone;
 `own chat: YouTube left to the PC (official API only)` says a phone stream or away reading skipped it.
+iPhone alerts with the app closed (Hawthorn, 2027-01-01; iPhone's phone log, kinds only, never names or text):
+`alerts: Apple gave this phone an address (sandbox|production)` or `alerts: Apple gave no address (<domain> <code>)`;
+`alerts: notifications are off for SprigCast`; `alerts: key and words kept` or `alerts: key not kept (<status>)`;
+`alerts: this phone's key and address are gone`; then for each alert `alert: <kind> came (opened | kind only: no key on
+this phone (<status>) | kind only: the note didn't open)` and `alert: <kind> pressed (open|allow|skip)`. An alert the PC
+says it sent with no `came` line on the phone was lost at the relay or at Apple.
