@@ -2126,5 +2126,8 @@
  "What’s on this tablet and your PC is still here.": "Le contenu de la tablette et du PC est toujours là.",
  "Your places, channel sign-ins and PC stay on this iPad.": "Vos plateformes, vos connexions aux chaînes et votre PC restent sur cet iPad.",
  "Your places, channel sign-ins and PC stay on this tablet.": "Vos plateformes, vos connexions aux chaînes et votre PC restent sur cette tablette.",
- "Saved {0}": "Enregistrée : {0}"
+ "Saved {0}": "Enregistrée : {0}",
+ "{0} chat needs SprigCast running on your PC": "Le chat {0} nécessite SprigCast ouvert sur votre PC",
+ "Away from your PC": "Loin du PC",
+ "Send on your PC's Wi-Fi": "Wi-Fi du PC requis"
 }

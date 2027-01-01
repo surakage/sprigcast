@@ -179,3 +179,8 @@ Build 18, Lichen's Linux build 17 notes on Random Clip Player: added from Tools 
 Sprig didn't list it and its search didn't find it; a loose one is filed at the next start). Its sprig (the player
 and its frame, which has no settings of its own) is one row with a gear and "Plugin Sprig" on its card, never
 "Group · 2 sprigs".
+Phone chat away from home (Briar, 2027-01-01, user: chat on mobile data while the PC is live): `chat: channels for
+away from home kept (twitch, kick)` (info) once when chat.status names new channels (places only, never names);
+`chat: away from the PC, reading twitch, kick here` and `chat: away reading stopped (the PC answers again | chat
+closed)`. YouTube on the phone (Cedar 2027-01-01, YouTube policy III.D.7/III.E.6): the youtubei reader is gone;
+`own chat: YouTube left to the PC (official API only)` says a phone stream or away reading skipped it.
