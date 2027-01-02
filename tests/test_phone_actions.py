@@ -339,3 +339,45 @@ def test_hand_off_tells_the_phone_which_youtube_broadcast_to_join(hand, monkeypa
     phone_actions._state["handoff"] = None
     api.later_ok = False
     assert phone_actions.handoff_start(api, {"dry": True})["youtube"] is None  # asked without the details
+
+
+def test_hand_off_looks_up_the_youtube_place_really_sending(hand, monkeypatch, caplog):
+    """Briar 01-02: a horizontal YouTube place set up, only the vertical one live: the horizontal key was looked up
+    and the phone made a new broadcast. Both live: the first YouTube shows live is named, the other ends."""
+    from concurrent.futures import Future
+    from types import SimpleNamespace
+
+    from sprigcast.output import keys as keys_mod
+    from sprigcast.output import stream_details as sd
+
+    caplog.set_level(logging.INFO, logger="sprigcast.phone_actions")
+    api = HandApi()
+    api.later_ok = True
+    monkeypatch.setattr(phone_actions, "_places", lambda api: ["youtube"])
+    api.col.outputs = [SimpleNamespace(id="h", service="youtube", canvas="horizontal", key_ref="ref-h"),
+                       SimpleNamespace(id="v", service="youtube", canvas="vertical", key_ref="ref-v")]
+    api._details_keys = lambda platform: ("ref-h", "ref-v")
+    api._details_out = lambda platform, d: {"platform": platform}
+    monkeypatch.setattr(sd, "load", lambda platform, *keys: SimpleNamespace())
+    monkeypatch.setattr(keys_mod, "get_key", lambda ref: {"ref-h": "key-h", "ref-v": "key-v"}[ref])
+    monkeypatch.setattr(sd, "_with_token", lambda service, call: call("token"))
+    monkeypatch.setattr(sd, "_youtube_streams_for_keys",
+                        lambda token, *keys: [{"id": {"key-h": "s-h", "key-v": "s-v"}[k]} for k in keys])
+    live = {"s-v": "video-v"}
+    monkeypatch.setattr(sd, "_youtube_broadcast", lambda token, stream_id: {
+        "id": live[stream_id], "status": {"lifeCycleStatus": "live"}} if stream_id in live else None)
+
+    def answer(sending):
+        api.host.stream_places = lambda: {i: {"on": True} for i in sending}
+        phone_actions._state["handoff"] = None
+        later = phone_actions.handoff_start(api, {"dry": True})
+        future = Future()
+        future.set_result(later.job())
+        return later.then(future)["youtube"]
+
+    assert answer(["v"]) == {"broadcastId": "video-v", "streamId": "s-v"}  # only the vertical one is live
+    assert "the phone joins the PC's YouTube stream (the vertical place)" in caplog.text
+    live["s-h"] = "video-h"
+    assert answer(["h", "v"]) == {"broadcastId": "video-h", "streamId": "s-h"}
+    assert "(the horizontal place); the vertical one ends with the PC" in caplog.text
+    assert "key-h" not in caplog.text and "video-h" not in caplog.text
