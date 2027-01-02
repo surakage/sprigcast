@@ -7470,12 +7470,12 @@ class MainWindow(QMainWindow):
         """A bloom pill: edit that bloom. It never goes on air from here: Live picks what's on air."""
         if scene_id != self._open_bloom_id():
             self._shut_blooms.discard(scene_id)  # (user 2026-12-29) folded earlier, its arrow took two presses
+        if self.in_place is not None:
+            self._exit_in_place()  # first: it picks the bloom it was open in, and this pick then needed a second click
         self.selected_scene_id = scene_id
         self.selected_folder_id = self.collection.scene(scene_id).folder
         self.last_bloom_id = scene_id
         self._show_sound_where()
-        if self.in_place is not None:
-            self._exit_in_place()
         self._refresh_scenes()
         self._refresh_sources()
         self._show_part_editor()
@@ -10965,7 +10965,8 @@ class MainWindow(QMainWindow):
         if scene is None:
             msgbox.information(self, tr("SprigCast"), tr("Select a scene first."))
             return
-        if scene.kind == "show" and config.kind != PART_KIND:
+        new_sprig = scene.kind == "show" and config.kind != PART_KIND
+        if new_sprig:
             # (user 12-27 "like obs scenes and sources", Root's plan) a thing added to a bloom is a sprig of its own:
             # a one-thing sprig, shown as that thing in the list
             scene = self._open_new_thing_sprig(scene, config.name)
@@ -10993,6 +10994,10 @@ class MainWindow(QMainWindow):
             self._start_sizes[config.id] = [scene.id] + [t.id for t in twins]
         self._changed()
         self._refresh_sources(keep_row=0)
+        if new_sprig and not self._picks_next:  # + Add's New… goes back after its settings (_add_new)
+            QTimer.singleShot(0, self, lambda: self._new_thing_done(config.id))
+
+    _picks_next = False  # + Add's New… is putting a thing in, and opens its settings next
 
     # (user 2026-12-08 "added to the horizontal gives the horizontal version while on vertical gives the vertical
     # version ... do not set placement to 1280 x 720") the start box is this share of the canvas (or of the part a
@@ -11222,10 +11227,31 @@ class MainWindow(QMainWindow):
         self.collection.sources.append(placement)
         show.items.append(SceneItem(source=placement.id))
         self.last_bloom_id = show.id
+        if self.mode == "build":
+            # Open in place, so the bloom and its other sprigs stay on screen (Dew, build 18, C2: + Add's Picture or
+            # Web Page turned the preview into an empty checkerboard, the new sprig alone with nothing picked yet)
+            self._enter_in_place(show.canvas, show, show.items[-1])
+            return part
         self.selected_scene_id = part.id
         self._refresh_scenes()
         self._show_part_editor()
         return part
+
+    def _new_thing_done(self, source_id: str) -> None:
+        """A new thing is in and its settings are closed: back to its bloom, with its row picked, as a click on that
+        row does (nothing dimmed, no Esc needed)."""
+        layout = self._scene()
+        if self.in_place is None or layout is None or len(layout.items) > 1 \
+                or any(i.source != source_id for i in layout.items):
+            return  # moved on meanwhile, or a group that was open before
+        self._exit_in_place()
+        if not layout.items:  # Cancel took the thing out again: no empty sprig stays in the bloom
+            self._remove_item()
+            if layout in self.collection.scenes and not self.collection.part_uses(layout.id):
+                self.collection.scenes.remove(layout)
+            log.info("add: %s was cancelled; its bloom is as it was", source_id)
+            return
+        log.info("add: %s is in; its bloom shows whole again", source_id)
 
     def _open_bloom_sprig(self, show: Scene) -> Scene:
         """The sprig this bloom shows (made, named after it, if it has none yet), selected for editing."""
@@ -11310,7 +11336,11 @@ class MainWindow(QMainWindow):
         """+ Add → a kind → New…: the leaf goes in, then its picker opens (after the menu has closed), so you
         choose the screen, window, camera or file right away. Cancel takes the leaf out again."""
         before = {c.id for c in self.collection.sources}
-        self._add_blank(kind, label, say=False)
+        self._picks_next = True
+        try:
+            self._add_blank(kind, label, say=False)
+        finally:
+            self._picks_next = False
         # The thing itself, not the one-thing sprig it's placed in: that sprig's source came first in a bloom, had
         # no "blank", and so nothing opened while the Add window said "Opens its settings next" (Dew, build 18, C3)
         new = [c for c in self.collection.sources if c.id not in before and c.kind not in self.AUDIO_KINDS
@@ -11322,6 +11352,7 @@ class MainWindow(QMainWindow):
                                             label=new[0].name), 6000)
             # Wayland: the system asks which screen or window as the leaf shows. Opening its picker here asked
             # "Share another screen?" by itself, and No took the new leaf out (Ubuntu test PC, build 47).
+            QTimer.singleShot(0, self, lambda: self._new_thing_done(new[0].id))
             return
         source_id = new[0].id
 
@@ -11336,6 +11367,7 @@ class MainWindow(QMainWindow):
                 if item is not None and item.source == source_id:
                     self._remove_item()
                     self.statusBar().clearMessage()
+            self._new_thing_done(source_id)
 
         QTimer.singleShot(0, pick)
 
