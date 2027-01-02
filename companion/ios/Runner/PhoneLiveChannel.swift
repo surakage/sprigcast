@@ -105,6 +105,7 @@ final class PhoneLiveChannel {
           camera?.away = false
           camera?.stream.setCard(Self.standBy)  // back from an away pause: the streamer's own card again
         }
+        if !on { camera?.forgetKept() }
         camera?.stream.setPaused(on)
         if screenOn { PhoneLiveBridge.setControl(pause: on) }
         result(nil)
@@ -121,6 +122,7 @@ final class PhoneLiveChannel {
         // Privacy Lock: card + silence until lock {on:false}; the away pause and its return never unlock it
         let on = (args["on"] as? Bool) ?? false
         if !on { camera?.stream.setCard(Self.standBy) }  // the streamer's own Stand By card again
+        if !on { camera?.forgetKept() }
         camera?.stream.setLocked(on)
         if screenOn { PhoneLiveBridge.setControl(lock: on) }
         result(on)
@@ -480,6 +482,9 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
     stream.onWork { [voice] in voice.set(recipe) }
   }
 
+  /// What a face look kept while the camera was hidden never goes out.
+  func forgetKept() { face.forget() }
+
   func setFace(beauty: [String: Any]?, face look: [String: Any]?) {
     face.set(beauty: beauty, face: look)
   }
@@ -640,6 +645,7 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
         self.videoInput = new
         self.pickMode(new)
         self.front.toggle()
+        self.face.fresh()
       } else {
         self.session.addInput(old)
       }
@@ -815,6 +821,7 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
     }
     if connection.videoOrientation != way {
       connection.videoOrientation = way
+      face.fresh()
       PhoneLog.write("go live: camera turned (\(held.isLandscape ? "sideways" : "upright"))")
     }
     if connection.isVideoMirroringSupported {
@@ -829,13 +836,15 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
       return
     }
     guard let camera = CMSampleBufferGetImageBuffer(sample) else { return }
-    let pixels = face.run(camera)
+    // a face look shows the picture from a moment before, and its own time goes with it, so the sound stays in step
+    guard let (pixels, time, drawn) = face.run(camera, time: CMSampleBufferGetPresentationTimeStamp(sample).seconds)
+    else { return }
     previewLock.lock()
     preview = pixels
     let own = streamPreview != nil
     previewLock.unlock()
     if textureId >= 0, !own { textures?.textureFrameAvailable(textureId) }
-    stream.picture(pixels, orientation: .up, time: CMSampleBufferGetPresentationTimeStamp(sample).seconds)
+    stream.picture(pixels, orientation: .up, time: time, face: drawn)
   }
 
   func copyPixelBuffer() -> Unmanaged<CVPixelBuffer>? {
