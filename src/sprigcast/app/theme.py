@@ -1084,6 +1084,16 @@ REMOVE_COLORS = raise_up(  # the same red on any pill's own shape (Settings' Cle
     "QPushButton:hover { background: " + pearl_fill("#e0525a") + "; }"
     "QPushButton:pressed { background: #b02a31; }")
 REMOVE_PILL = raise_up(REMOVE_PILL)  # (user 2026-12-24) a darker foot edge: its shadow
+# (Petal 01-02) what clears or removes, beside everyday buttons: red words in a red outline, CLEAR_GAP from the rest.
+# The filled red is for the last press in the box that asks, and for a lone Remove in a pop-up's foot.
+CLEAR_LINE = (
+    f"QPushButton {{ background: transparent; color: {BAD}; border: 1px solid {BAD}; border-radius: 15px;"
+    " padding: 5px 16px; min-height: 20px; font-weight: 800; }"
+    f"QPushButton:hover, QPushButton:focus {{ background: {mix(PANE_FILL, BAD, 0.16)}; }}"
+    f"QPushButton:pressed {{ background: {mix(PANE_FILL, BAD, 0.28)}; }}"
+    f"QPushButton:disabled {{ color: {MUTED}; border-color: {MUTED}; }}")
+CLEAR_INK = BAD
+CLEAR_GAP = 24
 
 # (user 2026-12-02: "all save buttons are green, remove buttons are red, apply I will let you decide")
 # Save: the mockup's light green in both modes, dark words; a Save with nothing to save stays green, just faded.

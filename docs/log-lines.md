@@ -151,6 +151,12 @@ Plugin settings tried before Save (Dew, build 18): `plugin <kind> <id>: settings
 while its pop-up is open, and `settings put back as saved (keys)` after Cancel. Both used to read `settings changed`, also
 when nothing was touched. `settings changed` now means the garden's own settings did.
 
+Plugin cards that say where they are (overnight check of build 18, E3 and E23). "On" on a card in Tools > Plugins said
+nothing about whether viewers see it. Now: `plugins: <id>'s sprig was in no bloom, put in the one you're on`,
+`plugins: a card's link opened its sprig in Build`, and `plugins: <id>'s settings opened from another plugin's row`.
+Critter Faces switched off says `critter faces: switched off, no camera wears it`, so a missing filter isn't taken for a
+face that wasn't found.
+
 Still open when this was written: 3117 adds a pop-up's title to `pop-up <name> took N ms to come up` and timing lines
 for Sound strips. 3119's hold showed in the stall watch.
 

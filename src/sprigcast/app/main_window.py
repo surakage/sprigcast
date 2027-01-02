@@ -4793,6 +4793,25 @@ class MainWindow(QMainWindow):
         self._refresh_sources()
         self._show_part_editor()
 
+    def show_leaf_in_build(self, source_id: str, bloom_id: str) -> None:
+        """Build on this bloom, with the thing in it that shows the leaf picked: the leaf itself, or its sprig."""
+        bloom = next((s for s in self.collection.scenes if s.id == bloom_id), None)
+        if bloom is None:
+            return
+        self._edit_in_build(bloom_id)
+
+        def holds(item, seen=()) -> bool:
+            if item.source == source_id:
+                return True
+            config = self.collection.source(item.source)
+            part = self.collection.part_of(config) if config is not None else None
+            shape = self.collection.shape_for(part, bloom.canvas) if part is not None else None
+            return shape is not None and shape.id not in seen and any(holds(i, (*seen, shape.id)) for i in shape.items)
+
+        row = next((n for n, item in enumerate(reversed(bloom.items)) if holds(item)), None)
+        if row is not None:
+            self._refresh_sources(keep_row=row)
+
     # Modes -------------------------------------------------------------------------
 
     MODES = {"live": "Live", "build": "Build"}  # Live first: it's where the show runs
@@ -16170,6 +16189,28 @@ class MainWindow(QMainWindow):
         """Tools › Plugins › Plugin Store: the Plugins window on its Store. find: shown searched for that plugin (a
         Sprout step's Add Plugin)."""
         self.open_plugins("store", find)
+
+    def open_plugin_settings(self, plugin_id: str) -> None:
+        """Another plugin's settings, from a row in a pop-up: the one in the garden, else it's added (set up first),
+        else the Store on it."""
+        from sprigcast import plugin_store
+        from sprigcast.app.plugins_window import PluginsWindow, current_bloom, plugin_kind
+
+        kind = plugin_kind(plugin_id)
+        config = next((c for c in self.collection.sources if c.kind == kind), None) if kind else None
+        bloom = current_bloom(self.collection)
+        if config is not None:
+            self._edit_source_settings(config)
+        elif kind and bloom is not None:
+            self._add_plugin_to_bloom(kind, tt(source_class(kind).label), bloom)
+        else:
+            name = next((p.name for p in plugin_store.catalog() if p.id == plugin_id), "")
+            open_one = next((w for w in QApplication.topLevelWidgets() if isinstance(w, PluginsWindow) and w.isVisible()), None)
+            if open_one is None:
+                self.open_plugin_store(name)
+            else:  # (the pop-up was opened from its cards)
+                open_one.open_page("store")
+                open_one.search.setText(name)
 
     def _game_pictures(self) -> None:
         """The big pictures of the games already added, when this PC doesn't have them (app/art_fetch.py)."""

@@ -37,7 +37,7 @@ from sprigcast.app.card import FIELD_STYLE, CardDialog
 from sprigcast.app.chat_connect import link_button
 from sprigcast.app.go_live_sheet import OWN_TITLE, own_title, with_shared
 from sprigcast.app.live_stage import Switch
-from sprigcast.app.moderation_pages import Card, button, words
+from sprigcast.app.moderation_pages import Card, button, words, wrapped
 from sprigcast.app.segmented import Segmented
 from sprigcast.app.signin_dialog import FOOT_SHAPE, tick
 from sprigcast.app.stream_details_dialog import SEARCH_WAIT_MS, Jobs, best_first
@@ -277,7 +277,7 @@ class PictureCard(QPushButton):
         box.setContentsMargins(14, 0, 10, 0)
         box.setSpacing(3)
         box.addStretch(1)
-        self.name = words(tt(name), 14, 800, theme.TEXT_BRIGHT)
+        self.name = wrapped(tt(name), 14, 800, theme.TEXT_BRIGHT)
         self.under = words(fps_words(step) if step else tr("Checking…"), 13, 600, theme.LABEL)
         for label in (self.name, self.under):
             label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)

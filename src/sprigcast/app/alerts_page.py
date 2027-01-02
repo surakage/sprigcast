@@ -248,7 +248,8 @@ def cards_sheet() -> str:
     global _SHEET
     if _SHEET is None or _SHEET[0] != theme.RAISED:
         _SHEET = (theme.RAISED, f"#alertCard {{ background: {theme.RAISED}; border: 1px solid {theme.EDGE_STRONG};"
-                  f" border-radius: 12px; }} #alertCard:hover, #alertCard:focus {{ border-color: {theme.ACCENT}; }}"
+                  f" border-radius: 12px; }} #alertCard:hover, #alertCard:focus {{ border-color: {theme.ACCENT};"
+                  f" background: {theme.mix(theme.RAISED, theme.ACCENT, 0.14)}; }}"
                   f"#alertPic {{ background: {theme.PANE_FILL}; border: 1px solid {theme.PANE_LINE};"
                   " border-radius: 8px; }"
                   f"#alertName {{ color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: 14px;"
@@ -321,9 +322,21 @@ class AlertCard(QFrame):
         self.note.setObjectName("alertNote")
         for label in (self.name, self.note):
             label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        # (Dew, build 18: nothing said a tile opens) a gear at the right of its name; the whole tile lights up too
+        gear = QLabel()
+        gear.setObjectName("alertNote")
+        gear.setPixmap(icons.pixmap("pack:gear", theme.LABEL, 13, 2.0))
+        gear.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.gear = gear
         foot.addWidget(self.name, 1)
-        foot.addWidget(self.note, 0, Qt.AlignmentFlag.AlignLeft if under else
-                       Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom)
+        if under:  # (Petal) a name someone typed keeps the whole line: the gear ends the line under it
+            line = QHBoxLayout()
+            line.addWidget(self.note, 1)
+            line.addWidget(gear)
+            foot.addLayout(line)
+        else:
+            foot.addWidget(self.note, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom)
+            foot.addWidget(gear, 0, Qt.AlignmentFlag.AlignVCenter)
         box.addLayout(foot)
         self.words, self.warned = name, False
         if under:
@@ -410,13 +423,16 @@ class AlertsPage:
         self.earlier: dict[str, int] = {}  # an alert's Stays Up before its sound set it
         self.keys: dict[str, str] = {}  # My Alerts' hotkeys changed here, by the alert's id
         self._rewards: dict[str, list[tuple[str, str]]] = {}
-        self.duplicate = _plain("Duplicate")
         self.delete = QPushButton()
         self.delete.setStyleSheet(theme.REMOVE_PILL)
         self.delete.setCursor(Qt.CursorShape.PointingHandCursor)
         self.delete.setAutoDefault(False)
-        self.duplicate.clicked.connect(lambda: self._foot_do("copy_open"))
         self.delete.clicked.connect(lambda: self._foot_do("delete_open"))
+
+    @property
+    def duplicate(self) -> QPushButton:
+        """The open step's Duplicate, beside its Back."""
+        return (self.current() or next(iter(self.steps.values()))).duplicate
 
     def _foot_do(self, what: str) -> None:
         step = self.current()
@@ -498,7 +514,6 @@ class AlertsPage:
         step = self.current()
         opened = step is not None and step.opened is not None
         version = opened and (step.mine or step.row is not None)
-        self.duplicate.setVisible(opened)
         self.delete.setVisible(bool(version))
         link = getattr(self.dialog, "ignore_link", None)
         if link is not None:
@@ -512,8 +527,7 @@ class AlertsPage:
         if mid is not None:  # one width on every page: the cards don't move as an alert opens or a tab is longer
             mid.keeps_room = True
             mid._bar_room()
-        for at, button in enumerate((self.duplicate, self.delete)):
-            d.button_row.insertWidget(at, button)
+        d.button_row.insertWidget(0, self.delete)
         stack = getattr(d, "step_stack", None)
         if stack is not None:
             stack.currentChanged.connect(self._moved)
@@ -572,7 +586,17 @@ class Step:
         self.back_link.setIcon(icons.icon("chevron-left", theme.TEXT_BRIGHT, BACK_ICON))
         self.back_link.setIconSize(QSize(BACK_ICON, BACK_ICON))
         self.back_link.clicked.connect(self.back)
-        head.insertWidget(max(0, head.indexOf(self.words)), self.back_link, 1)
+        at = max(0, head.indexOf(self.words))
+        head.insertWidget(at, self.back_link)
+        self.duplicate = _plain("Duplicate")  # (Petal 01-02) beside Back: alone at the foot's left nothing said of what
+        self.duplicate.setStyleSheet(theme.button_style(13, "0px 12px") + "QPushButton { min-height: 24px; }")
+        self.duplicate.setFixedHeight(28)
+        self.duplicate.clicked.connect(self.copy_open)
+        self.duplicate.hide()
+        head.insertWidget(at + 1, self.duplicate)
+        self.after_back = QWidget()  # (the room right of them, only while an alert is open: the list's title has its own)
+        self.after_back.hide()
+        head.insertWidget(at + 2, self.after_back, 1)
         self.switch = Switch()
         self.switch.setCursor(Qt.CursorShape.PointingHandCursor)
         self.switch.setAccessibleName(self.words.text())  # (the open alert's name, once one is)
@@ -754,6 +778,8 @@ class Step:
         self.panel.setVisible(opened)
         self.words.setVisible(not opened)
         self.back_link.setVisible(opened)
+        self.duplicate.setVisible(opened)
+        self.after_back.setVisible(opened)
         self.back_link.setToolTip(tr("Back to {list}").replace("{list}", self.words.text()))
         self.switch.setVisible(opened)
         self.page.foot()

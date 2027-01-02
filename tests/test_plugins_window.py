@@ -52,9 +52,12 @@ def _cards(w):
     return [c for c in w._cards if c.property("plugin")]
 
 
-def test_your_plugins_are_cards_and_get_more_opens_the_store(tmp_path):
+def test_your_plugins_are_cards_and_get_more_opens_the_store(tmp_path, monkeypatch):
     _app()
+    from sprigcast.app import plugins_window
     from sprigcast.app.plugins_window import PluginsWindow
+
+    monkeypatch.setattr(plugins_window, "plugin_kind", lambda _id: None)  # (whatever a test before this loaded)
 
     w = PluginsWindow(_window(tmp_path))
     w.show()
@@ -62,7 +65,7 @@ def test_your_plugins_are_cards_and_get_more_opens_the_store(tmp_path):
     assert w.current_page() == "yours" and not w._side.isVisible()
     assert [c.property("plugin") for c in _cards(w)] == ["fan_crown"]
     card = _cards(w)[0]
-    assert card.switch is None  # nothing on screen: no switch it doesn't have
+    assert card.switch is None  # (not loaded here: nothing to switch or add)
     w.search.setText("zzz")
     assert card.isHidden() and not w._cards[-1].isHidden()  # Get More stays
     w.search.setText("")
@@ -81,9 +84,9 @@ def test_the_switch_hides_its_leaves_everywhere(tmp_path):
     _wait(w, lambda: _cards(w))
     card = _cards(w)[0]
     assert card.switch is not None and card.switch.isChecked()
-    assert card.state.text() == "On · Gameplay"
+    assert card.state.full == "On in Gameplay"
     card.switch.setChecked(False)
-    assert not win.collection.scenes[0].items[0].visible and card.state.text() == "Off · Gameplay"
+    assert not win.collection.scenes[0].items[0].visible and card.state.full == "Off"
     w.done(0)
 
 
@@ -252,3 +255,117 @@ def test_a_search_finds_cards_still_to_come(tmp_path):
     assert not w._cards_waiting
     assert last.id in [c.property("plugin") for c in _cards(w) if not c.isHidden()]
     w.done(0)
+
+
+def test_a_cards_words_lead_to_its_sprig_or_say_it_is_in_no_bloom(tmp_path):
+    """(Dew, build 18) some cards had a switch, some only Add, and "On · Not in a Bloom" didn't say if it works."""
+    _app()
+    from PySide6.QtWidgets import QPushButton
+
+    from sprigcast.app.plugins_window import PluginsWindow
+    from sprigcast.core.scene import PART_KIND, Scene, SceneItem, SourceConfig
+
+    win = _window(tmp_path, placed=True)
+    col = win.collection
+    bloom = col.scenes[0]
+    leaf = bloom.items.pop()  # its own sprig, in no bloom yet
+    col.scenes.append(Scene(id="p1", name="Fan Crown", canvas="horizontal", kind="part", items=[leaf]))
+    gone, put = [], []
+    win.show_leaf_in_build = lambda *where: gone.append(where)
+
+    def place(part, where):
+        put.append((part, where))
+        col.sources.append(SourceConfig(id="ps", kind=PART_KIND, name="Fan Crown", settings={"scene": "p1"}))
+        bloom.items.append(SceneItem(source="ps"))
+
+    win._add_part_source = place
+    win._add_plugin_to_bloom = lambda *_a: (_ for _ in ()).throw(AssertionError("a second one"))
+    w = PluginsWindow(win)
+    w.show()
+    _wait(w, lambda: _cards(w))
+    card = _cards(w)[0]
+    assert card.state.full == "On, Not in a Bloom" and card.switch.isChecked()
+    card.findChild(QPushButton, "pluginAdd").click()  # that sprig goes in, not a second one
+    card = _cards(w)[0]
+    assert put == [("p1", "b1")] and card.state.full == "On in Gameplay"
+    assert card.findChild(QPushButton, "pluginAdd") is None
+    bloom.items[-1].visible = False  # its sprig's eye shut in the bloom: on, and nobody sees it
+    w._refresh_card(next(p for p in w.added() if p.id == "fan_crown"))
+    card = _cards(w)[0]
+    assert card.state.full == "On, Hidden in Gameplay"
+    card.state._go()
+    _wait(w, lambda: gone)
+    assert gone == [("fc", "b1")]
+
+
+def test_critter_faces_switch_says_its_camera_and_takes_the_filter_off(tmp_path, monkeypatch):
+    _app()
+    from sprigcast.app.plugins_window import PluginsWindow, tool_class
+    from sprigcast.core.scene import SourceConfig
+
+    win = _window(tmp_path, ids=("critter_faces",))
+    from sprigcast.plugins import load_plugins
+
+    win.plugin_report = load_plugins(tmp_path)
+    tool = tool_class("critter_faces")
+    import sys
+
+    faces = sys.modules[tool.__module__]
+    monkeypatch.setattr(faces, "_file", lambda: tmp_path / "faces.json")
+    faces._SAVED.clear()
+    w = PluginsWindow(win)
+    w.show()
+    _wait(w, lambda: _cards(w))
+    assert _cards(w)[0].state.full == "On, No Camera"
+    win.collection.sources.append(SourceConfig(id="cam", kind="camera", name="Cam"))
+    plugin = next(p for p in w.added() if p.id == "critter_faces")
+    w._refresh_card(plugin)
+    card = _cards(w)[0]
+    assert card.state.full == "On Cam"
+    assert faces.put_on(["cam"]) == ["cam"]
+    card.switch.setChecked(False)
+    assert card.state.full == "Off" and not faces.WEARERS and faces.put_on(["cam"]) == []
+    assert faces.extension_view({**faces.settings(), "extension": True}) is None
+    faces.change("filter", "fox")  # a filter picked in the gallery turns it on
+    assert faces.settings()["on"] and "cam" in faces.WEARERS
+    faces.put_on([])
+    w.done(0)
+
+
+def test_a_plugin_not_added_yet_has_its_switch_off_and_an_add(tmp_path):
+    _app()
+    from PySide6.QtWidgets import QPushButton
+
+    from sprigcast.app.plugins_window import PluginsWindow
+
+    win = _window(tmp_path, placed=True)
+    win.collection.scenes[0].items.clear()
+    win.collection.sources.clear()
+    asked = []
+    win._add_plugin_to_bloom = lambda *a: asked.append(a)  # its pop-up, cancelled
+    w = PluginsWindow(win)
+    w.show()
+    _wait(w, lambda: _cards(w))
+    card = _cards(w)[0]
+    assert card.state.full == "Not in a Bloom" and not card.switch.isChecked()
+    assert card.findChild(QPushButton, "pluginAdd") is not None
+    card.switch.setChecked(True)
+    _wait(w, lambda: asked)
+    assert len(asked) == 1 and asked[0][2] == "b1" and not card.switch.isChecked()
+    w.done(0)
+
+
+def test_a_cards_link_opens_build_on_its_bloom_with_its_sprig_picked(tmp_path, monkeypatch):
+    from sprigcast.core.scene import PART_KIND, Scene, SceneItem, SourceConfig
+    from test_build_easy import _window as main_window
+
+    col, w = main_window(tmp_path, monkeypatch, "card-link")
+    col.sources += [SourceConfig(id="leaf", kind="color", name="Crown", settings={"color": "#ff0000"}),
+                    SourceConfig(id="ps", kind=PART_KIND, name="Crown", settings={"scene": "sp"})]
+    col.scenes += [Scene(id="sp", name="Crown", canvas="horizontal", kind="part", items=[SceneItem(source="leaf")]),
+                   Scene(id="h2", name="Gaming", canvas="horizontal",
+                         items=[SceneItem(source="bg"), SceneItem(source="ps"), SceneItem(source="mic")])]
+    w._set_mode("live")
+    w.show_leaf_in_build("leaf", "h2")
+    assert w.mode == "build" and w.selected_scene_id == "h2" and w._item().source == "ps"
+    w.close()

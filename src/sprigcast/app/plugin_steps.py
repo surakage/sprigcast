@@ -398,7 +398,7 @@ def _board_bottom(dialog, board, made: dict) -> QWidget:
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.setObjectName("boardReset")
         # (Petal, build 16 row 41) the same red as Clear Data beside it, not a second red
-        button.setStyleSheet(theme.REMOVE_PILL.replace("QPushButton", "QPushButton#boardReset"))
+        button.setStyleSheet(theme.CLEAR_LINE.replace("QPushButton", "QPushButton#boardReset"))
         _ask_twice(button, "Reset Now", board.reset_now)
         line.addWidget(button)
         lay.addWidget(row)
@@ -1251,6 +1251,9 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
                 advanced.append(line)
         for key in [k for k in fine if k in made] + last_rows:
             advanced.append(_row(dialog, key, made[key], _label, inner.parentWidget()))
+        other = (getattr(cls, "see_also", None) or {}).get(title)
+        if other is not None:
+            inner.addWidget(_see_also_row(dialog, *other))
         if advanced:
             _advanced_fold(dialog, inner, advanced)
         if more and not own_page:
@@ -1984,21 +1987,18 @@ def frame_head(dialog, icon: str) -> None:
     if "remove" in hooks:
         from PySide6.QtCore import QTimer
 
-        from sprigcast.app import icons
-
-        trash = QPushButton()
+        trash = QPushButton(tt("Remove"))  # (Dew, build 18: a bin with no words, right beside the On switch)
         trash.setObjectName("frameTrash")
-        trash.setIcon(icons.icon("pack:trash", theme.BAD, 18))
-        trash.setFixedSize(32, 32)
         trash.setToolTip(tr("Remove Plugin"))
         trash.setAccessibleName(tr("Remove Plugin"))
         trash.setCursor(Qt.CursorShape.PointingHandCursor)
         trash.setAutoDefault(False)
-        trash.setStyleSheet("QPushButton#frameTrash { background: transparent; border: none; border-radius: 16px; }"
-                            f"QPushButton#frameTrash:hover {{ background: {theme.RAISED}; }}")
+        trash.setStyleSheet(theme.CLEAR_LINE.replace("QPushButton", "QPushButton#frameTrash"))
         remove = hooks["remove"]
         trash.clicked.connect(lambda _=False: (dialog.reject(), QTimer.singleShot(0, remove)))
         line.addWidget(trash)
+        if "switch" in hooks:
+            line.addSpacing(theme.CLEAR_GAP - max(0, line.spacing()))
         dialog.frame_trash = trash
     # (user 12-27) the On switch at the far right, where the × was (Cancel in the foot closes now)
     if "switch" in hooks:
@@ -2011,7 +2011,8 @@ def frame_head(dialog, icon: str) -> None:
         switch.setChecked(bool(hooks.get("on")))
         switch.setCursor(Qt.CursorShape.PointingHandCursor)
         switch.setAccessibleName(tt("On||state"))
-        switch.setToolTip(tr("Shows on stream"))
+        if not hasattr(getattr(dialog, "_cls", None), "load_settings"):  # (a tool, Discord, shows nothing there)
+            switch.setToolTip(tr("Shows on stream"))
         switch.toggled.connect(hooks["switch"])
         line.addWidget(switch)
         dialog.frame_switch = switch
@@ -3066,6 +3067,45 @@ def _stick(dialog, holder, left) -> None:
 
     scroll.verticalScrollBar().valueChanged.connect(follow)
     dialog.preview_follow = follow
+
+
+def _see_also_row(dialog, words: str, plugin_id: str, name: str) -> QWidget:
+    """(Petal 01-02, E23) a plugin's `see_also` {step: (what the other one does, its id, its name)}: a row that opens
+    the other one's settings, so Break & End Guard (starts ads) and Ad Break Countdown (shows them) lead to each
+    other."""
+    button = QPushButton(tt(name).replace("&", "&&"))  # (a button's own & underlines the next letter)
+    button.setObjectName("seeAlso")
+    button.setStyleSheet(theme.button_style(14, "6px 16px"))
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setAutoDefault(False)
+    button.clicked.connect(lambda: _open_other(dialog, plugin_id))
+    return settings_parts.SetRow(QLabel(tt(words)), button)
+
+
+def _open_other(dialog, plugin_id: str) -> None:
+    """This pop-up closes, asking about changes first, and the other plugin's opens."""
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QApplication
+
+    window = next((w for w in QApplication.topLevelWidgets() if hasattr(w, "open_plugin_settings")), None)
+    if window is None:
+        return
+    shown = getattr(dialog, "_shown_values", None) or {}
+    keep = False
+    if any(v != shown.get(k) for k, v in dialog.values().items()):
+        from PySide6.QtWidgets import QMessageBox
+
+        from sprigcast.app import message
+
+        yes, no, back = (QMessageBox.StandardButton.Yes, QMessageBox.StandardButton.No,
+                         QMessageBox.StandardButton.Cancel)
+        picked = message.question(dialog, "Save Changes?", "Save what you changed here first?", yes | no | back)
+        if picked not in (yes, no):
+            return
+        keep = picked == yes
+    dialog.accept() if keep else dialog.reject()
+    log.info("plugins: %s's settings opened from another plugin's row", plugin_id)
+    QTimer.singleShot(0, window, lambda: window.open_plugin_settings(plugin_id))
 
 
 def _sign_in_row(dialog, places: tuple[str, ...]) -> QWidget:
