@@ -5,16 +5,19 @@ the client with the shapes the accounts backend (integrations/account/README.md)
 
 from __future__ import annotations
 
+import datetime
 import time
 
 import pytest
 
 from sprigcast.app import account_link as account
 
+# An hour ago is yesterday in the first hour of a day, and "Backed Up Yesterday, 11:36 PM" widens the menu
+_MIDNIGHT = datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
 SIGNED_IN = {"name": "Suraruisuh", "picture": None, "picture_from": "twitch",
              "linked": [{"service": "twitch", "name": "suraruisuh", "picture": None},
                         {"service": "discord", "name": "suraruisuh", "picture": None}],
-             "last_backup": time.time() - 3600, "auto_backup": True, "trouble": None,
+             "last_backup": max(time.time() - 3600, _MIDNIGHT), "auto_backup": True, "trouble": None,
              "two_step": False, "recovery_codes_left": None}
 
 
