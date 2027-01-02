@@ -88,17 +88,22 @@ from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import drawn, painted
 from sprigcast.events import EVENTS
 
+try:
+    from sprigcast.core import worn
+except ImportError:  # a SprigCast from before filters were worn on the camera
+    worn = None
+
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 86, "adds": "Tool",
+PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 87, "adds": "Tool",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "sign_in": False,  # (Petal 12-31) those are for viewer picks: the filters need only a webcam
           "works_with": "A webcam sprig (pick it in the settings)",
           "needs": ("A webcam", "SprigCast's new engine",
                     "Channel points, the Chat Bot's Leaves or TikTok gifts for viewer picks (optional)"),
           "about": "Face filters of our own that follow your face: critters, hats, shades, beauty looks and talking fruit.",
-          "new": "Ears, hats and horns stay on your head when you turn or tilt it. "
-                 "Before: they trailed behind and floated off."}
+          "new": "Filters stay on a moving head, as bright as your room, in every bloom your webcam is in. "
+                 "Before: they trailed, looked pasted on, and only showed in the bloom on air."}
 
 KIND = "critter_faces"
 W, H = 1920, 1080
@@ -139,6 +144,7 @@ REACTIONS = tuple(key for key, _ in dict(GALLERY)["Reactions"])  # they need the
 FRUIT = tuple(key for title in ("Fruit", "Characters") for key, _ in dict(GALLERY)[title])
 DEEP = {"bunny", *MAKEUP}  # what sits on bare skin: a copy in colours that show on deep skin ("<name>@deep")
 DEEP_BELOW = 0.5          # the finder's "skin" (cheek lightness) below this takes the cream lines
+LIGHT_ABOVE = 0.57        # ...until it's well past it: on the line, whiskers went black and white by turns (2027-01-02)
 HOLD_S, FADE_S = 0.1, 0.12  # a lost face: the filter stays for a look the finder missed, then fades. Short: the finder
 # hands out only faces it sees now, so one that stops coming is gone (the user, 2026-12-25: "leaves a ghost ... a mirage")
 MOST_FACES = 2
@@ -161,6 +167,15 @@ LEAD, LEAD_MOST = 1.0, 0.1
 LEAD_FAR, GONE_S, LEAD_FROM, SNAP, ODD = 0.3, 0.2, 0.3, 0.6, 1.35
 # (2027-01-01) and turned on by how fast it turns: by LEAD_TURN radians at most, less below SPIN_FROM radians a second
 LEAD_TURN, SPIN_FROM = 0.25, 0.5
+# (2027-01-02, "tightened up", "use less resource when triggered") The engine holds the camera's picture back a moment
+# (core/worn.py shown()), so its face has mostly been looked at by the time it shows: the face is then drawn where it is in
+# that very picture, between the looks either side of it, and led on only past the newest. LOOKS_KEPT of them are kept.
+LOOKS_KEPT = 5
+# A head held still is looked at less: under STIR of its width a second, mouth too, for CALM_S seconds. Looks a second.
+STIR, CALM_S = 0.25, 0.6
+NO_FACE_S = 3.0  # no face for this long: the Filter Gallery says so
+LOOKS_MOVING, LOOKS_CALM, LOOKS_NONE = 20, 8, 6  # the last: no face in the picture for MISSING_S
+MISSING_S = 2.0
 OLD_S = 0.2  # a face whose picture is older than this starts no filter
 TURN_MOST = {"banana": 20, "carrot": 35}  # degrees a fruit turns at most, where it has no room for a face further round
 FRUIT_SWAP_S = 0.0  # a fruit's next turn or nod is there at once: even a short fade showed as a second fruit (2026-12-27)
@@ -205,6 +220,8 @@ class _Art:
         for file in old:
             self._images.pop(file, None)
             del self._used[file]
+        for key in [key for key, (_, at) in _DIMS.items() if now - at > self.KEEP_S]:
+            del _DIMS[key]
         return len(old)
 
     def info(self) -> dict:
@@ -383,11 +400,22 @@ HEAD_AT = (10, 151, 9, 8, 168, 6, 197, 195, 5, 4, 33, 133, 362, 263, 70, 105, 10
            323, 116, 345, 50, 280, 67, 297, 109, 338, 21, 251, 162, 389)
 HEAD_IS = ((0.00, -8.26, -4.48), (0.00, -6.55, -5.03), (0.00, -4.89, -5.39), (0.00, -4.02, -5.28), (0.00, -3.27, -5.24), (0.00, -2.47, -5.79), (0.00, -1.73, -6.32), (0.00, -1.06, -6.77), (0.00, -0.37, -7.24), (0.00, 0.46, -7.59), (-4.45, -2.66, -3.17), (-1.86, -2.59, -3.76), (1.86, -2.59, -3.76), (4.45, -2.66, -3.17), (-5.72, -4.25, -2.83), (-3.99, -5.11, -4.47), (-1.40, -5.01, -5.32), (1.40, -5.01, -5.32), (3.99, -5.11, -4.47), (5.72, -4.25, -2.83), (-7.66, -0.67, 2.44), (7.66, -0.67, 2.44), (-7.74, -2.36, 2.01), (7.74, -2.36, 2.01), (-7.54, 1.05, 2.43), (7.54, 1.05, 2.43), (-6.47, -0.94, -1.69), (6.47, -0.94, -1.69), (-4.77, 0.70, -3.53), (4.77, 0.70, -3.53), (-3.52, -8.01, -3.73), (3.52, -8.01, -3.73), (-1.89, -8.24, -4.27), (1.89, -8.24, -4.27), (-7.09, -5.43, -0.10), (7.09, -5.43, -0.10), (-7.56, -4.11, 0.99), (7.56, -4.11, 0.99))  # noqa: E501
 HEAD_TOP = (0.0, -8.26, 5.5)
+SKULL = ((0.0, -3.5), (7.8, 7.0))  # the round of that head above the face: its middle, and how far it goes across and up
+HEAD_TALL = 17.3  # from the top of its forehead to its chin
+# ears grow on that skull, this share of the way out from its top that they were drawn on a head of fur: a round one (this
+# much as wide as it's tall) out at the side, a tall one nearer the top (the user's Bear: "way too close at the top of the
+# head"). Set into the head, not on its outline: one tilted or turned then shows no gap under them (2027-01-02)
+EAR_ROUND, EAR_OUT, EAR_OUT_ROUND, EAR_Z = 0.85, 0.8, 0.97, 1.5
+EAR_SINK = 0.42  # a wide ear's foot is hollow, more the further down the side it grows: that much lower, so its corners touch too
+MANE_Z, EYES_Z = 1.0, -3.4  # how far back a mane goes round that head, and its eyes
 LEVEL, TALL_IN_GAPS, WIDE_IN_GAPS = 9.0, 2.4, 2.14  # a level head on the mesh: its forehead that many degrees nearer than its chin; a face, in eye gaps
 LEFT_EYE = (33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246)
 RIGHT_EYE = (263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466)
 BROWS, CORNERS = (105, 105, 66, 334, 334, 296), (133, 33, 133, 362, 263, 362)  # how high the brows are, point to point
+BROW_RINGS = (70, 63, 105, 66, 107, 55, 65, 52, 53, 46, 300, 293, 334, 296, 336, 285, 295, 282, 283, 276)
 LIPS = (61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185)
+
+ON_FRUIT = (*BROW_RINGS, *LEFT_EYE, *RIGHT_EYE, *LIPS)  # what of a face is shown on a fruit
 
 
 class OneEuro:
@@ -427,6 +455,8 @@ class Look:
         self.mesh: np.ndarray | None = None
         self.v: dict[str, Any] = {}
         self.seen = float("-inf")
+        self.looks: list[tuple] = []  # the last LOOKS_KEPT looks: (when the camera saw it, its steadied mesh)
+        self.stirred = float("-inf")  # when the head or the mouth last moved
         self.fruit: tuple | None = None  # the fruit picture shown: (fruit, nod, turn, file, the file before, since)
         self.started = 0.0
         self.when = 0.0  # when the face last taken was seen by the camera (its "time"), and when it reached here
@@ -447,17 +477,19 @@ class Look:
         self.live: dict = {}  # the face for what's drawn with the camera's own picture: where it is now (see follow)
         self.roll_speed = 0.0
         self.ear_lag = 0.0
+        self.deep = False  # whether it took the lines made for deep skin last time
         self.misses, self.told = [], None  # how far off a moving face was led, for the log
         self.face: dict = {}
         self.yaw = 0.0  # degrees, to the right of the picture
         self.bow = 0.0  # degrees, the head bent forward
         self.shows = (1.0, 1.0)  # how much of the head's width and height shows, turned and bowed
 
-    def follow(self, face: dict, now: float, w: int, h: int) -> None:
+    def follow(self, face: dict, now: float, w: int, h: int, at: float | None = None) -> None:
         """Take a face from the finder. Called every frame; the finder looks 10 to 30 times a second, so the same face
         comes several times. Each look is steadied once, and between looks (and to make up for the time the finder
         took) the face is led on by its own speed, so the filter doesn't trail a moving head (the user on a real
-        webcam, 2026-12-25: "the filters do not sit on my face right like it struggles to align")."""
+        webcam, 2026-12-25: "the filters do not sit on my face right like it struggles to align"). at: when the camera took the picture
+        being shown, where the engine holds pictures back (core/worn.py shown()): the face is put where it is in that one."""
         stamp = face.get("time")
         timed = isinstance(stamp, (int, float))
         # a new look: another face from the finder, or the same one looked at again (its time moved on). The same look
@@ -471,15 +503,19 @@ class Look:
         meshed = bool(mesh) and len(mesh) == 468
         raw = np.array([(p[0] * w, p[1] * h, p[2] * w) for p in mesh], np.float32) if new and meshed else None
         if new and not fresh:
-            at, wide = self._measure(face, raw, w, h)
-            far = float(np.linalg.norm(at - self.at)) > SNAP * max(1.0, self.wide)
+            centre, wide = self._measure(face, raw, w, h)
+            far = float(np.linalg.norm(centre - self.at)) > SNAP * max(1.0, self.wide)
             odd = not (1 / ODD < wide / max(1.0, self.wide) < ODD)
             if odd and not self.passed and now - self.looked < 0.25:
                 self.passed, self.skipped = True, face  # the finder's slip: passed over (a second like it is believed)
                 new, raw = False, None
             elif far or odd:  # somewhere else: start again from there, with no glide and no fade-in
                 self.points, self.mesh_f, self.v = OneEuro(*STEADY), OneEuro(*STEADY), {}
+                self.looks.clear()
+                self.stirred = now
         if fresh:
+            self.looks.clear()
+            self.stirred = now
             self.points, self.mesh_f, self.started = OneEuro(*STEADY), OneEuro(*STEADY), now
         if not new and not self.v:
             return
@@ -490,14 +526,20 @@ class Look:
             if raw is not None:
                 self._missed(raw, now)
                 self.mesh_f(raw, self.when)
+                self.looks = [*self.looks[1 - LOOKS_KEPT:], (self.when, self.mesh_f.x)]
+                pace = np.linalg.norm(self.mesh_f.dx[:, :2], axis=1)
+                if max(float(pace[list(HEAD_AT)].mean()), float(pace[list(LIPS)].mean())) > STIR * max(1.0, self.wide):
+                    self.stirred = now
                 self._lids(raw, now, fresh)
         face = self.face
         mesh = face.get("mesh")
         meshed = bool(mesh) and len(mesh) == 468
-        since = now - self.when
+        since = (now if at is None else at) - self.when
         lead = 0.0 if since > GONE_S else max(0.0, min(LEAD_MOST, since)) * LEAD
         if meshed:
-            m = _led(self.mesh_f.x, self.mesh_f.dx, lead, max(1.0, self.wide))  # (the whole face, as one piece)
+            m = self._between(at) if since < 0 else None
+            if m is None:
+                m = _led(self.mesh_f.x, self.mesh_f.dx, lead, max(1.0, self.wide))  # (the whole face, as one piece)
             self.mesh = m
             # The engine takes a reshaped or touched-up face from the camera's newest picture. "local" says where in that
             # picture the face is: where it is now, as `m`, not where the finder saw it a look ago, or a moving head
@@ -591,6 +633,17 @@ class Look:
         self._expressions(now)
         if new:  # (2026-12-27) seen when the finder last looked, not when this was last drawn: the same face handed over
             self.seen = now  # again and again after the finder lost it kept the mask up where the face had been
+
+    def _between(self, at: float) -> np.ndarray | None:
+        """The face in the picture the camera took at `at`, between the looks either side of it."""
+        after = next((i for i, look in enumerate(self.looks) if look[0] >= at), None)
+        if after is None:
+            return None
+        then, there = self.looks[after]
+        if after == 0:
+            return there
+        before, here = self.looks[after - 1]
+        return here + (there - here) * ((at - before) / max(1e-6, then - before))
 
     def _missed(self, raw: np.ndarray, now: float) -> None:
         """For the log: how far from where the finder now sees a moving head it had been led to. A filter that floats
@@ -744,7 +797,8 @@ def beauty_can() -> bool:
 def _paint(d, name: str, look: Look, opacity: float = 1.0, moved=None) -> None:
     """A picture from the face map stretched over the face (the copy made for deep skin where there is one). moved: the
     face's points where a face shape has put them, so makeup stays on the reshaped face."""
-    file = ARTWORK.info()["paint"].get(f"{name}@deep" if name in DEEP and look.v["skin"] < DEEP_BELOW else name)
+    look.deep = look.v["skin"] < (LIGHT_ABOVE if look.deep else DEEP_BELOW)
+    file = ARTWORK.info()["paint"].get(f"{name}@deep" if name in DEEP and look.deep else name)
     if look.mesh is not None and file and engine_can():
         d.face_paint(f"cf:{file}", ARTWORK.image(file), look.live, look.mesh if moved is None else moved, opacity)
 
@@ -852,6 +906,43 @@ def _image_at(d, key: str, image, at, pivot, k: float, degrees: float, squash: f
     d.restore()
 
 
+# A filter in full light on a face in a dim room looks stuck on (the user's Bunny, 2027-01-02), so its pictures are as dim
+# as the room: the engine says how light the camera's picture is, lamps and screens left out. What glows by itself
+# (sparkles, the rainbow) and makeup, which must show on every skin, stay as they are.
+DIM_STEP, DIM_MOST, LIT_AT = 0.06, 0.58, 0.4  # the steps it's taken in; the dimmest; a room this light and lighter: as drawn
+_DIMS: dict[tuple, Any] = {}  # (key, dim) -> the picture that dim and when it was last drawn; the newest 10 (ARTWORK.tidy)
+
+
+def dim_for(room, was: float = 1.0) -> float:
+    if room is None or room < 0:
+        return 1.0
+    want = max(DIM_MOST, min(1.0, 1.0 - (LIT_AT - float(room)) * 1.8))
+    return was if abs(want - was) < DIM_STEP * 0.8 else round(1.0 - round((1.0 - want) / DIM_STEP) * DIM_STEP, 3)
+
+
+def dimmed(d, dim: float) -> None:
+    """The pictures of this drawing, that dim."""
+    if dim >= 0.999:
+        return
+    from PySide6.QtGui import QColor, QPainter
+
+    for one in [*d.places, *d.faces]:
+        key = one.key or ""
+        if one.image is None or not key.startswith("cf:") or key.startswith("cf:x:") or any(f"-{m}" in key for m in MAKEUP):
+            continue
+        kept, _ = _DIMS.pop((key, dim), (None, 0.0))
+        if kept is None:
+            kept = one.image.copy()
+            p = QPainter(kept)
+            p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceAtop)
+            p.fillRect(kept.rect(), QColor(8, 8, 12, round((1.0 - dim) * 255)))
+            p.end()
+        _DIMS[(key, dim)] = kept, time.monotonic()
+        while len(_DIMS) > 10:
+            del _DIMS[next(iter(_DIMS))]
+        one.image, one.key = kept, f"{key}@{round(dim * 100)}"
+
+
 def _led(points: np.ndarray, speeds: np.ndarray, lead: float, wide: float) -> np.ndarray:
     """A face's points `lead` seconds on, moved and turned as one solid piece by the speeds of its stiff points (so a
     talking mouth moves nothing else). A slow move is led less, so a head held still stays still."""
@@ -905,6 +996,27 @@ def head_fit(mesh) -> tuple[float, np.ndarray, tuple[float, float]] | None:
     return math.atan2(float(across[1]), float(across[0])), middle[:2], shows
 
 
+def head_pose(mesh):
+    """Where a spot of the level head (HEAD_IS's units) is in the picture now: a function of its (x, y, z), or None."""
+    points = np.asarray(mesh, np.float64)[list(HEAD_AT)]
+    flip = np.array((-1.0, 1.0, 1.0) if points[HEAD_AT.index(RIGHT_SIDE), 0] < points[HEAD_AT.index(LEFT_SIDE), 0]
+                    else (1.0, 1.0, 1.0))
+    points = points * flip
+    model = np.asarray(HEAD_IS, np.float64)
+    pm, mm = points.mean(0), model.mean(0)
+    try:
+        u, sizes, vt = np.linalg.svd((points - pm).T @ (model - mm))
+    except np.linalg.LinAlgError:
+        return None
+    sign = np.array([1.0, 1.0, 1.0 if np.linalg.det(u @ vt) >= 0 else -1.0])
+    size = float((sizes * sign).sum() / max(1e-9, ((model - mm) ** 2).sum()))
+    if not math.isfinite(size) or size <= 0:
+        return None
+    turn = (u * sign) @ vt
+    # (a mirrored camera: the level head is the same either way round, so only the side is swapped)
+    return lambda spot: ((size * (turn @ (np.asarray(spot) * flip - mm)) + pm) * flip)[:2]
+
+
 def _on_head(look: Look, deep: float = 1.0) -> np.ndarray:
     """Where the middle of the top of the head is: above the point midway between the ears, not above the forehead, which
     goes with the face when it turns (user 2026-12-24: the hats "look offset"). deep: how much it rises as the head bows."""
@@ -920,6 +1032,15 @@ def _head_axes(look: Look) -> tuple[np.ndarray, np.ndarray, float]:
     return np.array([math.cos(level), math.sin(level)]), np.array([math.sin(level), -math.cos(level)]), math.degrees(level)
 
 
+def ear_spot(ear: dict, size: float = 1.0) -> tuple[float, float, float]:
+    """Where on the level head (HEAD_IS's units) this ear grows; facefx.cpp's ear_spot is the phone's."""
+    broad = ear["box"][2] / max(1, ear["box"][3])
+    out = (EAR_OUT_ROUND if broad > EAR_ROUND else EAR_OUT) * size
+    lean = math.atan2(ear["spread"] * HEAD_TALL, SKULL[0][1] - HEAD_TOP[1] + ear["lift"] * HEAD_TALL) * out
+    sink = ear["size"] * size * broad * HEAD_TALL * EAR_SINK * math.sin(lean) ** 2
+    return ear["side"] * SKULL[1][0] * math.sin(lean), SKULL[0][1] - SKULL[1][1] * math.cos(lean) + sink, EAR_Z
+
+
 def _ears(d, name: str, look: Look, t: float, size: float, extras: bool) -> None:
     """Ears grow from the top of the head, either side of its middle line, sized to the face (never measured from the
     eyes: user 2026-12-23 "bunny ears is not aligned properly"). They bounce a little and lag when you turn."""
@@ -929,7 +1050,11 @@ def _ears(d, name: str, look: Look, t: float, size: float, extras: bool) -> None
     right, up, tilt = _head_axes(look)
     ears = ARTWORK.info()["ears"].get(name, ())
 
+    place = head_pose(look.mesh) if look.mesh is not None else None
+
     def root(ear):
+        if place is not None:  # on the skull itself, which turns, tilts and bows with the face as one solid piece
+            return place(ear_spot(ear, size))
         return crown + (right * ear["side"] * ear["spread"] * size * v["turn"] + up * ear["lift"]) * v["tall"]
 
     whole = 1.0  # ears stay whole: shorter when there's no room above the head (user 2026-12-23: "bunny ears is clipped")
@@ -998,7 +1123,11 @@ def _prop(d, name: str, look: Look, size: float, info: dict) -> None:
             middle = (pivot[0], pivot[1] + prop["gap"] * 0.9)
             pivot = tuple(m + (p - m) / SNUG[name] for p, m in zip(pivot, middle))
             k *= SNUG[name]
-        _image_at(d, f"cf:{prop['file']}", ARTWORK.image(prop["file"]), v["mid"], pivot, k, math.degrees(v["roll"]), turn)
+        at = v["mid"]
+        place = head_pose(look.mesh) if name == "lion" and look.mesh is not None else None
+        if place is not None:  # a mane goes round the head, not the face: further back as the head turns
+            at = at + place((0.0, -2.6, MANE_Z)) - place((0.0, -2.6, EYES_Z))
+        _image_at(d, f"cf:{prop['file']}", ARTWORK.image(prop["file"]), at, pivot, k, math.degrees(v["roll"]), turn)
     if f"{name}-nose" in info["props"]:
         _prop(d, f"{name}-nose", look, size, info)
 
@@ -1103,10 +1232,17 @@ def _fruit(d, name: str, look: Look, t: float, size: float, info: dict, preview:
         wide = min(wide, (right - left) * 0.92)
         room = max(0.0, (right - left - wide) / 2)
         x = (left + right) / 2 + max(-room, min(room, x - (left + right) / 2))
+    s = wide * k / (v["gap"] / max(0.5, math.cos(real)) * 1.75)
+    if edges and not preview:
+        # a turned face reaches further on its near side: its brows, eyes and lips stay on the fruit, not past its edge
+        over = (look.mesh[list(ON_FRUIT), :2] - middle) @ v["right"]
+        least, most = float(over.min()), float(over.max())
+        rim = (right - left) * 0.13
+        s = min(s, (right - left - 2 * rim) * k / max(1.0, most - least))
+        x = max(left + rim - least * s / k, min(right - rim - most * s / k, x))
     dx = (x - pivot[0]) * k
     dy = (fruit["face"][1] + math.sin(math.radians(bow)) * fruit["body"] * 0.2 - pivot[1]) * k
     spot = at + v["right"] * dx - v["up"] * dy
-    s = wide * k / (v["gap"] / max(0.5, math.cos(real)) * 1.75)
     if preview:
         part = info["stand_in"]["parts"][name]
         _image_at(d, f"cf:{part['file']}", ARTWORK.image(part["file"]), spot, part["middle"],
@@ -1453,6 +1589,7 @@ def read_chat(api, now: float) -> None:
     _SETTINGS.update(s)
     put_on(cameras_of(getattr(api, "col", None)) if api is not None else None)
     hold_rewards(s)
+    ARTWORK.tidy()  # (here too: with the filter off nothing draws, and the last one's pictures stayed)
     version = FEED.version
     if version == _CHAT["version"]:
         return
@@ -1907,7 +2044,11 @@ class Wearer:
     def __init__(self, camera: str):
         self.camera = camera
         self.looks: dict[Any, Look] = {}
+        self.found_at = float("-inf")  # when a face was last in the picture
+        self.drawn_at = float("-inf")  # when the camera was last drawn with something on
+        self.looking_since = float("inf")  # since when a face is looked for and none found
         self.status = "no filter on"
+        self.dim = 1.0  # how bright what's drawn is, for the room it's in
         self.face: dict | None = None  # the streamer's face as last followed, for the Gallery's close-up
         self._said: tuple = ("", False)  # what the log last heard: (what's on, a face followed)
         self._said_at = float("-inf")
@@ -1923,7 +2064,8 @@ class Wearer:
         if not label:
             log.info("critter faces: no filter on (camera %s)", self.camera)
         elif found:
-            log.info("critter faces: %s on a face (camera %s, %d followed)", label, self.camera, len(self.looks))
+            log.info("critter faces: %s on a face (camera %s, %d followed%s)", label, self.camera, len(self.looks),
+                     f", drawn {self.dim * 100:.0f}% bright for a dim room" if self.dim < 1 else "")
         else:
             log.info("critter faces: %s on, no face in the picture (camera %s)", label, self.camera)
         self._said, self._said_at = state, now
@@ -1940,6 +2082,19 @@ class Wearer:
             self._failed = True
             return None
 
+    def _ask(self, now: float, at: float | None) -> None:
+        """How often the finder looks, which is most of what a filter costs: less while every head is still, or gone.
+        Only where pictures are held back; else each look counts, and it stays at the most."""
+        if at is None or not hasattr(worn, "looks"):
+            return
+        if now - self.found_at > MISSING_S:
+            rate = LOOKS_NONE
+        elif self.looks and all(now - look.stirred > CALM_S for look in self.looks.values()):
+            rate = LOOKS_CALM
+        else:
+            rate = LOOKS_MOVING
+        worn.looks(self.camera, rate)
+
     def _draw(self, found: list, w: int, h: int, now: float):
         s = _SETTINGS or settings()
         name = on_now(s, now)
@@ -1952,11 +2107,23 @@ class Wearer:
             return None
         kind = kind_of(name)
         label = " and ".join(n for n in (NAMES.get(name), dict(BEAUTY).get(beauty)) if n)
+        at = worn.shown(self.camera) if hasattr(worn, "shown") else None  # (an older SprigCast shows the newest picture)
         for key, face in _match(self.looks, found, w, h, now):
-            self.looks.setdefault(key, Look()).follow(face, now, w, h)
+            self.looks.setdefault(key, Look()).follow(face, now, w, h, at)
+            self.found_at = now
         for key in [k for k, look in self.looks.items() if now - look.seen > HOLD_S + FADE_S]:
             del self.looks[key]
+        if self.looks:
+            mine = max(self.looks.values(), key=lambda look: look.v.get("tall", 0.0))
+            # (not a fruit: it covers the room, and its skin colour round the eyes stays as it is)
+            self.dim = 1.0 if kind == "fruit" else dim_for(mine.face.get("room"), self.dim)
         self._say(now, label, bool(self.looks))
+        self._ask(now, at)
+        if self.looks:
+            self.looking_since = float("inf")
+        elif now - self.drawn_at > MISSING_S or self.looking_since > now:
+            self.looking_since = now
+        self.drawn_at = now
         d = drawn.Drawn(w, h)
         if not self.looks:
             self.status = f"{label}: looking for your face"
@@ -1983,6 +2150,7 @@ class Wearer:
         self.face = mine.face
         for look in self.looks.values():
             draw_filter(d, name if look is mine else guest, look, now, size, extras, False, beauty, amount)
+        dimmed(d, self.dim)
         return d
 
 
@@ -2001,9 +2169,7 @@ def cameras_of(collection) -> list[str]:
 def put_on(cameras: list[str] | None = None) -> list[str]:
     """The filter on the cameras picked in the settings (every camera of the garden for "Any Camera"), and off the
     rest. cameras: the garden's camera leaves, when they're known anew. -> the cameras it's on."""
-    try:
-        from sprigcast.core import worn
-    except ImportError:  # a SprigCast from before filters were worn on the camera
+    if worn is None:
         return []
     if cameras is not None:
         _CAMERAS[:] = cameras
@@ -2024,7 +2190,13 @@ def camera_shown() -> tuple[str, dict | None]:
     for camera, wearer in WEARERS.items():
         if wearer.looks:
             return camera, wearer.face
-    return (next(iter(WEARERS)), None) if WEARERS else ("", None)
+    return (max(WEARERS, key=lambda c: WEARERS[c].drawn_at), None) if WEARERS else ("", None)
+
+
+def no_face(now: float) -> bool:
+    """A camera with a filter on is being shown, and no face has been found in any of them for a while (the Gallery)."""
+    shown = [w for w in WEARERS.values() if now - w.drawn_at < 1.0]
+    return bool(shown) and all(now - w.looking_since > NO_FACE_S for w in shown)
 
 
 # Apps --------------------------------------------------------------------------------------------------------------

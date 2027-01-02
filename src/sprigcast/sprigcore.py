@@ -1345,6 +1345,18 @@ class Engine:
         """A source that rested (:meth:`rest`) is shown again: its picture is back from the next frame on."""
         _check(_need().sc_engine_source_rest(self.handle, key(source_id), -1.0))
 
+    def shown_at(self, source_id: str) -> float | None:
+        """When the picture of it the next frame shows came in (time.monotonic()), while it's shown behind; else None."""
+        call, clock = getattr(_need(), "sc_faces_shown", None), getattr(_need(), "sc_faces_clock", None)
+        if call is None or clock is None:
+            return None
+        call.restype, call.argtypes = ctypes.c_int, [ctypes.c_uint64, ctypes.POINTER(ctypes.c_double)]
+        clock.restype = ctypes.c_double
+        at = ctypes.c_double()
+        if call(key(source_id), ctypes.byref(at)) <= 0:
+            return None
+        return round(time.monotonic() - clock() + at.value, 4)
+
     def hold(self, held_id: str, source: str | None = None, scene: str | None = None) -> None:
         """As :meth:`Device.hold`, made by the frame thread on its next frame that has a picture to copy (and
         again after a rebuild). :meth:`forget` lets it go."""

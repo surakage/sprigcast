@@ -869,6 +869,7 @@ struct Want {
 };
 
 struct Leaf {
+    float room = -1;  // how light the camera's picture is (sc_faces_room)
     std::shared_ptr<Finder> finder;  // shared: a look in progress keeps it when the leaf goes
     // the newest look
     std::vector<Found> faces;
@@ -1163,6 +1164,8 @@ void faces_offer(uint64_t source, uint64_t scene, uint64_t parent, const uint8_t
     leaf.width = width;
     leaf.height = height;
     leaf.pixels_time = time;
+    const float light = room_light(rgba, width, height, stride);
+    leaf.room = leaf.room < 0 ? light : leaf.room + (light - leaf.room) * 0.1f;  // (a flash on a screen behind: hardly)
     std::copy(corners.begin(), corners.end(), leaf.pixels_corners);
     leaf.pixels_parent = parent;
     leaf.waiting = true;
@@ -1254,6 +1257,13 @@ extern "C" SC_API int sc_faces_look(uint64_t source, const uint8_t *rgba, int wi
         for (int i = 0; i < n; ++i) fill(l.faces[size_t(i)], l, out[i]);
         return n;
     });
+}
+
+extern "C" SC_API float sc_faces_room(uint64_t source) {
+    State &s = state();
+    std::lock_guard<std::mutex> hold(s.lock);
+    const Leaf *leaf = leaf_of(s, source, 0).leaf;
+    return leaf ? leaf->room : -1.0f;
 }
 
 extern "C" SC_API int sc_faces_get(uint64_t source, uint64_t scene, double max_age, sc_face *out, int max,

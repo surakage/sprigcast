@@ -3075,7 +3075,7 @@ class Engine:
             pictures.effects = {**self._base_effects, **view_fx} if view_fx else self._base_effects
         if native is not None:
             self._engine_views, self._riders = self._native_views(taps, sizes)
-            from sprigcast.render.native_bridge import native_soon, native_transition
+            from sprigcast.render.native_bridge import native_soon, native_transition, view_key
 
             if self._face_feed is None:  # the face finder: idle (one check) until a meme or face filter wants faces
                 from sprigcast.render.native_faces import FaceFeed
@@ -3084,7 +3084,8 @@ class Engine:
             if self._face_feed:
                 try:
                     self._face_feed.wear(native.worn_parts, self._worn.layers, time.monotonic())
-                    self._face_feed.tick(self._collection)
+                    self._face_feed.tick(self._collection, [view_key(name) for name in self._engine_views
+                                                            if not name.startswith(CLEAN_VIEW)])
                 except Exception:  # never the engine's problem: faces stop for this run (Oak)
                     log.exception("faces: the face feed failed, so memes and face filters go without faces")
                     self._face_feed = False
