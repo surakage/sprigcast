@@ -303,7 +303,6 @@ const fr = <String, String>{
   'Control From Anywhere Is Off': 'Contrôle à distance désactivé',
   'Control From Anywhere Is Off|title': 'Contrôle à distance\ndésactivé',
   'Control my stream from here': 'Gérer mon stream d\'ici',
-  'Control this PC when you\'re out': 'Contrôlez ce PC hors de chez vous',
   'Cool': 'Froide',
   'Cool Padlock': 'Cadenas stylé',
   'Coolmint Leaf': 'Feuille de menthe',
@@ -895,6 +894,7 @@ const fr = <String, String>{
   'Never Went Live: {0}': 'Jamais passé en direct : {0}',
   'New Answer': 'Nouvelle réponse',
   'New Bloom': 'Nouveau bloom',
+  'New Key Needed': 'Nouvelle clé requise',
   'New Page': 'Nouvelle page',
   'New key from TikTok? Save it in SprigCast, then tap Get Again.':
       'Nouvelle clé TikTok ? Enregistrez-la dans SprigCast, puis touchez Actualiser.',
@@ -1251,7 +1251,6 @@ const fr = <String, String>{
   'Recording': 'Enregistrement',
   'Recording Stopped': 'Enregistrement arrêté',
   'Recording|deck key': 'Enreg.',
-  'Record|disc': 'Enreg.',
   'Recovery Codes': 'Codes de récupération',
   'Red': 'Rouge',
   'Refills every move your partner knows.': 'Recharge toutes les attaques de votre partenaire.',
@@ -1820,7 +1819,7 @@ const fr = <String, String>{
   'Tier Vote': 'Tier Vote',
   'Tier {0}': 'Niveau {0}',
   'TikTok takes one stream per key, and your PC is live on it.':
-      'TikTok accepte un stream par clé, et votre PC est déjà en direct avec.',
+      'TikTok accepte un stream par clé, et votre PC l\'utilise déjà.',
   'Time Live': 'Temps en direct',
   'Timed Messages': 'Messages programmés',
   'Timeout 1 Hour': 'Exclure 1 heure',
@@ -2116,6 +2115,10 @@ const fr = <String, String>{
       'Votre PC n\'est pas connecté : impossible de changer ces réglages pour l\'instant.',
   'Your PC isn\'t connected. Tap This Phone to stream from it instead.':
       'Votre PC n\'est pas connecté. Touchez Ce téléphone pour streamer d\'ici.',
+  'Your PC isn\'t connected. Tap This Tablet to stream from it instead.':
+      'Votre PC n\'est pas connecté. Touchez Cette tablette pour streamer d\'ici.',
+  'Your PC isn\'t connected. Tap This iPad to stream from it instead.':
+      'Votre PC n\'est pas connecté. Touchez Cet iPad pour streamer d\'ici.',
   'Your PC stayed live, and its bloom is back.': 'Votre PC est resté en direct et son bloom est revenu.',
   'Your PC stays live and nothing starts here': 'Votre PC reste en direct et rien ne démarre ici',
   'Your Partner': 'Votre partenaire',
@@ -2145,6 +2148,8 @@ const fr = <String, String>{
   'Your camera, your screen, or both at once.': 'Votre caméra, votre écran, ou les deux à la fois.',
   'Your critters are open on another phone.': 'Vos critters sont ouverts sur un autre téléphone.',
   'Your face bubble. Drag to move.': 'La bulle de votre visage. Faites glisser pour déplacer.',
+  'Your face filter stays on. Turn it off in Effects to save more.':
+      'Votre filtre de visage reste actif. Désactivez-le dans Effets pour économiser plus.',
   'Your first critter is free': 'Votre premier critter est gratuit',
   'Your friend opens Tools > Phone & Guests > Guest Link in SprigCast and shows you its code.':
       'Votre ami ouvre Outils > Téléphone et invités > Lien invité dans SprigCast et vous montre son code.',

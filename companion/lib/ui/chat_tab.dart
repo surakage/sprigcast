@@ -37,7 +37,7 @@ Future<void> showChatMore(BuildContext context, CompanionModel m) => showKitShee
     builder: (context, _) {
       final tile = small(context) ? 30.0 : 36.0;
       return KitSheet(
-        title: t('Chat'),
+        title: t('Chat Settings'),
         closeLabel: t('Done'),
         children: [
           ListCard(
@@ -51,7 +51,11 @@ Future<void> showChatMore(BuildContext context, CompanionModel m) => showKitShee
                   openChatLook?.call();
                 },
               ),
-              if (GoSetup.supported) const ReadAloudSwitch(key: Key('readAloudSwitch')),
+              if (GoSetup.supported)
+                ReadAloudSwitch(
+                  key: const Key('readAloudSwitch'),
+                  leading: KitTile(Icons.record_voice_over_rounded, Canopy.menu, size: tile),
+                ),
             ],
           ),
           if (m.critters.here || openCrittersSide != null)

@@ -12,7 +12,7 @@ import '../api/model.dart';
 import '../feel.dart';
 import '../i18n.dart';
 import '../log.dart';
-import '../ui/form.dart' show onDevice, tabletScreen, thisDeviceOnly;
+import '../ui/form.dart' show onDevice, tabletScreen, thisDevice;
 import '../ui/guest_screen.dart';
 import '../ui/home_tab.dart' show recordTap;
 import '../ui/kit.dart';
@@ -215,6 +215,15 @@ class StreamTabState extends State<StreamTab> with WidgetsBindingObserver {
         () => showWarnings(context, t('Before You Start'), doctor, () => _go(force: true)),
       );
     }
+    if (goSetup.picked.any((p) => goSetup.refused.contains(p.id))) {
+      return (
+        Icons.key_rounded,
+        t('New Key Needed'),
+        tiktokPlace.name,
+        t('Fix'),
+        () => showTikTokSheet(context, goSetup, m),
+      );
+    }
     final need = needsMbps(goQuality(goSetup.quality).kbps, goSetup.picked.length);
     final up = netCheck.mbps;
     if (netCheck.done && !netCheck.running && netCheck.network == 'none') {
@@ -265,7 +274,7 @@ class StreamTabState extends State<StreamTab> with WidgetsBindingObserver {
 
   Widget _warn((IconData, String, String, String, VoidCallback) w) => Container(
     key: const Key('goWarning'),
-    padding: EdgeInsets.symmetric(horizontal: 12, vertical: small(context) ? 6 : 8),
+    padding: EdgeInsets.symmetric(horizontal: 12, vertical: fit.squeezed ? 2 : (fit.tight ? 4 : 8)),
     decoration: BoxDecoration(
       color: Color.alphaBlend(Canopy.warn.withValues(alpha: 0.16), Canopy.section),
       borderRadius: BorderRadius.circular(12),
@@ -273,26 +282,50 @@ class StreamTabState extends State<StreamTab> with WidgetsBindingObserver {
     ),
     child: Row(
       children: [
-        KitTile(w.$1, Canopy.standBy, size: small(context) ? 28 : 34),
+        KitTile(w.$1, Canopy.standBy, size: fit.tight ? 24 : 34),
         const SizedBox(width: 10),
         Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                w.$2,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: Canopy.bright),
-              ),
-              Text(
-                w.$3,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: Canopy.text),
-              ),
-            ],
-          ),
+          child: fit.squeezed
+              // the smallest phones: one line, "Slow Upload · 4.0 of 8 Mbps" (Petal, 3247 round 1)
+              ? FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: w.$2,
+                          style: TextStyle(fontWeight: FontWeight.w800, color: Canopy.bright),
+                        ),
+                        TextSpan(text: ' · ${w.$3}'),
+                      ],
+                    ),
+                    maxLines: 1,
+                    softWrap: false,
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: Canopy.text),
+                  ),
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      w.$2,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: fit.tight ? 14 : 15,
+                        color: Canopy.bright,
+                      ),
+                    ),
+                    Text(
+                      w.$3,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: fit.tight ? 12 : 13, color: Canopy.text),
+                    ),
+                  ],
+                ),
         ),
         const SizedBox(width: 8),
         SmallButton(key: const Key('goFix'), label: w.$4, job: Canopy.apply, onTap: w.$5),
@@ -313,8 +346,8 @@ class StreamTabState extends State<StreamTab> with WidgetsBindingObserver {
     Color? mark,
     bool dim = false,
   }) {
-    final tight = small(context) || MediaQuery.sizeOf(context).height < 640;
-    final size = tight ? 42.0 : 52.0;
+    final tight = fit.tight;
+    final size = fit.squeezed ? 36.0 : (tight ? 42.0 : (fit.slim ? 48.0 : 52.0 + 12 * fit.grow));
     return Semantics(
       button: true,
       toggled: has ? on : null,
@@ -383,8 +416,8 @@ class StreamTabState extends State<StreamTab> with WidgetsBindingObserver {
             const SizedBox(height: 3),
             FitName(
               name,
-              lines: 1,
-              least: 0.75,
+              lines: dim ? 2 : 1, // "Live On Your PC" takes two, at a size that reads
+              least: dim ? 0.9 : 0.75,
               align: TextAlign.center,
               style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: on ? Canopy.bright : Canopy.muted),
             ),
@@ -441,7 +474,8 @@ class StreamTabState extends State<StreamTab> with WidgetsBindingObserver {
               _tile(
                 key: const Key('go-tiktok'),
                 place: 'tiktok',
-                name: t('Live On Your PC'),
+                // shorter phones: one line, so nothing under it moves
+                name: fit.tight || fit.slim ? t('My PC') : t('Live On Your PC'),
                 has: true,
                 on: false,
                 dim: true,
@@ -451,10 +485,13 @@ class StreamTabState extends State<StreamTab> with WidgetsBindingObserver {
               _tile(
                 key: Key('go-${p.id}'),
                 place: p.id,
+                mark: goSetup.refused.contains(p.id) ? Canopy.warn : null,
                 name: p.id == ownPlace.id && !goSetup.keys.containsKey(p.id) ? t('My Own') : p.name,
                 has: goSetup.keys.containsKey(p.id),
                 on: goSetup.keys.containsKey(p.id) && goSetup.on.contains(p.id),
-                onTap: () => goSetup.keys.containsKey(p.id)
+                onTap: () => goSetup.refused.contains(p.id)
+                    ? showTikTokSheet(context, goSetup, m)
+                    : goSetup.keys.containsKey(p.id)
                     ? goSetup.setOn(p.id, !goSetup.on.contains(p.id))
                     : p.id == tiktokPlace.id
                     ? showTikTokSheet(context, goSetup, m)
@@ -497,8 +534,9 @@ class StreamTabState extends State<StreamTab> with WidgetsBindingObserver {
         key: const Key('optRecord'),
         icon: recording || record ? Icons.fiber_manual_record_rounded : Icons.radio_button_unchecked_rounded,
         color: const Color(0xFFE5343E),
-        title: t('Record|disc'),
+        title: t('Record'),
         value: recording || record ? t('On') : t('Off'),
+        on: recording || record,
         onTap: mm.link != Link.connected
             ? null
             : pcLive || recording
@@ -573,6 +611,8 @@ class StreamTabState extends State<StreamTab> with WidgetsBindingObserver {
     ],
   );
 
+  TabFit get fit => TabFit.of(context, pc: pc, live: pc && (m?.live ?? false));
+
   /// Pip's light, on a phone with no PC (his phone tour): where from, what viewers see, the places, the options and
   /// the big button. With a PC his stop is the whole tab ('share', set by Home).
   Key? _tour(String part) => widget.guided ? tourKeys[part] : null;
@@ -593,8 +633,8 @@ class StreamTabState extends State<StreamTab> with WidgetsBindingObserver {
       ].join(' · ');
       final ready = pc ? mm!.link == Link.connected && !mm.live : !live.live;
       final going = busy || live.starting;
-      final tight = small(context) || MediaQuery.sizeOf(context).height < 640;
-      final gap = tight ? 8.0 : 10.0;
+      final tight = fit.tight;
+      final gap = fit.squeezed ? 6.0 : (tight ? 8.0 : 10.0);
       final phoneBusy = live.live || live.starting;
       final fromPc = pc;
       final places = pcLive
@@ -602,149 +642,231 @@ class StreamTabState extends State<StreamTab> with WidgetsBindingObserver {
           : pc && pcPlaces.list.isEmpty
           ? null
           : _tiles();
-      return EvenPage(
-        gap: tight ? 8 : 12,
-        spread: MainAxisAlignment.start,
-        bottom: KeyedSubtree(
-          key: _tour('go'),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (warning != null) ...[_warn(warning), SizedBox(height: gap)],
-              if (problem != null) ...[
-                Text(
-                  problem!,
-                  key: const Key('goProblem'),
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: Canopy.warn, fontSize: 14, fontWeight: FontWeight.w800),
-                ),
-                SizedBox(height: gap),
-              ],
-              if (pcLive)
-                HoldButton(
-                  key: const Key('endHold'),
-                  label: t('Hold To End Stream'),
-                  icon: Icons.stop_rounded,
-                  job: Canopy.remove,
-                  onHeld: mm.link != Link.connected ? null : _end,
-                )
-              else
-                HoldButton(
-                  key: const Key('goHold'),
-                  label: going
-                      ? t('Starting…')
-                      : count == 0
-                      ? t('Pick A Place First')
-                      : count == 1
-                      ? t('Hold To Go Live')
-                      : t('Hold To Go Live On {0}', [count]),
-                  icon: Icons.sensors_rounded,
-                  job: Canopy.save,
-                  onHeld: ready && !going && count > 0 ? _go : null,
-                ),
-            ],
-          ),
-        ),
-        children: [
-          // where from: My PC or This Phone (no PC paired: My PC pairs one)
-          if (GoSetup.supported && !pcLive)
-            KeyedSubtree(
-              key: _tour('change'),
-              child: Picks<String>(
-                key: const Key('streamFrom'),
-                items: [('pc', t('My PC')), ('phone', thisDeviceOnly())],
-                value: fromPc ? 'pc' : 'phone',
-                onPick: phoneBusy
-                    ? null
-                    : (mode) {
-                        Buzz.selectionClick();
-                        if (mode == 'pc' && mm == null) return pairPc?.call(context);
-                        // the PC is live: This Phone moves its stream here instead of being locked
-                        if (mode == 'phone' && mm != null && mm.live && canHandOff(mm)) {
-                          showHandoff(context, mm);
-                          return;
-                        }
-                        if (mode == 'phone' && mm != null && mm.live) return;
-                        goSetup.setMode(mode);
-                      },
-              ),
-            ),
-          if (!pc && !pcLive)
-            Group(
-              key: _tour('source'),
-              label: t('Show Viewers'),
-              child: Picks<String>(
-                key: const Key('homeSource'),
-                items: [
-                  ('camera', t('Camera')),
-                  ('screen', t('Screen')),
-                  if (GoSetup.bothAllowed) ('both', t('Both')),
-                  if (GoSetup.twoCameras) ('cameras', t('Two Cams')),
-                ],
-                value: goSetup.source,
-                onPick: goSetup.setSource,
-              ),
-            ),
-          Group(
-            key: _tour('places'),
-            label: pcLive ? t('Live On') : t('Go Live On'),
+      return _Fit(
+        fit: fit,
+        child: EvenPage(
+          rows: fit.grow > 0 ? 56 + 14 * fit.grow : null,
+          gap: fit.squeezed ? 6 : (tight || fit.slim ? 8 : 12),
+          padding: fit.squeezed
+              ? const EdgeInsets.fromLTRB(14, 7, 14, 7)
+              : fit.slim
+              ? const EdgeInsets.fromLTRB(18, 10, 18, 10)
+              : null,
+          // the groups share what's left evenly down to the button (Petal's board 8), so tall phones have no band
+          spread: tight ? MainAxisAlignment.spaceBetween : MainAxisAlignment.spaceEvenly,
+          bottom: KeyedSubtree(
+            key: _tour('go'),
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (places == null)
+                if (warning != null) ...[_warn(warning), SizedBox(height: gap)],
+                if (problem != null) ...[
                   Text(
-                    pcPlaces.loaded
-                        ? t('Add Twitch, YouTube or Kick in SprigCast on your PC and they show here.')
-                        : mm!.link == Link.connected
-                        ? t('Reading…')
-                        : t("Your PC isn't connected. Tap This Phone to stream from it instead."),
-                    style: TextStyle(color: Canopy.text, fontWeight: FontWeight.w700, fontSize: 14.5),
+                    problem!,
+                    key: const Key('goProblem'),
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: Canopy.warn, fontSize: 14, fontWeight: FontWeight.w800),
+                  ),
+                  SizedBox(height: gap),
+                ],
+                if (pcLive)
+                  HoldButton(
+                    key: const Key('endHold'),
+                    label: t('Hold To End Stream'),
+                    icon: Icons.stop_rounded,
+                    job: Canopy.remove,
+                    onHeld: mm.link != Link.connected ? null : _end,
                   )
                 else
-                  _row(places),
-                if (where.isNotEmpty || pcLive) ...[
-                  SizedBox(height: gap),
-                  ListCard(
-                    children: [
-                      KitRow(
-                        key: const Key('goTitle'),
-                        leading: Icon(Icons.edit_rounded, color: Canopy.text),
-                        title: title.isNotEmpty
-                            ? title
-                            : titles.loading
-                            ? t('Reading…')
-                            : t('Add A Title'),
-                        sub: sub.isEmpty ? null : sub,
-                        keepSub: true,
-                        onTap: titles.loading || where.isEmpty ? null : () => showTitleSheet(context, titles, where),
-                      ),
-                    ],
+                  HoldButton(
+                    key: const Key('goHold'),
+                    label: going
+                        ? t('Starting…')
+                        : count == 0
+                        ? t('Pick A Place First')
+                        : count == 1
+                        ? t('Hold To Go Live')
+                        : t('Hold To Go Live On {0}', [count]),
+                    icon: Icons.sensors_rounded,
+                    job: Canopy.save,
+                    onHeld: ready && !going && count > 0 ? _go : null,
                   ),
-                ],
               ],
             ),
           ),
-          // iPhone: its broadcast sheet starts with the Microphone off, so a Screen stream would go out silent
-          if (!pc && GoSetup.iPhone && goSetup.source == 'screen')
-            ListCard(
-              children: [
-                KitRow(
-                  key: const Key('goMic'),
-                  leading: KitTile(Icons.mic_rounded, Canopy.save.edge, size: tight ? 28 : 34),
-                  title: t('Microphone'),
-                  sub: t('Turn it on in the next pop-up'),
-                  keepSub: true,
+          children: [
+            // where from: My PC or This Phone (no PC paired: My PC pairs one)
+            if (GoSetup.supported && !pcLive)
+              KeyedSubtree(
+                key: _tour('change'),
+                child: Picks<String>(
+                  key: const Key('streamFrom'),
+                  dense: tight,
+                  least: fit.grow > 0 ? 44 + 10 * fit.grow : null,
+                  items: [('pc', t('My PC')), ('phone', thisDevice())],
+                  value: fromPc ? 'pc' : 'phone',
+                  onPick: phoneBusy
+                      ? null
+                      : (mode) {
+                          Buzz.selectionClick();
+                          if (mode == 'pc' && mm == null) return pairPc?.call(context);
+                          // the PC is live: This Phone moves its stream here instead of being locked
+                          if (mode == 'phone' && mm != null && mm.live && canHandOff(mm)) {
+                            showHandoff(context, mm);
+                            return;
+                          }
+                          if (mode == 'phone' && mm != null && mm.live) return;
+                          goSetup.setMode(mode);
+                        },
                 ),
-              ],
+              ),
+            if (!pc && !pcLive)
+              KeyedSubtree(
+                key: _tour('source'),
+                child: Picks<String>(
+                  key: const Key('homeSource'),
+                  dense: tight,
+                  least: fit.grow > 0 ? 44 + 10 * fit.grow : null,
+                  items: [
+                    ('camera', t('Camera')),
+                    ('screen', t('Screen')),
+                    if (GoSetup.bothAllowed) ('both', t('Both')),
+                    if (GoSetup.twoCameras) ('cameras', t('Two Cams')),
+                  ],
+                  value: goSetup.source,
+                  onPick: goSetup.setSource,
+                ),
+              ),
+            KeyedSubtree(
+              key: _tour('places'),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // the one heading: the pickers and buttons around it say what they are (Petal's board 10)
+                  Text(
+                    pcLive ? t('Live On') : t('Go Live On'),
+                    style: TextStyle(
+                      fontSize: tight ? 13.5 : 15,
+                      height: 1.2,
+                      fontWeight: FontWeight.w800,
+                      color: Canopy.text,
+                    ),
+                  ),
+                  SizedBox(height: tight ? 2 : 6),
+                  if (places == null)
+                    Text(
+                      pcPlaces.loaded
+                          ? t('Add Twitch, YouTube or Kick in SprigCast on your PC and they show here.')
+                          : mm!.link == Link.connected
+                          ? t('Reading…')
+                          : onDevice(
+                              t("Your PC isn't connected. Tap This Phone to stream from it instead."),
+                              ipad: t("Your PC isn't connected. Tap This iPad to stream from it instead."),
+                              tablet: t("Your PC isn't connected. Tap This Tablet to stream from it instead."),
+                            ),
+                      style: TextStyle(color: Canopy.text, fontWeight: FontWeight.w700, fontSize: 14.5),
+                    )
+                  else
+                    _row(places),
+                  // the phone side keeps its title row with no place signed in, saying how (Petal, 3247 round 1)
+                  if (where.isNotEmpty || pcLive || !pc) ...[
+                    SizedBox(height: gap),
+                    OptionButton(
+                      key: const Key('goTitle'),
+                      icon: Icons.edit_rounded,
+                      color: Canopy.text,
+                      title: title.isNotEmpty
+                          ? title
+                          : titles.loading && where.isNotEmpty
+                          ? t('Reading…')
+                          : t('Add A Title'),
+                      value: where.isEmpty && !pcLive
+                          ? t('Sign in to a place to change it from here')
+                          : sub.isEmpty
+                          ? null
+                          : sub,
+                      wide: true,
+                      onTap: titles.loading || where.isEmpty ? null : () => showTitleSheet(context, titles, where),
+                    ),
+                  ],
+                ],
+              ),
             ),
-          Group(key: _tour('check'), label: t('Options'), child: _grid(_options(pcLive), gap)),
-        ],
+            // iPhone: its broadcast sheet starts with the Microphone off, so a Screen stream would go out silent
+            if (!pc && GoSetup.iPhone && goSetup.source == 'screen')
+              ListCard(
+                children: [
+                  KitRow(
+                    key: const Key('goMic'),
+                    leading: KitTile(Icons.mic_rounded, Canopy.save.edge, size: tight ? 28 : 34),
+                    title: t('Microphone'),
+                    sub: t('Turn it on in the next pop-up'),
+                    keepSub: true,
+                  ),
+                ],
+              ),
+            KeyedSubtree(key: _tour('check'), child: _grid(_options(pcLive), gap)),
+          ],
+        ),
       );
     },
   );
+}
+
+/// How the Stream tab uses the screen it has. It fits whole at normal text (Petal, 3247 round 1), never packs tighter
+/// than it must, and with room to spare the parts grow instead of leaving gaps (user 2027-01-01: "it looks
+/// compressed", "spacious, everything needs to have a purpose so the layout should flow").
+class TabFit {
+  const TabFit({required this.squeezed, required this.tight, required this.slim, required this.grow});
+
+  /// [pc]: My PC's side, which has fewer parts than This Phone's, and fewer still while it's [live].
+  factory TabFit.of(BuildContext context, {required bool pc, bool live = false}) {
+    final room = clearHeight(context);
+    final little = small(context);
+    final tight = little || room < (pc ? 620 : 725);
+    return TabFit(
+      squeezed: little || room < (pc ? 560 : 660),
+      tight: tight,
+      slim: !tight && !pc && room < 840,
+      grow: tight
+          ? 0
+          : ((room -
+                        (live
+                            ? 600
+                            : pc
+                            ? 700
+                            : 900)) /
+                    190)
+                .clamp(0, 2)
+                .toDouble(),
+    );
+  }
+
+  /// The smallest phones and 360 x 640: the warning takes one line too.
+  final bool squeezed;
+
+  /// A short phone: smaller parts.
+  final bool tight;
+
+  /// Most phones, This Phone's side, which has the most parts.
+  final bool slim;
+
+  /// 0 to 2: how much bigger the parts are where there's room.
+  final double grow;
+}
+
+class _Fit extends InheritedWidget {
+  const _Fit({required this.fit, required super.child});
+  final TabFit fit;
+
+  static TabFit of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_Fit>()?.fit ?? TabFit.of(context, pc: false);
+
+  @override
+  bool updateShouldNotify(_Fit old) => true;
 }
 
 /// An option on the Stream tab: its name and, under it, what it's set to now (Petal's board 8).
@@ -755,23 +877,32 @@ class OptionButton extends StatelessWidget {
     required this.color,
     required this.title,
     this.value,
+    this.on = false,
+    this.wide = false,
     required this.onTap,
   });
   final IconData icon;
   final Color color;
   final String title;
   final String? value;
+
+  /// It's on now: [value] in green.
+  final bool on;
+
+  /// The title's box, a whole row: a long title ends in "…", "›" says it opens, and it never looks switched off.
+  final bool wide;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    final tight = small(context) || MediaQuery.sizeOf(context).height < 640;
+    final fit = _Fit.of(context);
+    final tight = fit.tight;
     return Semantics(
       button: true,
       label: value == null ? title : '$title, $value',
       excludeSemantics: true,
       child: Opacity(
-        opacity: onTap == null ? 0.5 : 1,
+        opacity: onTap == null && !wide ? 0.5 : 1,
         child: Material(
           color: Canopy.card,
           shape: RoundedRectangleBorder(
@@ -787,9 +918,11 @@ class OptionButton extends StatelessWidget {
                     onTap!();
                   },
             child: ConstrainedBox(
-              constraints: BoxConstraints(minHeight: tight ? 48 : 56),
+              constraints: BoxConstraints(
+                minHeight: fit.squeezed ? 36 : (tight ? 44 : (fit.slim ? 48 : 56 + 20 * fit.grow)),
+              ),
               child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: tight ? 10 : 12, vertical: 6),
+                padding: EdgeInsets.symmetric(horizontal: tight ? 10 : 12, vertical: tight ? 4 : 6),
                 child: Row(
                   children: [
                     Icon(icon, color: color, size: tight ? 20 : 22),
@@ -799,11 +932,11 @@ class OptionButton extends StatelessWidget {
                         mainAxisAlignment: MainAxisAlignment.center,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
+                          // short phones: each on one line, shrunk to fit rather than cut (Petal, 3247 round 1)
+                          _line(
                             title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
+                            !wide && (tight || fit.slim),
+                            TextStyle(
                               fontWeight: FontWeight.w800,
                               fontSize: tight ? 14 : 15,
                               height: 1.15,
@@ -811,15 +944,19 @@ class OptionButton extends StatelessWidget {
                             ),
                           ),
                           if (value != null)
-                            Text(
+                            _line(
                               value!,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, color: Canopy.muted),
+                              tight || fit.slim || wide && onTap == null,
+                              TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12.5,
+                                color: on ? Canopy.accent : Canopy.muted,
+                              ),
                             ),
                         ],
                       ),
                     ),
+                    if (wide && onTap != null) Icon(Icons.chevron_right_rounded, color: Canopy.text),
                   ],
                 ),
               ),
@@ -829,4 +966,12 @@ class OptionButton extends StatelessWidget {
       ),
     );
   }
+
+  Widget _line(String words, bool one, TextStyle style) => one
+      ? FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: AlignmentDirectional.centerStart,
+          child: Text(words, maxLines: 1, softWrap: false, style: style),
+        )
+      : Text(words, maxLines: wide ? 1 : 2, overflow: TextOverflow.ellipsis, style: style);
 }

@@ -130,6 +130,9 @@ class RtmpOut(
         return (System.nanoTime() - first.at) / 1_000_000
     }
 
+    /** The server turned the key itself away (not a lost connection): Dart says New Key Needed. */
+    @Volatile var refused = false; private set
+
     private fun say(s: String, words: String) {
         state = s
         onState(this, s, words)
@@ -170,6 +173,7 @@ class RtmpOut(
                 // once live, the key was right: a server that still holds the dropped connection answers "already
                 // publishing" (BadName) for a while, so it is tried again like any other drop
                 if (wrongKey(e) && !everLive) {
+                    refused = true
                     say("failed", words)
                     running = false
                     break

@@ -14,6 +14,7 @@ import '../log.dart';
 import '../ui/kit.dart';
 import '../ui/theme.dart';
 import 'phone_live.dart';
+import 'setup.dart' show showKeySheet;
 
 /// Whether this phone can ask the PC for its keys now: the home link only (the PC never sends keys through the room).
 bool canGetFromPc(CompanionModel? m) =>
@@ -96,6 +97,7 @@ class _TikTokSheetState extends State<TikTokSheet> {
     listenable: s,
     builder: (context, _) {
       final saved = s.keys.containsKey(tiktokPlace.id);
+      final refused = s.refused.contains(tiktokPlace.id);
       final fromPc = canGetFromPc(widget.model) || widget.ask != null;
       if (pasting) return _Paste(setup: s, onDone: () => Navigator.pop(context));
       if (waiting) {
@@ -130,6 +132,9 @@ class _TikTokSheetState extends State<TikTokSheet> {
                     title: goPlace(id).name,
                     sub: ready ? null : t('No key in SprigCast'),
                     value: ready ? t('Ready') : null,
+                    trailing: ready || id == tiktokPlace.id
+                        ? null
+                        : SmallButton(label: t('Sign In'), onTap: () => showKeySheet(context, s, id)),
                   ),
               ],
             ),
@@ -153,8 +158,11 @@ class _TikTokSheetState extends State<TikTokSheet> {
                 ),
                 KitRow(
                   key: const Key('tiktokSaved'),
-                  leading: Icon(Icons.check_circle_outline_rounded, color: Canopy.accent),
-                  title: t('Link And Key Saved'),
+                  leading: refused
+                      ? Icon(Icons.key_rounded, color: Canopy.warn)
+                      : Icon(Icons.check_circle_outline_rounded, color: Canopy.accent),
+                  title: refused ? t('New Key Needed') : t('Link And Key Saved'),
+                  titleColor: refused ? Canopy.warn : null,
                   sub: s.fromPc.contains(tiktokPlace.id) ? t('From My PC') : null,
                   trailing: fromPc
                       ? SmallButton(key: const Key('tiktokAgain'), label: t('Get Again'), onTap: _get)

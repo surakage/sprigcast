@@ -290,6 +290,7 @@ class GoSetup extends ChangeNotifier {
         if (s != null && s.isNotEmpty) servers[p.id] = s;
         if (all['golive.on.${p.id}'] == 'on' && keys.containsKey(p.id)) on.add(p.id);
         if (all['golive.frompc.${p.id}'] == 'yes') fromPc.add(p.id);
+        if (all['golive.refused.${p.id}'] == 'yes' && keys.containsKey(p.id)) refused.add(p.id);
         final c = all['golive.chat.${p.id}'];
         if (c != null && c.isNotEmpty) chatNames[p.id] = c;
       }
@@ -426,6 +427,8 @@ class GoSetup extends ChangeNotifier {
   /// Save a key (and the server, null = the place's own). A new key turns the place on.
   void saveKey(String place, String key, String? server) {
     final k = key.trim();
+    // a new key or link gets a fresh try; the same ones again are still refused
+    if (k != keys[place] || (server?.trim() ?? '') != (servers[place] ?? '')) setRefused(place, false);
     // another key: the sign-in went with the old one
     if (k != keys[place] && signInFor(place) != null) keepSignIn(place, null);
     if (k.isEmpty) {
@@ -489,6 +492,16 @@ class GoSetup extends ChangeNotifier {
   void setFromPc(String place, [bool yes = true]) {
     yes ? fromPc.add(place) : fromPc.remove(place);
     _keep('golive.frompc.$place', yes ? 'yes' : null);
+    notifyListeners();
+  }
+
+  /// Places that turned their key away the last time it was tried (New Key Needed), until another key or a good start.
+  final Set<String> refused = {};
+
+  void setRefused(String place, [bool yes = true]) {
+    if (!(yes ? refused.add(place) : refused.remove(place))) return;
+    _keep('golive.refused.$place', yes ? 'yes' : null);
+    PhoneLog.add('go live: $place ${yes ? 'refused its key, a new one is needed' : 'key trouble over'}');
     notifyListeners();
   }
 
@@ -688,6 +701,11 @@ class PhoneLive extends ChangeNotifier {
         p.state = '${e['state']}';
         p.words = '${e['words'] ?? p.state}';
         if (p.state == 'live') p.wasLive = true;
+        // TikTok's keys run out: its place asks for a new one (Petal's board 9)
+        if (name == tiktokPlace.name) {
+          if (e['refused'] == true) goSetup.setRefused(tiktokPlace.id);
+          if (p.state == 'live') goSetup.setRefused(tiktokPlace.id, false);
+        }
       case 'stats':
         seconds = (e['seconds'] as num?)?.toInt() ?? seconds;
         kbps = (e['kbps'] as num?)?.toInt() ?? kbps;

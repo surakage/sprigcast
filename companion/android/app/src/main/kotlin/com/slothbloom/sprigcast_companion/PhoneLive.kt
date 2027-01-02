@@ -231,7 +231,7 @@ object PhoneLive {
                     if (state == "live") try {
                         video?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
                     } catch (_: Exception) {}
-                    main.post { onEvent?.invoke("place", mapOf("name" to o.name, "state" to state, "words" to words)) }
+                    main.post { onEvent?.invoke("place", mapOf("name" to o.name, "state" to state, "words" to words, "refused" to o.refused)) }
                 }
             }
             openVideo()

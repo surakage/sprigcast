@@ -148,9 +148,9 @@ const es = <String, String>{
   'Battery At {0}%': 'Batería al {0} %',
   'Battery Low · Lower Quality': 'Batería baja · Menor calidad',
   'Battery Saver': 'Ahorro de batería',
-  'Battery Saver eases off sooner.': 'Ahorro de batería baja antes.',
+  'Battery Saver eases off sooner.': 'El ahorro de batería reduce antes la calidad.',
   'Battery Saver is on, so sharing is lighter.': 'El ahorro de batería está activado, así que compartir es más ligero.',
-  'Battery Saver keeps it cooler.': 'Ahorro de batería lo mantiene más fresco.',
+  'Battery Saver keeps it cooler.': 'El ahorro de batería lo mantiene más fresco.',
   'Battery Saver|mode': 'Ahorro de batería',
   'Battle Royale': 'Battle Royale',
   'Be Right Back is on. Test run: your PC stays live.':
@@ -300,7 +300,6 @@ const es = <String, String>{
   'Control From Anywhere Is Off': 'Control a distancia desactivado',
   'Control From Anywhere Is Off|title': 'Control a distancia\ndesactivado',
   'Control my stream from here': 'Controlar mi directo desde aquí',
-  'Control this PC when you\'re out': 'Controla este PC fuera de casa',
   'Cool': 'Fría',
   'Cool Padlock': 'Candado guay',
   'Coolmint Leaf': 'Hoja de menta',
@@ -893,6 +892,7 @@ const es = <String, String>{
   'Never Went Live: {0}': 'No llegó a estar en directo: {0}',
   'New Answer': 'Respuesta nueva',
   'New Bloom': 'Nuevo bloom',
+  'New Key Needed': 'Necesita clave nueva',
   'New Page': 'Nueva página',
   'New key from TikTok? Save it in SprigCast, then tap Get Again.':
       '¿Clave nueva de TikTok? Guárdala en SprigCast y toca Traer de nuevo.',
@@ -1247,7 +1247,6 @@ const es = <String, String>{
   'Recording': 'Grabando',
   'Recording Stopped': 'La grabación se detuvo',
   'Recording|deck key': 'Grabando',
-  'Record|disc': 'Grabar',
   'Recovery Codes': 'Códigos de recuperación',
   'Red': 'Rojo',
   'Refills every move your partner knows.': 'Recarga todos los ataques de tu compañero.',
@@ -1811,7 +1810,7 @@ const es = <String, String>{
   'Tier Vote': 'Tier Vote',
   'Tier {0}': 'Nivel {0}',
   'TikTok takes one stream per key, and your PC is live on it.':
-      'TikTok admite un directo por clave, y tu PC ya está en directo con ella.',
+      'TikTok admite un directo por clave, y tu PC ya la está usando.',
   'Time Live': 'Tiempo en directo',
   'Timed Messages': 'Mensajes programados',
   'Timeout 1 Hour': 'Expulsar 1 hora',
@@ -2106,6 +2105,10 @@ const es = <String, String>{
       'Tu PC no está conectado, así que estos ajustes no se pueden cambiar ahora.',
   'Your PC isn\'t connected. Tap This Phone to stream from it instead.':
       'Tu PC no está conectado. Toca Este teléfono para emitir desde aquí.',
+  'Your PC isn\'t connected. Tap This Tablet to stream from it instead.':
+      'Tu PC no está conectado. Toca Esta tableta para emitir desde aquí.',
+  'Your PC isn\'t connected. Tap This iPad to stream from it instead.':
+      'Tu PC no está conectado. Toca Este iPad para emitir desde aquí.',
   'Your PC stayed live, and its bloom is back.': 'Tu PC siguió en directo y su bloom ha vuelto.',
   'Your PC stays live and nothing starts here': 'Tu PC sigue en directo y aquí no se inicia nada',
   'Your Partner': 'Tu compañero',
@@ -2135,6 +2138,8 @@ const es = <String, String>{
   'Your camera, your screen, or both at once.': 'Tu cámara, tu pantalla o las dos a la vez.',
   'Your critters are open on another phone.': 'Tus critters están abiertos en otro móvil.',
   'Your face bubble. Drag to move.': 'La burbuja de tu cara. Arrastra para mover.',
+  'Your face filter stays on. Turn it off in Effects to save more.':
+      'Tu filtro facial sigue activo. Desactívalo en Efectos para ahorrar más.',
   'Your first critter is free': 'Tu primer critter es gratis',
   'Your friend opens Tools > Phone & Guests > Guest Link in SprigCast and shows you its code.':
       'Tu amigo abre Herramientas > Teléfono e invitados > Enlace de invitado en SprigCast y te enseña su código.',

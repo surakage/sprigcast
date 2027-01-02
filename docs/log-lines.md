@@ -392,4 +392,5 @@ and `go live: Hold To End on the Stream tab`, so a report shows which button sta
 (Performance, Optimized, Battery Saver) logs `stream mode: saver (480p30, long stream)` once per change; only Battery
 Saver dims the screen (KeepAwake saver), so a screen that darkens with any other mode is a fault. TikTok's own place
 logs `tiktok: keys from the PC (tiktok saved | no tiktok on the PC)` or `tiktok: link and key pasted`; keys are never
-logged. An old saved Dim After 1 Minute is dropped at start.
+logged. A refused TikTok key logs `go live: tiktok refused its key, a new one is needed`, and `key trouble over` once
+another is saved or it goes live. An old saved Dim After 1 Minute is dropped at start.

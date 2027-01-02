@@ -202,7 +202,7 @@ class EvenPage extends StatelessWidget {
                           : MainAxisAlignment.spaceEvenly),
                   children: [
                     for (final (i, c) in children.indexed) ...[
-                      if (i > 0) SizedBox(height: side ? 24 : (tight ? 8 : gap)),
+                      if (i > 0) SizedBox(height: side ? 24 : (tight ? (gap < 8 ? gap : 8) : gap)),
                       c,
                     ],
                   ],
@@ -344,6 +344,12 @@ double? roomyRows(BuildContext context) => switch (MediaQuery.sizeOf(context).he
   >= 720 when MediaQuery.sizeOf(context).width >= 480 => 64,
   _ => null,
 };
+
+/// The screen's height less its bars (pages under a SafeArea no longer see them).
+double clearHeight(BuildContext context) {
+  final v = View.of(context);
+  return (v.physicalSize.height - v.padding.top - v.padding.bottom) / v.devicePixelRatio;
+}
 
 /// From this height a page is one side of an upright tablet: its parts start at the top, evenly apart.
 const upright = 1040.0;
@@ -505,6 +511,7 @@ class KitRow extends StatelessWidget {
     this.onTap,
     this.big = false,
     this.keepSub = false,
+    this.subFit = false,
     this.toggled,
     this.titleColor,
     this.picked = false,
@@ -522,6 +529,9 @@ class KitRow extends StatelessWidget {
 
   /// Show [sub] on small phones too.
   final bool keepSub;
+
+  /// [sub] on one line, shrunk to fit rather than wrapped (a page that must fit above its button).
+  final bool subFit;
 
   /// Its page is the one on the other side of an open fold.
   final bool picked;
@@ -580,7 +590,23 @@ class KitRow extends StatelessWidget {
                               color: titleColor ?? Canopy.bright,
                             ),
                           ),
-                          if (line != null)
+                          if (line != null && subFit)
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: AlignmentDirectional.centerStart,
+                              child: Text(
+                                line,
+                                maxLines: 1,
+                                softWrap: false,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13.5,
+                                  height: 1.25,
+                                  color: subColor ?? Canopy.muted,
+                                ),
+                              ),
+                            )
+                          else if (line != null)
                             Text(
                               line,
                               maxLines: keepSub ? null : 3,
@@ -1181,10 +1207,23 @@ class KitSheet extends StatelessWidget {
 
 /// Two to four picks side by side, all the same size ("Light | Balanced | Sharp"): the picked one is silver.
 class Picks<T> extends StatelessWidget {
-  const Picks({super.key, required this.items, required this.value, required this.onPick});
+  const Picks({
+    super.key,
+    required this.items,
+    required this.value,
+    required this.onPick,
+    this.dense = false,
+    this.least,
+  });
   final List<(T, String)> items;
   final T value;
   final ValueChanged<T>? onPick;
+
+  /// Shorter, where a whole page has to fit above its button (the Stream tab on a short phone).
+  final bool dense;
+
+  /// The picks' least height, where there's room for bigger ones.
+  final double? least;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -1213,7 +1252,9 @@ class Picks<T> extends StatelessWidget {
                         },
                   // a long pick ("Non répertorié") wraps onto two lines at full size, never shrinks (Petal's round 1)
                   child: Container(
-                    constraints: BoxConstraints(minHeight: small(context) ? 38 : 44),
+                    constraints: BoxConstraints(
+                      minHeight: least ?? (dense ? (small(context) ? 30 : 34) : (small(context) ? 38 : 44)),
+                    ),
                     alignment: Alignment.center,
                     padding: EdgeInsets.symmetric(horizontal: small(context) ? 7 : 6, vertical: 4),
                     decoration: BoxDecoration(
@@ -1226,7 +1267,7 @@ class Picks<T> extends StatelessWidget {
                       maxLines: 2,
                       style: TextStyle(
                         fontWeight: FontWeight.w800,
-                        fontSize: 15.5,
+                        fontSize: dense ? 14.5 : 15.5,
                         height: 1.1,
                         color: v == value ? Canopy.pickText : Canopy.text,
                       ),
@@ -1312,9 +1353,14 @@ class PickCard extends StatelessWidget {
     required this.picked,
     required this.onTap,
     this.many = false,
+    this.compact = false,
   });
   final Widget? leading;
   final String title, text;
+
+  /// Several cards and a row must fit one sheet (Stream Mode): smaller words, the title and the note on one line
+  /// each (shrunk to fit, never cut or split), Petal's board 8.
+  final bool compact;
   final String? badge, note;
   final Color? noteColor;
   final bool picked;
@@ -1337,10 +1383,13 @@ class PickCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         onTap: onTap,
         child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: 14, vertical: small(context) ? 9 : 14),
+          padding: EdgeInsets.symmetric(
+            horizontal: compact ? 12 : 14,
+            vertical: compact ? (small(context) ? 7 : 10) : (small(context) ? 9 : 14),
+          ),
           child: Row(
             children: [
-              if (leading != null) ...[leading!, const SizedBox(width: 14)],
+              if (leading != null) ...[leading!, SizedBox(width: compact ? 12 : 14)],
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1348,22 +1397,39 @@ class PickCard extends StatelessWidget {
                     Row(
                       children: [
                         Flexible(
-                          child: Text(
-                            title,
-                            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17.5, color: Canopy.bright),
-                          ),
+                          child: compact
+                              ? FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: AlignmentDirectional.centerStart,
+                                  child: Text(
+                                    title,
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5, color: Canopy.bright),
+                                  ),
+                                )
+                              : Text(
+                                  title,
+                                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17.5, color: Canopy.bright),
+                                ),
                         ),
                         if (badge != null) ...[
                           const SizedBox(width: 8),
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
+                            padding: EdgeInsets.symmetric(horizontal: compact ? 7 : 9, vertical: compact ? 1 : 2),
                             decoration: BoxDecoration(
                               color: Canopy.save.fill,
                               borderRadius: BorderRadius.circular(999),
                             ),
                             child: Text(
                               badge!,
-                              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: Canopy.save.ink),
+                              maxLines: 1,
+                              softWrap: false,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: compact ? 11.5 : 12.5,
+                                color: Canopy.save.ink,
+                              ),
                             ),
                           ),
                         ],
@@ -1371,18 +1437,39 @@ class PickCard extends StatelessWidget {
                     ),
                     Text(
                       text,
-                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, height: 1.3, color: Canopy.muted),
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: compact ? 12.5 : 13.5,
+                        height: compact ? 1.2 : 1.3,
+                        color: Canopy.muted,
+                      ),
                     ),
                     if (note != null)
-                      Text(
-                        note!,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 13.5,
-                          height: 1.4,
-                          color: noteColor ?? Canopy.accent,
-                        ),
-                      ),
+                      compact
+                          ? FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: AlignmentDirectional.centerStart,
+                              child: Text(
+                                note!,
+                                maxLines: 1,
+                                softWrap: false,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 12.5,
+                                  height: 1.4,
+                                  color: noteColor ?? Canopy.accent,
+                                ),
+                              ),
+                            )
+                          : Text(
+                              note!,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 13.5,
+                                height: 1.4,
+                                color: noteColor ?? Canopy.accent,
+                              ),
+                            ),
                   ],
                 ),
               ),
