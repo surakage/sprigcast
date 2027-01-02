@@ -465,3 +465,8 @@ by hand | closed itself | a permission changed | Android said it used too much |
 streaming or sharing out of sight | partly in use | in the background, using N MB`,
 one line for each closing since the last start, then `last exit: telling the user (<kind>)` if a note is shown.
 Android 11 and up.
+
+Phone Stand By, lock and dead zone card (Briar, 2027-01-02: coming back, a repeat could send a picture taken during the
+pause, or a dark one while the camera opened again). The card now stays until the camera's first new picture:
+`live: the camera's first new picture after the card, N ms after the pause ended`, after `live: camera back`. No such line
+means the card is still up because the camera sent nothing. A shared screen comes back at once.
