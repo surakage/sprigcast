@@ -3014,8 +3014,10 @@ def test_pond_cast_previews_play_on_the_card_and_change_nothing(monkeypatch, qui
     assert [(s[0], s[2]) for s in sims] == [("twitch:catch", ""), ("twitch:fight", ""), ("twitch:bits", "twitch")]
     off = leaf.simulations({**leaf.settings, "play_twitch": False})  # Bits come from Twitch; a catch from anywhere
     assert [s[0] for s in off] == ["twitch:catch", "twitch:fight"]
+    from sprigcast.app import shown_places
     from sprigcast.app.source_preview import simulate_button
 
+    monkeypatch.setattr(shown_places, "chat_hidden", lambda: frozenset())  # whatever places a test before this one hid
     button = simulate_button(sims, print)
     rows = [(act.text(), act.icon().isNull()) for act in button.sim_menu.actions() if act.text()]
     assert ("A Catch", True) in rows and ("A Bits Event", False) in rows  # no empty tile beside one of no site
