@@ -437,3 +437,8 @@ asked for Python's lock without a pause while a window was made (a wait under 1 
 `Python was shared by many: ... used N ms of CPU (most of N in the system itself)` right after `the window didn't answer
 for ...`, with the window's own thread among them. And each second the window walked the whole garden
 (`fit_boxes`, `fit_tickers`, `shown_all` in the hold's line).
+
+Phone Go Live use (Briar, 2027-01-02: nothing said what a face filter costs the phone): each `live: minute N` line now
+ends with `app used N% of one core, battery draw N mA | charging | battery draw not given, face filter on N of N s`.
+Compare minutes of one stream with the filter off and on, unplugged, at the same fps and network rung. The draw is the
+whole phone's, screen and signal included; the processor figure is the app's own and leaves out the graphics chip.
