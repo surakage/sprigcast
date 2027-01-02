@@ -5478,7 +5478,7 @@
  "Record My Screen": "Enregistrer mon écran",
  "Record just the sound, with no picture: lighter, and ready for a podcast.\nWAV is the best quality, FLAC is smaller with nothing lost, MP3 is smallest.": "Enregistrer seulement le son, sans image : plus léger, et prêt pour un podcast.\nWAV offre la meilleure qualité, FLAC est plus petit sans perte, MP3 est le plus petit.",
  "Recording saved": "Enregistrement sauvegardé",
- "Only you can watch": "Vous seul pouvez regarder",
+ "Only you can watch": "Visible par vous uniquement",
  "Only people with the link can watch": "Seules les personnes ayant le lien peuvent regarder",
  "Recording, but Leaf Record could not start: {exc}": "Enregistrement en cours, mais Leaf Record n'a pas pu démarrer : {exc}",
  "Remove Leaf": "Retirer le leaf",
