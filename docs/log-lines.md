@@ -106,6 +106,7 @@ graphics card only N% used, the CPU N% busy))`.
 | (this PR) | Save Replay left an .mkv while recordings became .mp4 (Dew, build 18) | **New:** `clips: N of M clip file(s) converted to MP4`; with "save as MP4" on, clips are converted too before Clip Saved shows |
 | (this PR) | YouTube Privacy stayed on Private after a test, with nothing saying the next real stream goes out private (Dew, build 18) | **New:** `stream details: youtube privacy is <private / unlisted>, so the warning shows`; Stream Details shows "Only you can watch" / "Only people with the link can watch" under Privacy |
 | (this PR) | A changed scam list held the window 440 ms while live as it was sorted (Maple, build 17, 24/7 Mac) | **Changed:** `scam sites: N domains loaded (fetched and sorted in N ms, N pieces)` |
+| 3314 | With the Settings search's words kept (3288), a search list that had dropped down crashed SprigCast as the closed Settings window was deleted (3314's CI, twice; 5 runs in 6 here) | **New:** `settings: the search list was open as Settings closed; closed with it`; Settings lets go of its search list first as it closes |
 
 Looks only, nothing for the log to say: 3098 and 3113 (Tier Board), 3105 (status pill), 3106 (Garden Check
 words), 3120 and 3121 (plugin settings, open).
@@ -604,7 +605,7 @@ Tools > Lights`. `moderation: <mode> turned on | off from Quick Modes` and `mode
 another plays is named "Lower This Sound" (kind `ducking` is unchanged, so saved gardens keep theirs).
 Quick Modes say "<mode> On" only once Twitch answers; a refusal logs `moderation: Twitch didn't change <mode> (<why>);
 its button is put back` and says "Twitch Didn't Change It". The sprout line names only what's missing (When, Do, or both).
-Tools gets its own Seeds line under Sprouts (`seeds: opened from Tools > Seeds`); Brand Kit is one line. Voices' green
+Tools gets its own Seeds line under Sprouts (`seeds: opened from Tools › Seeds`); Brand Kit is one line. Voices' green
 button says "Use on My Mic". The example seeds ask for a "Text Sprig".
 A pop-up that fills in as it opens (Dew, build 18, G2: the Video sprig's settings, 130 px tall when Qt centered it and
 362 px a moment later, sat low over the Sound panel with its More row cut) keeps its middle while it opens:

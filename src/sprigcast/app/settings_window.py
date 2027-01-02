@@ -1674,6 +1674,14 @@ class SettingsWindow(SimplePages, QDialog):
     def done(self, result: int) -> None:  # Save, Cancel, Esc or the window's X
         self._closed = True
         super().done(result)
+        # The search's list let go first: with its words kept (3288), a list that had dropped down crashed SprigCast
+        # as the closed window was deleted (a null call in Qt's widget teardown, 3314's CI and here 5 runs in 6)
+        completer = self.search.completer()
+        if completer is not None:
+            if completer.popup().isVisible():
+                log.info("settings: the search list was open as Settings closed; closed with it")
+            completer.popup().hide()
+            self.search.setCompleter(None)  # the line edit owns it: this deletes it now, before the window goes
         self._drop_loose()
         from sprigcast.core import pacing
 

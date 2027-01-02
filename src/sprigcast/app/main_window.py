@@ -16334,11 +16334,11 @@ class MainWindow(QMainWindow):
             log.exception("tiktok send: couldn't start")
 
     def _seeds_from_tools(self) -> None:
-        log.info("seeds: opened from Tools > Seeds")
+        log.info("seeds: opened from Tools › Seeds")
         self.open_seeds()
 
     def _lights_from_tools(self):
-        log.info("lights: opened from Tools > Lights")
+        log.info("lights: opened from Tools › Lights")
         return self.open_lights()
 
     def open_lights(self):
