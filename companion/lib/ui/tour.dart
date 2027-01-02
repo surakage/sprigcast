@@ -92,8 +92,9 @@ List<TourStop> tourStops({
       0,
       'check',
       'garden-check',
-      t('A Quick Check'),
-      t('Your upload, battery and heat, so nothing surprises you while live.'),
+      t('Make It Yours'),
+      // (layout 1) upload, battery and heat show only as one line over Hold To Go Live when one needs a look
+      t("Mode, Cards and While Live each show what they're set to. Tap one to change it."),
     ),
     TourStop(
       0,
@@ -101,7 +102,7 @@ List<TourStop> tourStops({
       'with-sloth',
       t('Hold To Go Live'),
       t(
-        'You set your title first. While live, Mute, Stand By, Privacy and Effects, with face looks, voices and sounds, are one tap away.',
+        'A line above it warns you about your upload, battery or heat. While live, Mute, Stand By, Privacy and Effects, with face looks, voices and sounds, are one tap away.',
       ),
     ),
   ] else ...[
@@ -138,17 +139,24 @@ List<TourStop> tourStops({
       'chat',
       'hello',
       t('Every Chat In One Place'),
-      bot
-          ? t('Twitch, YouTube and Kick together. Tap All to pick where you reply, or Bot for your commands.')
-          : t('Twitch, YouTube and Kick together. Tap All to pick where you reply.'),
+      '${bot ? t('Twitch, YouTube and Kick together. Tap All to pick where you reply, or Bot for your commands.') : t('Twitch, YouTube and Kick together. Tap All to pick where you reply.')} '
+          // Chat's gear (layout 1): Chat Look, Read Chat Aloud where this phone can read aloud, Critter Catch once the PC
+          // has the plugin
+          '${switch ((GoSetup.supported, critters)) {
+            (true, true) => t('The gear has Chat Look, Read Chat Aloud and Critter Catch.'),
+            (true, false) => t('The gear has Chat Look and Read Chat Aloud.'),
+            (false, true) => t('The gear has Chat Look and Critter Catch.'),
+            (false, false) => t('The gear has Chat Look.'),
+          }}',
     ),
     TourStop(4, 'deck', 'idle', t('Your Deck'), t('Buttons for blooms, sounds and clips. Hold one to change it.')),
     TourStop(
       2,
       'share',
       'live',
-      t('Share Your Camera'),
-      t('Send your camera or screen to your PC. Tap Goes To to pick the bloom.'),
+      // (layout 1) the Stream tab: My PC or this phone, Go Live On, Record, Share To My PC, Join A Friend
+      t('Go Live Or Share'),
+      t('Pick your places and go live, Record, or send your camera to your PC with Share To My PC.'),
     ),
     TourStop(
       6,
@@ -157,28 +165,13 @@ List<TourStop> tourStops({
       t('Away From Home?'),
       t('My PC has From Anywhere, to control your stream and send your camera from outside your Wi-Fi too.'),
     ),
+    // Me's second card (layout 1): Look, Language, Updates, Help And Logs
     TourStop(
       6,
       'streaming',
-      'hello',
-      t('Make It Yours'),
-      // Me > Streaming: Places, This Phone's Stream (only where this phone can stream), Critter Catch once the PC has
-      // the plugin, Join A Friend's Stream
-      switch ((GoSetup.supported, critters)) {
-        (true, true) => t('Your places, your own stream and cards, Critter Catch, and friends to stream with.'),
-        (true, false) => t('Your places, your own stream and cards, and friends to stream with.'),
-        (false, true) => t('Your places, Critter Catch, and friends to stream with.'),
-        (false, false) => t('Your places and friends to stream with.'),
-      },
-    ),
-    TourStop(
-      6,
-      'nav',
       'with-sloth',
       t('Need Me Again?'),
-      t(
-        'Replay the tour any time from Me, then App Settings and Help And Logs. My Critters As A Viewer is in App Settings too, for when you watch.',
-      ),
+      t('Replay the tour any time from Help And Logs. Look, Language and Updates are here too.'),
     ),
   ] else ...[
     TourStop(
@@ -186,17 +179,9 @@ List<TourStop> tourStops({
       'me',
       'hello',
       t('Everything Else Is Here'),
-      t(
-        'Your places, your own stream and cards, streaming with friends, and App Settings, where Help And Logs replays this tour.',
-      ),
+      t('Your PC link, Look, Language, Updates, and Help And Logs to replay this tour.'),
     ),
-    TourStop(
-      0,
-      'change',
-      'idle',
-      t('Got A PC Too?'),
-      t('Tap Stream From, then My PC, to link SprigCast. This phone becomes its remote.'),
-    ),
+    TourStop(0, 'change', 'idle', t('Got A PC Too?'), t('Tap My PC to link SprigCast. This phone becomes its remote.')),
   ],
 ];
 
