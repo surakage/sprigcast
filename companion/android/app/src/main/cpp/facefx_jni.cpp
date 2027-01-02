@@ -31,8 +31,8 @@ JNIEXPORT jlong JNICALL FX(nativeNew)(JNIEnv *, jclass) { return reinterpret_cas
 
 JNIEXPORT void JNICALL FX(nativeFree)(JNIEnv *, jclass, jlong fx) { delete &of(fx); }
 
-JNIEXPORT jboolean JNICALL FX(nativeDue)(JNIEnv *, jclass, jlong fx, jdouble rate) {
-    return of(fx).fx.due(facefx::Fx::now_seconds(), rate) ? JNI_TRUE : JNI_FALSE;
+JNIEXPORT jboolean JNICALL FX(nativeDue)(JNIEnv *, jclass, jlong fx, jdouble time, jdouble rate) {
+    return of(fx).fx.due(time, rate) ? JNI_TRUE : JNI_FALSE;
 }
 
 // rgba: a direct ByteBuffer, its first row the picture's top
@@ -41,8 +41,8 @@ JNIEXPORT void JNICALL FX(nativeOffer)(JNIEnv *env, jclass, jlong fx, jobject rg
     if (bytes) of(fx).fx.offer(bytes, w, h, w * 4, time);
 }
 
-JNIEXPORT jint JNICALL FX(nativeDraw)(JNIEnv *, jclass, jlong fx, jint camera, jint w, jint h, jfloat smooth,
-                                      jfloat eyes, jfloat under, jfloat glow, jint makeup, jfloat makeupOpacity,
+JNIEXPORT jint JNICALL FX(nativeDraw)(JNIEnv *, jclass, jlong fx, jint camera, jint w, jint h, jdouble time,
+                                      jfloat smooth, jfloat eyes, jfloat under, jfloat glow, jint makeup, jfloat makeupOpacity,
                                       jint paint, jfloat opacity, jfloat light) {
     facefx::Look look;
     look.smooth = smooth, look.eyes = eyes, look.under = under, look.glow = glow;
@@ -54,8 +54,7 @@ JNIEXPORT jint JNICALL FX(nativeDraw)(JNIEnv *, jclass, jlong fx, jint camera, j
     look.light = light;
     if (of(fx).has_fruit) look.fruit = &of(fx).fruit;
     if (of(fx).has_critter) look.critter = &of(fx).critter;
-    return of(fx).fx.draw(static_cast<unsigned>(camera), w, h, look,
-                                                    facefx::Fx::now_seconds());
+    return of(fx).fx.draw(static_cast<unsigned>(camera), w, h, look, time);
 }
 
 // The fruit (textures: its pictures, uploaded; meta: box w, h, fit, tall, face x, y, body, skin r, g, b, turn most;
@@ -127,7 +126,13 @@ JNIEXPORT jdouble JNICALL FX(nativeLookMs)(JNIEnv *, jclass, jlong fx) {
     return of(fx).fx.look_ms();
 }
 
-JNIEXPORT jdouble JNICALL FX(nativeNow)(JNIEnv *, jclass) { return facefx::Fx::now_seconds(); }
+JNIEXPORT void JNICALL FX(nativeStartAgain)(JNIEnv *, jclass, jlong fx, jdouble time) { of(fx).fx.start_again(time); }
+
+JNIEXPORT jint JNICALL FX(nativeHeld)(JNIEnv *, jclass, jlong fx, jdouble gap) { return of(fx).fx.held(gap); }
+
+JNIEXPORT jboolean JNICALL FX(nativeSeen)(JNIEnv *, jclass, jlong fx, jdouble time) {
+    return of(fx).fx.seen(time) ? JNI_TRUE : JNI_FALSE;
+}
 
 JNIEXPORT void JNICALL FX(nativeReleaseGl)(JNIEnv *, jclass, jlong fx) {
     of(fx).fx.release_gl();

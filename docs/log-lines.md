@@ -77,6 +77,7 @@ issues in the future so that it can be as accurate as possible".
 | (this PR) | Live on YouTube with nothing waiting on the key: 2 minutes sent, nobody could watch, SprigCast said live (Dew 01-01) | **New:** `youtube shown: YouTube shows no live stream on this key N s after the start (nothing was waiting on it?)`, `youtube shown: YouTube shows the stream (looked N s after the start)`, and the status word `Struggling (YouTube isn't showing this stream)` |
 | (this PR) | details.get said waiting 45 s in while Studio showed Live; a waiting stream was gone minutes later (Dew 01-01) | **New:** `stream details: youtube's stream is <live / ready / complete / none ...>` |
 | (this PR) | viewers.counts had no YouTube broadcast 45 s into a live (the next read was a minute away) | **New:** `youtube viewers: YouTube shows the stream now` |
+| 3278 | Build 18's memory climbed at rest (406 to 495 MB in 25 minutes on Linux, the same on an Apple chip Mac): each round of Pond Cast left its old card's pictures with the engine, and Doodle Patch kept a made card for every drawing in line. The memory map said only what the engine held in all | **Changed:** the `memory map` line's engine part ends with `parts of N drawn cards X MB (most: <id> Y MB in K, ...)`. A card whose Y or K grows with each round leaves pictures behind. Off: `SPRIGCAST_OLD_ART_STAYS=1` |
 | (this PR) | A YouTube-only live turned Twitch's Shield Mode off (Offline Lock "live again", Dew 01-01) | **New:** `bot defense: live, but not on Twitch, so Offline Lock keeps Twitch chat as it is` |
 | (this PR) | The phone couldn't get the TikTok key saved in SprigCast (hard to type on a phone; user 2027-01-01) | **New:** `phone keys: N TikTok places handed over, M left out (no server URL saved)` |
 | 3245 | A mic and a capture card both went quiet for 1.6 s while live, and the log said only "its sound system paused", whoever held it up (a tester's E2-7110, build 17); a late look by Python could even say it of sound that was all there | **Changed:** `sound <id>: <device> gave nothing for N s, then went on (...)` now says which: `Windows passed on no sound; SprigCast looked all the while, at most N ms apart`, with `N s it recorded meanwhile never came` or `the device itself recorded nothing meanwhile`; or `this computer was too busy: SprigCast's reader got no turn for N s`; or `its device was gone, then came back`. Nothing is said when nothing was missing |
@@ -84,7 +85,7 @@ issues in the future so that it can be as accurate as possible".
 | 3257 | Interact for a game page opened from its settings card closed with the card when the user clicked outside it; a sprig holding only a page had no Interact on right-click | **New:** `interact: <id> opened`, `interact: <id> closed`, `interact: <id> kept open after its settings card closed` |
 | 3258 | A window capture gave 51 to 55 new pictures a second on a 60 fps canvas (the user's PC, 2027-01-01): a picture looked at a moment late made the next one "too soon", and it was let go | `capture: <id>: the last N min, X new pictures a second ...` showed it; **new** in `capture: closed in N ms (...)`: `N shown, M let go as sooner than wanted` (many let go on a 60 Hz screen = this fault) |
 | (this PR) | Stream Details said "Kick didn't send your details" while Kick had sent the title (Dew, build 18) | **New:** `stream details: kick left out the <title / category> (filled from your last save: ...)`; the note names only what came from the last save |
-| 3278 | Build 18's memory climbed at rest (406 to 495 MB in 25 minutes on Linux, the same on an Apple chip Mac): each round of Pond Cast left its old card's pictures with the engine, and Doodle Patch kept a made card for every drawing in line. The memory map said only what the engine held in all | **Changed:** the `memory map` line's engine part ends with `parts of N drawn cards X MB (most: <id> Y MB in K, ...)`. A card whose Y or K grows with each round leaves pictures behind. Off: `SPRIGCAST_OLD_ART_STAYS=1` |
+| 3269 | A filter slid off a quickly moving head (user, 2027-01-02): it was placed from a look older than the picture on screen | **New:** `engine: a camera's pictures wait N ms for their faces` as the wait starts and `engine: a camera's pictures no longer wait for their faces (N shown, M ms after they came, W wanted)` as it ends (M far over W: the camera or the card is behind). No start line with a filter on: nothing waits |
 
 Looks only, nothing for the log to say: 3098 and 3113 (Tier Board), 3105 (status pill), 3106 (Garden Check
 words), 3120 and 3121 (plugin settings, open).
@@ -234,7 +235,7 @@ but the service didn't name it: Control From Anywhere left off` (the code and th
 mode: Now / Away's words are wider than their half (N px)` (a language too long for the preview's pick), and `away mode:
 settings saved (N cameras to hide, N mics to mute, guard paused|left, bloom shown|none, hotkey set|none)` (no names).
 Away started or ended from the top bar, Your Phones or a hotkey says where.
-Build 18, Dew's build 17 live pauses (New Year's stream): `preview: sprig sizes read N ms late, after a menu closed`
+Build 18, Dew's build 17 live pauses (New Year's stream): `preview: sprig sizes waited for a menu (open N s), read as it closed`
 (while a right-click menu or other pop-up is up, the once-a-second sprig sizes wait; they held menus 355 and 686 ms);
 `stream: a quick pick's look took N ms to set (N choices)` (a pick no longer sets the same look again: 1,148 ms
 while the Stream window loaded); `inspector: its rows settled in N ms` (only the inspector's own layouts, not the
@@ -304,8 +305,8 @@ chat: YouTube left to the PC (no YouTube sign-in on the phone)`. Never a token, 
 Build 18, the user's build 17 note ("Remove 'Window Capture'?" had a green Remove, and held the window 357 ms): every
 pop-up whose main button removes or deletes (Remove, Delete, Clear, Forget, Uninstall) makes it red with Enter on
 Cancel, `pop-up: ChoiceDialog's Remove is red, and Enter keeps`; a green Yes for one still warns `asked … with a green
-Yes`. The open bloom's rows wait while a pop-up asks: `blooms list: a bloom's rows were made N ms late, after a pop-up
-closed` (at 500 ms or more); core.pacing's hold line should no longer point at ask_choice -> _refresh_kids.
+Yes`. The open bloom's rows wait while a pop-up asks: `blooms list: a bloom's rows waited for a pop-up (open N s), made as
+it closed` (at 500 ms or more); core.pacing's hold line should no longer point at ask_choice -> _refresh_kids.
 Build 18, Dew's trial 3 (a Settings button had no name for screen readers): the clear × and the magnifier in search
 boxes are named (a11y.name_field on every box that has them, test_button_names guards it). Each Settings page logs
 `screen reader: N button(s) on Settings' <page> page have no name (first: a <type> in a <parent>)` when it's made with
@@ -438,6 +439,17 @@ Get Key on place <id>`, or `going live: on the used stream key anyway`). During 
 by itself only when it is shaped like TikTok's key (`stream-…`), so a copied password never lands there. Another one-word
 copy while the key is still wanted only changes the help line to "Press Paste to use what you copied." (nothing logged). A new key
 saved logs `place <id>: a new stream key, not used for a live yet`.
+
+Phone Go Live face filters held to a moving head (Marigold, 2027-01-02: "make sure the face filters are tightened up",
+"and use less resource when triggered"). A filter was drawn on the newest picture from looks that were older, so it had
+to guess ahead and slid off a quick move. Now the picture shown is the one a moment before, whose face is known:
+`face: shown N pictures back (… ms; a picture each … ms, look took … ms)` (info, when a look goes on and when N changes:
+2 is usual at 30 pictures a second, 3 at 60 or on a phone whose looks are slow). Its own time goes to the encoder, so the
+sound stays in step. `face: on the face after N ms (look took … ms)` (info) is written with the first picture a face is
+drawn on, N the real wait since the filter went on or the face was lost; before, it waited out a limit of a line in 3 s, so
+every filter read as 3 s late. `face: no face seen` at most every 3 s. `face: off, its pictures let go` (info) once when
+the last look goes off: with no such line after it, something still holds the pictures.
+
 The user's 8-core PC paused up to 1.1 s as pop-ups opened live (SC-CCX7DN, 2027-01-01). Two causes. Waiting threads
 asked for Python's lock without a pause while a window was made (a wait under 1 ms is none on Windows): it shows as
 `Python was shared by many: ... used N ms of CPU (most of N in the system itself)` right after `the window didn't answer
@@ -453,3 +465,10 @@ Phone restarts (Briar, 2027-01-02, from the S26's log: trial 2666 started again 
 each start the phone logs `LastExit: the app last closed at HH:MM:SS: crash | freeze | Android needed the memory | closed
 by hand | closed itself | a permission changed | Android said it used too much | Android's reason N (<Android's words>)`,
 once per closing. Android 11 and up.
+After build 18, Dew's PC window checks (2027-01-02): the taskbar's red dot never showed on Windows, though the log
+said "on": SprigCast's own app id makes a pinned button show its shortcut's icon, never the window's. Windows now
+gets the taskbar's own overlay on the main window's button (ITaskbarList3.SetOverlayIcon), and its answer is logged:
+`taskbar: Windows took the red dot's overlay` / `removal`, or `taskbar: Windows said no to the red dot (<step and
+HRESULT>)`. The waits for a pop-up say they are by design: `preview: sprig sizes waited for a menu (open <s> s), read
+as it closed`, `blooms list: a bloom's rows waited for a pop-up (open <s> s), made as it closed`. The TikTok place's
+Stream Key and Bitrate boxes and the Web Page card's link, globe, width, height and FPS boxes have names for screen readers; a control in a leaf card's row (the webcam's Mirror switch) takes the row's name unless it has its own.
