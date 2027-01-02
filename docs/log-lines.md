@@ -512,3 +512,16 @@ from: `order: <id> went to the back of <bloom> (its one-thing sprig, picked in i
   on a narrow window. `tour: started from the top bar's button` on each press; `tour button: hidden while live or
   recording` / `back in the top bar` when going out starts and ends, so a button missing after a stream shows as no
   "back" line.
+Names after 18, the user's "rogue capture" (2027-01-02, PC trial 6): a sprig no bloom holds any more (and what is in
+it) can't be found in Build, so it no longer keeps its name from a new one (`SceneCollection.parts_in_use`,
+`sources_left_out`), and it has no Sound strip: `sound: <n> sound(s) of things in no bloom left out of the strips`
+when that count changes. Renaming a sprig that holds one thing renames that thing too, whatever it was called (user 01-02: "if the sprig
+name changes the sound name should change as well"), and its own sound with it (window, game and capture card sound,
+media and web page strips): `rename: the one thing in sprig <id> follows its new name (<kind>, and its sound)`. Then the user's "Delete it, with Undo" (03:41Z): Remove taking a sprig out of its last
+bloom deletes it, its shapes and what only it used, in the same Undo step (`SceneCollection.drop_unused_part`):
+`remove: <n> sprig(s) in no bloom any more went with it`. Kept: a sprig in a folder, one with Live states, the
+Overlay, and one the garden names anywhere else. Old leftovers stay in Add a Sprig's "Not in a Bloom" (Delete there).
+A sound left in a sprig no bloom shows (Dew, build 18, G1: a Video sprig's "Video File", greyed "It's in Video File:
+remove it there" with that sprig gone from every bloom; likely the user's "rogue" capture): Remove now takes it
+out of those sprigs too, and they go if nothing else keeps them: `sound: <id> was left in <sprigs>, which no bloom
+shows; removed from there too (<names> went)`. A new Remove of a sprig already takes its sounds with it (above).

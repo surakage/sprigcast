@@ -3283,9 +3283,15 @@ class MainWindow(QMainWindow):
         menu.addSeparator()
         remove = danger(menu.addAction(tt("Remove")))
         placed = [s for s in self.collection.scenes if any(i.source == source_id for i in s.items)]
-        if placed:
+        # (Dew, build 18, G1: the user's "rogue" capture) a sound left in a sprig no bloom shows any more: that sprig
+        # can't be reached to remove it there, so Remove takes it out of those too
+        in_use = self.collection.parts_in_use()
+        held = [s for s in placed if s.kind != "part" or s.id in in_use]
+        if held:
             remove.setEnabled(False)
-            remove.setToolTip(tr("It's in {value}: remove it there", value=self._names(placed)))
+            remove.setToolTip(tr("It's in {value}: remove it there", value=self._names(held)))
+        elif placed:
+            remove.triggered.connect(lambda _=False: self._remove_left_sound(source_id))
         else:
             remove.triggered.connect(lambda _=False: self._remove_sound(source_id))
         from sprigcast.app.menu_look import group_rows
@@ -3406,6 +3412,19 @@ class MainWindow(QMainWindow):
             self._refresh_audio()
             if self.selected_sound_id == source_id:
                 self._open_build_sound(source_id)
+
+    def _remove_left_sound(self, source_id: str) -> None:
+        """A sound whose only sprigs no bloom shows (left by an older build's Remove): out of them, then those sprigs
+        go if nothing else keeps them (drop_unused_part), then the sound. One Undo brings it all back."""
+        left = [s for s in self.collection.scenes if s.kind == "part" and any(i.source == source_id for i in s.items)]
+        for sprig in left:
+            sprig.items = [i for i in sprig.items if i.source != source_id]
+        gone = []
+        for sprig in left:
+            gone += self.collection.drop_unused_part(sprig.id)
+        log.info("sound: %s was left in %s, which no bloom shows; removed from there too (%s went)", source_id,
+                 ", ".join(s.id for s in left), ", ".join(gone) or "no sprig")
+        self._remove_sound(source_id)
 
     def _remove_sound(self, source_id: str) -> None:
         """Remove a sound that isn't placed in any bloom (a mic, desktop or app sound, a sound file)."""
@@ -8719,7 +8738,15 @@ class MainWindow(QMainWindow):
         if timer is not None:
             timer.stop()  # this refresh covers any that were waiting
         use_types(self.collection.audio.sound_types)  # the garden's sound types, before each sound is put in one
-        sounds = [s for s in self.collection.sources if self._has_sound(s)]
+        # (user 2027-01-02 "there is a rogue capture somewhere") a capture in a sprig no bloom holds plays nowhere and
+        # can't be found in Build: no strip for it (nor for its own sound). Sounds of the Sound area (mics, desktop)
+        # always have one.
+        left_out = self.collection.sources_left_out()
+        sounds = [s for s in self.collection.sources if self._has_sound(s) and s.id not in left_out]
+        unused = sum(1 for s in self.collection.sources if self._has_sound(s)) - len(sounds)
+        if unused != getattr(self, "_sounds_unused", 0):
+            self._sounds_unused = unused
+            log.info("sound: %d sound(s) of things in no bloom left out of the strips", unused)
         items = [self._sound_item(s) for s in sounds]
         ordered = sorted(sounds, key=lambda s: s.name.lower())  # A to Z, like the Sound list on the left
         kinds = {s.id: s.kind for s in ordered}
@@ -10807,8 +10834,31 @@ class MainWindow(QMainWindow):
                 for source in self.collection.sources:
                     if self.collection.part_of(source) is main:
                         source.name = tall.get(source.name, scene.name)
+                self._inner_follows(main, old_part)
             self._changed()
             self._refresh_all()
+
+    def _inner_follows(self, main: Scene, old: str) -> None:
+        """(user 2027-01-02 "even renaming the window capture the sound stays window capture 2") a sprig that holds
+        one thing shows as that thing: the thing carrying the sprig's old name takes the new one too, so its Sound
+        strip and its own sound say it. (user 2027-01-02 "if the sprig name changes the sound name should change as
+        well") whatever its own name was: a one-thing sprig shows as that thing, so its name is the sprig's."""
+        from sprigcast.core.capture_sound import capture_sound, follow_capture
+
+        by_id = {c.id: c for c in self.collection.sources}
+        for shape in self.collection.shapes(main):
+            if len(shape.items) != 1:
+                continue
+            thing = by_id.get(shape.items[0].source)
+            if thing is None or thing.kind == PART_KIND:
+                continue
+            was = thing.name
+            wanted = self._tall_name(main.name, shape.canvas) if was.casefold() == self._tall_name(
+                old, shape.canvas).casefold() != old.casefold() else main.name
+            thing.name = self.collection.free_name(wanted, "leaf", thing)
+            follow_capture(self.collection, thing)
+            log.info("rename: the one thing in sprig %s follows its new name (%s%s)", main.id, thing.kind,
+                     ", and its sound" if capture_sound(self.collection, thing.id) is not None else "")
 
     def _delete_key(self) -> None:
         """Build's Delete: in the Blooms / Sprigs list it's the list's (a bloom or sprig), elsewhere the leaf's."""
@@ -12979,8 +13029,11 @@ class MainWindow(QMainWindow):
             gone = [scene.items.pop(i) for i in picked] + there
             if there:
                 twin.items[:] = [i for i in twin.items if not any(i is t for t in there)]
+            left = [self.collection.part_of(self.collection.source(r.source)) for r in gone
+                    if any(c.id == r.source for c in self.collection.sources)]
             for removed in gone:
                 self.collection.remove_source_if_unused(removed.source)
+            self._drop_left_sprigs(left)
             self.source_list.clearSelection()
             self._changed()
             self._refresh_sources()
@@ -13010,13 +13063,23 @@ class MainWindow(QMainWindow):
                 return
         had = self._capture_sounds()
         removed = scene.items.pop(index)
+        left = [self.collection.part_of(self.collection.source(removed.source))]
         if also is not None:
             also[0].items.remove(also[1])
             self.collection.remove_source_if_unused(also[1].source)
         self.collection.remove_source_if_unused(removed.source)
+        self._drop_left_sprigs(left)
         self._changed()
         self._refresh_sources()
         self._sounds_gone_with(had)
+
+    def _drop_left_sprigs(self, parts) -> None:
+        """(user 2027-01-02, "Delete it, with Undo") a sprig just taken out of its last bloom goes with what only it
+        used, in the same Undo step as the Remove (SceneCollection.drop_unused_part keeps any still wanted)."""
+        for part_id in dict.fromkeys(p.id for p in parts if p is not None):
+            gone = self.collection.drop_unused_part(part_id)
+            if gone:
+                log.info("remove: %d sprig(s) in no bloom any more went with it", len(gone))
 
     def _remove_where(self, name: str, scene: Scene, twin: Scene, going: list[str] = (), *, title: str = "",
                       note: str = "") -> str | None:
