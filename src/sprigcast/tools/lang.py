@@ -246,6 +246,8 @@ def strings(root: Path = PACKAGE) -> list[str]:
     helpers = _translators(trees)
     spots, words = helpers.get("_saved_note", (set(), set()))  # it hands these on as **more, to SavedNote.say
     helpers["_saved_note"] = (set(spots) | {0}, set(words) | {"detail", "link"})
+    spots, words = helpers.get("confirm", (set(), set()))  # its two buttons' words (message._two_ways)
+    helpers["confirm"] = (set(spots) | {3, 4}, set(words) | {"go", "stay"})
 
     def text(node: ast.expr | None, helper: bool = False) -> None:
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and re.search(r"[A-Za-z]{2}", node.value) \
@@ -374,12 +376,18 @@ def _statuses() -> set[str]:
             fixed(value.body)
             fixed(value.orelse)
 
-    for path in sorted((PACKAGE / "store").glob("*.py")):
+    for path in sorted([*(PACKAGE / "store").glob("*.py"), *(PACKAGE / "sources").glob("*.py")]):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Assign) and any(isinstance(t, ast.Attribute) and t.attr == "status"
                                                     and _name(t.value) == "self" for t in node.targets):
                 fixed(node.value)
-    return found - {"ok", "idle"}
+    from sprigcast.app import browser_helper
+    from sprigcast.sources import browser
+
+    found.update((browser.NOT_A_LINK, browser_helper.HELPER_DOWN))
+    # (a source that works, or that only waits, says so by its tag: names.short_status)
+    by_tag = ("capturing", "starting", "paused", "waiting for target")
+    return {s for s in found if s not in ("ok", "idle") and not s.startswith(by_tag)}
 
 
 # Shown as they are in every language: app names, and what a box's example types.

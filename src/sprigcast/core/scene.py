@@ -1667,6 +1667,7 @@ class SceneCollection(BaseModel):
         for config in self.sources:
             if config.kind not in (PART_KIND, "scene") and part.id in json.dumps(config.settings):
                 config.settings = moved(config.settings)
+        moved = None  # noqa: F811 (it calls itself: kept, it holds what it uses until a cleanup)
         keys = {}
         for action, combo in self.hotkeys.items():
             for old, new in now.items():
@@ -3278,6 +3279,7 @@ class SceneCollection(BaseModel):
         for bloom in self.scenes:
             if bloom.kind == "show" and bloom.canvas == canvas_id:
                 walk(bloom, 1.0, 0.0, 0.0, (bloom.id,), None, bloom.id == on_air)
+        walk = leads_there = None  # noqa: F811 (they call themselves: kept, they hold this whole garden until a cleanup)
         return {lid: aired.get(lid) or max(views, key=lambda v: v[0]) for lid, views in found.items()}
 
     def view_region(self, layout: Scene, shown: dict | None = None) -> tuple[float, float, float, float, float, float,
