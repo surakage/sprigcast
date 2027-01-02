@@ -18,6 +18,11 @@ A camera shown on two live canvases (horizontal and vertical) is looked at on ea
 faces: faces.publish(faces, canvas=<canvas id>) once a canvas when faces.py takes `canvas`, otherwise the first live
 canvas that shows a face (the main one first).
 
+A camera with something on it (core/worn.py: Critter Faces) is looked at wherever it's drawn, on air or not: in the
+bloom being edited, an open sprig or a projector too (user 2027-01-02: "it should work for whatever bloom the sprig is
+set to"). Such a view is only looked at while no live canvas shows that camera, so no camera is looked at twice, and its
+faces go to the camera's own drawing alone, never to faces.publish().
+
 The engine functions are looked up by name, so an older engine without them simply finds no faces.
 SPRIGCAST_NO_FACES=1 turns the finder off (for testers).
 """
@@ -41,6 +46,7 @@ ASK_EVERY = 0.5     # how often the engine is told again which cameras and bloom
 ASK_FOR = 1.5       # how long each ask lasts in the engine
 MAX_AGE = 0.5       # a look older than this isn't handed on
 MESH_POINTS = 468
+LIVE_MOST = 16      # the scenes the engine looks in at once (sc_faces_live)
 WORN_AFTER = 0.1    # a camera that gets something on is its own sprig from the engine's next frames
 
 FACE_EARS, FACE_DETAIL = 1, 2
@@ -94,6 +100,8 @@ def library(lib=None):
         for name, (restype, argtypes) in _SIGS.items():
             fn = getattr(lib, name)
             fn.restype, fn.argtypes = restype, argtypes
+        if hasattr(lib, "sc_faces_room"):
+            lib.sc_faces_room.restype, lib.sc_faces_room.argtypes = ctypes.c_float, [ctypes.c_uint64]
         _typed[id(lib)] = True
     return lib
 
@@ -176,9 +184,14 @@ class FaceFeed:
     def __init__(self, lib=None):
         self._lib = lib
         self._asked = float("-inf")
+        self._asked_rate = 0
         self._cameras: dict[int, str] = {}   # engine id -> SprigCast source id
         self._canvases: dict[int, str] = {}  # live bloom's engine id -> canvas id
+        self._views: dict[int, str] = {}  # views off air (engine id -> name) looked at for a camera with something on
+        self._live_cameras: set[str] = set()  # the cameras a live canvas had looked at, at the newest collect()
         self._said = False
+        self._said_views: tuple = ()
+        self._served: set[int] = set()  # the views that had faces looked for, at the newest collect()
         self._faces = None  # core/faces.py, or False when this build has none
         self._buf = (Face * 8)()
         self._corners = (ctypes.c_float * 8)()
@@ -192,7 +205,8 @@ class FaceFeed:
         self._worn_since: dict[str, float] = {}  # ...since when each such camera has been one...
         self.on_camera: dict[str, list[dict]] = {}  # ...and the faces in each such camera's own whole picture
 
-    def tick(self, collection) -> None:
+    def tick(self, collection, views=()) -> None:
+        """views: the engine ids (names) of what else it draws now: blooms being edited, an open sprig, projectors."""
         faces = self._faces
         if faces is None:
             try:
@@ -210,9 +224,10 @@ class FaceFeed:
                 log.info("faces: this engine has no face finder, so memes and face filters go without")
             return
         mono = time.monotonic()
-        if mono - self._asked >= ASK_EVERY:
-            self._asked = mono
-            self._ask(lib, collection, faces)
+        rate = int(getattr(faces, "RATE", RATE))
+        if mono - self._asked >= ASK_EVERY or rate > self._asked_rate:  # (a head that starts to move: at once)
+            self._asked, self._asked_rate = mono, rate
+            self._ask(lib, collection, faces, views)
         by_canvas = self.collect(lib, mono, bool(getattr(faces, "DETAIL", False)))
         if self._per_canvas is None:
             try:
@@ -239,14 +254,22 @@ class FaceFeed:
         n = lib.sc_faces_sources(MAX_AGE, self._pairs_src, self._pairs_scene, len(self._pairs_src))
         clock = lib.sc_faces_clock()
         when = ctypes.c_double()
+        room = getattr(lib, "sc_faces_room", None)  # (an older engine can't say how light the room is)
         parent = ctypes.c_uint64()
         out: dict[str, list[dict]] = {}
         self.on_camera = {}
+        self._served = {self._pairs_scene[k] for k in range(max(0, n)) if self._pairs_scene[k] in self._views
+                        and self._cameras.get(self._pairs_src[k]) in self._worn_since}
+        self._live_cameras = {self._cameras.get(self._pairs_src[k], "") for k in range(max(0, n))
+                              if self._pairs_scene[k] in self._canvases}
         for k in range(max(0, n)):
             key, scene = self._pairs_src[k], self._pairs_scene[k]
             source_id, canvas_id = self._cameras.get(key), self._canvases.get(scene)
-            if source_id is None or canvas_id is None:
+            view = canvas_id is None and scene in self._views
+            if source_id is None or (canvas_id is None and not view):
                 continue
+            if view and source_id not in self._worn_since:
+                continue  # (only what is worn on a camera follows it off air)
             got = lib.sc_faces_get(key, scene, MAX_AGE, self._buf, 8, ctypes.byref(when))
             if got <= 0:
                 continue
@@ -255,21 +278,23 @@ class FaceFeed:
             # A look from just before that was of its leaf as cropped: that one doesn't count.
             whole = source_id not in self.on_camera and source_id in self._worn_since and (
                 parent.value in self._worn or mono - (clock - when.value) > self._worn_since[source_id] + WORN_AFTER)
-            if where != 2 and not whole:
+            if (where != 2 or view) and not whole:
                 continue  # its sprig hasn't been placed on the canvas yet
             corners = _pairs(self._corners)
             for i in range(got):
                 face = as_dict(self._buf[i])
                 face["time"] = mono - (clock - face["time"])
+                if room is not None:
+                    face["room"] = float(room(key))
                 if detail:
                     m = lib.sc_faces_mesh(key, scene, i, self._mesh, MESH_POINTS * 3)
                     if m == MESH_POINTS * 3:
                         face["mesh"] = [tuple(self._mesh[j:j + 3]) for j in range(0, m, 3)]
                 if whole:
                     own = on_canvas(face, WHOLE)
-                    own.update(source=source_id, canvas=canvas_id)
+                    own.update(source=source_id, canvas=self._views[scene] if view else canvas_id)
                     self.on_camera.setdefault(source_id, []).append(own)
-                    if where != 2:
+                    if where != 2 or view:
                         continue
                 placed = on_canvas(face, corners)
                 placed.update(source=source_id, canvas=canvas_id)
@@ -280,14 +305,24 @@ class FaceFeed:
             found.sort(key=lambda f: -f["score"])
         return out
 
-    def _ask(self, lib, collection, faces) -> None:
+    def _ask(self, lib, collection, faces, views=()) -> None:
         from sprigcast.render.native_bridge import canvas_key
         from sprigcast.sources.camera import is_capture_card
 
         self._canvases = {sprigcore.key(canvas_key(c.id)): c.id for c in collection.canvases if c.enabled}
         self._tall = {c.id for c in collection.canvases if c.enabled and c.height > c.width}
-        live = (ctypes.c_uint64 * max(1, len(self._canvases)))(*self._canvases)
-        lib.sc_faces_live(live, len(self._canvases))
+        off_air = sorted(set(self._worn_since) - self._live_cameras)
+        self._views = {sprigcore.key(name): name for name in views} if off_air else {}
+        if len(off_air) == 1 and self._served & self._views.keys():  # one camera in two views: one look serves both
+            first = min(self._served & self._views.keys())
+            self._views = {first: self._views[first]}
+        scenes = [*self._canvases, *self._views][:LIVE_MOST]
+        live = (ctypes.c_uint64 * max(1, len(scenes)))(*scenes)
+        lib.sc_faces_live(live, len(scenes))
+        if (said := tuple(off_air) if self._views else ()) != self._said_views:
+            self._said_views = said
+            if said:
+                log.info("faces: %s not on air, so faces are looked for where it's drawn in the window", ", ".join(said))
         rate = int(getattr(faces, "RATE", RATE))
         most = MOST  # not faces.MOST: that is how many it keeps (8), and each face asked for costs a look
         detail = 1 if getattr(faces, "DETAIL", False) else 0

@@ -150,7 +150,9 @@ const std::vector<std::vector<float>> &run(Net *net, const float *input) {
             for (size_t p = 0; p < n; ++p) {
                 float *o = out + p * c;
                 const float *bp = b + p * c, *ap = a + p * ca;
-                for (size_t ch = 0; ch < c; ++ch) o[ch] = bp[ch] + (ch < ca ? ap[ch] : 0.0f);
+                size_t ch = 0;
+                for (; ch + 4 <= ca; ch += 4) (V4::load(bp + ch) + V4::load(ap + ch)).store(o + ch);
+                for (; ch < c; ++ch) o[ch] = bp[ch] + (ch < ca ? ap[ch] : 0.0f);
             }
             break;
         }
@@ -173,7 +175,15 @@ const std::vector<std::vector<float>> &run(Net *net, const float *input) {
             const float *alpha = op.act == ACT_PRELU ? W + op.alpha : nullptr;
             for (size_t p = 0; p < n; ++p) {
                 float *o = out + p * c;
-                for (size_t ch = 0; ch < c; ++ch) o[ch] = act(o[ch], op.act, alpha ? alpha[ch] : 0.0f);
+                size_t ch = 0;
+                if (op.act != ACT_SIGMOID) {  // four at once: what's above 0 as it is, what's below times alpha (or 0)
+                    const V4 none = V4::all(0.0f);
+                    for (; ch + 4 <= c; ch += 4) {
+                        const V4 v = V4::load(o + ch), up = V4::most(v, none);
+                        (alpha ? up + V4::least(v, none) * V4::load(alpha + ch) : up).store(o + ch);
+                    }
+                }
+                for (; ch < c; ++ch) o[ch] = act(o[ch], op.act, alpha ? alpha[ch] : 0.0f);
             }
         }
     }
@@ -859,6 +869,7 @@ struct Want {
 };
 
 struct Leaf {
+    float room = -1;  // how light the camera's picture is (sc_faces_room)
     std::shared_ptr<Finder> finder;  // shared: a look in progress keeps it when the leaf goes
     // the newest look
     std::vector<Found> faces;
@@ -1093,6 +1104,23 @@ Look leaf_of(const State &s, uint64_t source, uint64_t scene) {
 
 }  // namespace
 
+// How light the camera's room is, 0 to 1, from a few hundred points of its picture: those lighter than half of it, but
+// for the lightest fifth. So a lamp or a screen in a dark room doesn't count as light, and deep skin or dark clothes
+// filling a lit picture don't count as dark.
+float room_light(const uint8_t *rgba, int width, int height, int stride) {
+    constexpr int ACROSS = 24, DOWN = 14, COUNT = ACROSS * DOWN, FROM = COUNT / 2, TO = COUNT * 4 / 5;
+    std::array<int, COUNT> lights;
+    for (int i = 0; i < COUNT; ++i) {
+        const uint8_t *p = rgba + size_t((2 * (i / ACROSS) + 1) * height / (2 * DOWN)) * stride +
+                           size_t((2 * (i % ACROSS) + 1) * width / (2 * ACROSS)) * 4;
+        lights[size_t(i)] = p[0] * 2 + p[1] * 5 + p[2];
+    }
+    std::sort(lights.begin(), lights.end());
+    int sum = 0;
+    for (int i = FROM; i < TO; ++i) sum += lights[size_t(i)];
+    return static_cast<float>(sum) / (8.0f * 255.0f * (TO - FROM));
+}
+
 bool faces_active() { return g_active_until.load(std::memory_order_relaxed) > now_seconds(); }
 
 void faces_place(uint64_t scene, uint64_t part, uint64_t parent, const std::array<float, 8> &corners) {
@@ -1136,6 +1164,8 @@ void faces_offer(uint64_t source, uint64_t scene, uint64_t parent, const uint8_t
     leaf.width = width;
     leaf.height = height;
     leaf.pixels_time = time;
+    const float light = room_light(rgba, width, height, stride);
+    leaf.room = leaf.room < 0 ? light : leaf.room + (light - leaf.room) * 0.1f;  // (a flash on a screen behind: hardly)
     std::copy(corners.begin(), corners.end(), leaf.pixels_corners);
     leaf.pixels_parent = parent;
     leaf.waiting = true;
@@ -1227,6 +1257,13 @@ extern "C" SC_API int sc_faces_look(uint64_t source, const uint8_t *rgba, int wi
         for (int i = 0; i < n; ++i) fill(l.faces[size_t(i)], l, out[i]);
         return n;
     });
+}
+
+extern "C" SC_API float sc_faces_room(uint64_t source) {
+    State &s = state();
+    std::lock_guard<std::mutex> hold(s.lock);
+    const Leaf *leaf = leaf_of(s, source, 0).leaf;
+    return leaf ? leaf->room : -1.0f;
 }
 
 extern "C" SC_API int sc_faces_get(uint64_t source, uint64_t scene, double max_age, sc_face *out, int max,

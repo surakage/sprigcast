@@ -165,6 +165,15 @@ class GoLiveSheet(CardDialog):
         self.told.setWordWrap(True)
         self.told.setStyleSheet(QUIET)
         box.addWidget(self.told)
+        # (Petal, build 18 B4) "Sign in under Destinations, or use a place's pencil" named a way and gave none
+        self.sign_in = QPushButton(tt("Sign In"))
+        self.sign_in.setStyleSheet(theme.button_style(14, "0px 14px") + theme.SAVE_COLORS
+                                   + "QPushButton { min-height: 26px; max-height: 26px; font-weight: 800; }")
+        self.sign_in.setFixedHeight(28)
+        self.sign_in.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.sign_in.setAutoDefault(False)
+        self.sign_in.clicked.connect(self._sign_in)
+        box.addWidget(self.sign_in, 0, Qt.AlignmentFlag.AlignLeft)
         box.addStretch(1)
         self._say_shared()
         return frame
@@ -175,7 +184,19 @@ class GoLiveSheet(CardDialog):
             places = names[0] if len(names) == 1 else tr("{some} and {last}", some=", ".join(names[:-1]), last=names[-1])
             self.told.setText(tr("Goes to {places} when you go live.", places=places))
         else:
-            self.told.setText(tr("No place takes a title from here. Sign in under Destinations, or use a place's pencil."))
+            self.told.setText(tr("No place takes a title from here. Sign in, or use a place's pencil."))
+        if hasattr(self, "sign_in"):
+            self.sign_in.setVisible(not names)
+
+    def _sign_in(self) -> None:
+        log.info("go live sheet: Sign In pressed, so Settings opens on Destinations")
+        self.reject()
+        self.window_._open_settings("Going Live/Destinations")
+
+    def _fix_place(self, output_id: str) -> None:
+        log.info("go live sheet: Fix pressed for place %s, so it opens", output_id)
+        self.reject()
+        self.window_._open_place(output_id)
 
     def _loaded(self, details, error) -> None:
         if error is not None or details is None:
@@ -211,9 +232,13 @@ class GoLiveSheet(CardDialog):
             low = disk_low(snap.disk_gb, snap.disk_hours)
             rows.append((tr("{n} GB Left for Recordings", n=f"{snap.disk_gb:.0f}"), not low,
                          tr("Free space where your recordings go"), self._fix_disk if low else None))
-        for name, _detail, level, word in snap.rows:
-            if level == "warning":
-                rows.append((f"{tr(name)}: {tr(word)}", False, "", None))
+        for name, detail, level, word in snap.rows:
+            if level == "warning":  # (Petal, build 18 B4) "Twitch: Needs a Stream Key" gets a Fix, as Stream Setup's
+                place = next((o for o in self.outputs if tr(SERVICES.get(o.service or "custom",
+                                                                          SERVICES["custom"]).label) == tr(name)
+                              and o.canvas.capitalize() == detail), None)
+                fix = (lambda _=False, oid=place.id: self._fix_place(oid)) if place is not None else None
+                rows.append((f"{tr(name)}: {tr(word)}", False, "", fix))
         if not rows:
             rows.append((tr("Nothing to Check Yet"), None, "", None))
         self.ready_rows = rows
@@ -444,7 +469,7 @@ class GoLiveSheet(CardDialog):
 
     def _count(self) -> None:
         on = sum(1 for o in self.outputs if o.enabled)
-        self.go.setText(tr("Go Live on {n}", n=on) if on else tt("Go Live"))
+        self.go.setText(tr("Go Live on {n}", n=on) if on > 1 else tt("Go Live"))  # (Petal B4) one: plain Go Live
         self.go.setEnabled(on > 0)
 
     def accept(self) -> None:

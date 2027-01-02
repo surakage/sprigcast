@@ -154,12 +154,15 @@ class PlacesCard(SetCard):
 
         self.clear()
         self.cards = []
-        for output in page.outputs:
+        ready: set[str] = set()  # places that can go live: only these count toward the upload (Dew, build 18: a
+        for output in page.outputs:  # Custom RTMP place with no key added its bitrate, 10.3 to 16.5 Mbps)
             unpicked = output.id in page._unpicked
             name = tr("New Destination") if unpicked or not output.service else \
                 tr(SERVICES.get(output.service, SERVICES["custom"]).label)
-            row = PlaceRow(output, name, place_state(output, page.collection, unpicked, page.keys),
-                           gets(output, page.collection.canvases), output.id in page.live_ids)
+            state = place_state(output, page.collection, unpicked, page.keys)
+            if state[0]:
+                ready.add(output.id)
+            row = PlaceRow(output, name, state, gets(output, page.collection.canvases), output.id in page.live_ids)
             row.opened.connect(self.place_opened)
             row.switched.connect(self.switched)
             row.dropped.connect(self._dropped, Qt.ConnectionType.QueuedConnection)  # once the drag is over: the
@@ -177,7 +180,7 @@ class PlacesCard(SetCard):
             for row in self.rows:
                 row.show()
             self.layout().activate()
-        words, much = upload_words(page.outputs, audio_kbps)
+        words, much = upload_words(page.outputs, audio_kbps, ready)
         self.set_say(words)
         self.say.setStyleSheet(f"color: {theme.WARN};" if much else "")
         if self.lay_now is not None:

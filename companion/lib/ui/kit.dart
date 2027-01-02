@@ -1564,3 +1564,48 @@ class PipNote extends StatelessWidget {
     ),
   );
 }
+
+/// A short note at the bottom with one small raised button (Send Log, Undo): the words wrap, the button's stay on one
+/// line. It leaves after [time]; Flutter keeps one with its own kind of button up until it's tapped.
+SnackBar noteWithButton(
+  ScaffoldMessengerState messenger,
+  String words, {
+  required String label,
+  required VoidCallback onTap,
+  required Duration time,
+  Color? color,
+  Color? background,
+}) {
+  final tight = small(messenger.context), side = tight ? 14.0 : 18.0; // (level with a page's main button)
+  final said = Text(words, style: color == null ? null : TextStyle(color: color));
+  final button = SmallButton(
+    label: label,
+    onTap: () {
+      messenger.hideCurrentSnackBar();
+      onTap();
+    },
+  );
+  return SnackBar(
+    margin: EdgeInsets.fromLTRB(side, 0, side, 88),
+    duration: time,
+    backgroundColor: background,
+    content: tight
+        // beside the words, "Envoyer le journal" left them a six-line column
+        ? Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              said,
+              const SizedBox(height: 8),
+              Align(alignment: Alignment.centerRight, child: button),
+            ],
+          )
+        : Row(
+            children: [
+              Expanded(child: said),
+              const SizedBox(width: 12),
+              button,
+            ],
+          ),
+  );
+}

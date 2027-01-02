@@ -2,6 +2,7 @@
 // canvases, as internal.h has them for Direct3D 11 on Windows. Built only off Windows.
 #pragma once
 
+#include "face_behind.h"
 #include "base.h"
 #include "face_draw.h"
 #include "gl.h"
@@ -177,6 +178,7 @@ struct Compositor {
     // and the last frame everything changed. 0 frames (a device used on its own): pictures are shaded every time.
     uint64_t frame = 0;
     std::unordered_map<uint64_t, uint64_t> changed_at;
+    std::unordered_map<uint64_t, sc::face::Newest> face_newest;  // cameras while faces are wanted (face_behind.h)
     uint64_t all_changed_at = 0;
     std::unordered_map<uint64_t, uint64_t> part_frame;  // the engine frame each sprig's picture was drawn in
     std::unordered_map<uint64_t, double> part_used;     // when each was last shown (steady clock; parts_rest)

@@ -16,6 +16,7 @@ their newest value only (key_lights.change), and the window hears answers throug
 
 from __future__ import annotations
 
+import logging
 import sys
 import threading
 
@@ -39,13 +40,17 @@ from sprigcast.app.labels import literal
 from sprigcast.app.live_stage import Switch
 from sprigcast.core.lang import tr, tt
 
+log = logging.getLogger(__name__)
+
 PAGES = (("lights", "Your Lights"), ("add", "Add Lights"), ("rules", "Rules"), ("viewers", "Viewers"))
 SWATCHES = (("", "White"), ("#ff0000", "Red"), ("#ff8000", "Orange"), ("#ffff00", "Yellow"), ("#00ff00", "Green"),
             ("#00ffff", "Cyan"), ("#0000ff", "Blue"), ("#8000ff", "Purple"), ("#ff6eb4", "Pink"))
 WHO_NAMES = (("everyone", "Everyone"), ("subscribers", "Subscribers"), ("vips", "VIPs"), ("moderators", "Moderators"))
 LABEL_W = 96
 LOOK_MS, LOOK_LESS = 3000, 10  # how often the open window asks each light; one that doesn't answer: every 10th time
-RULE_CHOICES = (("", "Leave Alone"), (key_lights.USE, "As They Are Now"), (key_lights.ON, "Turn On"), (key_lights.OFF, "Turn Off"))
+# (Dew, build 18, F7; Petal) "Going Live: Turn Off" read as if going live turned the lights off by itself
+RULE_CHOICES = (("", "Leave Alone"), (key_lights.USE, "As They Are Now"), (key_lights.ON, "Lights On"),
+                (key_lights.OFF, "Lights Off"))
 COOL_EDGE, WARM_EDGE = "#a9d4f5", "#f7b267"  # Control Center's temperature track, cool to warm
 DIM_EDGE, BRIGHT_EDGE = "#4a535a", "#eef2f4"  # dim end still shows on a dark card
 
@@ -248,7 +253,13 @@ class LightRow(QWidget):
                 self.switch.setChecked(st.on)
                 self.kelvin.setValue(st.kelvin)
                 self.brightness.setValue(st.brightness)
-                self._say(self.kelvin_text, st.kelvin)
+                # (Dew, build 18, F7; Petal) a light said 8300 K, past what it can do: the number is the slider's, which
+                # keeps to the light's own range
+                if st.kelvin != self.kelvin.value() and not getattr(self, "_told_range", False):
+                    self._told_range = True
+                    log.info("lights: %s reported %d K, outside its %d-%d K; shown as %d K", self.light_id, st.kelvin,
+                             self.kelvin.minimum(), self.kelvin.maximum(), self.kelvin.value())
+                self._say(self.kelvin_text, self.kelvin.value())
                 self._say(self.brightness_text, st.brightness)
                 self._mark(st.color)
         finally:
@@ -360,12 +371,10 @@ class LightsWindow(CardDialog):
         self.rules_frame_box = self.section("Automatic Changes")
         self.rules_frame = self.rules_frame_box.parentWidget()
         self.rule_boxes = {}
-        for key, words, tip in ((key_lights.LIVE, "Going Live", "When you go live"),
-                                (key_lights.END, "Stream Ends", "When the stream ends")):
+        for key, words in ((key_lights.LIVE, "When You Go Live"), (key_lights.END, "When the Stream Ends")):
             line = QHBoxLayout()
             name = pop_look.text(tr(words), pop_look.NAME, wrap=False)
-            name.setToolTip(tr(tip))
-            name.setFixedWidth(120)
+            name.setMinimumWidth(name.sizeHint().width())  # its whole name, in every language
             line.addWidget(name)
             box = combo(14)
             for value, label in RULE_CHOICES:

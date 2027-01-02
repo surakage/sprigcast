@@ -10,12 +10,15 @@ line that keeps going up, while a one-off step (a cache filling, a helper starti
 warm-up and isn't judged.
 
     python soak.py --python <SprigCast's Python> --out <folder> [--minutes 25] [--baseline <old results.json>]
+                   [--recent <folder of old results.json files>]
                    [--engine native|""]
                    [--launch <program> [args...]] [--cores 0,1] [--fail-on-worse]
 
 --python is the Python inside the build (or a dev venv): it sets the garden up and, unless --launch says how,
 starts SprigCast with `-m sprigcast.app.main`. --baseline is the results.json of the last build's soak: the summary
 then compares the two builds side by side (it only fails on it with --fail-on-worse).
+--recent is a folder with the results.json of the last few builds (any names): the run fails when this build rests
+RECENT_MB above their middle one.
 Writes results.json, summary.md (also to $GITHUB_STEP_SUMMARY) and soak.png when matplotlib is there.
 Needs psutil; everything else is the standard library. Exit code 1 means a climb or a crash (SprigCast closed).
 Exit code 2 means only a stall: SprigCast stayed open but stopped answering (90 s) after it started, and nothing
@@ -32,6 +35,7 @@ import json
 import os
 import re
 import socket
+import statistics
 import struct
 import subprocess
 import sys
@@ -57,6 +61,13 @@ LIMITS = {
 # Build-vs-build: worse when it's both this share and this much worse than the last build.
 WORSE = {"rest_memory_mb": (0.15, 40.0), "peak_memory_mb": (0.15, 60.0), "rest_cpu": (0.25, 5.0),
          "busy_cpu": (0.25, 10.0), "start_s": (0.30, 3.0)}
+# Memory at rest against the middle one of the last few builds (Linux only: the same runner and work rest at 553 to
+# 583 MB in every test build from 0.7-5 to 0.7-17). Build 18 rested at 644 with old card pictures that never went
+# (#3220, fixed in #3278) and passed: its climb was under LIMITS, and 12.6% over build 17 was under WORSE. The
+# middle of several, so one heavy build doesn't become the new normal for the next.
+RECENT_MB = 30.0
+RECENT_LEAST = 3  # with fewer builds to go by, nothing is judged
+RAISED_MB = 0.0  # a rise made on purpose: its MB here, with the pull request and the reason; back to 0 when it's old
 
 PREP = r'''
 import json, sys
@@ -468,6 +479,28 @@ def compare(now: dict, before: dict) -> list[dict]:
     return rows
 
 
+def against_recent(now: float | None, recent: list[float]) -> dict | None:
+    """Memory at rest beside the middle one of the last few builds; None: nothing to judge by."""
+    if now is None or len(recent) < RECENT_LEAST:
+        return None
+    usual = round(statistics.median(recent), 1)
+    return {"usual": usual, "now": now, "change": round(now - usual, 1), "builds": len(recent),
+            "worse": now - usual > RECENT_MB + RAISED_MB}
+
+
+def recent_rests(folder: Path | None) -> list[float]:
+    """The memory at rest in each results.json of a folder; one that can't be read is left out."""
+    out = []
+    for path in sorted(folder.glob("*.json")) if folder and folder.is_dir() else []:
+        try:
+            rest = json.loads(path.read_text(encoding="utf-8"))["summary"]["rest_memory_mb"]
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        if isinstance(rest, (int, float)):
+            out.append(float(rest))
+    return out
+
+
 def summarize(samples: list[dict], rests: list[dict], start_s: float) -> dict:
     busy = [s["all"]["cpu"] for s in samples if s["phase"] in ("plugins", "record")]
     return {"start_s": round(start_s, 1),
@@ -581,7 +614,7 @@ def why_stuck(proc: subprocess.Popen, pid: int, out: Path) -> None:
 
 
 def exit_code(climbing: bool, closed: bool, stalled: bool, worse: bool = False) -> int:
-    """1: something climbed, SprigCast closed, or (--fail-on-worse) this build is heavier; 2: only a stall (still
+    """1: something climbed, SprigCast closed, or (--recent, --fail-on-worse) this build is heavier; 2: only a stall (still
     open, stopped answering); 0: passed."""
     if climbing or closed or worse:
         return 1
@@ -594,6 +627,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--minutes", type=float, default=25.0)
     ap.add_argument("--baseline", type=Path)
+    ap.add_argument("--recent", type=Path)
     ap.add_argument("--launch", nargs=argparse.REMAINDER)
     ap.add_argument("--cores", default="0,1")
     ap.add_argument("--fail-on-worse", action="store_true")
@@ -806,11 +840,13 @@ def _soak(args, restore: dict) -> int:
     if args.baseline and args.baseline.is_file():
         before = json.loads(args.baseline.read_text(encoding="utf-8")).get("summary")
         result["compare"] = compare(summary, before) if before else []
+    recent = result["recent"] = against_recent(summary["rest_memory_mb"], recent_rests(args.recent))
     (out / "results.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
 
     failed = [c for c in checks if c["climbing"]]
     worse = [r for r in result.get("compare", []) if r["worse"]]
-    lines = [f"## Soak test: {'FAILED' if failed or result['crashed'] else 'passed'}"
+    heavier = bool(recent and recent["worse"])
+    lines = [f"## Soak test: {'FAILED' if failed or heavier or result['crashed'] else 'passed'}"
              + (f" ({args.engine} engine)" if args.engine else ""), "",
              (f"{summary['cycles']} cycles judged after a warm-up, {len(garden['plugins'])} plugins, "
              f"cores {args.cores}. Start {summary['start_s']} s; at rest {summary['rest_memory_mb']} MB and "
@@ -822,6 +858,13 @@ def _soak(args, restore: dict) -> int:
     for c in checks:
         lines.append(f"| {c['check']} | {c.get('first', '')} | {c.get('last', '')} | {c.get('rise', '')} | "
                      f"{'**keeps climbing**' if c['climbing'] else 'steady'} |")
+    if recent:
+        lines += ["", f"Memory at rest: {recent['now']} MB, {recent['change']:+} MB beside the middle one of the last "
+                      f"{recent['builds']} builds ({recent['usual']} MB; the most allowed is {RECENT_MB + RAISED_MB:+.0f})."
+                  + (" **Something new keeps memory.**" if heavier else "")]
+        if heavier and os.environ.get("GITHUB_ACTIONS"):
+            print(f"::error::SprigCast rests at {recent['now']} MB, {recent['change']:+} MB beside the last builds. "
+                  "Something new keeps memory: find it before this build is installed anywhere.")
     if result.get("compare"):
         lines += ["", "### Against the last build", "", "| | Last build | This build | Change |", "|---|---|---|---|"]
         for r in result["compare"]:
@@ -838,7 +881,7 @@ def _soak(args, restore: dict) -> int:
             f.write(text)
     print(text)
     _chart(result, out / "soak.png")
-    return exit_code(bool(failed), result["crashed"] and not stalled, stalled, bool(args.fail_on_worse and worse))
+    return exit_code(bool(failed), result["crashed"] and not stalled, stalled, heavier or bool(args.fail_on_worse and worse))
 
 
 PRICE_REST_S, PRICE_ON_S = 15, 30

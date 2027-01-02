@@ -480,7 +480,8 @@ class FeedbackCard(CardDialog):
                                      f" font-weight: 600; padding: 9px 20px 9px {EDGE}px;")
         col.addWidget(self.list_note)
         page.addWidget(self.list_card)
-        page.addWidget(_line(down=True))
+        self._split = _line(down=True)
+        page.addWidget(self._split)
         # one report
         talk = QVBoxLayout()
         talk.setSpacing(0)
@@ -629,6 +630,7 @@ class FeedbackCard(CardDialog):
             self.list_note.setText(tr("Couldn't reach SlothBloom. Try again later.")
                                    if getattr(self, "_list_problem", False) else tr("Looking for replies…"))
             return
+        self._one_note(not self.reports)
         if not self.reports:
             self.rows.addWidget(self._empty())
             self.list_note.setText("")
@@ -636,6 +638,21 @@ class FeedbackCard(CardDialog):
         for report in self.reports:
             self.rows.addWidget(self._row(report))
         self.list_note.setText(tr("Replies show up here when SprigCast opens. Kept for 90 days."))
+
+    def _one_note(self, empty: bool) -> None:
+        """(Dew G9) with no reports, "No Reports Yet" sat beside "Pick a report to see the conversation": the empty
+        list takes the whole page and says it once."""
+        width = LIST_NARROW if self.tight else LIST
+        if empty:
+            self.list_card.setMinimumWidth(width)
+            self.list_card.setMaximumWidth(16777215)
+        else:
+            self.list_card.setFixedWidth(width)
+        self.pick_note.setVisible(not empty and self.open_id is None)
+        self._split.setVisible(not empty)
+        if empty and not getattr(self, "_said_empty", False):
+            self._said_empty = True
+            log.info("feedback: my reports is empty; the list takes the page")
 
     def _empty(self) -> QWidget:
         holder = QWidget()

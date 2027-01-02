@@ -48,12 +48,13 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "live_captions", "name": "Live Captions", "version": 79, "adds": "Source",
+PLUGIN = {"id": "live_captions", "name": "Live Captions", "version": 80, "adds": "Source",
           "works_with": "Your mic",
           "needs": ("A microphone",),
           "download": "Speech model, 32 MB, the first time captions go on air (60 MB for Sharper)",
           "about": "What you say, as captions on stream. Free, private and offline: it runs on your own computer.",
-          "new": "The captions' settings have clearer names, and colors sit in Pick a Look. "
+          "new": "Pick a Look is shorter: weight, outline, shadow, box opacity and accent colors are under Advanced. "
+                 "Before: The captions' settings have clearer names, and colors sit in Pick a Look. "
                  "Before: On Screen named a step, a card and a switch."}
 
 KIND = "live_captions"
@@ -872,6 +873,7 @@ class LiveCaptionsSource(Source):
              ("Pick a Look", ("text_color", "word_on", "word_color", "word_fill", "card_color", "box_opacity",
                               "font_weight", "text_outline", "text_shadow", "bar_color")))
     look_panel = "The Words"  # (under the look tiles)
+    advanced_keys = ("font_weight", "text_outline", "text_shadow", "box_opacity", "word_color", "bar_color")
     units = {"hide_after": "s"}
     number_only = ("words_per_line",)
     off_at_zero = {"words_per_line": ("Limit Words per Line", 7)}

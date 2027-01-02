@@ -8,6 +8,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <deque>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -24,7 +27,10 @@ void say(const std::string &words) {
 constexpr double RATE = 15;           // looks a second, as Android
 constexpr int LOOK_SIDE = 480;        // the finder's copy, on its long side (the PC's faces_due)
 constexpr float DEEP_BELOW = 0.5f;    // the PC's: deep skin takes the "@deep" paints
+constexpr float LIGHT_ABOVE = 0.57f;  // ...until it's well past it, or whiskers go black and white by turns
 constexpr double SAY_EVERY_S = 3, LOST_S = 0.4;  // (a missed look or two isn't a lost face)
+constexpr double BREAK_S = 0.3;       // a longer wait between two pictures: what was kept is too old to show
+constexpr double FOLLOW_S = 1;        // how long another number of kept pictures must last before it's followed
 
 struct Picture {
     std::vector<uint8_t> rgba;
@@ -89,6 +95,12 @@ struct Critter {
     }
 };
 
+// A camera picture kept until its face is known: a copy of our own (the camera stops when too many of its are held).
+struct Kept {
+    CVPixelBufferRef picture;
+    double at;  // the camera's own time for it, never compared with any other clock
+};
+
 struct Slot {
     Picture plain, deep;
     bool changed = false;
@@ -99,7 +111,7 @@ struct Slot {
 
     // On the graphics chip: the one for this skin, sent again only when it's another.
     void put(float skin) {
-        const bool d = deep.any() && skin < DEEP_BELOW;
+        const bool d = deep.any() && skin < (shows_deep ? LIGHT_ABOVE : DEEP_BELOW);
         if (!any()) {
             gone();
             changed = false;
@@ -147,6 +159,13 @@ struct sc_faces {
     std::unique_ptr<facefx::Fx> fx;
     int said = -1;
     double said_at = -1e9;
+    double since = -1;  // the looks went on, or the face was lost (this phone's clock, as said_at)
+    std::deque<Kept> kept;  // oldest first
+    double gap = 1.0 / 30;  // the camera's usual seconds between pictures
+    double shown_at = -1e300;  // the last finished picture's time: only later ones are handed back
+    bool again = false;        // another view from the next picture on: what was known of the face is forgotten
+    int back = 0, back_new = 0;  // how many pictures back is shown, and another number that's waiting to be followed
+    double back_since = 0;
 
     bool wanted() const {
         return look.smooth > 0 || look.eyes > 0 || look.under > 0 || look.glow > 0 || slots[0].any() || slots[1].any() ||
@@ -170,8 +189,20 @@ struct sc_faces {
         return true;
     }
 
+    // None of the kept pictures is shown any more.
+    void drop() {
+        for (const Kept &k : kept) CVPixelBufferRelease(k.picture);
+        kept.clear();
+    }
+
     // Lets go of everything on the graphics chip, and waits until it's done with it.
-    void stop() {
+    void stop(const char *why = nullptr) {
+        if (why && gl) say(why);
+        drop();
+        back = 0;
+        since = -1;
+        said = -1;
+        said_at = -1e9;
         if (gl) {
             [EAGLContext setCurrentContext:gl];
             if (fx) fx->release_gl();
@@ -208,6 +239,7 @@ struct sc_faces {
 
     bool size(int width, int height) {
         if (width == w && height == h && pool) return true;
+        drop();
         if (pool) CVPixelBufferPoolRelease(pool);
         pool = nullptr;
         NSDictionary *want = @{
@@ -291,6 +323,43 @@ struct sc_faces {
         CVPixelBufferUnlockBaseAddress(out, 0);
     }
 
+    // The log's word on the face: the first one drawn at once, with how long it really took; one that comes and goes, at
+    // most every SAY_EVERY_S (as Android's FaceFx.say).
+    void say_face(bool on, double now) {
+        if (said == (on ? 1 : 0)) return;
+        if (!on && (now - lost_since < LOST_S || now - said_at < SAY_EVERY_S)) return;
+        if (on) {
+            say("face: on the face after " + std::to_string(std::lround((now - since) * 1000)) + " ms (look took " +
+                std::to_string(std::lround(fx->look_ms())) + " ms)");
+        } else {
+            since = lost_since;
+            say("face: no face seen");
+        }
+        said = on ? 1 : 0;
+        said_at = now;
+    }
+
+    // How many pictures back to show, from the camera's own pace (facefx::Fx::held); a change has to last a second.
+    void how_far_back(double time) {
+        const int want = fx->held(gap);
+        if (want == back) {
+            back_new = 0;
+            return;
+        }
+        if (back && want != back_new) {
+            back_new = want;
+            back_since = time;
+            return;
+        }
+        if (back && time - back_since < FOLLOW_S) return;
+        back = want;
+        back_new = 0;
+        char words[160];
+        std::snprintf(words, sizeof words, "face: shown %d pictures back (%.0f ms; a picture each %.0f ms, look took %.0f ms)",
+                      back, back * gap * 1000, gap * 1000, fx->look_ms());
+        say(words);
+    }
+
     void tell(bool found, double now) {
         if (found) lost_since = -1;
         else if (lost_since < 0) lost_since = now;
@@ -306,60 +375,111 @@ struct sc_faces {
         glBlitFramebuffer(0, 0, w, h, 0, 0, width, height, GL_COLOR_BUFFER_BIT, how);
     }
 
-    // Every picture's first row is its top here, in memory and on the chip alike, as facefx wants it.
-    CVPixelBufferRef draw(CVPixelBufferRef camera) {
-        CVPixelBufferRef out = nullptr;
-        if (CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &out) != kCVReturnSuccess) return nullptr;
+    // The camera's picture, copied to keep, and a small copy of it to the finder now and then.
+    bool keep(CVPixelBufferRef camera, double time) {
+        CVPixelBufferRef mine = nullptr;
+        if (CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &mine) != kCVReturnSuccess) return false;
         CVOpenGLESTextureRef from = nullptr, to = nullptr;
+        glDisable(GL_BLEND);
+        glDisable(GL_SCISSOR_TEST);
         if (!by_hand) {
             from = share(camera, in_fbo);
-            to = from ? share(out, out_fbo) : nullptr;
+            to = from ? share(mine, out_fbo) : nullptr;
             by_hand = !from || !to;
             if (by_hand) say("face: the pictures are copied instead");
+            else copy(out_fbo, w, h, GL_NEAREST);
         }
-        if (by_hand && !(own(0, camera, in_fbo) && own(1, nullptr, out_fbo))) {
+        if (by_hand) {
+            CVPixelBufferLockBaseAddress(camera, kCVPixelBufferLock_ReadOnly);
+            CVPixelBufferLockBaseAddress(mine, 0);
+            const auto *a = static_cast<const uint8_t *>(CVPixelBufferGetBaseAddress(camera));
+            auto *b = static_cast<uint8_t *>(CVPixelBufferGetBaseAddress(mine));
+            const size_t row_a = CVPixelBufferGetBytesPerRow(camera), row_b = CVPixelBufferGetBytesPerRow(mine);
+            for (int y = 0; y < h; ++y) std::memcpy(b + y * row_b, a + y * row_a, static_cast<size_t>(w) * 4);
+            CVPixelBufferUnlockBaseAddress(mine, 0);
+            CVPixelBufferUnlockBaseAddress(camera, kCVPixelBufferLock_ReadOnly);
+        }
+        CVBufferPropagateAttachments(camera, mine);  // the same colours
+        kept.push_back({mine, time});
+        bool ok = true;
+        if (fx->due(time, RATE)) {
+            ok = !by_hand || own(0, mine, in_fbo);
+            if (ok) {
+                copy(look_fbo, lw, lh, GL_LINEAR);
+                glBindFramebuffer(GL_FRAMEBUFFER, look_fbo);
+                glReadPixels(0, 0, lw, lh, GL_RGBA, GL_UNSIGNED_BYTE, small.data());
+                fx->offer(small.data(), lw, lh, lw * 4, time);
+            }
+        }
+        if (from) CFRelease(from);
+        if (to) CFRelease(to);
+        return ok;
+    }
+
+    // A kept picture with the face drawn on it where it is in that very picture. Every picture's first row is its top
+    // here, in memory and on the chip alike, as facefx wants it.
+    CVPixelBufferRef draw(const Kept &of, int &drawn) {
+        CVPixelBufferRef out = nullptr;
+        if (CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &out) != kCVReturnSuccess) return nullptr;
+        CVOpenGLESTextureRef from = by_hand ? nullptr : share(of.picture, in_fbo);
+        CVOpenGLESTextureRef to = from ? share(out, out_fbo) : nullptr;
+        if (by_hand ? !(own(0, of.picture, in_fbo) && own(1, nullptr, out_fbo)) : !to) {
             if (from) CFRelease(from);
             CVPixelBufferRelease(out);
             return nullptr;
         }
         const GLuint from_name = by_hand ? owned[0] : CVOpenGLESTextureGetName(from);
-        glDisable(GL_BLEND);
-        glDisable(GL_SCISSOR_TEST);
-        if (fx->due(facefx::Fx::now_seconds(), RATE)) {
-            copy(look_fbo, lw, lh, GL_LINEAR);
-            glBindFramebuffer(GL_FRAMEBUFFER, look_fbo);
-            glReadPixels(0, 0, lw, lh, GL_RGBA, GL_UNSIGNED_BYTE, small.data());
-            fx->offer(small.data(), lw, lh, lw * 4, facefx::Fx::now_seconds());
-        }
         for (Slot &s : slots) s.put(fx->skin());
-        bury();
         if (fruit) fruit->put();
         if (critter) critter->put();
         look.fruit = fruit ? &fruit->about : nullptr;
         look.critter = critter ? &critter->about : nullptr;
+        glDisable(GL_BLEND);
+        glDisable(GL_SCISSOR_TEST);
         copy(out_fbo, w, h, GL_NEAREST);
         glBindFramebuffer(GL_FRAMEBUFFER, out_fbo);
         glViewport(0, 0, w, h);
         look.makeup = slots[0].tex;
         look.paint = slots[1].tex;
-        const double now = facefx::Fx::now_seconds();
-        const int drawn = fx->draw(from_name, w, h, look, now);
+        drawn = fx->draw(from_name, w, h, look, of.at);
         if (by_hand) read_back(out);
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        glBindTexture(GL_TEXTURE_2D, 0);
-        glFlush();  // (enough for the picture's memory to be read next)
         if (from) CFRelease(from);
         if (to) CFRelease(to);
-        CVOpenGLESTextureCacheFlush(cache, 0);
-        CVBufferPropagateAttachments(camera, out);  // the same colours
-        tell(drawn > 0, now);
-        if (drawn != said && now - said_at > SAY_EVERY_S) {
-            said = drawn;
-            said_at = now;
-            say(drawn ? "face: on the face (look took " + std::to_string(std::lround(fx->look_ms())) + " ms)"
-                      : "face: no face seen");
-        }
+        CVBufferPropagateAttachments(of.picture, out);
         return out;
+    }
+
+    // One camera picture in, the one from a moment before it out (facefx::Fx::held: its face has been looked at by then).
+    int frame(CVPixelBufferRef camera, double time, CVPixelBufferRef *out, double *at) {
+        const double now = facefx::Fx::now_seconds();
+        if (since < 0) since = now;
+        if (!size(static_cast<int>(CVPixelBufferGetWidth(camera)), static_cast<int>(CVPixelBufferGetHeight(camera))))
+            return -1;
+        if (!kept.empty()) {
+            const double waited = time - kept.back().at;
+            if (waited <= 0 || waited > BREAK_S) drop();
+            else gap += (waited - gap) * 0.05;
+        }
+        if (again) fx->start_again(time);
+        again = false;
+        how_far_back(time);
+        bury();
+        if (!keep(camera, time)) return -1;
+        while (static_cast<int>(kept.size()) > back + 1) {
+            CVPixelBufferRelease(kept.front().picture);
+            kept.pop_front();
+        }
+        const Kept &oldest = kept.front();
+        if (oldest.at <= shown_at) return SC_FACES_WAIT;  // (still filling up: this one was shown already)
+        int drawn = 0;
+        CVPixelBufferRef done = fx->seen(oldest.at) ? draw(oldest, drawn) : CVPixelBufferRetain(oldest.picture);
+        if (!done) return -1;
+        tell(drawn > 0, now);
+        say_face(drawn > 0, now);
+        shown_at = oldest.at;
+        *out = done;
+        *at = oldest.at;
+        return SC_FACES_DONE;
     }
 };
 
@@ -474,28 +594,43 @@ void sc_faces_on_seen(sc_faces *f, void (*seen)(void *, int), void *with) {
 void sc_faces_rest(sc_faces *f, int on) {
     std::lock_guard<std::mutex> hold(f->lock);
     f->resting = on != 0;
-    if (on) f->stop();
+    if (on) f->stop("face: off the screen, its pictures let go");
 }
 
-CVPixelBufferRef sc_faces_frame(sc_faces *f, CVPixelBufferRef camera) {
+void sc_faces_fresh(sc_faces *f) {
     std::lock_guard<std::mutex> hold(f->lock);
-    if (f->resting || f->broken) return nullptr;
+    f->drop();
+    f->again = true;
+}
+
+void sc_faces_forget(sc_faces *f) {
+    std::lock_guard<std::mutex> hold(f->lock);
+    f->drop();
+}
+
+int sc_faces_frame(sc_faces *f, CVPixelBufferRef camera, double time, CVPixelBufferRef *out, double *at) {
+    std::lock_guard<std::mutex> hold(f->lock);
+    if (f->resting || f->broken) return SC_FACES_NONE;
     if (!f->wanted()) {
-        if (f->gl) f->stop();  // all off: its memory goes too
-        return nullptr;
+        if (f->gl) f->stop("face: off, its pictures let go");
+        return SC_FACES_NONE;
     }
-    if (!camera || CVPixelBufferGetPixelFormatType(camera) != kCVPixelFormatType_32BGRA) return nullptr;
+    if (!camera || !out || !at || CVPixelBufferGetPixelFormatType(camera) != kCVPixelFormatType_32BGRA)
+        return SC_FACES_NONE;
     @autoreleasepool {
-        if (!f->start()) return nullptr;
-        CVPixelBufferRef out = nullptr;
-        if (f->size(static_cast<int>(CVPixelBufferGetWidth(camera)), static_cast<int>(CVPixelBufferGetHeight(camera))))
-            out = f->draw(camera);
+        if (!f->start()) return SC_FACES_NONE;
+        const int is = f->frame(camera, time, out, at);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glFlush();  // (enough for the picture's memory to be read next)
+        CVOpenGLESTextureCacheFlush(f->cache, 0);
         [EAGLContext setCurrentContext:nil];
-        if (!out) {
+        if (is < 0) {
             say("face: a picture couldn't be drawn, so the camera's own is shown from now on");
             f->stop();
             f->broken = true;
+            return SC_FACES_NONE;
         }
-        return out;
+        return is;
     }
 }

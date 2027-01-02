@@ -1,6 +1,6 @@
 """The leaf quick bar: a small pill over the picked leaf on Build's canvas (user 2026-12-16 "quick bar with words").
 
-Fit, Fill, Center, Align, Lock and Crop, each an icon with its word under it, so placing a leaf needs no menu. It
+Settings, Fit, Fill, Center, Align, Lock and Crop, each an icon with its word under it, so placing a leaf needs no menu. It
 sits centred above the leaf's box, below it when there's no room above, and hides while the leaf is dragged (the
 X/Y readout shows then). Preview draws it and asks `cells()` where each part is; clicks come back to the main
 window as Preview.quick_action. Align opens a small grid of six sides (AlignPop).
@@ -17,6 +17,8 @@ from sprigcast.core.lang import tr
 
 # key, word, icon, tooltip (shortcut-free: the right-click menu's Transform has the same ones)
 CELLS = (
+    # (user 2027-01-02 "an easier way to access the settings other than right clicking"; Petal B1) Settings first
+    ("settings", "Settings", "gear", "Open its settings"),
     ("fit", "Fit", "place-fit", "Fit it in the canvas, keeping its shape"),
     ("fill", "Fill", "place-fill", "Cover the whole canvas, keeping its shape (what sticks out is cropped)"),
     ("center", "Center", "place-center", "Put it in the middle of the canvas"),
@@ -60,10 +62,14 @@ def small_size() -> tuple[float, float]:
     return len(CELLS) * SMALL_W + DIVIDER_W + 2 * PAD, SMALL_H + 2 * PAD
 
 
+FOLD_COLUMNS = 4  # folded: two rows, Settings to Center on top, Align, Lock and Crop under them
+
+
 def block_size(words: bool) -> tuple[float, float]:
-    """The pill folded into two rows of three, to stand beside a leaf as tall as the canvas."""
+    """The pill folded into two rows, to stand beside a leaf as tall as the canvas."""
     cw, ch = (CELL_W, CELL_H) if words else (SMALL_W, SMALL_H)
-    return 3 * cw + 2 * PAD, 2 * ch + 2 * PAD
+    rows = -(-len(CELLS) // FOLD_COLUMNS)
+    return FOLD_COLUMNS * cw + 2 * PAD, rows * ch + 2 * PAD
 
 
 def beside(corners, width: float, height: float, area: QRectF) -> QRectF | None:
@@ -108,9 +114,10 @@ def cells(pill: QRectF, words: bool) -> dict[str, QRectF]:
     """Each cell's rect in the pill, by key."""
     cw, ch = (CELL_W, CELL_H) if words else (SMALL_W, SMALL_H)
     out, x = {}, pill.left() + PAD
-    if folded(pill, words):  # two rows of three
+    if folded(pill, words):  # two rows
         for i, (key, *_rest) in enumerate(CELLS):
-            out[key] = QRectF(pill.left() + PAD + (i % 3) * cw, pill.top() + PAD + (i // 3) * ch, cw, ch)
+            out[key] = QRectF(pill.left() + PAD + (i % FOLD_COLUMNS) * cw,
+                              pill.top() + PAD + (i // FOLD_COLUMNS) * ch, cw, ch)
         return out
     for key, *_ in CELLS:
         out[key] = QRectF(x, pill.top() + PAD, cw, ch)
@@ -125,7 +132,10 @@ def folded(pill: QRectF, words: bool) -> bool:
 
 def tooltip(key: str, locked: bool, cropping: bool) -> str:
     if key == "lock":
-        return tr("Unlock it, so it can be moved and sized again") if locked else tr(CELLS[4][3])
+        return tr("Unlock it, so it can be moved and sized again") if locked else tr(
+            next(c[3] for c in CELLS if c[0] == "lock"))
+    if key == "settings":
+        return tr("Open its settings")
     if locked:
         return tr("It's locked. Unlock it first")
     if key == "crop" and cropping:
@@ -152,7 +162,7 @@ def paint(p: QPainter, pill: QRectF, words: bool, hover: str | None, locked: boo
     for key, word, icon_name, _tip in CELLS:
         rect = rects[key]
         on = (key == "lock" and locked) or (key == "crop" and cropping and not locked)
-        off = locked and key != "lock"
+        off = locked and key not in ("lock", "settings")  # a locked leaf's settings still open
         if on:
             _raised(p, rect.adjusted(2, 2, -2, -2))
         elif key == hover and not off:

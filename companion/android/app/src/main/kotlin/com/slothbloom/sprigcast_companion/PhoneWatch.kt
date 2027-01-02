@@ -260,25 +260,58 @@ object PhoneWatch {
  */
 object LastExit {
     private const val PREFS = "last_exit"
+    private const val IMPORTANCE_SERVICE = android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_SERVICE
 
     fun read(context: Context): Map<String, Any>? {
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) return null
         return try {
             val am = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
-            val exit = am.getHistoricalProcessExitReasons(context.packageName, 0, 1).firstOrNull() ?: return null
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            if (exit.timestamp <= prefs.getLong("seen", 0L)) return null
+            val seen = prefs.getLong("seen", 0L)
+            // newest first. Each one unseen goes in the log: Android also starts the app out of sight (an alert, the
+            // Quick Settings tile) and closes it again with nothing written (user's S26, 2027-01-01: twice)
+            val exits = am.getHistoricalProcessExitReasons(context.packageName, 0, 6).filter { it.timestamp > seen }
+            val exit = exits.firstOrNull() ?: return null
             prefs.edit().putLong("seen", exit.timestamp).apply()
-            val kind = when (exit.reason) {
-                android.app.ApplicationExitInfo.REASON_CRASH -> "crash"
-                android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> "crash"
-                android.app.ApplicationExitInfo.REASON_ANR -> "freeze"
-                android.app.ApplicationExitInfo.REASON_LOW_MEMORY -> "memory"
-                else -> return null // closed by the streamer, updated, or Android tidying up: nothing to say
+            val clock = java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US)
+            for (e in exits.asReversed()) {
+                val at = clock.format(java.util.Date(e.timestamp))
+                val words = e.description?.let { " (${it.take(80)})" } ?: ""
+                AppLog.i("LastExit", "the app closed at $at: ${said(e.reason)}$words, ${where(e.importance)}, using ${e.rss / 1024} MB")
             }
-            mapOf("kind" to kind, "time" to exit.timestamp, "detail" to (exit.description ?: ""))
+            // the newest one worth a word (a crash isn't hidden by a quiet tidying-up after it)
+            exits.firstNotNullOfOrNull { e ->
+                kind(e)?.let { mapOf("kind" to it, "time" to e.timestamp, "detail" to (e.description ?: "")) }
+            }
         } catch (e: Exception) {
             null
         }
+    }
+
+    /** What the streamer is told, or null: closed by hand, updated, or Android tidying up is nothing to say. */
+    private fun kind(exit: android.app.ApplicationExitInfo): String? = when (exit.reason) {
+        android.app.ApplicationExitInfo.REASON_CRASH, android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> "crash"
+        android.app.ApplicationExitInfo.REASON_ANR -> "freeze"
+        // out of sight, Android tidies any app away: no fault, and nothing was cut short (user's S26, 2027-01-02)
+        android.app.ApplicationExitInfo.REASON_LOW_MEMORY -> if (exit.importance < IMPORTANCE_SERVICE) "memory" else null
+        else -> null
+    }
+
+    private fun where(importance: Int): String = when {
+        importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND -> "on screen"
+        importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE -> "streaming or sharing out of sight"
+        importance < IMPORTANCE_SERVICE -> "partly in use"
+        else -> "in the background"
+    }
+
+    private fun said(reason: Int): String = when (reason) {
+        android.app.ApplicationExitInfo.REASON_CRASH, android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> "crash"
+        android.app.ApplicationExitInfo.REASON_ANR -> "freeze"
+        android.app.ApplicationExitInfo.REASON_LOW_MEMORY -> "Android needed the memory"
+        android.app.ApplicationExitInfo.REASON_USER_REQUESTED -> "closed by hand"
+        android.app.ApplicationExitInfo.REASON_EXIT_SELF -> "closed itself"
+        android.app.ApplicationExitInfo.REASON_PERMISSION_CHANGE -> "a permission changed"
+        android.app.ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "Android said it used too much"
+        else -> "Android's reason $reason"
     }
 }

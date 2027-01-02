@@ -657,13 +657,12 @@ def test_menu_bar_order_and_shortcut_list(app, tmp_path, monkeypatch):
         assert texts(3) == ["New…", "Duplicate…", "Rename…", "Remove", "Import", "Export", "Restore Earlier Version", "Missing Files…",
                             "Show File"]
         assert texts(4) == ["Optimize", "New…", "Duplicate…", "Rename…", "Remove", "Import…", "Export…"]
-        assert texts(5) == ["Get Started", "Garden Check", "Chat", "Sprouts", "Twitch Extension", "Phone && Guests", "Brand Kit", "Sound",
+        assert texts(5) == ["Get Started", "Garden Check", "Chat", "Sprouts", "Seeds", "Twitch Extension", "Phone && Guests", "Brand Kit", "Lights", "Sound",
                             "Voices", "Plugins"]
         inside = {a.text(): [b.text() for b in a.menu().actions()] for a in w._tools_menu.actions() if a.menu()}
         assert inside == {
             "Chat": ["Moderation…", "Chat Bot…", "AI…", "Rewards…",
-                     *(["TikFinity…"] if __import__("sprigcast.chat.tikfinity").chat.tikfinity.SUPPORTED else [])],
-            "Brand Kit": ["Brand Kit…", "Seeds…", "Lights…"]}
+                     *(["TikFinity…"] if __import__("sprigcast.chat.tikfinity").chat.tikfinity.SUPPORTED else [])]}
         assert texts(6) == ["Search Help…", "Take the Tour with Pip", "Keyboard Shortcuts", "Get Help on Discord", "Send Feedback…",
                             "Export Report", "Open Logs Folder", "About SprigCast", "Support SprigCast"]
         palette = {c.title for c in w._palette_commands()}
@@ -727,7 +726,7 @@ def test_record_menu_repots_a_recording_as_mp4(app, tmp_path, monkeypatch):
         for _ in range(20):
             app.processEvents()
         assert (tmp_path / "rec.mp4").exists() and src.exists()  # the MKV stays unless asked
-        assert w.statusBar().currentMessage() == "Repotted rec.mp4"
+        assert w.statusBar().currentMessage() == "Converted to MP4: rec.mp4"
     finally:
         w.close()
 
@@ -1335,3 +1334,41 @@ def test_clips_own_encodes_are_counted():
     assert main_window.MainWindow._clip_encodes(w) == (1, True)
     w.streaming = object()
     assert main_window.MainWindow._clip_encodes(w)[1] is False
+
+
+def test_a_clip_follows_save_as_mp4_and_the_notes_name_the_mp4(app, tmp_path, monkeypatch, caplog):
+    """Dew, build 18: Save Replay left an .mkv beside MP4 recordings, and Recording Saved named the deleted .mkv."""
+    import logging
+
+    import keyring
+
+    monkeypatch.setattr(keyring, "get_password", lambda svc, ref: None)
+    from sprigcast.app import recording_dialog
+    from sprigcast.app.main_window import MainWindow
+
+    caplog.set_level(logging.INFO, logger="sprigcast.app.main_window")
+    monkeypatch.setattr(recording_dialog, "repot_choice", lambda: (True, True))
+    w = MainWindow(_collection(), tmp_path / "scenes.json")
+    try:
+        mkv = tmp_path / "SprigCast Replay horizontal.mkv"
+        mkv.write_bytes(b"x")
+
+        def fake_repot(files, delete=False, then=None):
+            made = []
+            for f in files:
+                mp4 = f.with_suffix(".mp4")
+                mp4.write_bytes(b"x")
+                f.unlink()
+                made.append(mp4)
+            then(made)
+
+        monkeypatch.setattr(w, "repot", fake_repot)
+        notes, told = [], []
+        monkeypatch.setattr(w, "_saved_note", lambda title, folder=None, **more: notes.append((title, more.get("file"))))
+        monkeypatch.setattr(w.control, "replay_saved", lambda paths: told.append(list(paths)))
+        w._clip_saved([mkv], [])
+        assert told == [[mkv.with_suffix(".mp4")]]
+        assert notes[-1][1] == mkv.with_suffix(".mp4")
+        assert "clips: 1 of 1 clip file(s) converted to MP4" in caplog.text
+    finally:
+        w.close()

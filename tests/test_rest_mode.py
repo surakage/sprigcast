@@ -63,6 +63,9 @@ def test_the_window_rests_after_a_quiet_while_and_wakes_when_anything_goes_out(c
         def _busy_with_outputs(self):
             return MainWindow._busy_with_outputs(self)
 
+        def _left_behind(self):
+            return MainWindow._left_behind(self)
+
         def isMinimized(self):
             return self.minimized
 
@@ -108,6 +111,9 @@ def test_memory_is_given_back_a_minute_after_start_and_after_each_bloom_switch(c
         def _busy_with_outputs(self):
             return MainWindow._busy_with_outputs(self)
 
+        def _left_behind(self):
+            return MainWindow._left_behind(self)
+
         def isMinimized(self):
             return False
 
@@ -138,9 +144,10 @@ def test_memory_is_given_back_a_minute_after_start_and_after_each_bloom_switch(c
     assert w.rests == 2
 
 
-def test_the_rest_after_a_garden_switch_looks_through_everything_once(monkeypatch):
+def test_the_rest_after_a_garden_switch_looks_through_everything_once(monkeypatch, caplog):
     """PC build 6: back in Main after Test Garden, ~450 MB stayed committed. The old garden's cycles were frozen by
     tidy(), so the rest after a garden switch runs settle() (frozen included), once; later rests tidy as before."""
+    from sprigcast.app import main_window
     from sprigcast.app.main_window import MainWindow
     from sprigcast.core import painted, pacing
 
@@ -152,14 +159,68 @@ def test_the_rest_after_a_garden_switch_looks_through_everything_once(monkeypatc
 
     class Window:
         _rest_if_idle, _busy_with_outputs = MainWindow._rest_if_idle, MainWindow._busy_with_outputs
+        _left_behind = MainWindow._left_behind
         recording = streaming = replay = None
         _garden_left = True
+        at_it = True
+
+        def _in_use(self):
+            return self.at_it
 
         def isMinimized(self):
             return False
 
     w = Window()
+    w._rest_if_idle()  # (Dew, build 18: 288 ms with a menu open) someone at it: not now, asked again later
+    assert seen == [] and w._garden_left and w._settle_due
+    w.at_it = False
     w._rest_if_idle()
     assert seen == ["settle", "trim"] and w._garden_left is False
     w._rest_if_idle()
     assert seen[2:] == ["tidy", "trim"]
+    del seen[:]
+    w._show_left, w._show_left_at = True, main_window.time.monotonic() - 120  # a recording stopped: its encoders sit
+    w.at_it = True                                                       # in cycles, 0.4 MB for good (2027-01-02)
+    w._rest_if_idle()
+    assert seen == [] and w._show_left
+    w.at_it = False
+    with caplog.at_level("INFO"):
+        w._rest_if_idle()
+    assert seen == ["settle", "trim"] and w._show_left is False
+    assert "at rest 2 min after a recording, the stream or clips stopped: looked through everything" in caplog.text
+
+
+def test_the_window_is_in_use_with_a_menu_open_or_the_pointer_moving_over_it(monkeypatch):
+    from PySide6.QtCore import QPoint, QRect
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app import main_window, modal
+    from sprigcast.app.main_window import MainWindow
+
+    QApplication.instance() or QApplication([])
+    at = [QPoint(50, 50)]
+    monkeypatch.setattr(main_window, "QCursor", SimpleNamespace(pos=lambda: at[0]))
+
+    class Window:
+        _in_use, ALONE_S = MainWindow._in_use, MainWindow.ALONE_S
+        minimized = False
+
+        def isMinimized(self):
+            return self.minimized
+
+        def isVisible(self):
+            return True
+
+        def frameGeometry(self):
+            return QRect(0, 0, 100, 100)
+
+    w = Window()
+    assert w._in_use(0.0) and w._in_use(9.0) and not w._in_use(11.0)  # left alone for ALONE_S
+    at[0] = QPoint(60, 50)
+    assert w._in_use(12.0) and not w._in_use(30.0)
+    at[0] = QPoint(500, 500)
+    assert not w._in_use(31.0)  # moving over something else
+    monkeypatch.setattr(modal, "is_open", lambda: True)
+    assert w._in_use(60.0)
+    w.minimized = True
+    assert not w._in_use(61.0)

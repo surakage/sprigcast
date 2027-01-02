@@ -1380,11 +1380,11 @@ def test_its_settings_follow_the_shared_pop_up(plugin):
     # (user 21:47Z "organize the settings properly ... like how we did tier vote": Petal's wordbloom-settings drawing)
     assert list(steps) == ["Quick Start", "Levels", "Extras", "Leaves and Hints", "Sound and Chat", "Leaderboard",
                            "Pick a Look"]
-    assert steps["Quick Start"] == ["difficulty", "language", "command", "on_screen", "only_live", "play_twitch", "play_youtube", "play_kick"]
-    assert steps["Leaderboard"] == ["monthly_reset", "global_board"]
+    assert steps["Quick Start"] == ["difficulty", "language", "command", "on_screen", "only_live", "play_twitch", "play_youtube", "play_kick", "play_tiktok"]
+    assert steps["Leaderboard"] == ["monthly_reset", "share_rounds"]
     assert set(steps["Extras"]) == set(cls.switch_cards) and all(cls.defaults[k] in (True, False) for k in cls.switch_cards)
     assert max(len(keys) for name, keys in steps.items() if name != "Sound and Chat") <= 11  # short steps
-    assert cls.place_cards == ("play_twitch", "play_youtube", "play_kick") and cls.pick_pills == ("difficulty",)
+    assert cls.place_cards == ("play_twitch", "play_youtube", "play_kick", "play_tiktok") and cls.pick_pills == ("difficulty",)
     assert all(k in cls.defaults and all(w in cls.long_text for w in ws) for k, ws in cls.edit_words.items())
     placed = [k for keys in steps.values() for k in keys]
     assert sorted(placed) == sorted(cls.defaults) and set(cls.step_tabs) >= set(steps) - {"More"}
@@ -1641,3 +1641,62 @@ def test_a_wrong_word_is_answered_and_talk_is_not(plugin, monkeypatch):
     plugin._missed(wrong, "twitch:1", "Fern", "twitch")
     plugin._tell_missed({**settings, "say_finds": False}, 20.0)
     assert len(told) == 2
+
+
+# What leaves the PC (Dew's overnight check, E22) and TikTok chat (E16), v90 ---------------------------------------
+
+def _round(*keys):
+    return {"number": 4, "letters": "planet", "scores": [
+        {"key": key, "name": key, "found": [word], "leaves": 4, "first": i}
+        for i, (key, word) in enumerate(zip(keys, ("plant", "plane", "panel", "petal")))]}
+
+
+def test_viewers_names_go_to_the_public_board_only_once_the_streamer_turns_it_on(plugin, monkeypatch):
+    sent = []
+    monkeypatch.setattr(plugin, "_global_post", lambda path, body: sent.append((path, body)))
+    monkeypatch.setattr(plugin, "_channel", lambda: "twitch:me")
+    result = _round("twitch:1", "youtube:2", "kick:3")
+    defaults = dict(plugin.WordBloomSource.defaults)
+    plugin._send_global(result, {})
+    plugin._send_global(result, defaults)
+    plugin._send_global(result, {**defaults, "global_board": True})  # saved from when it was on without being asked
+    assert sent == []
+    plugin._send_global(result, {**defaults, "share_rounds": True})
+    (path, body), = sent
+    assert path == "round"
+    # everything that is sent, and the words under the switch say each of these
+    assert set(body) == {"channel", "level", "letters", "players"}
+    assert all(set(p) == {"key", "name", "words"} for p in body["players"])
+    for part in ("channel", "level", "letters", "name", "account ID", "words", "Anyone can see"):
+        assert part in plugin.SHARE_NOTE
+    assert plugin.WordBloomSource.notes["share_rounds"][1]({}) == plugin.SHARE_NOTE
+
+
+def test_a_viewer_can_leave_the_board_while_nothing_is_sent(plugin, monkeypatch):
+    sent = []
+    monkeypatch.setattr(plugin, "_global_post", lambda path, body: sent.append((path, body)))
+    monkeypatch.setattr(plugin, "_say", lambda *a, **k: None)
+    monkeypatch.setitem(plugin._STATE, "hid", -60.0)
+    settings = dict(plugin.WordBloomSource.defaults)
+    plugin.command("!bloom hide", "Ann", "tiktok:9", "tiktok", False, settings, 100.0)  # never on the board
+    assert sent == []
+    plugin.command("!bloom hide", "Ann", "twitch:1", "twitch", False, settings, 100.0)
+    assert sent == [("hide", {"key": "twitch:1", "hidden": True})]
+
+
+def test_tiktok_chat_plays_once_it_is_on_and_never_goes_to_the_board(plugin):
+    settings = dict(plugin.WordBloomSource.defaults)
+    assert not plugin._plays("tiktok", settings) and not plugin._plays("tiktok", {}) and plugin._plays("kick", {})
+    assert plugin._plays("tiktok", {**settings, "play_tiktok": True})
+    body = wb.global_round(_round("twitch:1", "youtube:2", "tiktok:9", "kick:3"), "twitch:me")
+    assert [p["key"] for p in body["players"]] == ["twitch:1", "youtube:2", "kick:3"]
+    assert wb.global_round(_round("twitch:1", "youtube:2", "tiktok:9"), "twitch:me") is None
+
+
+def test_the_daily_bloom_line_names_the_global_board_only_while_rounds_go_there(plugin, monkeypatch):
+    said = []
+    monkeypatch.setattr(plugin, "_say", lambda text, *a, **k: said.append(text))
+    level = wb.Game(random.Random(3)).start(0.0, {}, 4, daily="2026-12-24")
+    for on in (False, True):
+        plugin._say_level(level, {"share_rounds": on})
+        assert ("global board" in said[-1]) is on

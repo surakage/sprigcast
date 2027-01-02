@@ -8,6 +8,7 @@ from collections.abc import Callable
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
+    QAbstractSpinBox,
     QComboBox,
     QFormLayout,
     QFrame,
@@ -15,6 +16,8 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLayout,
+    QLineEdit,
+    QPlainTextEdit,
     QPushButton,
     QRadioButton,
     QSizePolicy,
@@ -100,6 +103,9 @@ def rule_met(rule: tuple, value_of) -> bool:
     return any(bool(value_of(k)) if rule[1] is None else value_of(k) in rule[1] for k in rule_reads(rule))
 
 
+BOXES = (QComboBox, QLineEdit, QPlainTextEdit, QAbstractSpinBox)  # what's typed in or picked from
+
+
 class SetRow(QFrame):
     """One setting on a rounded line: its name, then its control at the right (or under the name when it's wide)."""
 
@@ -118,6 +124,11 @@ class SetRow(QFrame):
         self.setToolTip(self.control.toolTip())
         if not self.control.accessibleName():
             self.control.setAccessibleName(self.label.text())
+        # (Petal 01-02) a box in a holder (beside its unit): the holder had the name, the box you type in had none
+        inside = [w for w in self.control.findChildren(QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly)
+                  if isinstance(w, BOXES)]
+        if len(inside) == 1 and not inside[0].accessibleName() and not isinstance(self.control, BOXES):
+            inside[0].setAccessibleName(self.label.text())
         # A one-line name keeps its own words' width; a wide control goes under it
         most = BESIDE_PICK if isinstance(self.control, QComboBox) else BESIDE
         under = not beside and self.control.sizeHint().width() > most

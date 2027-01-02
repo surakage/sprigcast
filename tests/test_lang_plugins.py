@@ -191,3 +191,16 @@ def test_a_notes_second_line_and_button_are_found():
 
     assert {"Its window may be behind SprigCast", "Frames are going missing. A faster preset fixes it"} <= \
         set(finder.strings())
+
+
+def test_the_apps_own_popups_have_every_word():
+    """(Petal, build 18: "Who It Skips" in English in French) words a window hands on in a table, not in tr("...")."""
+    import json
+
+    from sprigcast.tools import lang as tool
+
+    words = tool.window_words()
+    assert {"Who It Skips", "Chat Word", "Start Poll", "Wait Between Buys", "My Brand"} <= words
+    for code in ("es", "fr"):
+        have = json.loads((tool.LANG_DIR / f"{code}.json").read_text(encoding="utf-8"))
+        assert not sorted(w for w in words if not have.get(w)), code

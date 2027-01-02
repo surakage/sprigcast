@@ -95,13 +95,13 @@ WINDOWS = {
     "chat-bot": "w.open_chat_bot()",
     "chat-bot-automod": "w.open_chat_bot('automod')",
     "chat-bot-sap": "w.open_chat_bot('sap')",
-    "chat-bot-add-sap": ("__import__('sprigcast.app.sap_page', fromlist=['x']).AddSapDialog(w, "
-                         "lambda job, back: None).exec()"),
-    "chat-bot-presets": ("__import__('sprigcast.app.ready_made', fromlist=['x']).ReadyMadeDialog(w, "
-                         "{'lurk'}).exec()"),
-    "chat-bot-replies": ("__import__('sprigcast.app.chat_bot_window', fromlist=['x']).RepliesDialog(w, "
+    "chat-bot-add-sap": ("__import__('sprigcast.app.modal', fromlist=['x']).modal(__import__('sprigcast.app.sap_page', fromlist=['x']).AddSapDialog(w, "
+                         "lambda job, back: None))"),
+    "chat-bot-presets": ("__import__('sprigcast.app.modal', fromlist=['x']).modal(__import__('sprigcast.app.ready_made', fromlist=['x']).ReadyMadeDialog(w, "
+                         "{'lurk'}))"),
+    "chat-bot-replies": ("__import__('sprigcast.app.modal', fromlist=['x']).modal(__import__('sprigcast.app.chat_bot_window', fromlist=['x']).RepliesDialog(w, "
                          "{'twitch': 'Go show {target} some love! They were last seen playing {targetgame}. ' * 4}, "
-                         "['twitch', 'kick', 'youtube'], 'so').exec()"),
+                         "['twitch', 'kick', 'youtube'], 'so'))"),
     "add-sound": "w._sound_strip_menu(None, None)",
     "sound-devices": "w.open_sound('devices')",
     "sound-split": "w.open_sound('split')",

@@ -138,6 +138,7 @@ object PhoneLive {
     private var minuteFrames = 0L
     private var minuteNs = 0L
     private val minuteDropped = HashMap<String, Long>()
+    private val minuteUse = MinuteUse()
 
     /**
      * Starts streaming. [places]: maps with name, server, key. [source]: camera, screen or both (screen and both
@@ -209,6 +210,7 @@ object PhoneLive {
         minuteFrames = 0
         minuteNs = 0
         minuteDropped.clear()
+        minuteUse.clear()
         userPaused = false
         deadZone = false
         calmTicks = 0
@@ -332,6 +334,10 @@ object PhoneLive {
         audio = null
         try { gl?.release() } catch (e: Exception) { AppLog.w(TAG, "drawing not released: $e") }
         gl = null
+        // a face filter's pictures (up to 8 MB) are read again at the next start, not held while the app is out of sight
+        pictures.clear()
+        critters.clear()
+        fruits.clear()
         videoSurface?.release()
         videoSurface = null
         preview?.release()
@@ -374,9 +380,11 @@ object PhoneLive {
     @Volatile private var beauty: Map<*, *>? = null
     @Volatile private var face: Map<*, *>? = null
     private val pictures = HashMap<String, Bitmap?>()
+    private val picturesOn = HashSet<String>() // those the look on now uses (putFace)
 
     private fun picture(asset: String?): Bitmap? {
         if (asset.isNullOrEmpty()) return null
+        picturesOn += asset
         return pictures.getOrPut(asset) {
             try {
                 val key = io.flutter.FlutterInjector.instance().flutterLoader().getLookupKeyForAsset(asset)
@@ -389,6 +397,7 @@ object PhoneLive {
     }
 
     private fun putFace(drawing: LiveGl) {
+        picturesOn.clear()
         val fx = drawing.faces
         val b = beauty
         fun n(m: Map<*, *>?, k: String) = ((m?.get(k) as? Number)?.toFloat() ?: 0f).coerceIn(0f, 1f)
@@ -404,13 +413,16 @@ object PhoneLive {
         fx.paint(picture(f?.get("paint") as? String), picture(f?.get("deep") as? String))
         fx.fruit = fruit(f?.get("fruit") as? Map<*, *>)
         fx.critter = critter(f?.get("critter") as? Map<*, *>)
+        pictures.keys.retainAll(picturesOn) // what isn't on any more is let go
     }
 
-    // A critter's ears and mane, read once and kept (about 120 KB of files each)
+    // A critter's ears and mane, read once and kept while it's on (each one tried used to stay, 2 to 8 MB of memory)
     private val critters = HashMap<String, FaceFx.CritterLook?>()
 
     private fun critter(m: Map<*, *>?): FaceFx.CritterLook? {
-        val id = m?.get("id") as? String ?: return null
+        val id = m?.get("id") as? String
+        critters.keys.retainAll(setOfNotNull(id))
+        if (m == null || id == null) return null
         return critters.getOrPut(id) {
             try {
                 fun num(v: Any?) = (v as? Number)?.toFloat() ?: 0f
@@ -442,11 +454,13 @@ object PhoneLive {
         }
     }
 
-    // A fruit's pictures are read once and kept for the next stream (about 130 KB of files each)
+    // A fruit's pictures, read once and kept while it's on (about 8 MB of memory: each one tried used to stay)
     private val fruits = HashMap<String, FaceFx.FruitLook?>()
 
     private fun fruit(m: Map<*, *>?): FaceFx.FruitLook? {
-        val id = m?.get("id") as? String ?: return null
+        val id = m?.get("id") as? String
+        fruits.keys.retainAll(setOfNotNull(id))
+        if (m == null || id == null) return null
         return fruits.getOrPut(id) {
             try {
                 fun num(v: Any?) = (v as? Number)?.toFloat() ?: 0f
@@ -1664,6 +1678,7 @@ object PhoneLive {
                     mostKbps = max(mostKbps, placeKbps)
                 }
                 val heat = batteryTemp()
+                minuteUse.second(appContext, gl?.faceRunning == true)
                 if (heat > hottest) hottest = heat
                 val secs = ((System.currentTimeMillis() - startedAt) / 1000).toInt()
                 if (secs > 0 && secs % 60 == 0 && secs != lastMinuteLog) {
@@ -1683,7 +1698,7 @@ object PhoneLive {
                         if (d > 0) "${o.name} $d" else null
                     }
                     val dropNote = if (fresh.isEmpty()) "none dropped this minute" else "dropped this minute: ${fresh.joinToString(", ")}"
-                    AppLog.i(TAG, "live: minute ${secs / 60}, battery $heat C, $avgFps fps (aim ${gl?.drawFps ?: fps}), sending $avgKbps kbps a place (picture $kbps + sound $soundKbps), $dropNote (stream total $dropped)${if (deadZone) ", dead zone card" else if (gl?.paused == true) ", camera paused" else ""}")
+                    AppLog.i(TAG, "live: minute ${secs / 60}, battery $heat C, $avgFps fps (aim ${gl?.drawFps ?: fps}), sending $avgKbps kbps a place (picture $kbps + sound $soundKbps), $dropNote (stream total $dropped)${if (deadZone) ", dead zone card" else if (gl?.paused == true) ", camera paused" else ""}, ${minuteUse.take()}")
                 }
                 onEvent?.invoke("stats", mapOf(
                     "seconds" to ((System.currentTimeMillis() - startedAt) / 1000).toInt(),

@@ -605,19 +605,30 @@ def _within_load(p: PcProfile, t: "Target") -> "Target":
     return Target(LADDER[-1], t.preset, t.light)
 
 
+def _twitch_set_up(p: PcProfile) -> bool:
+    """A Twitch place is set up, so the upload test would stream to it (and the streamer hasn't said no)."""
+    collection = p.extra.get("collection")
+    return (collection is not None and not p.extra.get("no_twitch_test")
+            and any(o.type == "stream" and o.service == "twitch" for o in collection.outputs))
+
+
 def _upload_label(p: PcProfile) -> str:
     """(Maple, Mac build 21: the test stream went to Twitch without a word) says so before it runs. Only whether a
     Twitch place is set up: its key is read on the worker, never here."""
-    collection = p.extra.get("collection")
-    twitch = collection is not None and any(o.type == "stream" and o.service == "twitch" for o in collection.outputs)
+    twitch = _twitch_set_up(p)
     return tr("Upload speed (a short hidden test stream to Twitch: viewers never see it)") if twitch \
         else tr("Upload speed")
 
 
+TWITCH_TEST_OK = "optimize/twitch_test_ok"  # QSettings: the streamer said yes to Optimize's hidden Twitch test stream
+
+
 def _check_upload(p: PcProfile) -> str:
-    """Twitch's bandwidth test when a Twitch key is set (a real stream, never shown), else Cloudflare's."""
+    """Twitch's bandwidth test when a Twitch key is set (a real stream, never shown), else Cloudflare's. What it
+    measures is kept only when Optimize is applied (OptimizeWizard): a cancelled Optimize keeps nothing (Dew,
+    build 18: cancelled, it still lowered the saved upload from 36 to 30 Mbps)."""
     text = _measure_upload(p)
-    remember_measured(p.upload_kbps)
+    p.extra["measured_kbps"] = p.upload_kbps
     return text
 
 
@@ -625,7 +636,7 @@ def _measure_upload(p: PcProfile) -> str:
     from sprigcast.output import upload_test
 
     collection = p.extra.get("collection")
-    key = upload_test.twitch_key(collection) if collection is not None else None
+    key = upload_test.twitch_key(collection) if collection is not None and not p.extra.get("no_twitch_test") else None
     twitch = upload_test.twitch_upload(key) if key else None
     if twitch and twitch >= upload_test.CEILING_KBPS * 0.9:  # as fast as the test sends: plenty
         p.upload_kbps = twitch

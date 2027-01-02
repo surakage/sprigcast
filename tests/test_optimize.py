@@ -1141,3 +1141,99 @@ def test_the_log_says_how_each_stream_was_kept_and_what_optimize_reads(caplog):
     line = next(r.getMessage() for r in caplog.records if "stream history keeps" in r.getMessage())
     assert "as clean at 4160 kbps" in line and "place 1: 0.04% dropped, 0 reconnects, 1% of the time lowered" in line
     assert "why" not in optimize.load_history(s)[0]
+
+
+def _asked_settings(name):
+    from PySide6.QtCore import QCoreApplication, QSettings
+
+    QCoreApplication.setOrganizationName("SprigCastTests")
+    QCoreApplication.setApplicationName(name)
+    QSettings().clear()
+    return QSettings()
+
+
+def test_a_cancelled_optimize_keeps_nothing_it_measured(monkeypatch):
+    """Dew, build 18: cancelled at step 6, the saved upload still went from 36,146 to 30,189 kbps and the Going Live
+    header from about 36 to about 30 Mbps. Only Apply keeps what was measured."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.wizard import OptimizeWizard
+
+    app = QApplication.instance() or QApplication([])
+    s = _asked_settings("OptimizeCancelKeepsNothing")
+    s.setValue(optimize.MEASURED, 36146)
+    s.setValue(optimize.TWITCH_TEST_OK, True)
+
+    def upload(p):
+        p.upload_kbps = 30189
+        p.extra["upload_source"] = "Twitch"
+        return "30.2 Mbps"
+
+    monkeypatch.setattr(optimize, "_measure_upload", upload)
+    fake = [optimize.Check("upload", "Upload speed", optimize._check_upload, when=lambda p: True)]
+    monkeypatch.setattr(optimize, "CHECKS", fake)
+    w = OptimizeWizard(_collection(), run_in_thread=False, one_click=True)
+    app.processEvents()
+    w.reject()
+    assert int(s.value(optimize.MEASURED)) == 36146
+    w = OptimizeWizard(_collection(), run_in_thread=False, one_click=True)
+    app.processEvents()
+    w._apply()
+    assert int(s.value(optimize.MEASURED)) == 30189
+    s.clear()
+
+
+def test_the_twitch_test_stream_is_asked_for_once_before_it_runs(monkeypatch, caplog):
+    """Dew, build 18: Optimize's step 7 of 7 started a hidden test stream to Twitch by itself."""
+    import logging
+
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app import message
+    from sprigcast.app.wizard import OptimizeWizard
+
+    app = QApplication.instance() or QApplication([])
+    s = _asked_settings("OptimizeAsksTwitch")
+    seen = []
+    monkeypatch.setattr(optimize, "_measure_upload",
+                        lambda p: seen.append(bool(p.extra.get("no_twitch_test"))) or "fine")
+    monkeypatch.setattr(optimize, "CHECKS", [optimize.Check("upload", "Upload speed", optimize._check_upload,
+                                                            when=lambda p: True, describe=optimize._upload_label)])
+    answers = [False, True]
+    asked = []
+    monkeypatch.setattr(message, "confirm", lambda *a, **k: asked.append(a[1]) or answers.pop(0))
+    with caplog.at_level(logging.INFO, logger="sprigcast.app.wizard"):
+        for _ in range(3):
+            w = OptimizeWizard(_collection(), run_in_thread=False, one_click=True)
+            app.processEvents()
+            w.reject()
+    assert len(asked) == 2  # no, then yes; not a third time
+    assert seen == [True, False, False]  # declined: Cloudflare's test; then Twitch's
+    assert any("Twitch test stream was declined" in r.getMessage() for r in caplog.records)
+    s.clear()
+
+
+def test_a_cancel_during_the_checks_is_logged_without_a_made_up_quality(tmp_path, monkeypatch, caplog):
+    """Dew, build 18: "closed without changes; the PC carries up to 0p0 ... 0 of 0 change(s) set"."""
+    import logging
+
+    import keyring
+    from PySide6.QtWidgets import QApplication, QDialog
+
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(keyring, "get_password", lambda svc, ref: None)
+    s = _asked_settings("OptimizeCancelLog")
+    from sprigcast.app import main_window
+    from sprigcast.app.main_window import MainWindow
+
+    w = MainWindow(_collection(), tmp_path / "scenes.json")
+    try:
+        monkeypatch.setattr(main_window, "modal", lambda wizard: QDialog.DialogCode.Rejected)
+        with caplog.at_level(logging.INFO, logger="sprigcast.app.main_window"):
+            assert not w.open_optimizer()
+        lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("optimize:")]
+        assert any("canceled during the checks" in line for line in lines)
+        assert not any("0p0" in line for line in lines)
+    finally:
+        w.close()
+        s.clear()

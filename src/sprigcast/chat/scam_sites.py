@@ -27,6 +27,7 @@ The log says counts and how a fetch went: never a host.
 from __future__ import annotations
 
 import hashlib
+import heapq
 import logging
 import threading
 import time
@@ -51,6 +52,7 @@ RETRY_S = 3600  # after a failed try, wait an hour
 TIMEOUT_S = 30.0
 MAX_BYTES = 64 * 1024 * 1024  # the list is a few MB; anything this big is not it
 MAX_ENTRIES = 2_000_000
+PIECE = 20_000  # domains sorted at a time (a few ms each)
 MAX_LEVELS = 6  # a host is checked with at most this many of its parents (a.b.c.d.example.com)
 
 # Hosts (and everything under them) never called a scam, whatever the list says.
@@ -187,8 +189,15 @@ def parse(lines, digest=None) -> array:
         keys.append(_key(host))
         if len(keys) > MAX_ENTRIES:
             raise ValueError("the scam list has far more entries than it should")
-    keys = sorted(set(keys))
-    return array("Q", keys)
+    # Sorted in pieces, then merged: one sorted(set()) of 387,842 held Python, and the window, 440 ms on the 24/7
+    # Mac (Maple, build 17). Each piece is a few ms; the merge lets the others run between its steps.
+    pieces = [sorted(keys[i:i + PIECE]) for i in range(0, len(keys), PIECE)]
+    out, last = array("Q"), None
+    for key in heapq.merge(*pieces):
+        if key != last:
+            out.append(key)
+            last = key
+    return out
 
 
 def _fetch_list(want_sum: str, opener: Callable = _open) -> array:
@@ -238,7 +247,9 @@ def refresh(now: float | None = None, force: bool = False, opener: Callable = _o
             _STATE.update(state)
             log.info("scam sites: list unchanged")
             return False
+        started = time.monotonic()
         hashes = _fetch_list(want, opener)
+        took = 1000 * (time.monotonic() - started)
     except (OSError, ValueError) as exc:  # no network, site down, mid-update: keep the last good list
         log.info("scam sites: couldn't update the list (%s)", type(exc).__name__)
         _write_state(state_path, state)
@@ -250,7 +261,8 @@ def refresh(now: float | None = None, force: bool = False, opener: Callable = _o
     _write_state(state_path, state)
     _STATE.clear()
     _STATE.update(state)
-    log.info("scam sites: %d domains loaded", len(hashes))
+    log.info("scam sites: %d domains loaded (fetched and sorted in %.0f ms, %d pieces)", len(hashes), took,
+             -(-len(hashes) // PIECE))
     return True
 
 

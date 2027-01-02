@@ -314,7 +314,7 @@ def place_card_text(output: Output) -> str:
         detail += tr(" · Test")
     if not output.enabled:
         detail += tr(" · Off")
-    return f"{service.label}\n{detail}"
+    return f"{output.name.strip() or service.label}\n{detail}"
 
 
 class StreamPage(QWidget):
@@ -335,6 +335,7 @@ class StreamPage(QWidget):
         self._saved_keys: dict[str, str | None] = {}  # what the store held (None: never read); only changes are written
         self._loading = False
         self._unpicked: set[str] = set()  # places just added: no service chosen yet, nothing filled in
+        self._waits_for_key: set[str] = set()  # (B3) Custom RTMP places held off until their key is in
         self._error_for = ""  # the place the last sign-in error belongs to
         self.live_ids: set[str] = set()  # the places sending right now (set_live)
         self._expert = False
@@ -491,6 +492,12 @@ class StreamPage(QWidget):
         self.server = QLineEdit()
         self.server.setPlaceholderText(tr("rtmp://… or rtmps://…"))
         self.server.textEdited.connect(self._edited)
+        # (Dew, build 18, B3; Petal) a Custom RTMP place's own name, first in its card
+        self.place_name = QLineEdit()
+        self.place_name.setPlaceholderText(tr("My Server"))
+        self.place_name.setAccessibleName(tt("Name"))
+        self.place_name.setMaxLength(40)
+        self.place_name.textEdited.connect(self._edited)
         # Twitch: connect the account instead of pasting the key.
         self.twitch_row = WrapRow()
         twitch = self.twitch_row.box
@@ -530,6 +537,7 @@ class StreamPage(QWidget):
         key_row = QHBoxLayout(self.key_row)
         key_row.setContentsMargins(0, 0, 0, 0)
         self.key = QLineEdit()
+        self.key.setAccessibleName(tt("Stream key"))  # (Dew, build 18) in a row of its own: no label reads it out
         self.key.setEchoMode(QLineEdit.EchoMode.Password)
         self.key.textEdited.connect(self._edited)
         from sprigcast.app import icons
@@ -616,6 +624,7 @@ class StreamPage(QWidget):
         snug_text(self.server, least=320, most=420)
         self.server.textChanged.connect(lambda *_: self.key.setFixedWidth(self.server.minimumWidth()))
         self.key.setFixedWidth(self.server.minimumWidth())
+        form.addRow(tt("Name"), self.place_name)
         form.addRow(tt("Server"), self.server)
         self.key_label = QLabel(tt("Stream key"))
         form.addRow(tr(self.key_label), self.key_row)
@@ -697,6 +706,7 @@ class StreamPage(QWidget):
         bl.addWidget(self.auto_bitrate)
         bl.addStretch(1)
         form.addRow(tt("Bitrate"), bitrate_row)
+        self.bitrate.setAccessibleName(tt("Bitrate"))  # (Dew, build 18) the row's label names the row, not the box
         # The sound this place sends (Root PR 1372, Game Awards co-stream): everything, or VOD-safe so YouTube's
         # live Content ID never hears the show. Hidden with Twitch Enhanced, which always sends everything.
         self.audio = QComboBox()
@@ -1176,6 +1186,11 @@ class StreamPage(QWidget):
 
     def _show_service(self, output: Output) -> None:
         service = SERVICES.get(output.service or "custom", SERVICES["custom"])
+        custom = (output.service or "custom") == "custom"
+        if hasattr(self, "_key_form"):
+            self._key_form.setRowVisible(self.place_name, custom)
+        if not self.place_name.hasFocus():
+            self.place_name.setText(output.name if custom else "")
         fixed = bool(service.server)
         self.server.setReadOnly(fixed)
         # a server that's the same for everyone shows filled in (and stays yours to change): only the key to paste
@@ -1341,9 +1356,15 @@ class StreamPage(QWidget):
             return
         if output.id in self._unpicked:  # first pick: the place comes alive with that service's settings
             self._unpicked.discard(output.id)
-            output.enabled = True
+            # (Dew, build 18, B3) Custom RTMP with no key started Active and Save turned it off without a word: it
+            # starts off and comes on once its key is typed or pasted
+            wait = self.service.currentData() == "custom" and not self.key.text().strip()
+            output.enabled = not wait
+            if wait:
+                self._waits_for_key.add(output.id)
+                log.info("place %s: Custom RTMP starts off until it has a stream key", output.id)
             self._loading = True
-            self.enabled.setChecked(True)
+            self.enabled.setChecked(not wait)
             self._loading = False
             self._show_unpicked(False)
         changed = output.service != self.service.currentData()
@@ -1377,7 +1398,16 @@ class StreamPage(QWidget):
         if output is None or self._loading or output.id in self._unpicked:
             return
         service = SERVICES.get(self.service.currentData(), SERVICES["custom"])
+        if output.id in self._waits_for_key and self.key.text().strip():  # its key is in: Active comes on
+            self._waits_for_key.discard(output.id)
+            self._loading = True
+            self.enabled.setChecked(True)
+            self._loading = False
+            log.info("place %s: has a stream key now, so it's Active", output.id)
+        elif output.id in self._waits_for_key and self.enabled.isChecked():
+            self._waits_for_key.discard(output.id)  # turned on by hand: it's theirs from here
         output.enabled = self.enabled.isChecked()
+        output.name = self.place_name.text().strip() if (self.service.currentData() or output.service) == "custom" else ""
         output.service = self.service.currentData() or output.service  # "Pick a service" changes nothing
         output.server = "" if service.server else self.server.text().strip()
         output.canvas = self.canvas.currentData()

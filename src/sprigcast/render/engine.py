@@ -13,6 +13,7 @@ import time
 import weakref
 from collections import deque
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any
@@ -37,6 +38,7 @@ from sprigcast.core import drawn, pacing, retire, worn
 from sprigcast.core.showing import chat_only
 from sprigcast.core.painted import Clear as _Clear
 from sprigcast.core.mailbox import Mailbox
+from sprigcast.core.picture_rate import PreviewRate
 from sprigcast.core.scene import (
     PART_KIND,
     STATE_FADE_S,
@@ -318,6 +320,7 @@ class Engine:
         # so a 1080p canvas shown at 600x340 copies 0.8 MB per frame instead of 8 MB.
         self.preview_sizes: dict[str, tuple[int, int]] = {}
         self._preview_at: dict[str, float] = {}
+        self.preview_rate = PreviewRate()
         self.preview_fps = PREVIEW_FPS  # 15 with Preview while live: Light (Settings → Video → This PC)
         self.readbacks = 0  # canvases copied from the GPU, for Stats
         self.late_ticks = 0  # frames not drawn in time so far (as in Stats.dropped_ticks)
@@ -417,9 +420,9 @@ class Engine:
         picture), its longest side at most `limit`. With `filters` (copies, not the garden's own) it is drawn with
         those instead of its own: the Filters window's unapplied changes. room under 1 draws it that much smaller
         in the middle of the same picture (a leaned picture needs room around it). The callback runs on a
-        thread of its own."""
-        # What's on air is read from its canvas, one source is drawn in a view of its own (native_picture), on a thread
-        # of its own so nothing waits. raw or `filters`: with those looks instead of its own (_picture_looks).
+        thread of the engine's (_picture_lane)."""
+        # What's on air is read from its canvas, one source is drawn in a view of its own (native_picture), on a
+        # thread kept for it so nothing waits. raw or `filters`: with those looks instead of its own (_picture_looks).
         collection = self._collection
         canvases = [c for c in collection.canvases if c.enabled] or collection.canvases
         canvas_id = canvases[0].id if canvases else ""
@@ -434,10 +437,14 @@ class Engine:
         name = f"~grab-{self._grab_count}"
 
         def work() -> None:
-            if source_id is None:
-                got = self.native_shot(canvas_id)
-            else:
-                got = self.native_picture(name, canvas_id, "grab", (source_id, int(limit), float(room), look))
+            try:
+                if source_id is None:
+                    got = self.native_shot(canvas_id)
+                else:
+                    got = self.native_picture(name, canvas_id, "grab", (source_id, int(limit), float(room), look))
+            except Exception:
+                log.exception("no picture of %s", source_id or "the stream")
+                got = None
             picture = None
             if got is not None:
                 data, w, h = got
@@ -447,7 +454,16 @@ class Engine:
             except Exception:
                 log.exception("grab callback for %s failed", source_id or "the stream")
 
-        threading.Thread(target=work, name="engine picture", daemon=True).start()
+        self._picture_lane().submit(work)
+
+    def _picture_lane(self) -> ThreadPoolExecutor:
+        """Two threads, kept, that wait for pictures asked for with grab_source. Each picture used to start its own,
+        and starting one waits for its first turn at Python's lock: the face filters' gallery asks 5 times a second,
+        and the window stood still in there for 374 ms (the user's PC, build 18)."""
+        lane = self.__dict__.get("_grab_lane")
+        if lane is None:
+            lane = self._grab_lane = ThreadPoolExecutor(max_workers=2, thread_name_prefix="engine picture")
+        return lane
 
     def hold(self, source_ids, seconds: float, token: object | None = None) -> object:
         """Freeze these sources and sprig placements on the next frame drawn, for seconds (Snap: the screen holds
@@ -748,12 +764,12 @@ class Engine:
         wanted = self.previews is None or target in self.previews
         native.watch(key, (self._preview_size(target, full) or full) if wanted else None, self.preview_fps)
         if self._preview_due(target, now):
-            got = self._take_preview(native, key)
+            got = self._take_preview(native, key, target)
             if got is not None:
                 data, w, h = got
                 self.frames.setdefault(target, Mailbox()).put(Frame(target, w, h, data, now, canvas_size=full))
 
-    def _take_preview(self, native, key: str) -> tuple | None:
+    def _take_preview(self, native, key: str, name: str = "") -> tuple | None:
         """native.take(key), into reused memory when the bridge can (take_into + a PictureRing): a new 8 MB block for
         each preview picture was fresh pages from the system every time, 30-36k page faults a second on the E2-7110
         PC in Build. The preview copies it into its own picture, then the ring fills it again."""
@@ -761,7 +777,10 @@ class Engine:
         size = native.watched_size(key) if into is not None and hasattr(native, "watched_size") else None
         self.readbacks += 1
         if size is None:
-            return native.take(key)
+            got = native.take(key)
+            if got is not None:
+                self.preview_rate.fetched(name or key, None)
+            return got
         ring = getattr(self, "_preview_ring", None)
         if ring is None:
             from sprigcast.render.picture_ring import PictureRing
@@ -771,7 +790,8 @@ class Engine:
         got = into(key, buffer)
         if got is None:
             return None
-        w, h, _seq = got
+        w, h, number = got
+        self.preview_rate.fetched(name or key, number)
         return (buffer if len(buffer) == w * h * 4 else memoryview(buffer)[: w * h * 4]), w, h
 
     def _engine_part(self, native, now: float) -> None:
@@ -785,7 +805,7 @@ class Engine:
         wanted = self.previews is None or "part" in self.previews
         native.watch(key, (canvas.width, canvas.height) if wanted else None, self.preview_fps)
         if self._preview_due("part", now):
-            got = self._take_preview(native, key)
+            got = self._take_preview(native, key, "part")
             if got is not None:
                 data, w, h = got
                 self.part_frames.put(Frame(f"part:{part.id}", w, h, data, now))
@@ -876,6 +896,9 @@ class Engine:
         self._thread.join(timeout)
         self.mixer.stop()
         self.monitor.stop()
+        lane, self._grab_lane = self.__dict__.get("_grab_lane"), None
+        if lane is not None:
+            lane.shutdown(wait=False, cancel_futures=True)
 
     # Render thread -------------------------------------------------------------
 
@@ -1047,7 +1070,7 @@ class Engine:
         gpu_share.set_native(native)  # encoders opened from now on take its frames on the card
         from sprigcast.core import memory_map
 
-        memory_map.engine_holds = lambda: native.engine.memory_note()  # what the memory map line says it holds
+        memory_map.engine_holds = lambda: "; ".join(filter(None, (native.engine.memory_note(), native.art_note())))  # what the memory map line says it holds
 
     def _engine_stopped(self, why: str) -> bool:
         """The engine gave up (NativeCanvases.fail) or didn't start. True when it's started again right away
@@ -1166,6 +1189,7 @@ class Engine:
                 self._warm_stingers(self._collection)
                 for canvas in self._collection.canvases:
                     self.frames.setdefault(canvas.id, Mailbox())
+                self._draft = command.draft
                 self._sync_sources(pictures, command.another_garden)
                 self._reload_on_air(went_on_air)
                 self._refresh_shown(eye_opened - went_on_air)
@@ -1750,6 +1774,14 @@ class Engine:
                     keys = ", ".join(changed[:8]) + (" ..." if len(changed) > 8 else "")
                     # (Dew, 12-31: 40 "settings changed" lines from garden switches, with nobody changing anything)
                     said = "settings loaded with another garden" if another_garden else "settings changed"
+                    # (Dew, build 18) a pop-up's choices on the canvas read "changed" before Save, and again on Cancel
+                    draft, tried = getattr(self, "_draft", ""), self.__dict__.setdefault("_tried", set())
+                    if draft == source_id:
+                        said = "settings tried on the canvas, not saved"
+                        tried.add(source_id)
+                    elif source_id in tried:
+                        said = said if another_garden else "settings put back as saved"
+                        tried.discard(source_id)
                     log.info(f"plugin {existing.kind} {source_id}: {said} ({keys})")  # own message each
                 self._safely(source_id, existing, "update", existing.update, settings)
                 existing._given = copy.deepcopy(settings)
@@ -2583,6 +2615,23 @@ class Engine:
         scale = math.ceil(scale * 16) / 16  # steps of 1/16, so resizing the window doesn't churn GPU targets
         return max(16, round(cw * scale)), max(16, round(ch * scale))
 
+    def _look_at_previews(self, native, now: float) -> None:
+        """About once a second: do the previews on screen get the pictures they want (core/picture_rate.py)?"""
+        if not self.preview_rate.due(now):
+            return
+        from sprigcast.render.native_bridge import view_key
+
+        keys = self.previews
+        missed = {}
+        for key in keys or ():
+            name = (view_key(STAGED_VIEW + key[5:]) if key.startswith("next:") else view_key(PART_VIEW) if key == "part"
+                    else key)
+            missed[key] = native.missed(name) if hasattr(native, "missed") else 0
+        pace, cap = getattr(native, "pace", None), getattr(native, "preview_cap_fps", 0)
+        self.preview_rate.look(now, keys, min(self.preview_fps, cap) if cap else self.preview_fps, missed,
+                               pace[:2] if pace else None,
+                               max((c.fps for c in self._collection.canvases if c.enabled), default=60))
+
     def _preview_due(self, key: str, now: float) -> bool:
         """True when the UI shows this preview and its last copy is at least 1/preview_fps old."""
         wanted = self.previews
@@ -3058,7 +3107,7 @@ class Engine:
             pictures.effects = {**self._base_effects, **view_fx} if view_fx else self._base_effects
         if native is not None:
             self._engine_views, self._riders = self._native_views(taps, sizes)
-            from sprigcast.render.native_bridge import native_soon, native_transition
+            from sprigcast.render.native_bridge import native_soon, native_transition, view_key
 
             if self._face_feed is None:  # the face finder: idle (one check) until a meme or face filter wants faces
                 from sprigcast.render.native_faces import FaceFeed
@@ -3067,7 +3116,8 @@ class Engine:
             if self._face_feed:
                 try:
                     self._face_feed.wear(native.worn_parts, self._worn.layers, time.monotonic())
-                    self._face_feed.tick(self._collection)
+                    self._face_feed.tick(self._collection, [view_key(name) for name in self._engine_views
+                                                            if not name.startswith(CLEAN_VIEW)])
                 except Exception:  # never the engine's problem: faces stop for this run (Oak)
                     log.exception("faces: the face feed failed, so memes and face filters go without faces")
                     self._face_feed = False
@@ -3092,6 +3142,7 @@ class Engine:
                         holds=self._item_frozen, split=pictures.split_sources,
                         worn=self._worn.layers, **self._left_out_deep())
             native.check(now)
+            self._look_at_previews(native, now)
             sprigcore_drain()
             if self._again is not None:
                 return  # it just stopped: the next tick looks for the new one

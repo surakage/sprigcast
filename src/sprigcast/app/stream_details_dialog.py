@@ -65,6 +65,8 @@ LAST_TEXT = "Nothing is scheduled on YouTube, so this is your last stream's. Sav
 DUAL_SETUP_URL = "https://www.youtube.com/live_dashboard"  # opens YouTube Studio's Live Control Room  # every platform chip the same width
 SEARCH_WAIT_MS = 350  # look a category up once typing pauses
 PRIVACY_NAMES = {"public": "Public", "unlisted": "Unlisted", "private": "Private"}
+# Dew, build 18: a test left Privacy on Private, and nothing said the next real stream would go out private too
+PRIVACY_WARN = {"private": "Only you can watch", "unlisted": "Only people with the link can watch"}
 LATENCY_NAMES = {"normal": "Normal", "low": "Low", "ultraLow": "Ultra Low"}
 LATENCY_TIP = ("How far behind live your viewers are. Low and Ultra Low keep chat closer to the stream; Ultra Low "
                "turns off captions and anything above 1080p on YouTube. Set before the stream starts.")
@@ -305,6 +307,14 @@ class Pane(QWidget):
             side.addWidget(video, 1)
             form.addLayout(_row(tr("Category"), self.video_category))  # (V1: Category, then Privacy)
             form.addLayout(_row(tr("Privacy"), self.privacy))
+            self.privacy_warn = QLabel()
+            self.privacy_warn.setStyleSheet(f"color: {theme.WARN}; background: transparent;")
+            self.privacy_warn.setVisible(False)
+            warn_row = QHBoxLayout()
+            warn_row.addSpacing(LABEL_W + 10)  # under the box, not under its name
+            warn_row.addWidget(self.privacy_warn, 1)
+            form.addLayout(warn_row)
+            self.privacy.currentIndexChanged.connect(self._privacy_changed)
             form.addLayout(_row(tr("Latency"), self.latency))
             thumb = QWidget()
             tl = QHBoxLayout(thumb)
@@ -421,6 +431,16 @@ class Pane(QWidget):
         self.read = self.gather()
         self.dialog.say("" if self.description is not None else details.note)
         self.dialog.refresh_save()
+
+    def _privacy_changed(self, *_args) -> None:
+        """Private or Unlisted says who can watch, in the warning color, so a test's setting isn't kept unseen."""
+        key = self.privacy.currentData()
+        words = PRIVACY_WARN.get(key, "")
+        self.privacy_warn.setText(tr(words) if words else "")
+        self.privacy_warn.setVisible(bool(words))
+        if words and key != getattr(self, "_privacy_said", None):
+            log.info("stream details: youtube privacy is %s, so the warning shows", key)
+        self._privacy_said = key
 
     def show_dual_note(self, key_name: str) -> None:
         if not key_name:

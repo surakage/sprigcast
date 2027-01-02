@@ -9,6 +9,7 @@ The widgets are TunePage's own, so every change still applies at once, through i
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Callable
 
@@ -33,6 +34,8 @@ from sprigcast.app.card import PILL_SHAPE, CardDialog
 from sprigcast.app.live_stage import Elided, Switch, ThinMeter
 from sprigcast.app.sound_card import GROUP_COLOURS, Sound, TunePage
 from sprigcast.core.lang import tr, tt
+
+log = logging.getLogger(__name__)
 
 WIDTH = 1000  # (mockup: 1220 at its scale; two cards of about 470 each)
 LABEL_W = 116
@@ -926,10 +929,33 @@ class SoundPop(CardDialog):
         self._type_pill(tune.group)
         box.addWidget(Row("Type", tune.group))
         box.addWidget(Row("Always show", tune.pin, wide=True))
-        box.addWidget(Row("Lowers others when it talks", tune.duck, wide=True))
+        duck = Row("Lowers others when it talks", tune.duck, wide=True)
+        # (Dew, build 18, D6; Petal) three "ducking"s meant three things: this switch links to the Ducking page
+        # that sets how far and how fast the others go down
+        page_link = QPushButton(tt("Ducking Settings"))
+        page_link.setCursor(Qt.CursorShape.PointingHandCursor)
+        page_link.setFlat(True)
+        page_link.setStyleSheet(f"QPushButton {{ background: transparent; border: none; color: {theme.ACCENT};"
+                                " font-weight: 700; padding: 0px; text-align: left; }"
+                                "QPushButton:hover { text-decoration: underline; }")
+        page_link.setAccessibleName(tr("Ducking Settings"))
+        page_link.clicked.connect(self._open_ducking)
+        duck.under.addWidget(page_link, 0, Qt.AlignmentFlag.AlignLeft)
+        self.ducking_link = page_link
+        box.addWidget(duck)
         _fill(box)
         tune.group.currentTextChanged.connect(self._show_type)
         return page
+
+    def _open_ducking(self) -> None:
+        """Settings > Sound > Ducking, after this pop-up closes (a window opened under a modal pop-up sits behind it)."""
+        from PySide6.QtCore import QTimer
+
+        host = self.parent()
+        log.info("sound pop: Ducking Settings pressed, so the Sound window opens on Ducking")
+        self.accept()
+        if host is not None and hasattr(host, "open_sound"):
+            QTimer.singleShot(0, lambda: host.open_sound("ducking"))
 
     @staticmethod
     def _delay_look(delay) -> None:

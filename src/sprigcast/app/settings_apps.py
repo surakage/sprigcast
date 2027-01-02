@@ -29,7 +29,7 @@ def app_state(key: str, name: str, server) -> tuple[bool, str]:
     if key in ("streambridge", "streamerbot") and any(how == OBS_STYLE for _n, how in now):
         return False, tr("An OBS-style app is connected")
     if key == "streamdeck" and "SprigCast app" in said:
-        return False, tr("An app on this PC is connected")
+        return False, tr("An app is connected")  # (Dew, overnight 01-02: "An app on this PC is c..." cut in its row)
     return False, tr("Not connected")
 
 

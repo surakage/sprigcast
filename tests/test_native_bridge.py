@@ -3,6 +3,7 @@ thread hands over to it and takes back from it."""
 
 import sys
 import threading
+import time
 from types import SimpleNamespace
 
 import numpy as np
@@ -1469,6 +1470,27 @@ def test_a_sources_picture_is_drawn_by_the_engine():
     assert not any(name.startswith("~grab") for name in native.views) and not engine._shot_views
 
 
+def test_pictures_asked_for_again_and_again_start_no_new_thread_each(monkeypatch):
+    """The face filters' gallery asks 5 times a second, and each picture started a thread, which the window waited for
+    (374 ms in there on the user's PC, build 18): two are kept for all of them, and go when the engine stops."""
+    import threading
+    import time
+
+    engine = _build_engine()
+    seen = []
+    engine.native_shot = lambda canvas_id: seen.append(threading.current_thread().name)
+    got = []
+    for _ in range(12):
+        engine.grab_source(None, got.append)
+    deadline = time.monotonic() + 5
+    while len(got) < 12 and time.monotonic() < deadline:
+        time.sleep(0.005)
+    assert got == [None] * 12 and len(set(seen)) <= 2
+    monkeypatch.setattr(engine, "_thread", type("T", (), {"join": lambda self, timeout: None})())  # (never started)
+    engine._finish(0.1)
+    assert engine._grab_lane is None
+
+
 @pytest.mark.parametrize("more", [{"raw": True}, {"filters": []}, {"filters": [Filter(id="b", kind="blur", name="Blur", settings={"size": 9})]}])
 def test_a_picture_with_other_looks_is_drawn_by_the_engine_too(more):
     """Leftovers (user 2026-12-30, one engine): a picture without the source's looks, or with looks not applied yet,
@@ -1993,3 +2015,25 @@ def test_the_engine_says_what_each_source_costs_its_frame_thread():
         assert not bridge.failed
     finally:
         bridge.close()
+
+
+def test_a_still_canvas_is_never_short_of_preview_pictures():
+    """The engine counts frames a preview was due a picture and the card was too busy; a still canvas gives few pictures
+    and misses none (core/picture_rate.py)."""
+    from sprigcast import sprigcore
+    from sprigcast.render import native_bridge
+
+    if not sprigcore.available():
+        pytest.skip("no native engine here")
+    bridge = native_bridge.NativeCanvases.__new__(native_bridge.NativeCanvases)
+    bridge.failed, bridge._slots, bridge.engine = False, {}, object()
+    assert bridge.missed("horizontal") == 0  # not a canvas it knows
+    bridge._slots = {"horizontal": 0}
+    assert bridge.missed("horizontal") == 0  # an older engine without the count
+    engine = sprigcore.Engine()
+    try:
+        engine.watch(0, 160, 90, 30)
+        time.sleep(0.3)
+        assert engine.missed(0) == 0
+    finally:
+        engine.close()

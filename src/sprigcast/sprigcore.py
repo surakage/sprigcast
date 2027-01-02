@@ -367,7 +367,7 @@ _UNIX_ONLY = frozenset({"sc_engine_source_shared_frame"})
 # Functions an older library may lack: only what they are for is missing then (core/drawn.py FACES).
 _MAY_LACK = frozenset({"sc_source_draws_faces", "sc_engine_source_draws_faces", "sc_face_draw_kinds",
                        "sc_mixer_source_filters_latency", "sc_debug_frame", "sc_preview_keep", "sc_engines_left_behind",
-                       "sc_capture_pause"})
+                       "sc_capture_pause", "sc_engine_source_behind", "sc_engine_canvas_missed"})
 
 
 def shader_cache_folder() -> Path | None:
@@ -472,6 +472,7 @@ def _lib():
                                              c_float, ctypes.c_double]),
         "sc_engine_source_media": (c_int, [vp, ctypes.c_uint64, vp]),
         "sc_engine_source_media_size": (c_int, [vp, ctypes.c_uint64, c_int, c_int]),
+        "sc_engine_source_behind": (c_int, [vp, ctypes.c_uint64, ctypes.c_double]),
         "sc_engine_source_shared": (c_int, [vp, ctypes.c_uint64, ctypes.c_wchar_p]),
         "sc_engine_source_shared_frame": (c_int, [vp, ctypes.c_uint64, c_int, c_int, c_int, c_int, ctypes.c_uint64]),
         "sc_engine_source_shared_hold": (c_int, [vp, ctypes.c_uint64, c_int]),
@@ -506,6 +507,7 @@ def _lib():
         "sc_engine_canvas_watch": (c_int, [vp, c_int, c_int, c_int, c_int]),
         "sc_engine_canvas_take": (c_int, [vp, c_int, vp, c_int, c_int, ctypes.POINTER(ctypes.c_uint64),
                                           ctypes.POINTER(c_int), ctypes.POINTER(ctypes.c_double)]),
+        "sc_engine_canvas_missed": (c_int, [vp, c_int, ctypes.POINTER(ctypes.c_uint64)]),
         "sc_engine_debug_fault": (c_int, [vp, c_int]),
         "sc_canvas_read_nv12": (c_int, [vp, vp, c_int, c_int, c_int]),
         "sc_speed_test_run": (c_int, [c_int, c_int, ctypes.POINTER(SpeedTest)]),
@@ -1344,6 +1346,18 @@ class Engine:
         """A source that rested (:meth:`rest`) is shown again: its picture is back from the next frame on."""
         _check(_need().sc_engine_source_rest(self.handle, key(source_id), -1.0))
 
+    def shown_at(self, source_id: str) -> float | None:
+        """When the picture of it the next frame shows came in (time.monotonic()), while it's shown behind; else None."""
+        call, clock = getattr(_need(), "sc_faces_shown", None), getattr(_need(), "sc_faces_clock", None)
+        if call is None or clock is None:
+            return None
+        call.restype, call.argtypes = ctypes.c_int, [ctypes.c_uint64, ctypes.POINTER(ctypes.c_double)]
+        clock.restype = ctypes.c_double
+        at = ctypes.c_double()
+        if call(key(source_id), ctypes.byref(at)) <= 0:
+            return None
+        return round(time.monotonic() - clock() + at.value, 4)
+
     def hold(self, held_id: str, source: str | None = None, scene: str | None = None) -> None:
         """As :meth:`Device.hold`, made by the frame thread on its next frame that has a picture to copy (and
         again after a rebuild). :meth:`forget` lets it go."""
@@ -1400,6 +1414,16 @@ class Engine:
         player's own). One camera opened once for sources asking different modes plays the biggest."""
         w, h = size or (0, 0)
         _check(_need().sc_engine_source_media_size(self.handle, key(source_id), int(w), int(h)))
+
+    def behind(self, source_id: str, seconds: float) -> bool:
+        """A player's source shows each picture ``seconds`` after it came in, for 1.5 s after each ask, while the face
+        finder looks at the newest one (native/core/src/face_behind.h): what is drawn on a face sits on the picture the
+        face was found in. 0: as they come again. False when this engine can't."""
+        lib = _need()
+        if not hasattr(lib, "sc_engine_source_behind"):
+            return False
+        _check(lib.sc_engine_source_behind(self.handle, key(source_id), float(seconds)))
+        return True
 
     def attach_shared(self, source_id: str, name: str | None) -> None:
         """Source ``source_id`` shows the pictures in the shared memory block ``name`` (a browser page's, written
@@ -1554,6 +1578,14 @@ class Engine:
         """Have the engine copy canvas ``index`` back shrunk to width x height (premultiplied RGBA, as previews
         take it) at most ``max_fps`` times a second, without waiting on the card. 0 x 0 stops."""
         _check(_need().sc_engine_canvas_watch(self.handle, index, int(width), int(height), int(max_fps)))
+
+    def missed(self, index: int) -> int:
+        """How many frames so far canvas ``index`` was due a watched picture and got none, the card being behind."""
+        if not hasattr(_need(), "sc_engine_canvas_missed"):
+            return 0
+        out = ctypes.c_uint64(0)
+        _check(_need().sc_engine_canvas_missed(self.handle, index, ctypes.byref(out)))
+        return int(out.value)
 
     def take(self, index: int, width: int, height: int) -> tuple[bytes, float] | None:
         """The newest watched picture of canvas ``index`` at width x height and the engine time it was drawn,

@@ -254,6 +254,7 @@ def test_rewards_follow_the_signed_in_twitch_account(window):
     window.account[0] = ""
     window.show_place("twitch")
     assert not window.twitch_out.isHidden() and window.main.isHidden() and window.add.isHidden()
+    assert not window.sign_in.isHidden()  # (Petal, build 18 B4) a button, not a path in words
     mine = window.found["twitch"]
     window.found["twitch"] = [R("twitch", "b1", "Stretch", 100, ours=True)]
     window.account[0] = "otherone"
