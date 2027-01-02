@@ -231,6 +231,7 @@ class ShieldCard(mp.HomePage):
         self.well.addWidget(foot)
 
         self._modes_read.connect(self._show_modes)
+        self._mode_answer.connect(self._mode_answered)
         self._done.connect(self._said)
         self._needs_moved.connect(self.refresh)
         self._listening = False

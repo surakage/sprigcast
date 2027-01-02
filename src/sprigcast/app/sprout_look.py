@@ -381,6 +381,8 @@ def sheet(root: str = "#settingsWindow") -> str:
     return f"""
 {root} #sproutClear {{ background: transparent; border: none; }}
 {root} #sproutWell {{ background: {t.BG}; border: none; }}
+{root} QLabel#sproutIdle {{ background: {t.BG}; color: {t.deepened(t.WARN, t.BG, 4.6)}; font-weight: 700;
+    border: none; padding: 6px 20px; }}
 {root} #sproutPane {{ background: {t.PANE_FILL}; border: none; }}
 {root} #sproutBand {{ background: {t.PANE_TITLE}; border: none; }}
 {root} QFrame#sproutPanel {{ background: {t.PANE_FILL}; border: 1px solid {t.PANE_LINE}; border-radius: 12px; }}

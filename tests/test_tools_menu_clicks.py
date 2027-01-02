@@ -59,8 +59,7 @@ def _through_the_menus(w, app, *words):
 
 @pytest.mark.parametrize("words, opens, page", [
     (("Chat",), "open_chat", "home"), (("Brand Kit",), "open_brand_kit", "brand"),
-    (("Chat", "Rewards…"), "open_chat", "rewards"), (("Brand Kit", "Lights…"), "open_brand_kit", "lights"),
-    (("Lights",), "open_brand_kit", "lights")])
+    (("Chat", "Rewards…"), "open_chat", "rewards"), (("Lights",), "open_brand_kit", "lights")])
 def test_a_press_opens_the_window(window, monkeypatch, words, opens, page):  # noqa: F811
     from sprigcast.app import brand_kit_window, chat_window
 

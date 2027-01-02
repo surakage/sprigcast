@@ -408,6 +408,7 @@ class HomePage(ModPage):
 
     changed = Signal()  # what waits changed (the rail's badge reads needs_count again)
     _modes_read = Signal(object, str)
+    _mode_answer = Signal(str, bool, bool, str)  # a Quick Mode press: key, on, say it, Twitch's refusal ("" = done)
     _done = Signal(str)
     _needs_moved = Signal()
 
@@ -435,6 +436,7 @@ class HomePage(ModPage):
         self.well.addStretch(1)
 
         self._modes_read.connect(self._show_modes)
+        self._mode_answer.connect(self._mode_answered)
         self._done.connect(self._said)
         self._needs_moved.connect(self.refresh)
         if self.channel is not None:
@@ -687,7 +689,7 @@ class HomePage(ModPage):
         self.mode_said = QWidget()
         self.mode_said.setStyleSheet("background: transparent;")
         said = QHBoxLayout(self.mode_said)
-        said.setContentsMargins(0, 0, 0, 0)
+        said.setContentsMargins(0, 0, 0, 12)  # (Petal) 12 px from the card's bottom edge
         said.setSpacing(10)
         self.mode_said_words = words("", 14, 800, theme.TEXT_BRIGHT)
         said.addWidget(self.mode_said_words, 1)
@@ -705,6 +707,7 @@ class HomePage(ModPage):
         name = {"Shield": "Shield Mode", "Slow": "Slow Mode"}.get(name, name)
         self.mode_said_words.setText(tr("{mode} On", mode=tt(name)) if on else tr("{mode} Off", mode=tt(name)))
         self._mode_last = (key, on)
+        self.mode_undo.show()
         self.mode_said.show()
         self._mode_said_timer.start()
 
@@ -775,8 +778,6 @@ class HomePage(ModPage):
             self.mode_buttons[key].setChecked(not on)
             return
         log.info("moderation: %s turned %s from Quick Modes", key, "on" if on else "off")
-        if say and getattr(self, "mode_said", None) is not None:
-            self._say_mode(key, on)
 
         def job():
             from sprigcast.output import twitch_auth
@@ -792,7 +793,29 @@ class HomePage(ModPage):
                 mod_log.note(key, "twitch", by="you", why=("on" if on else "off"))
             return twitch_auth.chat_modes(channel)
 
-        self._run(job, lambda modes, error: self._modes_read.emit(modes or {}, str(error or "")))
+        def done(modes, error) -> None:  # (Petal) said once Twitch answers, never before
+            self._mode_answer.emit(key, bool(on), bool(say), str(error or ""))
+            self._modes_read.emit(modes or {}, str(error or ""))
+
+        self._run(job, done)
+
+    def _mode_answered(self, key: str, on: bool, say: bool, error: str) -> None:
+        if error:
+            log.info("moderation: Twitch didn't change %s (%s); its button is put back", key, error)
+            b = self.mode_buttons.get(key)
+            if b is not None:
+                b.blockSignals(True)
+                b.setChecked(not on)
+                b.blockSignals(False)
+            if getattr(self, "mode_said", None) is not None:
+                self._mode_last = None
+                self.mode_said_words.setText(tt("Twitch Didn't Change It"))
+                self.mode_undo.hide()
+                self.mode_said.show()
+                self._mode_said_timer.start()
+            return
+        if say and getattr(self, "mode_said", None) is not None:
+            self._say_mode(key, on)
 
     # Recent ---------------------------------------------------------------------------------------------------
 

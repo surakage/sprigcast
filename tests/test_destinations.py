@@ -663,7 +663,7 @@ def test_menu_bar_order_and_shortcut_list(app, tmp_path, monkeypatch):
         assert inside == {
             "Chat": ["Moderation…", "Chat Bot…", "AI…", "Rewards…",
                      *(["TikFinity…"] if __import__("sprigcast.chat.tikfinity").chat.tikfinity.SUPPORTED else [])],
-            "Brand Kit": ["Brand Kit…", "Seeds…", "Lights…"]}
+            "Brand Kit": ["Brand Kit…", "Seeds…"]}
         assert texts(6) == ["Search Help…", "Take the Tour with Pip", "Keyboard Shortcuts", "Get Help on Discord", "Send Feedback…",
                             "Export Report", "Open Logs Folder", "About SprigCast", "Support SprigCast"]
         palette = {c.title for c in w._palette_commands()}

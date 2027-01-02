@@ -486,3 +486,5 @@ in | no logo yet)`. `chat: Chat Settings opened from the chat panel's menu` (now
 Tools > Lights`. `moderation: <mode> turned on | off from Quick Modes` and `moderation: Undo put <mode> back on | off`.
 `sound pop: Ducking Settings pressed, so the Sound window opens on Ducking`. The mic filter that lowers a sound while
 another plays is named "Lower This Sound" (kind `ducking` is unchanged, so saved gardens keep theirs).
+Quick Modes say "<mode> On" only once Twitch answers; a refusal logs `moderation: Twitch didn't change <mode> (<why>);
+its button is put back` and says "Twitch Didn't Change It". The sprout line names only what's missing (When, Do, or both).
