@@ -382,6 +382,72 @@ def _statuses() -> set[str]:
     return found - {"ok", "idle"}
 
 
+# Shown as they are in every language: app names, and what a box's example types.
+_AS_IS = {"OBS Studio", "Meld", "Streamlabs", "Accept: application/json", '{"user": "{user}"}'}
+# The tables an app window reads its labels from (a label is looked up later, so no tr("...") names it).
+_TABLES = {"LABELS", "UNITS", "STEP_NAMES", "DONE_SHOWN", "LIST_WORDS", "EMOTE_GAMES", "PAGES", "STEPS",
+           "READ_WORDS", "LATENCY_NAMES", "FROM", "TO", "WORDS"}
+
+
+def window_words(root: Path = PACKAGE / "app") -> set[str]:
+    """The words the app's own windows hand on in a table: a built-in Settings pop-up (keys_popup, and the filters'
+    class in mod_filter_settings), a Run Now card and its pop-up, a raised button, a label table. strings() can't
+    follow those."""
+    found: set[str] = set()
+
+    def words(node: ast.AST | None, small: bool = False) -> None:  # small: a unit, so lower case counts too
+        if isinstance(node, ast.Constant):
+            word = node.value
+            if isinstance(word, str) and re.search(r"[a-z]{2}", word) and (small or word[0].isupper() or word[0] in "{1"):
+                found.add(word)
+        elif isinstance(node, ast.Dict):  # its keys are settings' names
+            for value in node.values:
+                words(value, small)
+        elif isinstance(node, (ast.Tuple, ast.List, ast.IfExp, ast.BoolOp, ast.DictComp, ast.ListComp, ast.Starred)):
+            for part in ast.iter_child_nodes(node):
+                words(part, small)
+
+    for path in sorted(root.glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign) and any(
+                    isinstance(t, ast.Name) and (t.id in _TABLES or (t.id.endswith("_ROWS") and t.id != "VOICE_ROWS"))
+                    for t in node.targets):  # (VOICE_ROWS: the AI's example chat lines)
+                words(node.value, any(getattr(t, "id", "") == "UNITS" for t in node.targets))
+            elif isinstance(node, ast.Call):
+                name = _name(node.func)
+                if name in ("button", "RunCard", "section", "card", "part"):
+                    words(node.args[0] if node.args else None)
+                elif name == "StartPopup":
+                    for arg in node.args[1:3]:
+                        words(arg)
+                elif name == "_name_list":
+                    words(node.args[1] if len(node.args) > 1 else None)
+                elif name in ("panel", "row") and isinstance(node.func, ast.Attribute) and node.args:
+                    words(node.args[0])
+        for function in ast.walk(tree):
+            if not isinstance(function, ast.FunctionDef):
+                continue
+            popups = [n for n in ast.walk(function) if isinstance(n, ast.Call) and _name(n.func) == "keys_popup"]
+            built = any(isinstance(n, ast.Constant) and n.value == "panel_titles" for n in ast.walk(function))
+            if not popups and not built:
+                continue
+            for call in popups:
+                for arg in call.args[1:2] + call.args[4:6]:
+                    words(arg)
+                for kw in call.keywords:
+                    if kw.arg in ("panel_titles", "choices", "remove_words", "extra"):
+                        words(kw.value)
+            for node in ast.walk(function):
+                if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id in ("steps", "labels", "attrs")
+                                                        for t in node.targets):
+                    words(node.value)
+                elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "append" \
+                        and _held(node.func.value) == "steps":
+                    words(node.args[0])
+    return found - _AS_IS
+
+
 def plugin_strings() -> list[str]:
     """The words a plugin's pop-up and store card show that no tr("...") call writes out: its card and tab titles,
     field names (made from its settings' keys), labels, units, drop-down choices, buttons and Looks, and its store
@@ -525,7 +591,7 @@ def plugin_strings() -> list[str]:
 def missing(code: str) -> list[str]:
     path = LANG_DIR / f"{code}.json"
     have = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    return [s for s in sorted(set(strings()) | set(plugin_strings())) if not have.get(s)]
+    return [s for s in sorted(set(strings()) | set(plugin_strings()) | window_words()) if not have.get(s)]
 
 
 def main(argv: list[str] | None = None) -> int:

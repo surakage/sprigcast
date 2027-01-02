@@ -912,7 +912,12 @@ void read_back(sc_engine &e, int index, const sc_canvas *canvas, const Watch &wa
         out.drawn = c.drawn;
         ++out.seq;
     }
-    if (hold || !picture_due(e.budget.cap(want.max_fps), r.last, now)) return;
+    if (!picture_due(e.budget.cap(want.max_fps), r.last, now)) return;
+    if (hold) {
+        std::lock_guard<std::mutex> st(e.state);
+        ++e.watches[index].missed;
+        return;
+    }
     if (r.target.width() != want.width || r.target.height() != want.height) {
         r.reset();
         check(make_target(want.width, want.height, r.target));
@@ -921,7 +926,11 @@ void read_back(sc_engine &e, int index, const sc_canvas *canvas, const Watch &wa
     // A still canvas (kept, not drawn again) gives nothing new: no copy, so Python paints nothing either.
     if (r.copied == e.drawings[index]) return;
     Copy &c = r.copies[r.next];
-    if (c.pending) return;  // all three still on their way: the card is behind, skip this one
+    if (c.pending) {  // all three still on their way: the card is behind, skip this one
+        std::lock_guard<std::mutex> st(e.state);
+        ++e.watches[index].missed;
+        return;
+    }
     at(e, "read-back: drawing the small picture", static_cast<uint64_t>(index) + 1);
     // Shrunk (or grown) as the compositor samples, bilinear; canvas row 0 stays row 0.
     glBindFramebuffer(GL_READ_FRAMEBUFFER, canvas->target.fbo);

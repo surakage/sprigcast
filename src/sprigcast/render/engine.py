@@ -38,6 +38,7 @@ from sprigcast.core import drawn, pacing, retire, worn
 from sprigcast.core.showing import chat_only
 from sprigcast.core.painted import Clear as _Clear
 from sprigcast.core.mailbox import Mailbox
+from sprigcast.core.picture_rate import PreviewRate
 from sprigcast.core.scene import (
     PART_KIND,
     STATE_FADE_S,
@@ -319,6 +320,7 @@ class Engine:
         # so a 1080p canvas shown at 600x340 copies 0.8 MB per frame instead of 8 MB.
         self.preview_sizes: dict[str, tuple[int, int]] = {}
         self._preview_at: dict[str, float] = {}
+        self.preview_rate = PreviewRate()
         self.preview_fps = PREVIEW_FPS  # 15 with Preview while live: Light (Settings → Video → This PC)
         self.readbacks = 0  # canvases copied from the GPU, for Stats
         self.late_ticks = 0  # frames not drawn in time so far (as in Stats.dropped_ticks)
@@ -762,12 +764,12 @@ class Engine:
         wanted = self.previews is None or target in self.previews
         native.watch(key, (self._preview_size(target, full) or full) if wanted else None, self.preview_fps)
         if self._preview_due(target, now):
-            got = self._take_preview(native, key)
+            got = self._take_preview(native, key, target)
             if got is not None:
                 data, w, h = got
                 self.frames.setdefault(target, Mailbox()).put(Frame(target, w, h, data, now, canvas_size=full))
 
-    def _take_preview(self, native, key: str) -> tuple | None:
+    def _take_preview(self, native, key: str, name: str = "") -> tuple | None:
         """native.take(key), into reused memory when the bridge can (take_into + a PictureRing): a new 8 MB block for
         each preview picture was fresh pages from the system every time, 30-36k page faults a second on the E2-7110
         PC in Build. The preview copies it into its own picture, then the ring fills it again."""
@@ -775,7 +777,10 @@ class Engine:
         size = native.watched_size(key) if into is not None and hasattr(native, "watched_size") else None
         self.readbacks += 1
         if size is None:
-            return native.take(key)
+            got = native.take(key)
+            if got is not None:
+                self.preview_rate.fetched(name or key, None)
+            return got
         ring = getattr(self, "_preview_ring", None)
         if ring is None:
             from sprigcast.render.picture_ring import PictureRing
@@ -785,7 +790,8 @@ class Engine:
         got = into(key, buffer)
         if got is None:
             return None
-        w, h, _seq = got
+        w, h, number = got
+        self.preview_rate.fetched(name or key, number)
         return (buffer if len(buffer) == w * h * 4 else memoryview(buffer)[: w * h * 4]), w, h
 
     def _engine_part(self, native, now: float) -> None:
@@ -799,7 +805,7 @@ class Engine:
         wanted = self.previews is None or "part" in self.previews
         native.watch(key, (canvas.width, canvas.height) if wanted else None, self.preview_fps)
         if self._preview_due("part", now):
-            got = self._take_preview(native, key)
+            got = self._take_preview(native, key, "part")
             if got is not None:
                 data, w, h = got
                 self.part_frames.put(Frame(f"part:{part.id}", w, h, data, now))
@@ -2609,6 +2615,23 @@ class Engine:
         scale = math.ceil(scale * 16) / 16  # steps of 1/16, so resizing the window doesn't churn GPU targets
         return max(16, round(cw * scale)), max(16, round(ch * scale))
 
+    def _look_at_previews(self, native, now: float) -> None:
+        """About once a second: do the previews on screen get the pictures they want (core/picture_rate.py)?"""
+        if not self.preview_rate.due(now):
+            return
+        from sprigcast.render.native_bridge import view_key
+
+        keys = self.previews
+        missed = {}
+        for key in keys or ():
+            name = (view_key(STAGED_VIEW + key[5:]) if key.startswith("next:") else view_key(PART_VIEW) if key == "part"
+                    else key)
+            missed[key] = native.missed(name) if hasattr(native, "missed") else 0
+        pace, cap = getattr(native, "pace", None), getattr(native, "preview_cap_fps", 0)
+        self.preview_rate.look(now, keys, min(self.preview_fps, cap) if cap else self.preview_fps, missed,
+                               pace[:2] if pace else None,
+                               max((c.fps for c in self._collection.canvases if c.enabled), default=60))
+
     def _preview_due(self, key: str, now: float) -> bool:
         """True when the UI shows this preview and its last copy is at least 1/preview_fps old."""
         wanted = self.previews
@@ -3119,6 +3142,7 @@ class Engine:
                         holds=self._item_frozen, split=pictures.split_sources,
                         worn=self._worn.layers, **self._left_out_deep())
             native.check(now)
+            self._look_at_previews(native, now)
             sprigcore_drain()
             if self._again is not None:
                 return  # it just stopped: the next tick looks for the new one
