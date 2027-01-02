@@ -6145,7 +6145,8 @@ class MainWindow(QMainWindow):
             self._info_held = None
             waited = 1000 * (time.monotonic() - self._info_held_at)
             if waited >= 500:
-                log.info("preview: sprig sizes read %.0f ms late, after a menu closed", waited)
+                # (Dew, build 18) by design, not a fault: the time the menu was open
+                log.info("preview: sprig sizes waited for a menu (open %.1f s), read as it closed", waited / 1000)
             yield held
         while True:
             try:
@@ -6165,7 +6166,7 @@ class MainWindow(QMainWindow):
             tray.show_state(self.streaming is not None, self.recording is not None)
         dot = task_dot()  # (user 2027-01-01) the taskbar icon's red dot while live or recording
         if dot is not None:
-            dot.show(self.streaming is not None, self.recording is not None)
+            dot.show(self.streaming is not None, self.recording is not None, self)
         from sprigcast.core import showing
 
         # Hide After cards stay up in Build so they can be placed and styled; never while anything goes out.
@@ -9607,7 +9608,8 @@ class MainWindow(QMainWindow):
             if began is not None:
                 waited = 1000 * (time.monotonic() - began)
                 if waited >= 500:
-                    log.info("blooms list: a bloom's rows were made %.0f ms late, after a pop-up closed", waited)
+                    log.info("blooms list: a bloom's rows waited for a pop-up (open %.1f s), made as it closed",
+                             waited / 1000)
             return False
         self.__dict__.setdefault("_kids_waited_at", time.monotonic())
         later = self.__dict__.get("_kids_later")
@@ -15084,7 +15086,9 @@ class MainWindow(QMainWindow):
         self._stream_report = StreamReport(self.streaming, self.collection)
         from sprigcast.app.health import SessionHealth
 
-        self._health = SessionHealth(self.streaming)
+        # (Dew, build 18) the peak is the number shown everywhere else: with the helpers, as Task Manager counts it
+        self._health = SessionHealth(
+            self.streaming, memory_mb=lambda: (getattr(self, "last_resources", None) or {}).get("ram_mb"))
         services = {o.id: o for o in self.collection.outputs}
         self._live_on_twitch = any(getattr(services.get(t.output_id), "service", "") == "twitch" and
                                    getattr(services.get(t.output_id), "twitch_account", False) for t in targets)
@@ -16290,6 +16294,11 @@ class MainWindow(QMainWindow):
         until SprigCast is minimized (see changeEvent)."""
         if self._busy_with_outputs():
             return
+        if getattr(self, "_garden_left", False) and self._in_use():
+            # Someone is at it: the look through everything below holds the window up to 0.3 s (Dew, build 18: 288 ms
+            # with a menu open), so _check_rest asks again until they leave it alone for a moment
+            self._settle_due = True
+            return
         from sprigcast.core import painted, pacing
 
         painted.forget_art()
@@ -16355,10 +16364,30 @@ class MainWindow(QMainWindow):
         blooms = tuple(sorted(getattr(self.collection, "active_scenes", {}).items()))
         if blooms != getattr(self, "_settle_blooms", None):
             self._settle_blooms, self._settled_at, self._settle_due = blooms, now, True
+        if getattr(self, "_settle_due", False) and getattr(self, "_garden_left", False):
+            self._in_use(now)  # (sees whether the pointer moves)
         if (getattr(self, "_settle_due", False) and now - self._settled_at >= self.SETTLED_S
                 and now - self._quiet_since >= self.SETTLED_S):
             self._settle_due = False
             self._rest_if_idle()
+
+    ALONE_S = 10.0
+
+    def _in_use(self, now: float | None = None) -> bool:
+        """A menu or pop-up is open, or the pointer moved over the window in the last ALONE_S. Asked every 2 s while
+        a rest is due (_rest_when_settled), so it has seen the pointer for a while when it matters."""
+        now = time.monotonic() if now is None else now
+        if self.isMinimized() or not self.isVisible():
+            return False
+        at = QCursor.pos()
+        if at != self.__dict__.get("_alone_at") and self.frameGeometry().contains(at):
+            self._moved_at = now
+        self._alone_at = at
+        from sprigcast.app import modal
+
+        app = QApplication.instance()
+        return (modal.is_open() or app.activePopupWidget() is not None or app.activeModalWidget() is not None
+                or now - getattr(self, "_moved_at", float("-inf")) < self.ALONE_S)
 
     def _busy_with_outputs(self) -> bool:
         return self.recording is not None or self.streaming is not None or self.replay is not None

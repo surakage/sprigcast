@@ -453,18 +453,27 @@ struct Renderer {
         const double quad_h = std::hypot(q[2].x - q[0].x, q[2].y - q[0].y);
         const auto corners = face_corners(q, canvas_w, canvas_h);
         auto changed = dev.comp.changed_at.find(source);
-        const uint64_t frame = changed == dev.comp.changed_at.end() ? 0 : changed->second;
+        uint64_t frame = changed == dev.comp.changed_at.end() ? 0 : changed->second;
+        Piece newest = p;  // the finder looks at the newest picture, also while the one shown waits (face_behind.h)
+        double came = 0;
+        if (auto from = dev.comp.face_newest.find(source); from != dev.comp.face_newest.end()) {
+            frame = from->second.serial;
+            came = from->second.came;
+            sc_item waiting{};
+            waiting.source = from->second.source;
+            if (Piece other; waiting.source && piece_for(waiting, other)) newest = other;
+        }
         GLint was = 0;
         glGetIntegerv(GL_FRAMEBUFFER_BINDING, &was);
         const int was_w = target_w, was_h = target_h;
-        face_snap(dev, source, face_scene, face_parent, quad_w, quad_h, corners, frame,
+        face_snap(dev, source, face_scene, face_parent, quad_w, quad_h, corners, frame, came,
                   [&](GLuint fbo, int w, int h) {
                       bind_target(fbo, w, h);
                       Corner upright[4] = {{0, 0, q[0].u, q[0].v},
                                            {double(w), 0, q[1].u, q[1].v},
                                            {0, double(h), q[2].u, q[2].v},
                                            {double(w), double(h), q[3].u, q[3].v}};
-                      draw_piece(0, 1.0, p, upright, no_effects(), w, h);
+                      draw_piece(0, 1.0, newest, upright, no_effects(), w, h);
                   });
         // Always: making the small target (or its pixel buffers) binds others, also when it then fails (Oak).
         bind_target(static_cast<GLuint>(was), was_w, was_h);

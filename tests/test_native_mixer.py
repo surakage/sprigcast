@@ -660,3 +660,45 @@ def test_a_sleeping_sound_is_not_read_until_it_wakes(player_lib):  # noqa: F811
     for _ in range(6):
         mixer.tick()
     assert alert.reads >= 6 and max(float(np.abs(b).max()) for b in heard) > 0.4  # heard as soon as it wakes
+
+
+def test_a_page_nothing_feeds_is_looked_at_now_and_then_not_on_every_block(monkeypatch):
+    """Thirty silent or sleeping pages took two thirds of the sound thread's Python, looked at in full on every block
+    (the user's garden, 2027-01-02). A page that gets something to feed it is seen on the very next one."""
+    from sprigcast.audio import native_mixer as nm
+
+    monkeypatch.delenv("SPRIGCAST_SOUND_LOOK_ALWAYS", raising=False)
+
+    class Page:
+        id, kind, audio_chain, asleep, gain, feeds = "page", "browser", None, False, 1.0, None
+
+        def __init__(self):
+            self.settings = {"volume_db": 0.0}
+
+        def page_sound(self):
+            return self.feeds
+
+        def read_block(self, n):
+            return np.zeros((n, 2), np.float32)
+
+    mixer = nm.NativeMixer(lambda levels: None)  # never started: its blocks are fed by hand
+    looks = []
+    settings = mixer._settings
+    monkeypatch.setattr(mixer, "_settings", lambda source: (looks.append(source.id), settings(source))[1])
+    try:
+        page = Page()
+        mixer.set_sources([page])
+        mixer._feed(1)
+        looks.clear()
+        for _ in range(nm.LOOK_EVERY * 4):
+            mixer._feed(1)
+        assert len(looks) == 4
+        sound = mixer._known[id(page)]
+        assert mixer._as_it_was(page, sound)
+        page.feeds = object()
+        assert not mixer._as_it_was(page, sound)
+        page.feeds = None
+        page.settings["volume_db"] = -6.0
+        assert not mixer._as_it_was(page, sound)
+    finally:
+        mixer._engine.close()

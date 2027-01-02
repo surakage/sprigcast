@@ -51,9 +51,24 @@ void sc_faces_on_seen(sc_faces *f, void (*seen)(void *with, int found), void *wi
 
 void sc_faces_rest(sc_faces *f, int on);
 
-/// The camera's picture (upright, 32BGRA) with the face drawn on it, or NULL when there's nothing to draw: show the
-/// camera's own. One thread at a time.
-CVPixelBufferRef sc_faces_frame(sc_faces *f, CVPixelBufferRef camera) CF_RETURNS_RETAINED;
+/// Another camera, or the phone turned: none of the pictures kept so far is shown, and the face is looked for again.
+void sc_faces_fresh(sc_faces *f);
+
+/// None of the pictures kept so far is shown (the stream gets the camera again after Stand By or a Privacy Lock).
+void sc_faces_forget(sc_faces *f);
+
+/// What sc_faces_frame did.
+enum {
+    SC_FACES_NONE = 0,  // no look is on, or it can't be drawn: show the camera's own picture
+    SC_FACES_DONE = 1,  // `out` is the picture to show, taken at `at`
+    SC_FACES_WAIT = 2,  // the first few pictures are still being kept: show and send nothing for this one
+};
+
+/// The camera's picture (upright, 32BGRA), taken at `time` (seconds on any clock that goes up). What comes back is the
+/// one from a moment before, with its own time: its face has been looked at by then, so the filter sits on the face as it
+/// is in that very picture. Times handed back only go up. One thread at a time.
+int sc_faces_frame(sc_faces *f, CVPixelBufferRef camera, double time, CF_RETURNS_RETAINED CVPixelBufferRef *out,
+                   double *at);
 
 #ifdef __cplusplus
 }
