@@ -13602,11 +13602,29 @@ class MainWindow(QMainWindow):
             got, leaf = leaf_shell.take(), leaf_shell._editing
         finally:
             leaf_shell.editing(None)
+        was = leaf.name if leaf is not None else ""
         if got and leaf is not None and leaf_shell.apply(leaf, got):
+            if leaf.name != was:
+                self._sprig_takes_its_things_name(leaf)
             self._changed()
             self._refresh_all()
             saved = True
         return saved
+
+    def _sprig_takes_its_things_name(self, leaf: SourceConfig) -> None:
+        """(Dew G26) a name typed in the pop-up went to the thing inside, and the list shows its sprig: "Background"
+        stayed "Picture". A sprig that holds only this thing shows as it, so the sprig takes the name (and, by
+        _name_scene, everywhere that sprig shows)."""
+        for part in self.collection.scenes:
+            if part.kind != "part" or part.shape_of is not None:
+                continue
+            shapes = self.collection.shapes(part)
+            if shapes and all(len(s.items) == 1 and s.items[0].source == leaf.id for s in shapes):
+                if part.name != leaf.name:
+                    log.info("settings: the name typed for %s (%s) goes to its sprig too (was %s)", leaf.id, leaf.kind,
+                             part.name)
+                    self._name_scene(part, leaf.name)
+                return
 
     def _edit_leaf_now(self, config: SourceConfig | None = None) -> bool:
         if not isinstance(config, SourceConfig):  # a button's clicked(bool) or a menu's triggered(bool)
