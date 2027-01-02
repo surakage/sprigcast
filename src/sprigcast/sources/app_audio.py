@@ -561,6 +561,8 @@ def fullscreen_window() -> tuple[int, int, str] | None:
 class AppAudioSource(Source):
     """The sound of a few apps (by exe name), or of the full-screen game in front."""
 
+    no_picture = True
+
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)
         self._captures: dict[int, _ProcessCapture] = {}

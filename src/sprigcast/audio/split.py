@@ -18,7 +18,9 @@ import re
 from dataclasses import dataclass, field
 
 from sprigcast.audio.mixer import MONITOR_DB_RANGE, monitor_db
+from sprigcast.core import showing
 from sprigcast.core.scene import SceneCollection, SourceConfig
+from sprigcast.core.source import source_class
 from sprigcast.sources.app_audio import SOUND_TYPES, follows_game, plain_app, wanted_apps
 
 SOUND_KINDS = ("app_audio", "audio_input", "audio_output")
@@ -95,8 +97,6 @@ def plugin_sound(kind: str) -> bool:
     if kind in SOUND_KINDS or kind in ("media", "browser", "android_screen"):
         return False
     try:
-        from sprigcast.core.source import source_class
-
         cls = source_class(kind)
     except Exception:  # noqa: BLE001 (a plugin removed since)
         return False
@@ -107,9 +107,6 @@ def plugin_sound(kind: str) -> bool:
 def plugin_heard(source: SourceConfig) -> bool:
     """A plugin with a sound of its own (Text to Speech, Alerts...) that can play it: one set to Hide, Chat Only plays
     in chat alone and makes no sound, so no mixer lists it (user's live 2026-12-31: Word Bloom's strip stayed open)."""
-    from sprigcast.core import showing
-    from sprigcast.core.source import source_class
-
     try:
         own = bool(getattr(source_class(source.kind), "listed_sound", False)) or plugin_sound(source.kind)
     except Exception:  # noqa: BLE001 (a plugin removed since)
