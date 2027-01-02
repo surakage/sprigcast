@@ -10171,6 +10171,8 @@
  "Choose a File": "Choisir un fichier",
  "seconds": "secondes",
  "Effects run in a set order, whatever their place here.": "Les effets s'appliquent dans un ordre fixe, quelle que soit leur place ici.",
+ "No other bloom has {name}, so it's deleted too. Undo brings it back.": "Aucun autre bloom n'a {name}, donc il est supprimé aussi. Vous pourrez annuler ensuite.",
+ "No other bloom has these, so they're deleted too: {names}. Undo brings them back.": "Aucun autre bloom ne les a, donc ils sont supprimés aussi : {names}. Vous pourrez annuler ensuite.",
  "Pick what to add.": "Choisissez quoi ajouter.",
  "Choose a Camera": "Choisir une caméra",
  "Choose a Device": "Choisir un appareil",

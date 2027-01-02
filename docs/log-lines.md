@@ -706,3 +706,13 @@ Rows 10, 11, 38, 39: a camera's settings with none plugged in say "No Camera Fou
 the list and log `camera settings: no camera found to list`; More's summary shows whole names, then "…", never
 "Pause When Hid…"; new sprigs are named as + Add's tiles say (Game, Picture, Video, Web Page); Stream Details with one
 place has no bar holding only its logo.
+
+G24 (Dew, overnight 01-02): Remove Bloom follows Remove Sprig's rule (user 01-02 "Delete it, with Undo"): sprigs the
+bloom held that no other bloom holds go with it, the question names them first ("No other bloom has these, so
+they're deleted too: …. Undo brings them back.", from `SceneCollection.sprigs_going`, tried on a copy), Remove
+Sprig and Remove several say the same, and one Undo brings all of it back. Logged: `remove: the question names <n>
+sprig(s) that go with it: <names>` and, after, `remove: <n> sprig(s) in no bloom any more went with it`. (The Control
+API's bloom.remove is Root's.)
+G22: Add a Sprig's Not in a Bloom chips are picked first (ringed; Add says the sprig's name, cut at 22 letters with the whole name in its tip, Enter or Add puts it in;
+a kind tile picked after lets it go), no longer added on one click: `add a sprig: <name> picked from Not in a Bloom;
+Add puts it in`.
