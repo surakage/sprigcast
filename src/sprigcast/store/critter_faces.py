@@ -90,14 +90,16 @@ from sprigcast.events import EVENTS
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 86, "adds": "Tool",
+PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 87, "adds": "Tool",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "sign_in": False,  # (Petal 12-31) those are for viewer picks: the filters need only a webcam
           "works_with": "A webcam sprig (pick it in the settings)",
           "needs": ("A webcam", "SprigCast's new engine",
                     "Channel points, the Chat Bot's Leaves or TikTok gifts for viewer picks (optional)"),
           "about": "Face filters of our own that follow your face: critters, hats, shades, beauty looks and talking fruit.",
-          "new": "Ears, hats and horns stay on your head when you turn or tilt it. "
+          "new": "An On switch on its card: off, nothing is worn and chat can't pick. "
+                 "Before: you picked None to turn it off. "
+                 "Before: Ears, hats and horns stay on your head when you turn or tilt it. "
                  "Before: they trailed behind and floated off."}
 
 KIND = "critter_faces"
@@ -1448,7 +1450,7 @@ def read_chat(api, now: float) -> None:
     if old and (leaf := json.dumps(old, sort_keys=True, default=str)) not in _ASKED:  # once for each old leaf: the
         _ASKED.add(leaf)  # garden keeps it, and asking every second filled the log (Dew, 0.7 test build 7)
         adopt(old)
-    s = settings()
+    s = in_use(settings())
     _SETTINGS.clear()
     _SETTINGS.update(s)
     put_on(cameras_of(getattr(api, "col", None)) if api is not None else None)
@@ -1621,6 +1623,7 @@ def extension_view(settings: dict[str, Any]) -> dict[str, Any] | None:
     """The page's filters: {"faces": [[id, name, group, Bits (0: free)]], "on": [id, who, when it ends] or None (a
     viewer's pick), "wait": seconds until a free pick can go on, "shown": the camera is}. None: the streamer hasn't
     turned it on."""
+    settings = in_use(settings)
     if not settings.get("extension", False):
         return None
     now, prices = time.monotonic(), extension_prices(settings)
@@ -1647,6 +1650,7 @@ def extension_pick(key: str, name: str, face: str) -> tuple[bool, str]:
 
 def extension_boosts(settings: dict[str, Any]) -> list[list]:
     """The filters for Bits: [[id, label, Bits]]."""
+    settings = in_use(settings)
     if not settings.get("extension", False):
         return []
     return [[face, NAMES[face], bits] for face, bits in extension_prices(settings).items() if bits]
@@ -1734,7 +1738,9 @@ class CritterFaces:
 
     kind = KIND
     label = "Critter Faces"
-    defaults = {"cameras": [], "filter": "sloth", "beauty": "", "beauty_amount": 70, "background": "black", "chat_pick": True, "cost": 200, "reward_id": "", "kick_reward_id": "", "filter_rewards": "", "pick_s": 30,
+    on_key = "on"  # the switch on its card and in its pop-up's head (Petal 01-02: every plugin has one)
+    unshown = ("on",)
+    defaults = {"on": True, "cameras": [], "filter": "sloth", "beauty": "", "beauty_amount": 70, "background": "black", "chat_pick": True, "cost": 200, "reward_id": "", "kick_reward_id": "", "filter_rewards": "", "pick_s": 30,
                 "wait_s": 10, "size": 100, "extras": True, "say_chat": True, "guest": "", "extension": False, "extension_prices": ""}
     ranges = {"cost": (0, 10_000_000, 50, ""), "pick_s": (5, 600, 5, "s"), "wait_s": (0, 600, 1, "s"),
               "beauty_amount": (0, 100, 5, "%"), "size": (60, 160, 5, "%")}
@@ -1847,11 +1853,20 @@ def settings() -> dict[str, Any]:
     return {**CritterFaces.defaults, **_SAVED["values"]}
 
 
+def in_use(s: dict[str, Any]) -> dict[str, Any]:
+    """These settings as they count now: switched off, nothing is worn, and chat and the extension can't pick."""
+    if s.get("on", True):
+        return s
+    return {**s, "filter": "", "beauty": "", "chat_pick": False, "extension": False, "reward_id": "",
+            "kick_reward_id": "", "filter_rewards": ""}
+
+
 FROM_LEAF = "from_leaf"  # in the saved file only: "nothing on" while all it holds is an old leaf's empty choice
 
 
 def save(values: dict[str, Any], **notes: str) -> None:
     """Keep these settings (only the tool's own keys), and put them on the camera now."""
+    was = settings()["on"]
     kept = {k: values[k] for k in CritterFaces.defaults if k in values}
     kept.update({k: v for k, v in notes.items() if v})
     path = _file()
@@ -1863,17 +1878,21 @@ def save(values: dict[str, Any], **notes: str) -> None:
             aside.replace(path)
         except OSError:
             log.warning("critter faces: its settings couldn't be saved", exc_info=True)
+    if was != kept.get("on", True):
+        log.info("critter faces: switched %s", "on" if kept.get("on", True) else "off, no camera wears it")
     _SAVED.pop("at", None)
     _SAVED["values"] = kept
     _SETTINGS.clear()
-    _SETTINGS.update({**CritterFaces.defaults, **kept})
+    _SETTINGS.update(in_use({**CritterFaces.defaults, **kept}))
     put_on()
 
 
 def change(key: str, value: Any) -> None:
     """One setting changed (the Gallery's taps)."""
     now = settings()
-    if now.get(key) != value:
+    if key in ("filter", "beauty") and value and not now["on"]:  # a filter picked while it's off turns it on
+        save({**now, key: value, "on": True})
+    elif now.get(key) != value:
         save({**now, key: value})
 
 
@@ -1941,7 +1960,7 @@ class Wearer:
             return None
 
     def _draw(self, found: list, w: int, h: int, now: float):
-        s = _SETTINGS or settings()
+        s = _SETTINGS or in_use(settings())
         name = on_now(s, now)
         beauty, amount = beauty_of(s)
         SEEN["at"] = now
@@ -2008,7 +2027,7 @@ def put_on(cameras: list[str] | None = None) -> list[str]:
     if cameras is not None:
         _CAMERAS[:] = cameras
     picked = settings().get("cameras") or []
-    wanted = [c for c in _CAMERAS if not picked or c in picked]
+    wanted = [c for c in _CAMERAS if not picked or c in picked] if settings()["on"] else []  # (off: costs nothing)
     for camera in [c for c in WEARERS if c not in wanted]:
         worn.take_off(_owner(camera))
         del WEARERS[camera]
@@ -2033,6 +2052,8 @@ def _wear(api, data):
     name = filter_named(str(data.get("face") or ""))
     if name is None:
         raise ApiError("bad_request", "Filters: " + ", ".join(k for k, _ in FILTERS))
+    if not settings()["on"]:
+        raise ApiError("bad_request", "Critter Faces is off (Tools > Plugins).")
     wear(name, str(data.get("name") or ""), _n(data, "seconds", 30, 1, 3600))
     return {"filter": name}
 

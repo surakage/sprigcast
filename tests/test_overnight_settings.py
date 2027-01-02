@@ -218,3 +218,32 @@ def test_goal_trackers_test_has_tiktok_for_goals_from_all_places():
     row = gt.simulated_rows({**gt.GoalTrackerSource.defaults, "goal_1": "follows", "goal_1_from": "all",
                              "goal_1_count": 4}, "tiktok:follow")[0]
     assert row["count"] == 5
+
+
+def test_break_guard_and_ad_break_lead_to_each_other(monkeypatch):
+    """(Dew, build 18, E23) two plugins about ads, and neither said the other was there."""
+    from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton, QWidget
+
+    from sprigcast.app import message
+
+    QApplication.instance() or QApplication([])
+    asked, opened = [], []
+    window = QWidget()
+    window.open_plugin_settings = opened.append
+    for stem, other, key in (("break_guard", "ad_break", "warn"), ("ad_break", "break_guard", "lead")):
+        d = _open(stem)
+        button = d.findChild(QPushButton, "seeAlso")
+        button.click()  # nothing changed: nothing asked
+        QApplication.processEvents()
+        assert opened.pop() == other and not asked and not d.result()
+        d = _open(stem)
+        box = d.fields[key]
+        box.setValue(box.value() + 15)
+        monkeypatch.setattr(message, "question", lambda *_a, **_k: asked.append(1) or QMessageBox.StandardButton.Cancel)
+        d.findChild(QPushButton, "seeAlso").click()
+        QApplication.processEvents()
+        assert asked.pop() and not opened
+        monkeypatch.setattr(message, "question", lambda *_a, **_k: QMessageBox.StandardButton.Yes)
+        d.findChild(QPushButton, "seeAlso").click()
+        QApplication.processEvents()
+        assert opened.pop() == other and d.result()

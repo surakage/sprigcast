@@ -55,12 +55,13 @@ def data_foot(dialog, cls) -> None:
     restore = _plain("Restore")
     restore.clicked.connect(lambda _=False: restore_pick(dialog, board))
     clear = QPushButton(tt("Clear Data"))
-    clear.setStyleSheet(theme.REMOVE_PILL)
+    clear.setStyleSheet(theme.CLEAR_LINE)
     clear.setCursor(Qt.CursorShape.PointingHandCursor)
     clear.setAutoDefault(False)
     clear.clicked.connect(lambda _=False: clear_now(dialog, board))
     for at, button in enumerate((back_up, restore, clear)):
         row.insertWidget(at, button)
+    row.insertSpacing(2, theme.CLEAR_GAP - max(0, row.spacing()))  # (Petal 01-02) set apart from Restore
     dialog.back_up_button, dialog.restore_button, dialog.clear_button = back_up, restore, clear
 
 
