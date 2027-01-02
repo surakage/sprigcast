@@ -212,6 +212,10 @@ bot: a tiktok line didn't go out (TikFinity isn't open, ...)`), `tiktok send: th
 out (<why>)` shows when the window said so (once an hour at most while it lasts, also at going live on TikTok), and a
 line TikFinity still has to take is `chat bot: line queued for tiktok (<who>)`, never "line sent". The same night
 plugins wrote to Kick after Kick had ended: `chat: <what> not said on <place> (not live there)`.
+After build 18's trial, a partner critter's "grew" line was never said while the AI took over the Chat Bot's messages
+(`chat bot: partner critter XP not given` with `KeyError: 'partners'`; the XP itself was saved, the grow alert was
+missed). Now it goes out as it is, and a partner line that fails for any reason says `partners: the <what> line wasn't
+said` with the cause, and the grow alert still plays.
 Build 18, the third Main switch pause (Dew, build 17 PC, 340 ms with 156-299 ms between strips' turns): while strips
 are made a turn at a time the row's layout rests and is laid out once with the last; `sound: N strips shown together
 in N ms (the row rested N ms while they were made)` shows it, and `sound: N ms between two strips' turns` should
