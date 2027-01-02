@@ -147,7 +147,12 @@ def _judged(played: dict[str, list], warm: int) -> tuple[list[str], dict[str, li
             # The least of some rounds: what is being made in the background at the end of one doesn't count. And the
             # usual round has to rise as well: Critter Catch went 6, 28, 28, 6 MB on GitHub, and that is no climb.
             then, later = (sorted(one[n] for one in part) for part in (judged[:half], judged[half:]))
-            more = min(later[0] - then[0], later[len(later) // 2] - then[len(then) // 2]) * 1024 / half
+            # And the usual round has to pass the most it held before: PNGtuber fills its store of pictures up to a limit and starts
+            # over (3 up to 29 MB, again and again), which looked like a climb when the last rounds fell on the way up.
+            most = max(one[n] for one in rounds[min(WARM, warm):warm + half])
+            middle = len(later) // 2
+            more = 1024 * min((later[0] - then[0]) / half, (later[middle] - then[len(then) // 2]) / half,
+                              (later[middle] - most) / (middle + 1))
             if more > MORE_KB:
                 wrong.append(f"{kind} leaves about {more:,.0f} KB more in {what} with each round: {said}")
     return wrong, now
@@ -159,6 +164,10 @@ def test_only_a_climb_is_called_one():
     assert "x leaves about 1,024 KB more in the program with each round" in _judged({"x": climb}, 5)[0][0]
     comes_and_goes = [(mb, 0.0) for mb in (27, 27, 28, 28, 6, 6, 29, 29, 31, 27, 29, 30, 6, 27, 28, 28, 27)]
     assert _judged({"critter_catch": comes_and_goes}, 9)[0] == []
+    fills = [(mb, 0.0) for mb in (9.1, 14.9, 14.9, 16.1, 17.5, 19.2, 19.0, 19.7, 24.8, 29.1, 21.6, 20.1, 20.2, 21.6, 20.2,
+                                  2.8, 3.1, 4.9, 9.0, 11.1, 12.0, 13.2, 14.4, 16.1, 17.8, 19.0, 21.8, 24.7, 26.1, 27.4, 28.0)]
+    assert _judged({"pngtuber": fills}, 15)[0] == []  # a store that fills up to its limit and starts over
+    assert _judged({"x": [*fills[:15], *((21.0 + n, 0.0) for n in range(16))]}, 15)[0]  # past that limit: a climb
 
 
 @pytest.fixture(scope="module")

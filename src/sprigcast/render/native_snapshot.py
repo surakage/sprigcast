@@ -255,6 +255,10 @@ def build(scenes: list[SceneDraw], effects: dict[str, VideoEffects],
         for drawing, w, h in lists:
             items.append(item_struct(SceneItem(source=drawing, scale=width / w, scale_y=height / h), 1.0, -1, None))
         entries.append(sprigcore.SceneEntry(sprigcore.key(name), int(width), int(height), first, len(items) - first))
+    # add calls itself, so it and everything it uses (each scene, item and filter here) point at each other: nothing
+    # freed them but Python's cleanup, and a tidy that came first put them aside for good (core/pacing.py, 2,400
+    # objects each time on the owner's PC, 2027-01-01). Let go of here, they're freed as this returns.
+    add = None  # noqa: F811
     scene_arr = (sprigcore.SceneEntry * max(1, len(entries)))(*entries)
     item_arr = (sprigcore.Item * max(1, len(items)))(*items)
     fx_arr = (sprigcore.Effects * max(1, len(fx_list)))(*fx_list)

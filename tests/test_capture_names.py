@@ -258,3 +258,39 @@ def test_remove_bloom_names_its_sprigs_deletes_them_and_undo_brings_all_back(tmp
         assert any(c.id == "cap" for c in w.collection.sources)
     finally:
         w.close()
+
+
+def _two_blooms():
+    """_garden plus a second bloom "c" that holds a plugin-like sprig (part-30) no other bloom holds."""
+    col = _garden()
+    col.scenes += [Scene(id="c", name="Games", canvas=H),
+                   Scene(id="part-30", name="Acorn Toss", canvas=H, kind="part", items=[SceneItem(source="toss")])]
+    col.sources += [SourceConfig(id="toss", kind="text", name="Acorn Toss"),
+                    SourceConfig(id="place-30", kind=PART_KIND, name="Acorn Toss", settings={"scene": "part-30"})]
+    col.scene("c").items.append(SceneItem(source="place-30"))
+    return col
+
+
+def test_removing_a_bloom_follows_the_one_sprig_rule_and_names_what_went(caplog):
+    """Dew, overnight 01-02 (G24): bloom.remove took Test Garden's Acorn Toss and Word Bloom sprigs with their settings
+    and said nothing, and skipped the keep rules (folder, Live states, named elsewhere)."""
+    import logging
+
+    from test_control_api import FakeHost
+
+    from sprigcast.control.native import NativeApi
+
+    col = _two_blooms()
+    assert col.remove_bloom(col.scene("c")) == ["Acorn Toss"]
+    assert not any(s.id == "part-30" for s in col.scenes) and not any(c.id == "toss" for c in col.sources)
+
+    col = _two_blooms()
+    col.scene("part-30").folder = "plugins"  # filed in a folder: kept
+    assert col.remove_bloom(col.scene("c")) == []
+    assert any(s.id == "part-30" for s in col.scenes) and any(c.id == "toss" for c in col.sources)
+
+    caplog.set_level(logging.INFO, logger="sprigcast.control.native")
+    col = _two_blooms()
+    out = NativeApi(FakeHost(col)).run("bloom.remove", {"bloom": "Games"})
+    assert out["sprigsRemoved"] == ["Acorn Toss"], out
+    assert "bloom.remove took 1 sprig(s) no other bloom held with it" in caplog.text
