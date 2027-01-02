@@ -791,11 +791,16 @@ class HomePage(ModPage):
                 from sprigcast.chat import mod_log
 
                 mod_log.note(key, "twitch", by="you", why=("on" if on else "off"))
-            return twitch_auth.chat_modes(channel)
+            try:  # (Petal) the change went through: a failed read after it mustn't say it didn't
+                return twitch_auth.chat_modes(channel)
+            except Exception as error:  # noqa: BLE001 - the web call that reads them back
+                log.info("moderation: %s changed, but the modes couldn't be read back (%s)", key, error)
+                return None
 
         def done(modes, error) -> None:  # (Petal) said once Twitch answers, never before
             self._mode_answer.emit(key, bool(on), bool(say), str(error or ""))
-            self._modes_read.emit(modes or {}, str(error or ""))
+            if modes is not None or error:
+                self._modes_read.emit(modes or {}, str(error or ""))
 
         self._run(job, done)
 

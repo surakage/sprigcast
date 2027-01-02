@@ -113,3 +113,6 @@ def test_a_quick_mode_press_says_so_with_undo_once_twitch_answers(monkeypatch):
     ran[2]({}, "403 not a moderator")
     assert not card.mode_buttons["emote_mode"].isChecked()
     assert card.mode_said_words.text() == "Twitch Didn't Change It" and card.mode_undo.isHidden()
+    card.mode_buttons["subscriber_mode"].click()
+    ran[3](None, "")  # changed, but the read back failed
+    assert card.mode_buttons["subscriber_mode"].isChecked() and card.mode_said_words.text() == "Subs Only On"
