@@ -422,7 +422,7 @@ class StoreRow(QFrame):
         _restyle(self, "dim", bool(self.needs))
         self.button.setText(tt("Sign In") if self.needs else tr("Remove") if version is not None else tr("Add"))
         self.button.setToolTip(tr(self.needs))
-        _restyle(self.button, "apply", bool(self.needs))  # (Petal) Sign In goes somewhere: sky, not Add's green
+        _restyle(self.button, "apply", False)  # (user 01-02 "Yes to all", Petal pick 2) every Sign In is green
         if self.needs and not self.page.cards:  # (Petal: on a card the Sign In button says it already)
             self.note.setText(tr(self.needs))
             _restyle(self.note, "tone", "sign")
@@ -431,7 +431,7 @@ class StoreRow(QFrame):
             self.note.hide()
         self.badge.setVisible(version is not None)
         self.button.setVisible(version is None)  # (Remove: on its page and the plugin's own page)
-        _restyle(self.button, "primary", version is None and not self.needs)  # Add stands out
+        _restyle(self.button, "primary", version is None)  # Add stands out; Sign In is the same green
         _restyle(self.button, "remove", version is not None)  # Remove is red
         self.button.setEnabled(self.page.plugins_dir is not None)
         self.update_button.setVisible(version is not None and version < self.plugin.version

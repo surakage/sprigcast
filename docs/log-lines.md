@@ -716,3 +716,8 @@ API's bloom.remove is Root's.)
 G22: Add a Sprig's Not in a Bloom chips are picked first (ringed; Add says the sprig's name, cut at 22 letters with the whole name in its tip, Enter or Add puts it in;
 a kind tile picked after lets it go), no longer added on one click: `add a sprig: <name> picked from Not in a Bloom;
 Add puts it in`.
+
+**One Sign In colour (user 01-02 "Yes to all", Petal pick 2).** YouTube, Kick and TikTok's Sign In in a destination's
+window was red (the 12-02 pick) while Twitch's was green; now all four are Twitch's green pill, as are the Plugin
+Store's Sign In (was sky) and Your AI's Sign In With Discord (was sky). Signed in still shows a check and the name in
+words. Red stays for Sign Out, Remove and close. Logged once a window: `place: <service>'s Sign In is green, as Twitch's`.

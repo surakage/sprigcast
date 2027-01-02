@@ -422,7 +422,7 @@ class AIWindow(CardDialog):
         box.addWidget(self.meters)
         row = QHBoxLayout()
         row.setSpacing(6)
-        self.discord_in = _pill("Sign In With Discord", theme.APPLY_COLORS, "SprigCast only sees which SprigCast "
+        self.discord_in = _pill("Sign In With Discord", theme.SAVE_COLORS, "SprigCast only sees which SprigCast "
                                 "Discord roles you have", small=True)
         self.discord_in.clicked.connect(self._discord_sign_in)
         self.check_again = _pill("Check Again", theme.APPLY_COLORS, "Ask Discord again, after you join on Ko-fi",
