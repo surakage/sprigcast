@@ -8670,8 +8670,8 @@ class MainWindow(QMainWindow):
         # (user 2027-01-02 "there is a rogue capture somewhere") a capture in a sprig no bloom holds plays nowhere and
         # can't be found in Build: no strip for it (nor for its own sound). Sounds of the Sound area (mics, desktop)
         # always have one.
-        in_use = self.collection.sources_in_blooms()
-        sounds = [s for s in self.collection.sources if self._has_sound(s) and s.id in in_use]
+        left_out = self.collection.sources_left_out()
+        sounds = [s for s in self.collection.sources if self._has_sound(s) and s.id not in left_out]
         unused = sum(1 for s in self.collection.sources if self._has_sound(s)) - len(sounds)
         if unused != getattr(self, "_sounds_unused", 0):
             self._sounds_unused = unused

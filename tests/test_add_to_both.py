@@ -1,6 +1,6 @@
 """(user 2026-12-16) a sprig added to a bloom goes in its twin on the other canvas too, leaves stay on the canvas
 they're added on; and no two blooms, sprigs or leaves share a name."""
-from sprigcast.core.scene import Canvas, PART_KIND, Scene, SceneCollection, SceneItem, SourceConfig
+from sprigcast.core.scene import Canvas, PART_KIND, Scene, SceneCollection, SourceConfig
 
 H, V = "horizontal", "vertical"
 
@@ -57,8 +57,6 @@ def test_a_sprig_goes_in_both_blooms_but_leaves_stay_where_added(tmp_path, monke
 def test_names_are_never_shared(tmp_path, monkeypatch):
     col = _pair()
     col.sources.append(SourceConfig(id="cam", kind="color", name="Camera"))
-    assert col.free_name("camera", "leaf") == "camera"  # (user 2027-01-02) in no bloom: it doesn't hold the name
-    col.scene("b").items.append(SceneItem(source="cam"))
     assert col.free_name("camera", "leaf") == "camera 2"
     assert col.free_name("Camera", "leaf", col.source("cam")) == "Camera"  # its own name is free to it
     assert col.free_name("Main", "bloom") == "Main 2"

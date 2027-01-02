@@ -3679,8 +3679,8 @@ class SceneCollection(BaseModel):
             taken = [s.name for s in self.scenes if s.kind == "part" and s.shape_of is None and s is not main
                      and s.id in used]
         else:
-            held = self.sources_in_blooms()
-            taken = [c.name for c in self.sources if c.kind != PART_KIND and c is not me and c.id in held]
+            out = self.sources_left_out()
+            taken = [c.name for c in self.sources if c.kind != PART_KIND and c is not me and c.id not in out]
         used = {t.casefold() for t in taken}
         if name.casefold() not in used:
             return name
@@ -3709,14 +3709,19 @@ class SceneCollection(BaseModel):
                     todo.extend(shapes)
         return used
 
-    def sources_in_blooms(self) -> set[str]:
-        """Ids of the sources a bloom shows, directly or in a sprig it holds, and their own sounds; sounds of the
-        Sound area (mics, desktop) too, which live in no sprig."""
+    def sources_left_out(self) -> set[str]:
+        """Ids of the sources placed only in sprigs no bloom holds (so they show and play nowhere and can't be found
+        in Build), and their own sounds. A thing placed nowhere, as a sound file in Sound only, isn't one."""
         used = self.parts_in_use()
-        held = {placed.source for scene in self.scenes if scene.kind == "show" or scene.id in used
-                for placed in scene.items}
-        return held | {c.id for c in self.sources if c.settings.get("capture_of") in held
-                       or c.kind in SOUND_KINDS and not c.settings.get("capture_of")}
+        placed: set[str] = set()
+        held: set[str] = set()
+        for scene in self.scenes:
+            for item in scene.items:
+                placed.add(item.source)
+                if scene.kind == "show" or scene.id in used:
+                    held.add(item.source)
+        out = placed - held
+        return out | {c.id for c in self.sources if c.settings.get("capture_of") in out}
 
     def linked_with(self, scene_id: str) -> list[Scene]:
         """The scene and the scenes on other canvases that switch together with it."""

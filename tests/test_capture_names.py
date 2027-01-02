@@ -34,7 +34,7 @@ def test_a_sprig_in_no_bloom_doesnt_hold_its_name():
     assert col.parts_in_use() == {"part-20"}
     assert col.free_name("Window Capture", "sprig") == "Window Capture"
     assert col.free_name("Window Capture", "leaf") == "Window Capture"
-    assert "mic" in col.sources_in_blooms() and "old-cap" not in col.sources_in_blooms()
+    assert "old-cap" in col.sources_left_out() and "mic" not in col.sources_left_out()
     assert col.free_name("Game", "sprig") == "Game 2" and col.free_name("Game", "leaf") == "Game 2"  # in a bloom
     assert col.free_name("Mic", "leaf") == "Mic 2"  # a Sound-area sound always holds its name
     col.scene("b").items.append(SceneItem(source="place-8"))
@@ -92,8 +92,8 @@ def test_a_capture_in_no_bloom_has_no_sound_strip(tmp_path, monkeypatch):
     col.sources += [SourceConfig(id="old-sound", kind="app_audio", name="Window Capture sound",
                                  settings={"capture_of": "old-cap"}),
                     SourceConfig(id="cap-sound", kind="app_audio", name="Game sound", settings={"capture_of": "cap"})]
-    held = col.sources_in_blooms()
-    assert {"mic", "cap-sound"} <= held and "old-sound" not in held
+    out = col.sources_left_out()
+    assert "old-sound" in out and not {"mic", "cap-sound"} & out
     w = mw.MainWindow(col, tmp_path / "s.json")
     try:
         w._audio_shown = None
