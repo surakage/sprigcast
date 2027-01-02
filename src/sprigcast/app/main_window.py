@@ -14221,11 +14221,11 @@ class MainWindow(QMainWindow):
                 finals = [m for m in made if m.exists()] + [Path(p) for p in paths if Path(p) not in mkvs or
                                                             Path(p).exists()]
                 log.info("clips: %d of %d clip file(s) converted to MP4", len(made), len(mkvs))
-                self._clip_done(list(dict.fromkeys(finals)) or list(paths))
+                MainWindow._clip_done(self, list(dict.fromkeys(finals)) or list(paths))
 
             self.repot(mkvs, delete, then=converted)
             return
-        self._clip_done(paths)
+        MainWindow._clip_done(self, paths)  # (a test window may carry only _clip_saved)
 
     def _clip_done(self, paths: list) -> None:
         """A clip's files are on disk, in the shape they stay in: say so, and tell the plugins and the Control API."""
