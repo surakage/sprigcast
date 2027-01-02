@@ -23,7 +23,7 @@ import 'chat_tab.dart';
 import 'deck_chat.dart' show DeckChatSize, deckChat;
 import 'deck_tab.dart';
 import 'home_tab.dart';
-import 'kit.dart' show headHigh, SmallButton, small;
+import 'kit.dart' show headHigh, noteWithButton, SmallButton, small;
 import 'me_tab.dart';
 import 'panes.dart';
 import 'tab_bar.dart';
@@ -112,21 +112,20 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     // never over a live: its controls sit where the note shows (user's S26, 2027-01-02: it covered Smooth Skin)
     if (phoneLive.live || phoneLive.starting) return;
     final model = widget.model;
+    const time = Duration(seconds: 10);
     final note = ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        duration: const Duration(seconds: 10),
-        persist: false, // (Flutter keeps one with a button up until it's tapped)
-        content: Text(words),
-        action: model.features.contains('phone.log')
-            ? SnackBarAction(
-                label: t('Send Log'),
-                onPressed: () async {
-                  final said = await model.logs.sendNow();
-                  if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(said.words)));
-                },
-              )
-            : null,
-      ),
+      model.features.contains('phone.log')
+          ? noteWithButton(
+              ScaffoldMessenger.of(context),
+              words,
+              label: t('Send Log'),
+              time: time,
+              onTap: () async {
+                final said = await model.logs.sendNow();
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(said.words)));
+              },
+            )
+          : SnackBar(duration: time, content: Text(words)),
     );
     void live() {
       if (!mounted) return phoneLive.removeListener(live);

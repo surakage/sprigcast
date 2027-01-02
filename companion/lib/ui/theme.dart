@@ -267,7 +267,7 @@ class Canopy {
         // short messages float above a page's main button, the chat box and the Deck's bottom row, never over them
         // (Petal's review 7)
         behavior: SnackBarBehavior.floating,
-        insetPadding: const EdgeInsets.fromLTRB(14, 0, 14, 88),
+        insetPadding: const EdgeInsets.fromLTRB(18, 0, 18, 88),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
           side: BorderSide(color: sectionEdge),
