@@ -88,6 +88,7 @@ issues in the future so that it can be as accurate as possible".
 | (this PR) | A Custom RTMP place switched on but with no key ("Needs a stream key") still added its bitrate to the Destinations upload, 10.3 to 16.5 of 30 Mbps (Dew, build 18) | **New:** `going live: the upload leaves out N place(s) switched on but not ready (no key or server URL)`, said when that count changes |
 | (this PR) | After a recording converted to MP4, the Recording Saved note named the deleted .mkv, and the toast said "Repotted" (Dew, build 18) | **New:** `recording: the saved note names N file(s), M of them converted to MP4`; the note now waits for the MP4 and the toast says "Converted to MP4" |
 | (this PR) | Save Replay left an .mkv while recordings became .mp4 (Dew, build 18) | **New:** `clips: N of M clip file(s) converted to MP4`; with "save as MP4" on, clips are converted too before Clip Saved shows |
+| (this PR) | YouTube Privacy stayed on Private after a test, with nothing saying the next real stream goes out private (Dew, build 18) | **New:** `stream details: youtube privacy is <private / unlisted>, so the warning shows`; Stream Details shows "Only you can watch" / "Only people with the link can watch" under Privacy |
 
 Looks only, nothing for the log to say: 3098 and 3113 (Tier Board), 3105 (status pill), 3106 (Garden Check
 words), 3120 and 3121 (plugin settings, open).

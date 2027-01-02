@@ -747,3 +747,25 @@ def test_kick_s_note_names_only_what_it_left_out(monkeypatch, caplog):
     assert sd.load("kick").note == sd.KICK_FROM_LAST["all"]
     assert "Sloth" not in caplog.text and "Art" not in caplog.text
     QSettings().remove(sd.KICK_LAST_SETTING)
+
+
+def test_a_private_or_unlisted_youtube_stream_says_who_can_watch(monkeypatch, caplog):
+    """Dew, build 18: Privacy stayed on Private after a test, with no hint the next real stream would go out private."""
+    import logging
+
+    from sprigcast.app import stream_details_dialog as sdd
+
+    caplog.set_level(logging.INFO, logger="sprigcast.app.stream_details_dialog")
+    monkeypatch.setattr(sd, "account", lambda service: "sloth" if service == "youtube" else "")
+    monkeypatch.setattr(sd, "load", lambda service, key=None, vertical=None: sd.Details(title="Hi", privacy="private"))
+    dialog = sdd.StreamDetailsDialog(None, ["youtube"])
+    pane = dialog.panes["youtube"]
+    assert _wait(dialog, lambda: pane.loaded)
+    assert not pane.privacy_warn.isHidden() and pane.privacy_warn.text() == "Only you can watch"
+    assert "youtube privacy is private, so the warning shows" in caplog.text
+    pane.privacy.setCurrentIndex(pane.privacy.findData("unlisted"))
+    assert pane.privacy_warn.text() == "Only people with the link can watch"
+    pane.privacy.setCurrentIndex(pane.privacy.findData("public"))
+    assert pane.privacy_warn.isHidden()
+    dialog.done(0)
+    dialog.deleteLater()
