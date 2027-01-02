@@ -86,8 +86,9 @@ issues in the future so that it can be as accurate as possible".
 | (this PR) | Hand-off looked up the horizontal YouTube key while only the vertical place was live, so the phone made a new broadcast (Briar 01-02) | **Changed:** `hand-off: the phone joins the PC's YouTube stream (the <canvas> place)`, with `; the <canvas> one ends with the PC` when both are live |
 | 3257 | Interact for a game page opened from its settings card closed with the card when the user clicked outside it; a sprig holding only a page had no Interact on right-click | **New:** `interact: <id> opened`, `interact: <id> closed`, `interact: <id> kept open after its settings card closed` |
 | 3258 | A window capture gave 51 to 55 new pictures a second on a 60 fps canvas (the user's PC, 2027-01-01): a picture looked at a moment late made the next one "too soon", and it was let go | `capture: <id>: the last N min, X new pictures a second ...` showed it; **new** in `capture: closed in N ms (...)`: `N shown, M let go as sooner than wanted` (many let go on a 60 Hz screen = this fault) |
-| (this PR) | Stream Details said "Kick didn't send your details" while Kick had sent the title (Dew, build 18) | **New:** `stream details: kick left out the <title / category> (filled from your last save: ...)`; the note names only what came from the last save |
+| 3266 | Stream Details said "Kick didn't send your details" while Kick had sent the title (Dew, build 18) | **New:** `stream details: kick left out the <title / category> (filled from your last save: ...)`; the note names only what came from the last save |
 | 3269 | A filter slid off a quickly moving head (user, 2027-01-02): it was placed from a look older than the picture on screen | **New:** `engine: a camera's pictures wait N ms for their faces` as the wait starts and `engine: a camera's pictures no longer wait for their faces (N shown, M ms after they came, W wanted)` as it ends (M far over W: the camera or the card is behind). No start line with a filter on: nothing waits |
+| (this PR) | A changed scam list held the window 440 ms while live as it was sorted (Maple, build 17, 24/7 Mac) | **Changed:** `scam sites: N domains loaded (fetched and sorted in N ms, N pieces)` |
 
 Looks only, nothing for the log to say: 3098 and 3113 (Tier Board), 3105 (status pill), 3106 (Garden Check
 words), 3120 and 3121 (plugin settings, open).
@@ -390,6 +391,11 @@ Critter Faces 86 (the user on 01-01: ears and hats "still float off"; nothing in
 `critter faces: on a moving head the filter was led to N% of its width off, N% at worst (N looks, N a second)` (info,
 after 150 looks at a moving head, once in 5 minutes for each face). A few looks a second with a large N = the face
 finder is too slow for the move; many looks with a large N = the following itself is off.
+Critter Faces 87 (the user on 01-02: a filter on a webcam "not showing on my face" in a bloom that wasn't on air, where no
+face was looked for, and the log could only say no face was in the picture): `faces: <camera> not on air, so faces are
+looked for where it's drawn in the window` (info, when that begins). Right after it, `critter faces: … no face in the
+picture` means it did look. In a dim room the found line ends `drawn N% bright for a dim room`. That the webcam waits for
+its faces is the engine's own `faces:` line (50 ms wanted).
 iPhone's Local Network switch (Hawthorn, 2027-01-01): with it off, Home said "Open SprigCast On Your PC" and hid the line
 that opens Settings (now Home says Turn On Local Network, with Open Settings), and that line's words also changed back between checks. The phone log says it once each way:
 `link: Local Network is off for this app`, `link: Local Network is on again for this app`.
