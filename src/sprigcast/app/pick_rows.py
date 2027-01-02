@@ -109,6 +109,13 @@ class PickRow(QAbstractButton):
         p.end()
 
 
+def _held(combo: QComboBox, rows: QWidget) -> QComboBox:
+    """A combo in no window of its own goes with the rows that show it (it outlived every closed pop-up, its list too)."""
+    if combo.parentWidget() is None:
+        combo.setParent(rows)
+    return combo
+
+
 class ComboRows(QWidget):
     """The combo's items as rows (columns=1) or tiles (columns=2).
 
@@ -122,7 +129,7 @@ class ComboRows(QWidget):
                  find: str | None = None, visible: int = 0, on_look: Callable[[], None] | None = None,
                  parent: QWidget | None = None):
         super().__init__(parent)
-        self.combo = combo
+        self.combo = _held(combo, self)
         combo.hide()
         self.texts = texts or (lambda i: (combo.itemText(i), ""))
         self.columns = columns
@@ -290,7 +297,7 @@ class ComboSegments(QFrame):
         from sprigcast.app.segmented import room_for_bold
 
         super().__init__(parent)
-        self.combo = combo
+        self.combo = _held(combo, self)
         combo.hide()
         # (user 2026-12-10: Phone Screen's Shape "does not follow the brand style") the brand's quick picks: the
         # same field and silver pick as Segmented (segmented.py), so every pill of choices looks alike

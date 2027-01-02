@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 
 from sprigcast.app import theme
 from sprigcast.app.card import FIELD_STYLE, PRIMARY_PILL, CardDialog, combo, section
+from sprigcast.app.modal import modal
 from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
@@ -683,7 +684,7 @@ class SapPage(QWidget):
 
     def add_sap(self) -> None:
         dialog = AddSapDialog(self.bot_window, self.bot_window.run, taken={s["name"] for s in self.saps()})
-        if dialog.exec() and dialog.made is not None:
+        if modal(dialog) and dialog.made is not None:
             sap, key = dialog.made
             if self._save([*self.saps(), sap]):
                 if key:

@@ -146,6 +146,7 @@ def ask(parent) -> tuple[bool, bool]:
     from PySide6.QtWidgets import QCheckBox
 
     from sprigcast.app.message import MessageCard
+    from sprigcast.app.modal import modal
 
     box = MessageCard(tr("Clear all my data"),
                       tr("Delete everything SprigCast keeps on this PC?\n\n"
@@ -159,5 +160,5 @@ def ask(parent) -> tuple[bool, bool]:
     box.add_widget(recordings)
     go = box.add_button(tr("Delete everything"), danger=True)
     box.add_button(tr("Cancel"), default=True)  # Enter never deletes
-    box.exec()
+    modal(box)
     return box.clicked is go, recordings.isChecked()

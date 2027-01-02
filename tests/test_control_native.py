@@ -824,3 +824,30 @@ def test_a_plugins_change_through_the_api_is_said_by_the_plugin(caplog, monkeypa
     assert said == ["control: plugin video_requests (_keep_player) changed sources through the API and held the "
                     "window 396 ms"]
     assert "app" not in said[0].replace("_keep_player", "")
+
+
+def test_the_recording_note_names_the_mp4_once_the_mkv_is_gone(tmp_path, caplog):
+    """Dew, build 18: after "save as MP4", Recording Saved named horizontal.mkv, the file that was deleted."""
+    import logging
+
+    pytest.importorskip("PySide6.QtWidgets")
+    from sprigcast.app.main_window import MainWindow
+
+    notes = []
+
+    class Window:
+        last_recording = None
+
+        def _saved_note(self, title, folder=None, **more):
+            notes.append((title, more["file"], more["detail"]))
+
+    caplog.set_level(logging.INFO, logger="sprigcast.app.main_window")
+    mkvs = [tmp_path / "a horizontal.mkv", tmp_path / "a vertical.mkv"]
+    made = [p.with_suffix(".mp4") for p in mkvs]
+    for p in made:
+        p.write_bytes(b"x")
+    w = Window()
+    MainWindow._recording_note(w, mkvs, made)
+    assert notes == [("Recording saved", made[0], "a horizontal.mp4, a vertical.mp4")]
+    assert w.last_recording == made[0]  # the Record button's right-click opens a file that's there
+    assert "the saved note names 2 file(s), 2 of them converted to MP4" in caplog.text

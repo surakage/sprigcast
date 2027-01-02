@@ -1732,3 +1732,20 @@ def test_the_language_box_shows_every_name_whole(app):
                                       QStyle.SubControl.SC_ComboBoxEditField, box)
     assert box.width() >= box.sizeHint().width() and room.width() >= words
     w.close()
+
+
+def test_a_place_that_can_t_go_live_adds_nothing_to_the_upload(caplog):
+    """Dew, build 18: a Custom RTMP place with no key ("Needs a stream key") added its bitrate, 10.3 to 16.5 Mbps."""
+    import logging
+
+    from sprigcast.app import going_live_cards
+    from sprigcast.app.going_live_cards import upload_words
+    from sprigcast.core.scene import Output
+
+    caplog.set_level(logging.INFO, logger="sprigcast.app.going_live_cards")
+    going_live_cards._LEFT_OUT[0] = 0
+    places = [Output(id="t", type="stream", service="twitch", canvas="horizontal", bitrate_kbps=6000, enabled=True),
+              Output(id="c", type="stream", service="custom", canvas="horizontal", bitrate_kbps=6000, enabled=True)]
+    assert "12.3" in upload_words(places, 160)[0]  # no ready list: as before
+    assert "6.2" in upload_words(places, 160, {"t"})[0]
+    assert "the upload leaves out 1 place(s) switched on but not ready" in caplog.text

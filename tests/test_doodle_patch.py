@@ -142,7 +142,7 @@ def test_the_leaf_shows_a_drawing_in_turn_and_take_down_clears_it(doodles):
         assert frame is not None and d.showing() and not said  # (Dew 12-31) a Preview never reaches the real chat
         assert d.take_down() and not d.showing()
         with d._LOCK:
-            d._PICS["real"] = d.sample_drawing()
+            d._PICS["real"] = d._small(d.sample_drawing())
         assert d.show({"pic": "real", "style": "card", "name": "Fern", "bits": 250})
         _settle(d.QUEUE[-1])
         source.video_frame()
@@ -203,3 +203,31 @@ def test_the_settings_test_plays_the_card_picked(doodles):
     assert widths[0] < widths[1] < widths[2]
     assert cls.film({}, "twitch:nothing") is None
     assert not d.QUEUE and not d.showing()
+
+
+def test_a_long_line_waits_as_small_drawings_not_made_cards(doodles):
+    """Each made card takes about 2 MB; a whole line of them was kept (long run of builds 17 and 18, 2027-01-02)."""
+    d, _vr, _wallet, _said, _pouch = doodles
+    source = d.DoodlePatchSource("doodles-3", {})
+    try:
+        for _ in range(8):
+            assert source.simulate("twitch:corner")
+        for row in list(d.QUEUE)[:d.READY_MOST]:
+            assert _settle(row)
+        assert [row["card"] is not None for row in d.QUEUE] == [True] * d.READY_MOST + [False] * (8 - d.READY_MOST)
+        for left in range(7, -1, -1):  # each still comes in turn
+            _settle(d.QUEUE[0])
+            source.video_frame()
+            assert d.showing() and len(d.QUEUE) == left
+            d._NOW.clear()
+    finally:
+        source.stop()
+
+
+def test_a_waiting_drawing_is_packed_small_and_comes_back_whole(doodles):
+    """(Oak, build 19's long run) each waiting drawing held half a MB until its turn."""
+    d = doodles[0]
+    image = d.sample_drawing()
+    packed = d._small(image)
+    assert len(packed) < image.sizeInBytes() / 20
+    assert d._whole(packed) == image
