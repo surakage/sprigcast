@@ -186,7 +186,7 @@ def headline(findings: list[Finding]) -> str:
         return fix + (tr(", {warn} to check", warn=warn) if warn else "")
     if warn:
         return tr("{warn} things to check", warn=warn) if warn > 1 else tr("1 thing to check")
-    return tr("Ready to go live")
+    return tr("Ready to Go Live")
 
 
 def overall(findings: list[Finding]) -> str:

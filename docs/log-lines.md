@@ -478,3 +478,12 @@ gets the taskbar's own overlay on the main window's button (ITaskbarList3.SetOve
 HRESULT>)`. The waits for a pop-up say they are by design: `preview: sprig sizes waited for a menu (open <s> s), read
 as it closed`, `blooms list: a bloom's rows waited for a pop-up (open <s> s), made as it closed`. The TikTok place's
 Stream Key and Bitrate boxes and the Web Page card's link, globe, width, height and FPS boxes have names for screen readers; a control in a leaf card's row (the webcam's Mirror switch) takes the row's name unless it has its own.
+
+Petal's window check B2 and B4 (2027-01-02): My Setup and the top pill said Ready from a guess that the stream key was
+saved (keys.probably_has_key) while Live and Garden Check read "Needs a Stream Key" from the store. Both now say
+Checking… until the store answers (`my setup: asking the store about N stream key(s) before saying Ready`, `header:
+asking the store about N stream key(s) before saying Ready`); a store that can't answer is asked once, then the guess
+stands (`keys: couldn't ask the store about <place> (<error type>)`). The pill reads "Ready to Go Live". Go Live sheet:
+`go live sheet: Sign In pressed, so Settings opens on Destinations`, `go live sheet: Fix pressed for place <id>, so it
+opens`; one place says "Go Live". `critter window: Get Critter Catch pressed, so the Plugin Store opens on it`;
+`video requests: + Add pressed, so its sprig is made in Plugins`.
