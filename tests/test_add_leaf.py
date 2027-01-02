@@ -169,3 +169,31 @@ def test_a_plugin_sprig_in_no_bloom_can_be_deleted(window, monkeypatch):
     add_leaf.ask(window)
     assert said == ["No Others to Add"]  # (not "No Plugin Sprigs Yet": the garden has one)
     assert "alerts" not in {s.id for s in col.scenes} and "al" not in {c.id for c in col.sources}
+
+
+def test_a_sprig_in_no_bloom_is_picked_first_then_added(window, monkeypatch):
+    """(Dew G22: one click put it in at once, and a near miss added the wrong one) click picks it, Add puts it in;
+    a tile picked after lets it go."""
+    from sprigcast.app import add_leaf, modal
+
+    seen = {}
+
+    def look(sheet):
+        _plugins, _again, loose = sheet.lines
+        button, chip = loose.buttons[0]
+        button.click()
+        seen["picked"] = sheet.picked
+        seen["add"] = sheet.add.text()
+        assert button.isChecked() and sheet.add.isEnabled()
+        tile = next(iter(sheet.tiles.values()))
+        tile.click()
+        assert not button.isChecked() and sheet._chip_picked is None
+        button.click()
+        sheet.add_picked()
+        seen["chip"] = sheet.picked.chip.id if sheet.picked and sheet.picked.chip else None
+        return False
+
+    monkeypatch.setattr(modal, "modal", look)
+    add_leaf.ask(window)
+    assert seen["picked"].chip is None and seen["add"].endswith(add_leaf.loose_sprigs(window)[0].name)
+    assert seen["chip"] == "soc"
