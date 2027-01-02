@@ -91,6 +91,8 @@ class Stop:
     # Pip says `plain` instead and nothing waits
     can: Callable[["Tour"], bool] | None = None
     plain: str = ""
+    # (Petal, short tour) the opening of `text`, all the short tour says: one text, its first part
+    lead: str = ""
     # (Lichen, 0.7 build 15) what a said stop rings instead, when its try spot isn't there (None: nothing)
     plain_target: Callable[["Tour"], tuple[QWidget, QRect] | None] | None = None
     # (user 2026-12-20 "dont let pip cover the area it is working with") where the person does the work (the
@@ -773,8 +775,33 @@ def stops() -> list[Stop]:
 
     every = _stops()
     if not systems.has("screen_capture"):  # nothing to pick for a screen here yet (user 2026-11-29)
+        log.info("tour: Add your screen left out: no screen capture on this system")
         every = [stop for stop in every if stop.title != tr("Add your screen")]
     return every
+
+
+# (Petal's picks 2027-01-02 part 5, user "Yes to all") the Tour button's short tour: these full-tour stops, in this
+# order, then its own last card. One text to keep current: the same Stop objects as the full tour.
+SHORT = (("Live", "Live and Build"), ("Build", "Make a bloom"), ("Build", "Add your camera"),
+         ("Build", "Add your screen"), ("Live", "Sound"), ("Live", "Destinations"), ("Live", "Go live"))
+
+
+def short_stops() -> list[Stop]:
+    """The short tour: SHORT's stops from stops() (a stop this PC doesn't have, like Add your screen, is left out),
+    then You're all set! with Done and Full Tour."""
+    from dataclasses import replace
+
+    every = stops()
+    short = []
+    for area, title in SHORT:  # the first match: Live's Sound, never Build's
+        found = next((stop for stop in every[:-1] if stop.area == tr(area) and stop.title == tr(title)), None)
+        if found is not None:
+            short.append(replace(found, text=found.lead) if found.lead else found)
+        else:
+            log.info("tour: the short tour leaves out %r: not on this system", title)
+    end = every[-1]
+    return short + [replace(end, text=tr("That's the short tour. Press Go live when you're ready, or Full Tour for "
+                                        "everything else. Come back any time here, or from Help."))]
 
 
 def _stops() -> list[Stop]:
@@ -804,20 +831,22 @@ def _stops() -> list[Stop]:
              "Only blooms with Show on Live ticked are here. It's in each bloom's right-click menu in Build, so if one "
              "is missing, tick it there."),
              _attr("live_stage", "blooms_card"), mode="live"),
-        Stop(tr("Live"), tr("Sound"), tr("Your mic and desktop sound. Mute or turn them down here while you're live. If "
-             "you talk while your mic is muted, a yellow You're Muted note pops up with an Unmute button.") + " " + tr(
+        Stop(tr("Live"), tr("Sound"), (sound_lead := tr("Your mic and desktop sound. Mute or turn them down here while "
+             "you're live.")) + " " + tr("If you talk while your mic is muted, a yellow You're Muted note pops up with an "
+             "Unmute button.") + " " + tr(
              # (tour rule) Music Mode switch, PR 1657
              "Music Mode, in a sound's own pop-up, keeps music or an instrument in full stereo.") + " " + tr(
              # (PR 2685) Live's Sound card in rows: the slider sets the volume, the gear opens the pop-up
              "Each row's icon mutes it, its slider sets the volume and its gear opens that pop-up. An audio file's has Play "
              "and Pause, a line to skip through it, and the time left."),
-             _attr("live_side", "sound_card"), mode="live"),
-        Stop(tr("Live"), tr("Destinations"), tr("Where you stream. Switch a place on or off for the next Go live.") + " " + tr(
+             _attr("live_side", "sound_card"), mode="live", lead=sound_lead),
+        Stop(tr("Live"), tr("Destinations"), (where_lead := tr("Where you stream. Switch a place on or off for the next "
+             "Go live.")) + " " + tr(
              # (tour 0.6.x) YouTube Latency in Stream Details, PR 2146
              "Details sets your title and category on each place, and YouTube's privacy and latency.") + " " + tr(
              # (Stream Setup) + and Add a Destination open it; the old add menu is gone
              "The + opens Stream Setup, which adds a place in four steps: Destinations, Your Stream, Picture and Ready."),
-             _attr("live_side", "where_card"), mode="live"),
+             _attr("live_side", "where_card"), mode="live", lead=where_lead),
         Stop(tr("Live"), tr("Chat and Activity"), tr("Chat from all your places in one list, and you can answer on one place or "
              "all of them. Activity, the tab beside it, shows follows, subs, gifts and raids.") + " " + tr(
              # (tour 0.6.x) slash commands, PR 2072
@@ -829,12 +858,13 @@ def _stops() -> list[Stop]:
              "A group holds several sprigs, so they move, hide and show as one, like a camera with its frame. Put a "
              "group in many blooms and a change to it shows in all of them. A new bloom comes with a group of its own, "
              "kept in the Nested Blooms folder."), _attr("library"), mode="build", prepare=blooms_tab),
-        Stop(tr("Build"), tr("Make a bloom"), tr("Try it: press the green + beside Blooms, then New Bloom. Pick what to "
-             "start from, switch on what goes in it, and press Create. Next lights up once it's made.") + " " + tr(
+        Stop(tr("Build"), tr("Make a bloom"), (bloom_lead := tr("Try it: press the green + beside Blooms, then New "
+             "Bloom. Pick what to start from, switch on what goes in it, and press Create. Next lights up once it's "
+             "made.")) + " " + tr(
              # (0.7) New Bloom's sheet makes the bloom, its group and its sprigs
              "Create also makes its group and puts your camera, game and chat in place. On Both, you get a Horizontal and "
              "a Vertical one that switch together."), _attr("library", "add"), mode="build", done=_grew(_bloom_count, "blooms"), prepare=blooms_tab,
-             opens=_library_plus(False), ring=("New Bloom…",)),
+             opens=_library_plus(False), ring=("New Bloom…",), lead=bloom_lead),
         Stop(tr("Build"), tr("Sprigs and groups"), tr("The bloom you're editing lists its sprigs right under it, front "
              "at the top: your camera, your screen, a plugin. A group's arrow shows the things in it. The eye "
              "hides one, and the lock keeps it in place.") + " " + tr(
@@ -849,22 +879,22 @@ def _stops() -> list[Stop]:
         Stop(tr("Build"), tr("Open a group"), tr("Try it: pick a group under your bloom, then press Inside on its "
              "card, or double-click the group. The canvas lets you edit just that group. Next lights up once it's open."),
              _open_bloom_rows, mode="build", done=_sprig_opened),
-        Stop(tr("Build"), tr("Add your camera"), tr("Try it: press + Add a Sprig under your bloom. Pick Camera "
-             "under Show Me, press Add Camera, and pick your camera. It comes in as a sprig of its own. Next lights up "
-             "once it's in.") + " " + tr(
+        Stop(tr("Build"), tr("Add your camera"), (camera_lead := tr("Try it: press + Add a Sprig under your bloom. Pick "
+             "Camera under Show Me, press Add Camera, and pick your camera. It comes in as a sprig of its own. Next "
+             "lights up once it's in.")) + " " + tr(
              # (build 5: PRs 2571/2573) new leaves fill the canvas unless Keep Original Size is on
              "It comes in as big as fits the canvas. Settings › Building › Keep Original Size keeps its own size instead.") + " " + tr(
              # (tour 0.6.x) PNGtubers for a guest or a Discord call, PRs 1937/1938
              "No camera? The PNGtuber plugin moves when you talk, and can do the same for a guest or your Discord call."),
-             _add_row, mode="build", done=_grew(_leaf_count, "camera"), work=_attr("center")),
-        Stop(tr("Build"), tr("Add your screen"), (tr("Try it: press + Add a Sprig again, pick Screen and press Add Screen. Game, "
+             _add_row, mode="build", done=_grew(_leaf_count, "camera"), work=_attr("center"), lead=camera_lead),
+        Stop(tr("Build"), tr("Add your screen"), (screen_lead := tr("Try it: press + Add a Sprig again, pick Screen and press Add Screen. Game, "
              "beside it, is for a game.") if systems.has("game_capture") else tr(
              "Try it: press + Add a Sprig again, pick Screen and press Add Screen. A game shows the same way, or "
              "pick Window for just its window.")) + " " + tr(
              # (tour refresh 2026-12-16) Web Pages: smart links, live preview, Fit to Page, PRs 1912/1920
              "Web Page, under Decorate, shows an overlay link or a chat pop-out: paste the link and it names and sizes "
              "itself, with a live preview."), _add_row, mode="build",
-             done=_grew(_leaf_count, "screen"), work=_attr("center")),
+             done=_grew(_leaf_count, "screen"), work=_attr("center"), lead=screen_lead),
         Stop(tr("Build"), tr("Your phone"), tr("Add a Sprig also has Phone: your phone's camera over Wi-Fi with a code to "
              "scan, or your phone's screen for mobile games, over Wi-Fi from the SprigCast phone app or over its USB "
              "cable.") + " " + tr(
@@ -1277,10 +1307,13 @@ class _Card(QFrame):
         self.skip = QPushButton(tt("Skip"))
         for quiet in (self.back, self.skip):
             quiet.setStyleSheet(pop_look.PLAIN_PILL)
+        self.full = QPushButton(tt("Full Tour"))  # the short tour's last card: quiet, beside the green Done
+        self.full.setStyleSheet(pop_look.PLAIN_PILL)
+        self.full.hide()
         self.next = QPushButton(tt("Next"))
         self.next.setStyleSheet(pop_look.GO_PILL + f"QPushButton:disabled {{ background: transparent; color: {theme.LABEL};"
                                 f" border: 1px solid {theme.EDGE_STRONG}; }}")
-        for button in (self.end, self.back, self.skip, self.next):
+        for button in (self.end, self.back, self.skip, self.full, self.next):
             # their own width, never squeezed: try-it stops show all four and "End Tour" came out "d To" (2026-12-08)
             button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1289,12 +1322,15 @@ class _Card(QFrame):
         row.addStretch(1)
         row.addWidget(self.back)
         row.addWidget(self.skip)
+        row.addWidget(self.full)
         row.addWidget(self.next)
         root.addLayout(row)
         self.end.clicked.connect(tour.end)
         self.back.clicked.connect(tour.back)
         self.skip.clicked.connect(tour.forward)
         self.next.clicked.connect(tour.forward)
+        self.full.clicked.connect(tour.full_tour)
+        self._short = tour.short
         self.dragged = False  # moved by hand on this stop: left where it was put
         self._grab: QPoint | None = None
         self.setCursor(Qt.CursorShape.OpenHandCursor)
@@ -1369,6 +1405,7 @@ class _Card(QFrame):
         self.back.setVisible(number > 1 and not last)
         self.skip.setVisible(stop.done is not None and not ready)
         self.end.setVisible(not last)
+        self.full.setVisible(last and self._short)
         self.next.setText((tr("Done") if last else tr("Next")))
         self.next.setEnabled(ready)
         if stop is not getattr(self, "_shown_stop", None):  # a new stop: placed afresh
@@ -1388,7 +1425,7 @@ class _Card(QFrame):
         Settings field never presses them."""
         key = event.key()
         focused = self.focusWidget()
-        buttons = (self.end, self.back, self.skip, self.next)
+        buttons = (self.end, self.back, self.skip, self.full, self.next)
         if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and focused in buttons and focused.isEnabled():
             focused.click()
         elif key == Qt.Key.Key_Right and self.next.isVisible() and self.next.isEnabled():
@@ -1428,10 +1465,11 @@ class _Card(QFrame):
 class Tour(QObject):
     """One run of the tour over `window` (the main window). start() shows the first stop; it ends itself."""
 
-    def __init__(self, window, stop_list: list[Stop] | None = None):
+    def __init__(self, window, stop_list: list[Stop] | None = None, short: bool = False):
         super().__init__(window)
         self.window = window
-        self.stops = stop_list if stop_list is not None else stops()
+        self.short = short
+        self.stops = stop_list if stop_list is not None else (short_stops() if short else stops())
         self._asked = list(self.stops)  # each stop as written: a try stop said plainly (can) comes back from here
         self.at = -1
         self.at_start: dict[str, int] = {}
@@ -1456,7 +1494,7 @@ class Tour(QObject):
 
     def start(self) -> None:
         # (Dew, 0.7 build 6: "of 47" on the cards, 48 in the log) the end card has no number
-        log.info("tour: started (%d stops and the end card)", len(self.stops) - 1)
+        log.info("tour: %s tour started (%d stops and the end card)", self._which(), len(self.stops) - 1)
         self.at = -1
         # (Dew, build 18) started in Build, End Tour puts you back there; the last card leaves you on Live to go live
         self._start_mode = getattr(self.window, "mode", None)
@@ -1466,6 +1504,16 @@ class Tour(QObject):
         if app is not None:
             app.installEventFilter(self._keys)
         self.forward()
+
+    def _which(self) -> str:
+        return "short" if self.short else "full"
+
+    def full_tour(self) -> None:
+        """The short tour's last card: Full Tour starts the whole one."""
+        window = self.window
+        log.info("tour: Full Tour pressed at the end of the short tour")
+        self.end(finished=True)
+        QTimer.singleShot(0, window, lambda: start(window, full=True))
 
     def forward(self) -> None:
         if self.at + 1 >= len(self.stops):
@@ -1480,7 +1528,8 @@ class Tour(QObject):
     def end(self, finished: bool = False) -> None:
         if self.at < 0 and self.card is None:
             return
-        log.info("tour: %s at stop %d of %d", "finished" if finished else "ended", self.at + 1, len(self.stops))
+        log.info("tour: %s tour %s at stop %d of %d (%s)", self._which(), "finished" if finished else "ended",
+                 self.at + 1, len(self.stops), self.stops[self.at].title if 0 <= self.at < len(self.stops) else "-")
         self._check.stop()
         self._leave_settings()
         self._leave_tool()
@@ -2148,8 +2197,9 @@ def ask(window) -> bool:
     return modal(dialog) == QDialog.DialogCode.Accepted
 
 
-def start(window) -> Tour | None:
-    """Start the tour (Help → Take the tour with Pip, or the first start's offer). One at a time."""
+def start(window, full: bool = False) -> Tour | None:
+    """Start the tour: the short one (the top bar's Tour button, Help → Take the tour with Pip, the first start's
+    offer) or the full one (Help → Full Tour, or Full Tour on the short one's last card). One at a time."""
     running = getattr(window, "_tour", None)
     if running is not None and running.at >= 0:
         return running
@@ -2158,7 +2208,7 @@ def start(window) -> Tour | None:
 
         msgbox.information(window, tr("Take the tour"), tr("Stop streaming and recording first."))
         return None
-    tour = Tour(window)
+    tour = Tour(window, short=not full)
     window._tour = tour
     tour.start()
     return tour

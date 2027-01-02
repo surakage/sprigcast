@@ -29,7 +29,7 @@ def test_the_tour_button_sits_left_of_search_and_hides_while_going_out(tmp_path,
         assert 0 < w.palette_button.x() - w.tour_button.x() < 60  # right before Search
         assert w._tour_slot.isVisible() and w.tour_button.accessibleName() == "Take the Tour with Pip"
         started = []
-        monkeypatch.setattr(tour, "start", lambda window: started.append(window))
+        monkeypatch.setattr(tour, "start", lambda window, **kw: started.append(window))
         w.tour_button.click()
         QApplication.processEvents()
         assert started == [w]

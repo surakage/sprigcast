@@ -73,7 +73,7 @@ def test_a_stop_lights_up_its_spot_and_a_try_it_stop_waits(window):
     from sprigcast.app import tour
 
     stops = [s for s in tour.stops() if s.settings is None]
-    t = tour.start(window)
+    t = tour.start(window, full=True)
     t.stops = stops
     t._go(next(i for i, s in enumerate(stops) if s.title == "Go live"))
     _settle()
@@ -138,7 +138,7 @@ def test_the_phone_and_search_stops_show_all_their_words(window):
     stops = [s for s in tour.stops() if s.settings is None]
     titles = [s.title for s in stops]
     assert "Your phone" in titles and "Search" in titles
-    t = tour.start(window)
+    t = tour.start(window, full=True)
     t.stops = stops
     for title in ("Your phone", "Blooms, sprigs and groups", "Sprigs and plugins", "Search"):
         t._go(titles.index(title))
@@ -353,6 +353,16 @@ def test_every_stop_still_finds_what_it_points_at(window):
                 if tour._plain(tour.tr(entry)) not in there:
                     missing.append(f"{name}: {entry!r} isn't in the menu")
     t.end()
+    # (Petal's picks 2027-01-02) the short tour is made of these same stops: each of its steps is still there
+    from sprigcast.core import systems
+
+    short = tour.short_stops()
+    wanted = [pair for pair in tour.SHORT if systems.has("screen_capture") or pair[1] != "Add your screen"]
+    if [(s.area, s.title) for s in short[:-1]] != wanted or short[-1].title != stops[-1].title:
+        missing.append(f"short tour: {[s.title for s in short]} isn't {[p[1] for p in wanted]} and the last card")
+    for stop in stops:  # the short tour says a stop's opening: the start of its own text, never a text of its own
+        if stop.lead and not stop.text.startswith(stop.lead):
+            missing.append(f"{stop.title}: its short-tour opening isn't how its text starts")
     assert not missing, "Pip's tour points at things that moved; update src/sprigcast/app/tour.py:\n" + "\n".join(missing)
 
 
@@ -560,3 +570,24 @@ def test_dews_build18_finds_esc_leaves_end_goes_back_and_enter_never_goes_live(w
     _settle()
     assert not pressed and t.at == titles.index("Go live") + 1
     t.end()
+
+
+def test_the_tour_button_opens_the_short_tour_and_its_last_card_offers_the_full_one(window):
+    """(Petal's picks 2027-01-02 part 5, user "Yes to all") 8 steps from the full tour's own, Done and Full Tour."""
+    from sprigcast.app import tour
+
+    t = tour.start(window)
+    _settle()
+    assert t.short and t.stops[0].title == "Live and Build" and t.card.where.text().endswith(f"OF {len(t.stops) - 1}")
+    t._go(len(t.stops) - 1)
+    _settle()
+    assert t.card.full.isVisible() and t.card.next.text() == "Done"
+    t.card.full.click()
+    _settle()
+    full = window._tour
+    assert full is not t and not full.short and len(full.stops) == len(tour.stops())
+    full._go(len(full.stops) - 1)
+    _settle()
+    assert not full.card.full.isVisible()
+    full.end()
+    _settle()
