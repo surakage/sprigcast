@@ -88,3 +88,95 @@ def test_its_sounds_leave_room_under_full_scale(monkeypatch):
     one = np.full((8, 2), 0.5, dtype=np.float32)  # the same sound for both: a Test picks its throws at random
     half, full = (acorns._loudness(one, {**cls.defaults, "sound_level": n}).max() for n in (50, 100))
     assert 0.4 * full < half < 0.6 * full
+
+
+@pytest.fixture
+def kept(tmp_path, monkeypatch):
+    """Acorn Toss's saved file, in a folder of its own, for whichever account `who` holds."""
+    from sprigcast import acorn_extras, community
+
+    who = ["ana"]
+    monkeypatch.setattr(community, "data_file", lambda name: tmp_path / "plugins-data" / name)
+    monkeypatch.setattr(community, "_account", lambda: who[0])
+    monkeypatch.setattr(community, "_kick_account", lambda: "")
+    acorn_extras.forget()
+    yield acorn_extras, community, who
+    community.finish_saves()
+    acorn_extras.forget()
+
+
+def test_each_account_keeps_its_own_pouches(kept):
+    """One account's Pouches were saved over the next one's: the file was read once, for whoever was signed in then."""
+    extras, community, who = kept
+    extras.pouch_add("twitch:1", "pie", 3)
+    who[0] = "bo"
+    assert extras.pouch("twitch:1") == {}
+    extras.pouch_add("twitch:2", "egg")
+    who[0] = ""  # signed out: nothing read, nothing written
+    extras.pouch_add("twitch:3", "egg")
+    who[0] = "ana"
+    assert extras.pouch("twitch:1") == {"pie": 3} and extras.pouch("twitch:2") == extras.pouch("twitch:3") == {}
+    who[0] = "bo"
+    assert extras.pouch("twitch:2") == {"egg": 1}
+
+
+def test_back_up_restore_and_clear_never_shrink_a_pouch(kept):
+    """(Dew, build 18: no Back Up, Restore or Clear Data) a Pouch holds what Bits were used on: Clear Data leaves it, and
+    Restore never takes away what was put in since."""
+    extras, community, _who = kept
+    board = acorns.AcornTossSource.leaderboard
+    for _ in range(5):
+        extras.count_throw("twitch:1", "egg", "Ana")
+    extras.pouch_add("twitch:1", "pie", 3, "Ana")
+    extras.pouch_add("twitch:1", "mud", 1)
+    extras.stamp("twitch:1", 5)
+    extras.earned("egg", bits=100)
+    copy = community.back_up(extras.FILE)
+    extras.pouch_take("twitch:1", "mud")
+    extras.pouch_add("twitch:1", "pie", 2)
+    extras.pouch_add("twitch:2", "basket", 1, "Bo")
+    assert community.clear_data(board)
+    assert extras.medals("twitch:1") == [] and extras.stamp_view("twitch:1", 5)["row"] == 0
+    assert extras.earnings()["bits"] == 0 and extras.pouch("twitch:1") == {"pie": 5}
+    extras.take_changed()
+    assert community.restore(extras.FILE, copy)
+    assert extras.medals("twitch:1") == [["egg", "bronze", 5]] and extras.earnings()["bits"] == 100
+    assert extras.pouch("twitch:1") == {"pie": 5, "mud": 1} and extras.pouch("twitch:2") == {"basket": 1}
+    assert {"twitch:1", "twitch:2"} <= set(extras.take_changed())  # their extensions are told
+    community.finish_saves()
+    extras.forget()
+    assert extras.pouch("twitch:2") == {"basket": 1}  # and it's on the disk
+
+
+def test_set_them_all_asks_first(monkeypatch):
+    """(Dew, build 18) 69 prices changed on one press."""
+    from types import SimpleNamespace
+
+    from sprigcast.app import message
+
+    values, asked, answer = {**acorns.AcornTossSource.defaults}, [], [False]
+    dialog = SimpleNamespace(values=lambda: dict(values), set_quietly=values.__setitem__, _show_rows=lambda: None)
+    monkeypatch.setattr(message, "confirm", lambda _p, _t, text, *_a, **_k: asked.append(text) or answer[0])
+    before = dict(values)
+    acorns._set_them_all(values, {}, dialog)
+    assert values == before and "all 69" in asked[0] and "100 Leaves" in asked[0]
+    answer[0] = True
+    acorns._set_them_all(values, {}, dialog)
+    assert values["pay_sp_owl"] == "leaves" and values["cost_sp_owl"] == 100
+    acorns._set_them_all(values, {}, dialog)  # all of them are that already: nothing to ask
+    assert len(asked) == 2
+
+
+def test_no_gift_set_shows_no_row():
+    """(Dew, build 18) the TikTok Gifts table opened with "None, Acorn", as if a gift were set."""
+    from sprigcast.app.table_editor import TableEditor
+
+    cls = acorns.AcornTossSource
+    assert "tiktok_gifts" in cls.empty_tables
+    table = TableEditor("", cls.tables["tiktok_gifts"], ready_row=False)
+    assert not table.rows and table.text() == "" and all(n.isHidden() for n in table.head_names)
+    table.add.click()
+    assert len(table.rows) == 1 and not any(n.isHidden() for n in table.head_names)
+    table.rows[0].removed.emit(table.rows[0])
+    assert not table.rows and all(n.isHidden() for n in table.head_names)
+    assert len(TableEditor("", cls.tables["tiktok_gifts"]).rows) == 1  # the other tables open as they did
