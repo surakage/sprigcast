@@ -186,7 +186,7 @@ def headline(findings: list[Finding]) -> str:
         return fix + (tr(", {warn} to check", warn=warn) if warn else "")
     if warn:
         return tr("{warn} things to check", warn=warn) if warn > 1 else tr("1 thing to check")
-    return tr("Ready to go live")
+    return tr("Ready to Go Live")
 
 
 def overall(findings: list[Finding]) -> str:
@@ -380,7 +380,8 @@ def _audio(c: Checkup) -> list[Finding]:
     for s in sources:
         if s.settings.get("muted"):
             if s.kind == "audio_input":
-                found.append(Finding("warning", tr("Audio"), tr("{name} is muted in the mixer: click its speaker to unmute.", name=s.name)))
+                found.append(Finding("warning", tr("Audio"), tr("{name} is muted in the mixer: click its speaker to unmute.", name=s.name),
+                                     act=_unmute(c, s)))  # (Dew, overnight 01-02: no button on it)
             continue
         peak = c.loudest.get(s.id)
         if peak is None:
@@ -396,6 +397,13 @@ def _audio(c: Checkup) -> list[Finding]:
 
 LEVEL_HEADROOM_DB = 3.0  # Fix Level leaves the loudest peak this far under 0 dB
 LOWEST_FADER_DB = -60.0
+
+
+def _unmute(c: Checkup, source):
+    """Unmute for a muted mic, right there."""
+    if c.set_sound is None:
+        return None
+    return tt("Unmute"), lambda: c.set_sound(source.id, {"muted": False})
 
 
 def _lower_level(c: Checkup, source, peak: float):

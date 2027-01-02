@@ -64,9 +64,15 @@ def place_parts(name: str) -> tuple[str, str]:
     if not platform_logos.has_logo(service):
         return "", name
     rest = rest.strip()
+    test = rest.endswith(") test")  # (Dew, overnight 01-02: "(horizontal) test") a bandwidth test run
+    if test:
+        rest = rest[:-len(" test")]
     if rest.startswith("(") and rest.endswith(")"):
         rest = rest[1:-1]
-    return service, (rest[:1].upper() + rest[1:]) if rest else ""
+    rest = (rest[:1].upper() + rest[1:]) if rest else ""
+    if test:
+        rest = tr("{canvas}, bandwidth test", canvas=rest) if rest else tr("Bandwidth test")
+    return service, rest
 
 
 def _tile(value: str, label: str, level: str = "") -> QWidget:
@@ -172,7 +178,8 @@ class HealthPage(QWidget):
             tile.setToolTip({
                 "Dropped frames": "Frames that never reached a place, over every place that was live",
                 "Hitches": "Seconds when a tenth or more of the frames were drawn late (a stutter); one now and then is nothing to fix",
-                "Peak memory": "The most memory SprigCast held during the stream, shared memory included",
+                "Peak memory": "The most memory SprigCast and its helpers (web pages, captures) used during the stream" if r.peak_all
+                else "The most memory SprigCast's main program held during the stream, without its helpers",
                 "Reconnects": f"Times a place came back after dropping ({r.reconnects} tries in all)",
                 "Reconnect tries": "Every try to get back while a place was down",
             }.get(label, ""))

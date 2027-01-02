@@ -110,3 +110,19 @@ class ShortcutsWindow(CardDialog):
         for cap in caps:  # one key column down every section, so the names line up
             cap.setMinimumWidth(widest)
         self.done_button = self.add_buttons("Done", None, close=True)
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        """(Dew, overnight 01-02: it opened against the top of the screen, over the top bar) the whole list made it as
+        tall as the screen: it takes at most most of it and sits in the middle, its list scrolling."""
+        super().showEvent(event)
+        from sprigcast.app.card import screen_room
+
+        room = screen_room(self)
+        if room is None or room.isEmpty():
+            return
+        tall = min(self.height(), int(room.height() * 0.84))
+        if tall < self.height():
+            self.setMinimumHeight(min(self.minimumHeight(), tall))
+            self.resize(self.width(), tall)
+        self.move(room.left() + (room.width() - self.width()) // 2, room.top() + (room.height() - self.height()) // 2)
+

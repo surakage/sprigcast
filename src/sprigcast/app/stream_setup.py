@@ -1035,7 +1035,8 @@ class StreamSetup(CardDialog):
     def _all_checks(self) -> list[tuple[str, bool | None, str, Callable[[], None] | None]]:
         """(words, fine | needs you | just so you know, its button's words, what the button does)."""
         out: list = []
-        signed = [sd.LABELS[s] for s in sd.SERVICES if sd.account(s)]
+        # (Dew, build 18, B1) TikTok's sign-in counts too: "Signed In to Twitch, YouTube and Kick" left it out
+        signed = [sd.LABELS[s] for s in (*sd.SERVICES, "tiktok") if sd.account(s)]
         if signed:
             places = signed[0] if len(signed) == 1 else tr("{some} and {last}", some=", ".join(signed[:-1]), last=signed[-1])
             out.append((tr("Signed In to {places}", places=places), True, "", None))
@@ -1064,10 +1065,29 @@ class StreamSetup(CardDialog):
                 out.append((why, False, "Sign In", lambda s=service: self.sign_in(s)))
         for label, ok, _tip in self.host._garden_checks(self.host._garden_snapshot()):
             if label.startswith(("Mic ", "Camera ")):
+                on_air = getattr(self.host, "_cameras_on_air", None)
+                if label.startswith("Camera") and on_air is not None:
+                    # (Dew, build 18, B1) which camera, and whether the bloom on air has one
+                    names, sending = on_air()
+                    if ok is None:
+                        out.append((tr("No Camera in the Bloom on Air"), None, "", None))
+                    elif ok:
+                        out.append((tr("{names} On", names=", ".join(sending)), True, "", None))
+                    else:
+                        out.append((tr("No Picture From {names}", names=", ".join(names)), False, "", None))
+                    continue
                 if label.startswith("Camera") and not ok:
                     label = "No Picture From Your Camera"
+                if label == "Mic quiet":  # (B1) said with what to do: open Sound to check it
+                    out.append((tt("Mic Quiet"), None, "Sound", lambda: self._open_sound()))
+                    continue
                 out.append((tt(label), ok, "", None))
         return out
+
+    def _open_sound(self) -> None:
+        """(B1) Mic Quiet's button: Sound's devices, over this window, to see and hear the mic."""
+        log.info("stream setup: Mic Quiet opened Sound")
+        self.host.open_sound(parent=self)
 
     def show_ready(self) -> None:
         self.checks = self._all_checks()

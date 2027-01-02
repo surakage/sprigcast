@@ -65,3 +65,18 @@ def test_apply_adds_updates_and_removes_web_panels_without_loading_pages(app):
     cd.apply(window, [])
     assert window.panels.panels == {} and cd.load() == []
     assert not window.panels.is_shown("custom:a1", "live")
+
+
+def test_remove_is_off_and_quiet_with_no_panel():
+    """(Dew, build 18, G7) with no web panel, Remove looked pressable."""
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app import custom_docks
+
+    QApplication.instance() or QApplication([])
+    d = custom_docks.CustomDocksDialog([])
+    assert not d.remove.isEnabled() and "QPushButton:disabled { background: transparent;" in d.remove.styleSheet()
+    d.deleteLater()

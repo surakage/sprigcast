@@ -1606,10 +1606,7 @@ class FiltersDialog(CardWindow):
         add.setCursor(Qt.CursorShape.PointingHandCursor)
         add.clicked.connect(self._open_picker)
         header.addStretch(1)
-        if self.preview_first:  # (Petal) what the window promises, where the × was: Cancel is the one way out
-            first = QLabel(tr("Changes show here first."))
-            first.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; font-size: 13px; background: transparent;")
-            header.addWidget(first)
+        if self.preview_first:  # (Petal) Cancel is the one way out; the foot says nothing changes until Save
             close.hide()
         header.addWidget(close)
         self.empty = QLabel(tr("No filters yet"))
@@ -1639,7 +1636,9 @@ class FiltersDialog(CardWindow):
         self.list_card.setFixedWidth(COLUMN)  # the list's width, whether or not there are filters yet
         left.setSpacing(0)
         # (Petal) "On This Camera 3" with the green Add tile at its end, in the column's title bar
-        on_this_bar, on_this = flat_bar(top_line=False)
+        # (Petal 01-02) as tall as the bar across from it: the picked filter's 44 px bar when there's no picture, the
+        # 40 px Before and After bar over one; the two head bands end on one line
+        on_this_bar, on_this = flat_bar(top_line=False, height=40 if picture else 44)
         self.on_this = QLabel(tt("On This {what}", what=tt(_what(source, self.media))))
         self.on_this.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: {theme.SECTION_TITLE_PX - 1}px;"
                                    " background: transparent;")
@@ -1653,7 +1652,24 @@ class FiltersDialog(CardWindow):
         self.canvas_switch.setContentsMargins(16, 8, 16, 8)  # (in the column's edge, gone with it when hidden)
         left.addWidget(self.canvas_switch)
         left.addWidget(self.list, 1)
-        left.addWidget(self.empty, 1)
+        # (Petal, build 18 B4) empty, the list had only the small + in its head: a green + Add under "No filters yet"
+        self.empty_add = QPushButton(tt("+ Add"))
+        self.empty_add.setStyleSheet(theme.button_style(15, "0px 16px") + theme.SAVE_COLORS
+                                     + "QPushButton { min-height: 30px; max-height: 30px; font-weight: 800; }")
+        self.empty_add.setFixedHeight(32)
+        self.empty_add.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.empty_add.setAutoDefault(False)
+        self.empty_add.clicked.connect(self._open_picker)
+        self.empty_box = QWidget()
+        self.empty_box.setStyleSheet("background: transparent;")
+        inside = QVBoxLayout(self.empty_box)
+        inside.setContentsMargins(0, 0, 0, 0)
+        inside.addStretch(1)
+        inside.addWidget(self.empty)
+        inside.addSpacing(10)
+        inside.addWidget(self.empty_add, 0, Qt.AlignmentFlag.AlignHCenter)
+        inside.addStretch(1)
+        left.addWidget(self.empty_box, 1)
         # true of this list: sound filters run top to bottom (drag them); picture ones in their own fixed places
         self.hint = QLabel(tr("Top runs first. Drag to reorder.") if self.media == "audio"
                            else tr("Switch one off to see without it."))
@@ -1926,6 +1942,7 @@ class FiltersDialog(CardWindow):
             item.setToolTip((tr("Drag to reorder") if self.media == "audio" else ""))
             self.list.addItem(item)
         self.list.blockSignals(False)
+        self.empty_box.setVisible(not shown)
         self.empty.setVisible(not shown)
         self.list.setVisible(bool(shown))
         self.count.setText(str(len(shown)) if shown else "")

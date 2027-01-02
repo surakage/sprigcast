@@ -204,3 +204,28 @@ def test_a_hotkeys_search_on_screen_waits_for_a_pause_in_typing(app, monkeypatch
         time.sleep(0.01)
     assert ran == ["Sou"]  # once, with the words typed
     page.close()
+
+
+def test_a_blooms_set_a_key_opens_hotkeys_at_its_row():
+    """(Dew, build 18, G4) Set a Key… from a bloom's menu opened the top of the whole Hotkeys list."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.hotkeys_dialog import HotkeysPage
+    from sprigcast.core.scene import Canvas, Scene, SceneCollection
+
+    app = QApplication.instance() or QApplication([])
+    col = SceneCollection(canvases=[Canvas(id="horizontal", width=1920, height=1080)],
+                          scenes=[Scene(id="b", name="Main", canvas="horizontal"),
+                                  Scene(id="c", name="Chatting Corner", canvas="horizontal")])
+    page = HotkeysPage(col)
+    page.show()
+    app.processEvents()
+    page.find("Chatting Corner")
+    app.processEvents()
+    shown = [r for c in page.cards.values() for r in c.rows if r.isVisibleTo(page)]
+    assert page.search.text() == "Chatting Corner"
+    assert shown and all("chatting corner" in getattr(r, "words", "chatting corner") for r in shown)
+    assert any(getattr(r, "action", "") .endswith(":c") or "c" == getattr(r, "action", "").split(":")[-1]
+               for r in shown), [getattr(r, "action", "") for r in shown]
+    assert len(shown) < sum(len(c.rows) for c in page.cards.values())
+    page.close()

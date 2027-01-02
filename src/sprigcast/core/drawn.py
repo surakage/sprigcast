@@ -153,7 +153,8 @@ class Parts:
     A part painted again and again goes on two papers in turn, each under a name of its own: the card and the engine
     keep the memory they have for a name, and the list on screen still has its own paper while the next one is painted.
     A new picture and name each time made 1 to 2.5 MB of the pond anew each frame, in Python and on the graphics card
-    (Maple's 24/7 Mac, build 17: 5,000 to 11,000 page faults a second)."""
+    (Maple's 24/7 Mac, build 17: 5,000 to 11,000 page faults a second). So a part's name
+    is used once in a list, and a list two or more lists old isn't read again: its papers are painted on by then."""
 
     SPARE_LISTS = 30  # a part that hasn't changed for this many lists lets its second paper go
 

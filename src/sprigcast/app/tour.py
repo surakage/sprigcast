@@ -154,6 +154,15 @@ def _menu(title: str):
     return find
 
 
+def _tour_button(tour: Tour):
+    """The top bar's compass disc left of Search (PR 3280). It gives way on a narrow window and while live or
+    recording: then Help, where Take the tour with Pip is too."""
+    if (slot := getattr(tour.window, "_tour_slot", None)) is not None and slot.isVisible():
+        if found := _attr("tour_button")(tour):
+            return found
+    return _menu(tr("Help"))(tour)
+
+
 def _chip_or_menu(title: str):
     """The header's garden and path chip (Version 1); the menu bar's menu where there is no chip."""
     def find(tour: Tour):
@@ -781,19 +790,15 @@ def _stops() -> list[Stop]:
              _attr("live_stage", "card"), mode="live"),
         Stop(tr("Live"), tr("Go live"), tr("Starts your stream on every place that's switched on."),
              _attr("live_side", "live"), mode="live", pip="pip-live"),
-        Stop(tr("Live"), tr("Record"), tr("Saves a copy on this {computer}. It can run with or without a stream. When it's saved, "
-                                       "a note has {reveal} to jump straight to the file. Settings › Recording can save just the sound, and each "
-                                       "mic as its own WAV.",
-             computer=_computer(), reveal=tr(__import__("sprigcast.app.notice", fromlist=["reveal_label"]).reveal_label())
+        # (Dew, build 18: about 90 words; the user asked for less text) the saved note's Show button, sound-only
+        # recording and Sprig Record are found where they are
+        Stop(tr("Live"), tr("Record"), tr("Saves a copy on this {computer}, with or without a stream.", computer=_computer())
              # (C1 + 0.8, PR 2307) Trim and Export and Record My Screen are in Record's own menu now, not File
-             ) + " " + tr("The arrow beside Record has your last recording, Record My Screen, and Trim and Export, which "
-                          "cuts a recording or replay down to a clip, as it is or vertical for Shorts and TikTok.")
-             # (tour refresh 2026-12-16) Leaf Record, PRs 1877/1878
-             + " " + tr("Sprig Record, in a sprig's right-click menu, also saves that sprig, like your camera, as a file of its own for editing."),
+             + " " + tr("The arrow beside it has your last recording, Record My Screen, and Trim and Export for clips."),
              _attr("live_side", "record"), mode="live"),
         Stop(tr("Live"), tr("Garden check"), tr("How your PC and streams are doing. Green is good. Tap it for the details."),
              _attr("live_side", "garden"), mode="live", pip="pip-garden-check"),
-        Stop(tr("Live"), tr("Blooms"), tr("Your scenes. Tap one to put it on air. Only Live puts a bloom on air, so you can "
+        Stop(tr("Live"), tr("Blooms"), tr("Tap one to put it on air. Only Live puts a bloom on air, so you can "
              "change things in Build without viewers seeing a jump.") + " " + tr(
              # (PR 2818) one list of blooms: each bloom's own Show on Live in place of Live folders
              "Only blooms with Show on Live ticked are here. It's in each bloom's right-click menu in Build, so if one "
@@ -965,10 +970,10 @@ def _stops() -> list[Stop]:
              "game. A path is a set of places to stream to, like Weekdays or Events. Both are named up here; click to "
              "switch. Made a change you regret? Gardens › Restore Earlier Version puts back an earlier save."),
              _chip_or_menu(tr("Gardens"))),
-        # (0.8 Tools menu, PRs 2265/2308/2401; Petal build 16 row 28) three groups; what's in each said once, the rest at its own stop
+        # (0.8 Tools menu, PRs 2265/2308/2401; Petal build 16 row 28) three groups; what's in each said once, the rest at its own stop; Lights its own line (PR 3305)
         Stop(tr("Menus"), tr("Tools"), tr("{where} Tools, in three groups. Set Up has Get Started and Garden Check, which holds the Stream Doctor. "
              "Chat & Viewers has Chat, Sprouts, Twitch Extension and Phone & Guests. Look & Sound has Brand Kit, "
-             "with your colors, fonts, Seeds and Lights, then Sound, Voices and Plugins.", where=_menus_at())
+             "with your colors, fonts and Seeds, then Lights, Sound, Voices and Plugins.", where=_menus_at())
              + " " + tr("The Plugin Store adds overlays and games, like Alerts, Instant Replay, Word Bloom and Critter "
                         "Catch: search it or browse, and click a card to see everything about it."), _menu(tr("Tools")),
              opens=_menu_button_list, path=("Tools",), ring=("Plugins",)),
@@ -1067,9 +1072,11 @@ def _stops() -> list[Stop]:
              + " " + tr("Search Help (F1) finds any help page as you type, even offline, and Go There opens what it talks about."),
              _menu(tr("Help")),
              opens=_menu_button_list, path=("Help",), ring=("Take the tour with Pip",)),
-        Stop(tr("Done"), tr("You're all set!"), tr("That's the tour. Press Go live when you're ready. Help › Take the tour "
-             "with Pip shows it again. No mouse? Tab moves between buttons and rows, and Enter or Space presses them."),
-             pip="pip-live"),
+        # (PR 3280, Petal) the last step lights the top bar's tour button, or Help where it's hidden
+        Stop(tr("Done"), tr("You're all set!"), tr("That's the tour. Press Go live when you're ready. Come back any time "
+             "here, or from Help › Take the tour with Pip. No mouse? Tab moves between buttons and rows, and Enter or "
+             "Space presses them."),
+             _tour_button, pip="pip-live"),
     ]
 
 
@@ -1168,6 +1175,11 @@ class _Keys(QObject):
         super().__init__(tour)
         self.tour = tour
 
+    def _risky(self) -> tuple:
+        """Buttons a stray key must never press during the tour: Go live and Record."""
+        side = getattr(self.tour.window, "live_side", None)
+        return tuple(b for b in (getattr(side, "live", None), getattr(side, "record", None)) if b is not None)
+
     def eventFilter(self, watched, event) -> bool:  # noqa: N802
         if event.type() != QEvent.Type.KeyPress:
             return False
@@ -1188,6 +1200,10 @@ class _Keys(QObject):
         if typing and not in_card:
             return False
         key = event.key()
+        if key == Qt.Key.Key_Escape:  # (Dew, build 18) Esc leaves the tour, as it does a pop-up
+            log.info("tour: Esc")
+            self.tour.end()
+            return True
         from PySide6.QtWidgets import QAbstractSlider
 
         if (key in (Qt.Key.Key_Right, Qt.Key.Key_Left) and not in_card
@@ -1202,6 +1218,10 @@ class _Keys(QObject):
                 if not focus.isEnabled():
                     return True
                 focus.click()
+            elif focus is not None and focus in self._risky():
+                # (Dew, build 18) a stray Enter on the lit Go live or Record never starts them: it's Next
+                if card.next.isEnabled():
+                    card.next.click()
             elif focus is not None and not in_card and isinstance(focus, (QAbstractButton, QAbstractItemView)):
                 return False  # Enter or Space on the app's own button or list
             elif card.next.isEnabled():
@@ -1438,6 +1458,8 @@ class Tour(QObject):
         # (Dew, 0.7 build 6: "of 47" on the cards, 48 in the log) the end card has no number
         log.info("tour: started (%d stops and the end card)", len(self.stops) - 1)
         self.at = -1
+        # (Dew, build 18) started in Build, End Tour puts you back there; the last card leaves you on Live to go live
+        self._start_mode = getattr(self.window, "mode", None)
         from PySide6.QtWidgets import QApplication
 
         app = QApplication.instance()
@@ -1464,6 +1486,12 @@ class Tour(QObject):
         self._leave_tool()
         self._let_go()
         self.at = -1
+        start = getattr(self, "_start_mode", None)
+        if not finished and start is not None and getattr(self.window, "mode", None) != start:
+            try:
+                self.window._set_mode(start)
+            except Exception:  # noqa: BLE001 (a window already closing)
+                log.debug("tour: couldn't go back to %s", start, exc_info=True)
         from PySide6.QtWidgets import QApplication
 
         app = QApplication.instance()

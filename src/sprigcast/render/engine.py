@@ -13,6 +13,7 @@ import time
 import weakref
 from collections import deque
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any
@@ -417,9 +418,9 @@ class Engine:
         picture), its longest side at most `limit`. With `filters` (copies, not the garden's own) it is drawn with
         those instead of its own: the Filters window's unapplied changes. room under 1 draws it that much smaller
         in the middle of the same picture (a leaned picture needs room around it). The callback runs on a
-        thread of its own."""
-        # What's on air is read from its canvas, one source is drawn in a view of its own (native_picture), on a thread
-        # of its own so nothing waits. raw or `filters`: with those looks instead of its own (_picture_looks).
+        thread of the engine's (_picture_lane)."""
+        # What's on air is read from its canvas, one source is drawn in a view of its own (native_picture), on a
+        # thread kept for it so nothing waits. raw or `filters`: with those looks instead of its own (_picture_looks).
         collection = self._collection
         canvases = [c for c in collection.canvases if c.enabled] or collection.canvases
         canvas_id = canvases[0].id if canvases else ""
@@ -434,10 +435,14 @@ class Engine:
         name = f"~grab-{self._grab_count}"
 
         def work() -> None:
-            if source_id is None:
-                got = self.native_shot(canvas_id)
-            else:
-                got = self.native_picture(name, canvas_id, "grab", (source_id, int(limit), float(room), look))
+            try:
+                if source_id is None:
+                    got = self.native_shot(canvas_id)
+                else:
+                    got = self.native_picture(name, canvas_id, "grab", (source_id, int(limit), float(room), look))
+            except Exception:
+                log.exception("no picture of %s", source_id or "the stream")
+                got = None
             picture = None
             if got is not None:
                 data, w, h = got
@@ -447,7 +452,16 @@ class Engine:
             except Exception:
                 log.exception("grab callback for %s failed", source_id or "the stream")
 
-        threading.Thread(target=work, name="engine picture", daemon=True).start()
+        self._picture_lane().submit(work)
+
+    def _picture_lane(self) -> ThreadPoolExecutor:
+        """Two threads, kept, that wait for pictures asked for with grab_source. Each picture used to start its own,
+        and starting one waits for its first turn at Python's lock: the face filters' gallery asks 5 times a second,
+        and the window stood still in there for 374 ms (the user's PC, build 18)."""
+        lane = self.__dict__.get("_grab_lane")
+        if lane is None:
+            lane = self._grab_lane = ThreadPoolExecutor(max_workers=2, thread_name_prefix="engine picture")
+        return lane
 
     def hold(self, source_ids, seconds: float, token: object | None = None) -> object:
         """Freeze these sources and sprig placements on the next frame drawn, for seconds (Snap: the screen holds
@@ -876,6 +890,9 @@ class Engine:
         self._thread.join(timeout)
         self.mixer.stop()
         self.monitor.stop()
+        lane, self._grab_lane = self.__dict__.get("_grab_lane"), None
+        if lane is not None:
+            lane.shutdown(wait=False, cancel_futures=True)
 
     # Render thread -------------------------------------------------------------
 

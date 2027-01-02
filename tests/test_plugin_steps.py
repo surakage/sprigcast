@@ -349,11 +349,13 @@ def test_every_step_is_one_size_and_save_stays_on_the_screen(stem, wide, tall, m
     d.close()
 
 
-def test_a_grid_makes_a_things_rows_when_it_is_picked():
+def test_a_grid_makes_a_things_rows_when_it_is_picked(monkeypatch):
     """(Dew, 0.7 build 12) Acorn Toss took a second to open: 69 things' rows were made to show four. Now the picked
     one's only; the cells' prices, what is saved and Set Them All are as if every row was there."""
+    from sprigcast.app import message
     from sprigcast.app.settings_dialog import SettingsDialog
 
+    monkeypatch.setattr(message, "confirm", lambda *_a, **_k: True)  # Set Them All asks first
     cls = _plugin("acorn_toss").AcornTossSource
     had = {**cls.defaults, "cost_berry": 75, "on_egg": False, "pay_pie": "both", "pay_duck": "free",
            "pay_sp_ink": "leaves", "bits_sp_peck": "100", "vol_mud": 40}

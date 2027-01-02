@@ -32,7 +32,7 @@ def _checkup(**kw):
 def test_all_clear():
     findings = examine(_checkup())
     assert findings[0].level == "good"
-    assert headline(findings) == "Ready to go live"
+    assert headline(findings) == "Ready to Go Live"
 
 
 def test_missing_key_is_the_headline():
@@ -211,7 +211,7 @@ def test_a_capture_card_sending_a_much_bigger_picture_than_its_source_uses_gets_
     assert hint.level == "info" and hint.area == "Sources"
     assert hint.text == ("Webcam sends 2560 x 1440 for a 1280 x 720 source: "
                          "set the device or console to output 1080p or 720p.")
-    assert headline(findings) == "Ready to go live"  # a hint, not a thing to fix
+    assert headline(findings) == "Ready to Go Live"  # a hint, not a thing to fix
     four_k = examine(_checkup(camera_sizes={"cam": ((3840, 2160), (1920, 1080))}))
     assert any(f.text.endswith("to output 1080p.") for f in four_k)
     for given, used in (((1920, 1080), (1280, 720)), ((1280, 720), (1280, 720)), ((0, 0), (1280, 720))):
@@ -333,3 +333,4 @@ def test_1080p60_on_2400_kbps_is_called_blurry_with_the_fix_the_upload_allows():
     col.outputs[0].size = (1280, 720)
     col.outputs[0].fps = 30
     assert not [f for f in examine(_checkup(collection=col, upload_kbps=3000)) if f.area == "Bitrate"]
+
