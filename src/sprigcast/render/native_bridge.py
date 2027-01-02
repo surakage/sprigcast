@@ -282,6 +282,13 @@ def _wants_card(owner) -> bool:
         return False
 
 
+class _Arts(dict):
+    """A drawn source's pictures in the engine: its key in the lists -> (the engine's id, the picture's own number, its
+    bytes, the list that last used it, when)."""
+
+    used: set[str] | None = None  # the keys the newest list uses
+
+
 class NativeCanvases:
     """The native engine as the render thread uses it. Every call is safe: a failure turns it off (``failed``),
     and another one is started in its place (native_again.py)."""
@@ -334,7 +341,7 @@ class NativeCanvases:
         self._hold_count = 0
         self._held: set[str] = set()  # browser pages whose pictures the engine takes but doesn't show (a freeze)
         # source id -> art key -> (its engine id, cacheKey, bytes, the list it was last used in)
-        self._arts: dict[str, dict[str, tuple[str, int, int, int]]] = {}
+        self._arts: dict[str, _Arts] = {}
         self._lists = 0
         self._stats_at = 0.0
         self._rebuilds = 0
@@ -508,6 +515,10 @@ class NativeCanvases:
 
     SPARE_ARTS = 16  # pictures a drawn source keeps on the card beyond those its newest list uses...
     SPARE_BYTES = 48 << 20  # ...and at most this much of them (the oldest used go first)
+    # ...and none that no list used for this long. Kept until 16 newer ones pushed them out, each round of Pond Cast
+    # left 4 MB of a card that was over, off screen too: 9 to 28 MB in nine rounds, as much again on the card (the
+    # climb of build 18, Apple chip soak 2027-01-02). SPRIGCAST_OLD_ART_STAYS=1: as before.
+    SPARE_S = 20.0
 
     def draw_list(self, source_id: str, picture: drawn.Drawn) -> None:
         """A source's picture as a list of pictures (core/drawn.py): new art goes to the card once (kept, so it
@@ -516,8 +527,8 @@ class NativeCanvases:
             return
         self._last_upload.pop(source_id, None)
         self._lists += 1
-        turn = self._lists
-        arts = self._arts.setdefault(source_id, {})
+        turn, at = self._lists, time.monotonic()
+        arts = self._arts.setdefault(source_id, _Arts())
         items, faces, used = [], [], set()
 
         def art(art_key: str, image) -> str | None:  # its picture's id, once the engine has it
@@ -529,8 +540,8 @@ class NativeCanvases:
                 self._guard("art", self.engine.upload, art_id, frame, "pBGRA", None, keep=True)
                 if self.failed:
                     return None
-                known = (art_id, stamp, frame.nbytes, turn)
-            arts[art_key] = (*known[:3], turn)
+                known = (art_id, stamp, frame.nbytes, turn, at)
+            arts[art_key] = (*known[:3], turn, at)
             used.add(art_key)
             return known[0]
 
@@ -547,6 +558,8 @@ class NativeCanvases:
                           "scene": scene_key(on.canvas), "opacity": on.opacity, "light": on.light, "skin": on.skin,
                           "soft": on.soft, "tint": on.tint, "amount": on.amount, "points": on.points, "seen": on.seen,
                           "from_": on.came_from})
+        arts.used = used
+        self._let_old_art_go(source_id, self.SPARE_S)
         spare = sorted((k for k in arts if k not in used), key=lambda k: arts[k][3], reverse=True)  # newest first
         kept, held = 0, 0
         for art_key in spare:
@@ -563,6 +576,27 @@ class NativeCanvases:
             self._guard("draws", self.engine.draws, source_id, picture.width, picture.height, items, faces)
             return
         self._guard("draws", self.engine.draws, source_id, picture.width, picture.height, items)
+
+    def _let_old_art_go(self, source_id: str, unused_s: float) -> None:
+        """A drawn source's pictures that its newest list doesn't use, and that none used for unused_s, go."""
+        arts = self._arts.get(source_id)
+        used = getattr(arts, "used", None)
+        if used is None or len(arts) <= len(used) or os.environ.get("SPRIGCAST_OLD_ART_STAYS", "0") not in ("", "0"):
+            return
+        before = time.monotonic() - unused_s
+        for art_key in [k for k, one in arts.items() if k not in used and one[4] <= before]:
+            self._guard("art", self.engine.forget, arts.pop(art_key)[0])
+
+    def art_note(self) -> str:
+        """What the drawn sources hold, in words, for the memory map line: a card that keeps more with each round
+        stands out by its name."""
+        held = sorted(((sum(one[2] for one in list(arts.values())), len(arts), source_id)
+                       for source_id, arts in list(self._arts.items()) if arts), reverse=True)
+        if not held:
+            return ""
+        most = ", ".join(f"{source_id} {size / 2**20:.0f} MB in {n}" for size, n, source_id in held[:3])
+        return (f"parts of {len(held)} drawn card{'' if len(held) == 1 else 's'} "
+                f"{sum(h[0] for h in held) / 2**20:.0f} MB (most: {most})")
 
     def _forget_arts(self, source_id: str) -> None:
         for art_id, *_rest in self._arts.pop(source_id, {}).values():
@@ -587,6 +621,7 @@ class NativeCanvases:
         if self.failed or source_id in self._media or not (source_id in self._last_upload or source_id in self._arts):
             return
         self._resting.add(source_id)
+        self._let_old_art_go(source_id, 0.0)  # (its newest list's pictures stay: it comes back with them)
         self._guard("rest", self.engine.rest, source_id, REST_AFTER_S)
 
     def shown_again(self, source_id: str) -> None:
@@ -833,6 +868,12 @@ class NativeCanvases:
         if not w or memoryview(buffer).nbytes < w * h * 4:
             return None
         return self._guard("take_into", self.engine.take_into, slot, buffer, w, h)
+
+    def missed(self, canvas_id: str) -> int:
+        """Frames this canvas was due a picture and the card was too busy for one (core/picture_rate.py)."""
+        slot = self._slots.get(canvas_id)
+        ask = getattr(self.engine, "missed", None)
+        return 0 if slot is None or self.failed or ask is None else self._guard("missed", ask, slot) or 0
 
     def watched_size(self, canvas_id: str) -> tuple[int, int] | None:
         """The size this canvas is copied back at (watch), or None when it isn't watched."""
@@ -1218,6 +1259,8 @@ class NativeCanvases:
                 log.warning("native engine: deliberate fault now (%s), as SPRIGCAST_ENGINE_FAULT asks",
                             FAULT_KINDS[kind])
                 self._guard("deliberate fault", self.engine.debug_fault, kind)
+        for source_id in list(self._arts):  # (one that sends no new list for a while, too)
+            self._let_old_art_go(source_id, self.SPARE_S)
         stats = self._guard("stats", self.engine.stats)
         if stats is None:
             return

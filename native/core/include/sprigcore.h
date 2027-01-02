@@ -662,6 +662,9 @@ SC_API int sc_engine_canvas_watch(sc_engine *engine, int index, int width, int h
  * *fresh = 0. Never waits. */
 SC_API int sc_engine_canvas_take(sc_engine *engine, int index, uint8_t *out, int width, int height, uint64_t *seq,
                                  int *fresh, double *drawn);
+/* How many frames so far canvas `index` was due a watched picture and got none, because the card was still busy with
+ * the ones before (never a still canvas, which has nothing new to give). */
+SC_API int sc_engine_canvas_missed(sc_engine *engine, int index, uint64_t *missed);
 /* An output of canvas `index` (a recording or stream), in output slot `slot` (0 .. SC_ENGINE_OUTPUTS - 1): every
  * frame the engine draws the canvas scaled to width x height (both even) as NV12 (sc_canvas_read_nv12) and copies
  * it back without waiting on the graphics card. Finished frames queue up (at most SC_ENGINE_OUTPUT_QUEUE; past

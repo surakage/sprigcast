@@ -31,6 +31,7 @@ A SprigCast store plugin: add it from Tools → Plugin store.
 from __future__ import annotations
 
 import base64
+import itertools
 import logging
 import re
 import threading
@@ -46,14 +47,15 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "doodle_patch", "name": "Doodle Patch", "version": 7, "adds": "Source",
+PLUGIN = {"id": "doodle_patch", "name": "Doodle Patch", "version": 9, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension (Play › Draw)",
           "needs": ("The SprigCast Twitch extension, for viewers to draw",
                     "The Chat Bot with Points on, for Small Corner (optional)",
                     "Bits turned on for your channel, for Big Card and Spotlight (optional)"),
           "about": "Viewers draw a picture in the Twitch extension; you say yes, it shows on stream with their name.",
-          "new": "Each drawing size is one card with its switch and its price. "
+          "new": "A long line of waiting drawings takes far less memory. "
+                 "Before: Each drawing size is one card with its switch and its price. "
                  "Before: they were six lines."}
 
 KIND = "doodle_patch"
@@ -75,6 +77,7 @@ MOST_BYTES = 32 * 1024  # the helper's limit for one drawing (as a data URL)
 DATA_URL = re.compile(r"^data:image/(webp|png);base64,([A-Za-z0-9+/]+={0,2})$")
 PICS_MOST = 40  # drawings kept waiting for a yes at most (in memory only)
 QUEUE_MOST = 20
+READY_MOST = 2  # cards made ahead of their turn
 POP_S = 0.35
 SAVED = "draw:"  # a saved Big Card or Spotlight turn in the viewer's Pouch: draw:card, draw:spotlight
 
@@ -84,7 +87,7 @@ _NOW: dict[str, Any] = {}  # the drawing on screen: {"row", "at"}
 _SETTINGS: dict[str, Any] = {}
 _ON: set[str] = set()  # the Doodle Patch leaves loaded now
 _LAST: dict[str, float] = {}  # viewer -> when their last Small Corner was sent (Each Viewer Waits)
-_PICS: dict[str, Any] = {}  # "d<n>" -> the drawing (QImage), until it shows or is said no to
+_PICS: dict[str, bytes] = {}  # "d<n>" -> the drawing (packed, _small), until it shows or is said no to
 _CHIMES: list[float] = [0.0]  # when the last one showed that has a sound (time.monotonic())
 _HEARD: dict[Any, float] = {}  # where it's heard (Source.heard_on) -> the last of those given there
 _NEXT = [1]
@@ -169,6 +172,24 @@ def read_drawing(url: str):
     return flat
 
 
+def _small(image) -> bytes:
+    """A waiting drawing packed as a PNG: a few KB instead of half a MB (3.5 MB for the biggest one allowed), nothing
+    lost. Up to 60 wait at once: in line, and for a yes."""
+    from PySide6.QtCore import QBuffer, QIODevice
+
+    out = QBuffer()
+    out.open(QIODevice.OpenModeFlag.WriteOnly)
+    image.save(out, "PNG")
+    return bytes(out.data())
+
+
+def _whole(packed: bytes):
+    """A packed drawing as a QImage again."""
+    from PySide6.QtGui import QImage
+
+    return QImage.fromData(packed, "PNG").convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+
+
 def blank(image) -> bool:
     """Nothing drawn: every pixel of a small copy is about the same."""
     from PySide6.QtCore import Qt
@@ -225,12 +246,13 @@ def from_viewer(key: str, name: str, style: str, picture: str, bits: int = 0, sa
         return refuse("That drawing couldn't be read. Try again.")
     if blank(image):
         return refuse("Draw something first.")
+    packed = _small(image)
     with _LOCK:
         if len(QUEUE) >= QUEUE_MOST and style == "corner":
             return "Lots of drawings are in line already. Try again in a minute."
         pic = f"d{_NEXT[0]}"
         _NEXT[0] += 1
-        _PICS[pic] = image
+        _PICS[pic] = packed
         while len(_PICS) > PICS_MOST:
             _PICS.pop(next(iter(_PICS)))
     if saved and not acorn_extras.pouch_take(key, saved_item(style)):
@@ -270,16 +292,27 @@ def show(row: dict) -> bool:
              "image": image, "card": None, "made_up": previews.on()}
     with _LOCK:
         QUEUE.append(shown)
-    from sprigcast.core import workers
-
-    workers.picture(_make_for, shown, name="doodle patch")  # ready before its turn, never on the render thread
+    _make_next()
     log.info("doodle patch: a drawing is in line to show")
     return True
 
 
+def _make_next() -> None:
+    """The cards of the next few drawings in line: ready before their turn, never made on the render thread. The rest
+    wait as the small drawings they came as: a made card takes about 2 MB, and a whole line of them was kept."""
+    from sprigcast.core import workers
+
+    with _LOCK:
+        due = [row for row in list(QUEUE)[:READY_MOST] if not row.get("making")]
+        for row in due:
+            row["making"] = True
+    for row in due:
+        workers.picture(_make_for, row, name="doodle patch")
+
+
 def _make_for(row: dict) -> None:
     try:
-        card = make(row["image"], row["name"], row["style"], row["bits"])
+        card = make(_whole(row["image"]), row["name"], row["style"], row["bits"])
     except Exception:  # noqa: BLE001 (it's dropped, not the stream)
         log.warning("doodle patch: a drawing's card couldn't be made", exc_info=True)
         card = None
@@ -320,13 +353,14 @@ def preview(row: dict, w: int = 160):
         image = _PICS.get(str(row.get("pic") or ""))
     if image is None:
         return None
-    return image.scaledToWidth(w, Qt.TransformationMode.SmoothTransformation)
+    return _whole(image).scaledToWidth(w, Qt.TransformationMode.SmoothTransformation)
 
 
 def picture_of(row: dict):
     """A waiting drawing at its own size (View Big), or None when it's gone."""
     with _LOCK:
-        return _PICS.get(str(row.get("pic") or ""))
+        packed = _PICS.get(str(row.get("pic") or ""))
+    return None if packed is None else _whole(packed)
 
 
 def showing() -> bool:
@@ -617,10 +651,11 @@ class DoodlePatchSource(Source):
         style = simulation.partition(":")[2]
         if style not in STYLES:
             return False
+        packed = _small(sample_drawing())
         with _LOCK:
             pic = f"d{_NEXT[0]}"
             _NEXT[0] += 1
-            _PICS[pic] = sample_drawing()
+            _PICS[pic] = packed
         with previews.quiet():
             return show({"pic": pic, "style": style, "name": SAMPLE_NAME,
                          "bits": price(self.settings, style) if style in BITS_STYLES else 0})
@@ -671,6 +706,9 @@ class DoodlePatchSource(Source):
                     _CHIMES[0] = now
                 self._started(row)
             showing_now = dict(_NOW)
+            more = any(not row.get("making") for row in itertools.islice(QUEUE, READY_MOST))
+        if more:
+            _make_next()
         if not showing_now:
             self.status = "waiting for a drawing"
             if self._empty_sent:

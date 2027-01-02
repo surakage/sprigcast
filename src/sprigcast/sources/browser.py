@@ -143,7 +143,39 @@ def page_url(settings: dict[str, Any]) -> str:
         return ""
     if "://" not in url and not url.startswith(("about:", "data:")):
         url = "https://" + url
-    return url
+    return url if is_link(url) else ""
+
+
+NOT_A_LINK = "That isn't a link: check the page's address"
+
+
+def is_link(url: str) -> bool:
+    """Whether an address can be loaded: a web address with a real host (a dot in it, localhost, or an IP), a local
+    file, or about:/data:. "https://not a link at all" isn't: the page helper tried it again every 3 s for ever and
+    then said it had reloaded itself (Dew, 0.7 build 18 overnight, row C18)."""
+    from urllib.parse import urlparse
+
+    if url.startswith(("about:", "data:", "file:")):
+        return True
+    if any(c.isspace() for c in url):
+        return False
+    try:
+        parts = urlparse(url)
+        host = parts.hostname or ""
+        parts.port  # noqa: B018 - a bad port ("host:abc") raises
+    except ValueError:
+        return False
+    if parts.scheme not in ("http", "https") or not host:
+        return False
+    return "." in host.strip(".") or host == "localhost" or ":" in host  # (":" for an IPv6 host)
+
+
+def not_a_link(settings: dict[str, Any]) -> bool:
+    """A link was typed, but it isn't one (so nothing loads)."""
+    if str(settings.get("file", "") or "").strip():
+        return False
+    url = str(settings.get("url", "") or "").strip()
+    return url not in ("", "https://", "http://") and not page_url(settings)
 
 
 def page_name(settings: dict[str, Any]) -> str:
@@ -270,7 +302,12 @@ class BrowserSource(Source):
             if self._open:
                 _host.close(self.id)
                 self._open = False
-            self.status = "No page set"
+            if not_a_link(self.settings):
+                if self.status != NOT_A_LINK:
+                    log.warning("browser source %s: its address isn't a link, so nothing loads", self.id)
+                self.status = NOT_A_LINK
+            else:
+                self.status = "No page set"
             self._blank = True
             return
         self.status = "ok"
@@ -293,7 +330,7 @@ class BrowserSource(Source):
             self._start_page()  # the host reloads only when something that matters changed
         elif self._keep_running() and page_url(self.settings):
             self._warm()  # Keep running switched on (Control API too): loaded now, not at the next start
-        elif self.status == "No page set" and page_url(self.settings):
+        elif self.status in ("No page set", NOT_A_LINK) and page_url(self.settings):
             self.status = "ok"  # a page now, opened when something shows it (row 181 kept "No page set")
 
     def reload(self) -> None:

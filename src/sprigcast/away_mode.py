@@ -30,13 +30,15 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from sprigcast.core.heard import Heard
+
 log = logging.getLogger(__name__)
 
 FILE = "away-mode.json"
 DEFAULTS: dict[str, Any] = {"hide": [], "mute": [], "guard": True, "bloom": ""}
 _LOCK = threading.RLock()
 _DATA: dict[str, Any] = {}
-_LISTENERS: list[Callable[[bool], None]] = []
+_LISTENERS = Heard()  # fn(away): a window's method is let go with its window
 
 
 def _file():
