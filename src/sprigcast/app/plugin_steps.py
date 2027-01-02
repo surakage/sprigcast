@@ -1145,7 +1145,9 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             rows.board = True  # (Bramble's new frame keeps a Leaderboard step whole, never two columns)
         else:
             board_keys = set()
-        colours = [k for k in members if k in COLOR_LOOK or k == "color" or k.endswith("_color")]
+        # (Petal 01-02) a plugin's own fine settings, folded under Advanced too (Live Captions' step scrolled 504 px)
+        fine = [k for k in getattr(cls, "advanced_keys", ()) if k in members] if title == LOOK_TITLE else []
+        colours = [k for k in members if (k in COLOR_LOOK or k == "color" or k.endswith("_color")) and k not in fine]
         if len(colours) == 1:  # one colour: a plain row of its own, not a Colors card holding one (Petal)
             colours = []
         groups = dict(getattr(cls, "row_groups", None) or {})
@@ -1195,6 +1197,8 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             if key in groups:
                 _group_row(dialog, key, [k for k in groups[key] if k in made], made, _label, into=inner)
                 continue
+            if key in fine:
+                continue  # (in their own order, over Style Rules)
             if key in MORE_ALWAYS and title == LOOK_TITLE:
                 last_rows.append(key)  # (Petal check 421) Style Rules last, under Colors and Font File
                 continue
@@ -1236,7 +1240,7 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
                 file_row.setContentsMargins(2, 8, 0, 10)  # (on the other rows' left edge)
                 line.setLayout(file_row)
                 advanced.append(line)
-        for key in last_rows:
+        for key in [k for k in fine if k in made] + last_rows:
             advanced.append(_row(dialog, key, made[key], _label, inner.parentWidget()))
         if advanced:
             _advanced_fold(dialog, inner, advanced)
@@ -2866,7 +2870,7 @@ def _colour_row(dialog, keys: list[str], made: dict[str, QWidget], label) -> QWi
     grid.setColumnStretch(0, 1)
     grid.setColumnStretch(1, 1)
     cells = []
-    for i, key in enumerate(keys):
+    for key in keys:
         name = QLabel(dialog._name(key))
         name.setObjectName("setRowName")
         cell = QWidget()  # (Petal 12-27) a colour hidden by shows_when takes its name with it
@@ -2875,30 +2879,43 @@ def _colour_row(dialog, keys: list[str], made: dict[str, QWidget], label) -> QWi
         lay.setSpacing(4)
         lay.addWidget(name)
         lay.addWidget(made[key])
-        grid.addWidget(cell, i // 2, i % 2)
         dialog.rows[key] = cell
         cells.append(cell)
+    _two_across(grid, cells)
     row = settings_parts.SetRow(QLabel(tt("Colors")), _Wide(holder))  # (Bramble) two across, the row's full width
     row.colour_cells = cells
-    watch = _GroupWatch(row, cells)
+    watch = _GroupWatch(row, cells, lambda: _two_across(grid, cells))
     for cell in cells:
         cell.installEventFilter(watch)
     row.group_watch = watch
     return row
 
 
+def _two_across(grid, cells: list[QWidget]) -> None:
+    """(Petal 01-02) the colours that show, two across and closed up: a hidden one kept its place, so Now Playing's
+    Text Color sat alone at the right of a gap."""
+    shown = [c for c in cells if not c.isHidden()]
+    for i, cell in enumerate(shown + [c for c in cells if c.isHidden()]):  # (hidden ones last: they take no room)
+        at = grid.indexOf(cell)
+        if at < 0 or grid.getItemPosition(at)[:2] != (i // 2, i % 2):
+            grid.removeWidget(cell)
+            grid.addWidget(cell, i // 2, i % 2)
+
+
 class _GroupWatch(QObject):
     """(Petal 12-27) a group whose rows a pick hides all hides with them, its heading too: never labels alone."""
 
-    def __init__(self, group: QWidget, parts: list[QWidget]):
+    def __init__(self, group: QWidget, parts: list[QWidget], moved=None):
         super().__init__(group)
-        self.group, self.parts = group, parts
+        self.group, self.parts, self.moved = group, parts, moved
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802
         from PySide6.QtCore import QEvent
 
         if event.type() in (QEvent.Type.ShowToParent, QEvent.Type.HideToParent):
             self.group.setVisible(any(not p.isHidden() for p in self.parts))
+            if self.moved is not None:
+                self.moved()
         return False
 
 

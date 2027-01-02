@@ -116,6 +116,10 @@ where a plugin in Hide, Chat Only used to write `redemption on screen: <plugin> 
 Build 18, fonts (Thyme, 2027-01-01): Qt's own `Populating font family aliases took N ms. Replace uses of missing font
 family "X"` names a font some drawing asked for that this computer lacks: use `["Nunito", *system_fonts.sans()]` there.
 
+Plugin settings, 2027-01-02: text boxes, drop-downs and colors take their setting's name too, and `pop-up …: N
+controls have no name for screen readers` now counts them (it only looked at buttons and number boxes, so nine
+plugins' unnamed boxes never showed).
+
 Still open when this was written: 3117 adds a pop-up's title to `pop-up <name> took N ms to come up` and timing lines
 for Sound strips. 3119's hold showed in the stall watch.
 

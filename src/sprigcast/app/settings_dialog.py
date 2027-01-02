@@ -1850,15 +1850,22 @@ class SettingsDialog(CardDialog):
         self._focus_preview()
 
     def name_fields(self) -> int:
-        """(Dew, build 17 PC: "3 controls have no name for screen readers: CountBox x3", Clip Player) every number box
-        with no name of its own takes its setting's name, as on its row. Returns how many were named."""
-        from PySide6.QtWidgets import QAbstractSpinBox
-
+        """(Dew, build 17 PC: "3 controls have no name for screen readers: CountBox x3", Clip Player; Petal 01-02: text
+        boxes, drop-downs and colors in nine plugins) every box with no name of its own takes its setting's name, as on
+        its row. Returns how many were named."""
         named = 0
         for key, field in getattr(self, "fields", {}).items():
-            if isinstance(field, QAbstractSpinBox) and not field.accessibleName():
-                field.setAccessibleName(tt(self.labels.get(key) or "") or _title_label(key))
+            if not isinstance(field, QWidget):
+                continue
+            name = self._name(key) or _title_label(key)  # (a card whose heading names it has "" as its row's name)
+            if not field.accessibleName():
+                field.setAccessibleName(name)
                 named += 1
+            pill = field.parentWidget()
+            if pill is not None and pill.objectName() == "colorPill":  # (the box that shows is the code beside it)
+                code = pill.findChild(QLineEdit, "colorCode")
+                if code is not None:
+                    code.setAccessibleName(name)
         return named
 
     def showEvent(self, event) -> None:  # noqa: N802
@@ -3074,6 +3081,7 @@ class SettingsDialog(CardDialog):
         (the field Save reads) is kept hidden and holds the whole code, #rrggbbaa included; the shown box edits
         the 6 digits and keeps the see-through part as it was. Pasting 8 digits still works."""
         from sprigcast.app.color_picker import Swatch, color_of
+        from sprigcast.app.press_room import give_room
 
         pill = QFrame()
         pill.setObjectName("colorPill")
@@ -3085,6 +3093,7 @@ class SettingsDialog(CardDialog):
         layout.setContentsMargins(8, 0, 6, 0)
         layout.setSpacing(6)
         swatch = Swatch(edit.text(), 22)
+        give_room(swatch)
         swatch.setToolTip(tr("Pick a color"))
         swatch.clicked.connect(lambda: self._pick_color(edit))
         edit.textChanged.connect(lambda text: swatch.show_color(color_of(text) if text.strip() else QColor()))

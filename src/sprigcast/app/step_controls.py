@@ -141,6 +141,7 @@ class DayTime(QWidget):
 
 def bin_button() -> QPushButton:
     from sprigcast.app import icons
+    from sprigcast.app.press_room import give_room
 
     trash = QPushButton()
     trash.setIcon(QIcon(icons.pixmap("pack:trash", theme.BAD, 17, 2.0)))
@@ -151,7 +152,7 @@ def bin_button() -> QPushButton:
     trash.setAccessibleName(tt("Remove"))
     trash.setCursor(Qt.CursorShape.PointingHandCursor)
     trash.setAutoDefault(False)
-    return trash
+    return give_room(trash)
 
 
 def add_button(words: str) -> QPushButton:
@@ -204,6 +205,11 @@ class LineRows(QWidget):
         self._kept = ""
         self.setText(text)
 
+    def setAccessibleName(self, name: str) -> None:  # noqa: N802 - each line says it too, for screen readers
+        super().setAccessibleName(name)
+        for _row, edit in self.rows:
+            edit.setAccessibleName(name)
+
     def setText(self, text: str) -> None:  # noqa: N802
         for row, _edit in self.rows:
             row.setParent(None)
@@ -217,6 +223,7 @@ class LineRows(QWidget):
         edit = QLineEdit(words)
         edit.setStyleSheet(self.field_style)
         edit.setPlaceholderText(tr(self.placeholder))
+        edit.setAccessibleName(self.accessibleName())
         edit.setCursorPosition(0)
         edit.textChanged.connect(lambda _t: self._changed())
         trash = bin_button()
