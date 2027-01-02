@@ -4217,15 +4217,19 @@ class MainWindow(QMainWindow):
         else:
             self._open_place(output_id)
 
-    def _open_place(self, output_id: str, tab: str | None = None, parent: QWidget | None = None, places=None) -> bool:
+    def _open_place(self, output_id: str, tab: str | None = None, parent: QWidget | None = None, places=None,
+                    get_key: bool = False) -> bool:
         """The gear on a Destinations row: that place's pop-up (app/place_dialog.py). True when it was saved.
-        places: Settings' own list with what's changed there and not saved yet."""
+        places: Settings' own list with what's changed there and not saved yet. get_key: opened from Go Live's
+        used-key card, with Get Key pressed as it shows."""
         from sprigcast.app.modal import modal
         from sprigcast.app.place_dialog import PlaceDialog
 
         gardens = getattr(self, "gardens", None)
         dialog = PlaceDialog(self.collection, output_id, parent or self, live_ids=self._sending_ids() if self.streaming else (),
                              other_paths_ids=gardens.taken_output_ids() if gardens is not None else (), tab=tab, places=places)
+        if get_key:
+            QTimer.singleShot(0, dialog, dialog.page.get_key_button.click)
         if not modal(dialog):
             return False
         log.info("places: %s %s in its pop-up", output_id, "removed" if dialog.removed else "saved")
@@ -14989,16 +14993,23 @@ class MainWindow(QMainWindow):
             if not remote:
                 msgbox.warning(self, tr("SprigCast"), "Not ready to go live:\n\n" + "\n".join(problems))
             return {"problem": "Not ready to go live: " + " ".join(problems)}
-        from sprigcast.output.stream import same_key_warnings
+        from sprigcast.output.stream import same_key_warnings, used_key_places, used_key_warnings
 
         warnings: list[str] = []
-        same_key = same_key_warnings(targets) + self._places_unreachable(targets)
+        used = used_key_warnings(outputs)
+        if used:
+            log.info("going live: %d place(s) on a stream key a live already used (a fresh one is needed)", len(used))
+        # (coordinator, 01-02: a move to the phone and back went on in one TikTok live on one key) an app going live,
+        # a hand-off back included, is never held by it: only the PC's own Go Live asks
+        same_key = same_key_warnings(targets) + ([] if remote else [tr(line) for line in used]) \
+            + self._places_unreachable(targets)
         if remote:
             warnings = same_key + self._doctor_warnings()
             if warnings and not force:
                 log.info("an app asked to go live; the Stream doctor said wait: %s", " | ".join(warnings))
                 return {"warnings": warnings}
-        elif not self._doctor_says_go(same_key):
+        elif not self._doctor_says_go(same_key, get_key=next((o.id for o in used_key_places(outputs)), None)
+                                      if used else None):
             return {"problem": "Canceled."}
         self._say(tr("Connecting…"))
         self._wake_up()
@@ -15054,7 +15065,19 @@ class MainWindow(QMainWindow):
         self._record_with_stream()
         self._replay_with_stream()
         self._remind_pending_video("stream")
+        self._note_keys_used(outputs)
         return {"started": True, "warnings": warnings}
+
+    def _note_keys_used(self, outputs) -> None:
+        """TikTok: the key this live went out on is used now (at its start and again at its end); a Go Live more
+        than FRESH_AFTER_S after that says to get a fresh one."""
+        from sprigcast.output.stream import FRESH_KEY_SERVICES
+
+        used = [o for o in outputs if (o.service or "") in FRESH_KEY_SERVICES]
+        for output in used:
+            output.key_used_at = time.time()
+        if used:
+            self.collection.save_later(self.scenes_path)
 
     def _replay_with_stream(self) -> None:
         """Settings › App → "Start Instant replay when I go live"."""
@@ -15376,6 +15399,8 @@ class MainWindow(QMainWindow):
         plugin_hooks.output_changed("stream", None)
         self._say(tr("Ending stream…"))
         session.stop(wait=False)  # the encoders and connections finish on their own thread
+        ids = {getattr(st, "output_id", None) for _, st in session.streamers}
+        self._note_keys_used([o for o in self.collection.outputs if o.id in ids])  # when its live on the key ended
         if getattr(self, "_recording_for_stream", False):
             self._recording_for_stream = False
             from sprigcast.app.settings_window import KEEP_RECORDING
@@ -17914,21 +17939,31 @@ class MainWindow(QMainWindow):
         checkup.gpu_pct = None  # nvidia-smi can take a moment; the full doctor checks it
         return [f.text for f in doctor.examine(checkup) if f.level == "bad"]
 
-    def _doctor_says_go(self, first: list[str] | None = None) -> bool:
+    def _doctor_says_go(self, first: list[str] | None = None, get_key: str | None = None) -> bool:
         """Quick check when going live: only serious problems ask first. first: what going live found itself
-        (two places on one stream key), shown above the doctor's."""
+        (two places on one stream key), shown above the doctor's. get_key: a TikTok place on a used key; when
+        that is all there is to say, the card's middle button is Get Key for it (Petal)."""
         bad = [*(first or []), *self._doctor_warnings()]
         if not bad:
             return True
-        box = msgbox.MessageCard(tr("Stream doctor"), "\n\n".join(bad), self, "warn", width=520)
+        alone = get_key is not None and len(bad) == 1
+        words = tr("This TikTok Stream Key was already used for a live. Get a new one if TikTok doesn't connect.") if alone \
+            else "\n\n".join(bad)
+        box = msgbox.MessageCard(tr("Stream doctor"), words, self, "warn", width=520)
         box.add_button(tr("Cancel"))
-        doctor_button = box.add_button(tr("Open doctor"))
+        doctor_button = box.add_button(tr("Get Key") if alone else tr("Open doctor"))
         go = box.add_button(tr("Go live anyway"), primary=True)
         modal(box)
         if box.clicked is go:
+            if alone:
+                log.info("going live: on the used stream key anyway")
             return True
         if box.clicked is doctor_button:
-            self._open_doctor()
+            if alone:
+                log.info("going live: held for Get Key on place %s", get_key)
+                self._open_place(get_key, get_key=True)
+            else:
+                self._open_doctor()
         return False
 
     def _open_doctor(self) -> None:

@@ -691,6 +691,37 @@ void main() {
     });
   }
 
+  // Petal, 3253 on the iPad: gaps of 32 at most, what's left over at the bottom, and nothing scrolls
+  for (final size in const [Size(1376, 1032), Size(1180, 820), Size(1280, 800), Size(1133, 744), Size(1032, 1376)]) {
+    testWidgets('a tablet starts at the top, either way up ($size)', (tester) async {
+      await phoneSetup();
+      addTearDown(() => goSetup.mode = 'pc');
+      addTearDown(() => appLang.value = 'en');
+      for (final lang in ['en', 'fr']) {
+        appLang.value = lang;
+        final model = await openHome(tester, gardenPc(live: false), size: size, tab: 2);
+        for (final mode in ['pc', 'phone']) {
+          goSetup.setMode(mode);
+          await settle(tester);
+          double top(String key) => tester.getRect(find.byKey(Key(key))).top;
+          final last = tester.getRect(find.byType(OptionButton).last).bottom;
+          final warned = find.byKey(const Key('goWarning')).evaluate().isNotEmpty;
+          expect(top(warned ? 'goWarning' : 'goHold') - last, closeTo(32, 1), reason: '$lang $mode');
+          final page = tester.state<ScrollableState>(
+            find.descendant(of: find.byType(StreamTab), matching: find.byType(Scrollable)).first,
+          );
+          expect(page.position.maxScrollExtent, 0, reason: '$lang $mode scrolls');
+          if (shots != null) await shot(tester, '$shots/pad-$mode-$lang-${size.width.round()}.png');
+        }
+        await tester.tap(find.text(t('Me')).last);
+        await settle(tester);
+        if (shots != null) await shot(tester, '$shots/pad-me-$lang-${size.width.round()}.png');
+        expect(tester.takeException(), isNull);
+        await closeHome(tester, model);
+      }
+    });
+  }
+
   testWidgets('a tablet with no PC: the tab alone in the middle, at most 560 wide, from the top', (tester) async {
     await phoneSetup(phone: true);
     addTearDown(() => goSetup.mode = 'pc');
