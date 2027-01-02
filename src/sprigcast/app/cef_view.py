@@ -283,12 +283,15 @@ class CefInteractWindow(QWidget):
         self.view = CefView(host, source_id, follow=False)
         self.scroller.setWidget(self.view)
         self.view.setFocus()
+        self._title = title
+        log.info("interact: %s opened", title)  # (Dew, 2027-01-01: nothing said when it opened or what closed it)
 
     def size_to(self, w: int, h: int) -> None:
         self.view.setFixedSize(w, h)
         self.resize(min(w + 40, 1400), min(h + 80, 900))
 
     def closeEvent(self, event) -> None:
+        log.info("interact: %s closed", self._title)
         self.view.close_view()
         if self._was_paused:  # back as the engine had it: a page leaf off air sleeps again
             self.host.pause(self.source_id, True)
