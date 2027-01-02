@@ -565,3 +565,24 @@ def test_a_used_tiktok_key_says_to_get_a_fresh_one(fake_keyring):
     d.key.setText("stream-new-key")
     d._edited()
     assert d.apply_to(col) and col.outputs[0].key_used_at == 0.0  # a new key: not used yet
+
+
+@pytest.mark.parametrize("service", ["youtube", "kick", "tiktok"])
+def test_every_sign_in_is_green(fake_keyring, monkeypatch, service):
+    """(user 01-02 "Yes to all", Petal pick 2) YouTube, Kick and TikTok's Sign In was red (12-02); now it's Twitch's
+    green. Red stays for Sign Out."""
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    from sprigcast.app import theme
+    from sprigcast.app.stream_dialog import StreamPage
+    from sprigcast.output import service_signin, stream_details
+
+    monkeypatch.setattr(service_signin, "available", lambda s: s == service)
+    monkeypatch.setattr(stream_details, "account", lambda s: "")
+    col = SceneCollection(
+        canvases=[Canvas(id="horizontal", width=1920, height=1080)],
+        outputs=[Output(id="p", type="stream", service=service, canvas="horizontal", key_ref="sprigcast/p")],
+    )
+    d = StreamPage(col)
+    assert d.sign_in_button.text() == "Sign In"
+    assert d.sign_in_button.styleSheet() == theme.SMALL_PILL_STYLE + theme.SAVE_COLORS  # Twitch's own pill
+    assert d.sign_out_button.styleSheet() == theme.REMOVE_PILL

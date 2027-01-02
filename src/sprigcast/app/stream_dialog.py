@@ -84,7 +84,8 @@ def _heading(text: str, size: int) -> QLabel:
 
 
 
-# A place's account (user 2026-12-02): connected is a green chip with the name, not connected the red button.
+# A place's account (user 2026-12-02): connected is a green chip with the name, not connected the Sign In button
+# (green since user 01-02, Petal pick 2).
 CONNECTED_CHIP = ("QLabel { background: " + theme.pearl_fill("#5fdd97") + ";"  # (user 2026-12-04: no glow)
                   " color: #0c2b1a; border: 1px solid #2a9a5c; border-radius: 15px; padding: 5px 14px; }")
 # (Dew, build 18) connected once, but Twitch turned down renewing it: an amber chip and Reconnect, never a green tick
@@ -1252,8 +1253,13 @@ class StreamPage(QWidget):
             self.signin_state.setText(f"✓&nbsp; <b>{html.escape(_short_name(name))}</b>" if name else "")
             self.signin_state.setToolTip(tr("Signed in as {name}", name=name) if name else "")
             self.signin_state.setStyleSheet(CONNECTED_CHIP if name else "")
-            self.signin_state.setVisible(bool(name) and not (central and self.chip_in_head))  # (user 2026-12-02: no "Not signed in" words; the red button says it)
-            self.sign_in_button.setStyleSheet(theme.REMOVE_PILL if not central else _GO_PILL)
+            self.signin_state.setVisible(bool(name) and not (central and self.chip_in_head))  # (user 2026-12-02: no "Not signed in" words; the Sign In button says it)
+            # (user 01-02 "Yes to all", Petal pick 2: replaces the red of 12-02) Sign In is green on every page, as
+            # Twitch's; signed in shows a check and the name in words, so the state is never by colour alone
+            self.sign_in_button.setStyleSheet(_GO_PILL if central else theme.SMALL_PILL_STYLE + theme.SAVE_COLORS)
+            if not central and not getattr(self, "_said_green", False):
+                self._said_green = True
+                log.info("place: %s's Sign In is green, as Twitch's", output.service)
             self.sign_out_button.setVisible(bool(central))
             self.reconnect_button.setVisible(bool(central))
             # TikTok shares no key with apps: its sign-in only shows which account is connected.
