@@ -52,9 +52,12 @@ def _cards(w):
     return [c for c in w._cards if c.property("plugin")]
 
 
-def test_your_plugins_are_cards_and_get_more_opens_the_store(tmp_path):
+def test_your_plugins_are_cards_and_get_more_opens_the_store(tmp_path, monkeypatch):
     _app()
+    from sprigcast.app import plugins_window
     from sprigcast.app.plugins_window import PluginsWindow
+
+    monkeypatch.setattr(plugins_window, "plugin_kind", lambda _id: None)  # (whatever a test before this loaded)
 
     w = PluginsWindow(_window(tmp_path))
     w.show()

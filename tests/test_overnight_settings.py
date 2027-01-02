@@ -1,5 +1,7 @@
 """Small faults in the plugins' settings (Petal's overnight check, 2027-01-02)."""
 
+import sys
+
 import pytest
 
 pytest.importorskip("PySide6.QtWidgets")
@@ -228,6 +230,9 @@ def test_break_guard_and_ad_break_lead_to_each_other(monkeypatch):
     from sprigcast.app import message
 
     QApplication.instance() or QApplication([])
+    main = sys.modules.get("sprigcast.app.main_window")
+    if main is not None:  # (a window left open by a test before this isn't the one asked)
+        monkeypatch.delattr(main.MainWindow, "open_plugin_settings")
     asked, opened = [], []
     window = QWidget()
     window.open_plugin_settings = opened.append
