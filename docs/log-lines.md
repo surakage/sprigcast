@@ -475,3 +475,6 @@ gets the taskbar's own overlay on the main window's button (ITaskbarList3.SetOve
 HRESULT>)`. The waits for a pop-up say they are by design: `preview: sprig sizes waited for a menu (open <s> s), read
 as it closed`, `blooms list: a bloom's rows waited for a pop-up (open <s> s), made as it closed`. The TikTok place's
 Stream Key and Bitrate boxes and the Web Page card's link, globe, width, height and FPS boxes have names for screen readers; a control in a leaf card's row (the webcam's Mirror switch) takes the row's name unless it has its own.
+
+Critter Catch says why a typed `!catch` stays quiet, once a stream for each site: `critter catch: a typed catch on <site> gets no Basket:
+its switch is off, rewards throw them there|no reward and no points there`.
