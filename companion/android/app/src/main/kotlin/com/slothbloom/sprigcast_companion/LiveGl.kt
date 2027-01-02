@@ -115,6 +115,8 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
 
     /** The camera's picture with the face drawn on it, upright (0: none; the camera itself is drawn). */
     private var faceTex = 0
+    /** A face filter is being drawn on the camera right now (the live minute's log line counts its seconds). */
+    val faceRunning: Boolean get() = faceTex != 0
     private var faceTexW = 0
     private var faceTexH = 0
 

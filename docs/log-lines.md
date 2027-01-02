@@ -438,6 +438,15 @@ asked for Python's lock without a pause while a window was made (a wait under 1 
 for ...`, with the window's own thread among them. And each second the window walked the whole garden
 (`fit_boxes`, `fit_tickers`, `shown_all` in the hold's line).
 
+Phone Go Live use (Briar, 2027-01-02: nothing said what a face filter costs the phone): each `live: minute N` line now
+ends with `app used N% of one core, battery draw N mA | charging | battery draw not given, face filter on N of N s`.
+Compare minutes of one stream with the filter off and on, unplugged, at the same fps and network rung. The draw is the
+whole phone's, screen and signal included; the processor figure is the app's own and leaves out the graphics chip.
+
+Phone restarts (Briar, 2027-01-02, from the S26's log: trial 2666 started again at 12:50:47 and nothing said why): after
+each start the phone logs `LastExit: the app last closed at HH:MM:SS: crash | freeze | Android needed the memory | closed
+by hand | closed itself | a permission changed | Android said it used too much | Android's reason N (<Android's words>)`,
+once per closing. Android 11 and up.
 After build 18, Dew's PC window checks (2027-01-02): the taskbar's red dot never showed on Windows, though the log
 said "on": SprigCast's own app id makes a pinned button show its shortcut's icon, never the window's. Windows now
 gets the taskbar's own overlay on the main window's button (ITaskbarList3.SetOverlayIcon), and its answer is logged:
