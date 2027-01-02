@@ -91,6 +91,7 @@ issues in the future so that it can be as accurate as possible".
 | (this PR) | A changed scam list held the window 440 ms while live as it was sorted (Maple, build 17, 24/7 Mac) | **Changed:** `scam sites: N domains loaded (fetched and sorted in N ms, N pieces)` |
 | (this PR) | Removing a bloom through the Control API took its sprigs (Test Garden's Acorn Toss and Word Bloom) with their settings, said nothing, and skipped the keep rules (Dew, overnight 01-02, G24) | **New:** `control: bloom.remove took N sprig(s) no other bloom held with it`; remove_bloom follows drop_unused_part (folder, Live states, named elsewhere stay) and bloom.remove answers sprigsRemoved |
 | (this PR) | A garden switch left no line, and a quick Ctrl+1 to Live left none either (Dew, overnight 01-02, G25) | **New:** `gardens: switched to garden <id> (N blooms, N sprigs, N sources) in N ms`, `mode: already on <Live/Build>, nothing to switch`; `mode: the switch to ...` is said for every switch, with "(slow)" past 120 ms |
+| 3314 | With the Settings search's words kept (3288), a search list that had dropped down crashed SprigCast as the closed Settings window was deleted (3314's CI, twice; 5 runs in 6 here) | **New:** `settings: the search list was open as Settings closed; closed with it`; Settings lets go of its search list first as it closes |
 
 Looks only, nothing for the log to say: 3098 and 3113 (Tier Board), 3105 (status pill), 3106 (Garden Check
 words), 3120 and 3121 (plugin settings, open).
