@@ -367,7 +367,7 @@ _UNIX_ONLY = frozenset({"sc_engine_source_shared_frame"})
 # Functions an older library may lack: only what they are for is missing then (core/drawn.py FACES).
 _MAY_LACK = frozenset({"sc_source_draws_faces", "sc_engine_source_draws_faces", "sc_face_draw_kinds",
                        "sc_mixer_source_filters_latency", "sc_debug_frame", "sc_preview_keep", "sc_engines_left_behind",
-                       "sc_capture_pause", "sc_engine_canvas_missed"})
+                       "sc_capture_pause", "sc_engine_source_behind", "sc_engine_canvas_missed"})
 
 
 def shader_cache_folder() -> Path | None:
@@ -472,6 +472,7 @@ def _lib():
                                              c_float, ctypes.c_double]),
         "sc_engine_source_media": (c_int, [vp, ctypes.c_uint64, vp]),
         "sc_engine_source_media_size": (c_int, [vp, ctypes.c_uint64, c_int, c_int]),
+        "sc_engine_source_behind": (c_int, [vp, ctypes.c_uint64, ctypes.c_double]),
         "sc_engine_source_shared": (c_int, [vp, ctypes.c_uint64, ctypes.c_wchar_p]),
         "sc_engine_source_shared_frame": (c_int, [vp, ctypes.c_uint64, c_int, c_int, c_int, c_int, ctypes.c_uint64]),
         "sc_engine_source_shared_hold": (c_int, [vp, ctypes.c_uint64, c_int]),
@@ -1401,6 +1402,16 @@ class Engine:
         player's own). One camera opened once for sources asking different modes plays the biggest."""
         w, h = size or (0, 0)
         _check(_need().sc_engine_source_media_size(self.handle, key(source_id), int(w), int(h)))
+
+    def behind(self, source_id: str, seconds: float) -> bool:
+        """A player's source shows each picture ``seconds`` after it came in, for 1.5 s after each ask, while the face
+        finder looks at the newest one (native/core/src/face_behind.h): what is drawn on a face sits on the picture the
+        face was found in. 0: as they come again. False when this engine can't."""
+        lib = _need()
+        if not hasattr(lib, "sc_engine_source_behind"):
+            return False
+        _check(lib.sc_engine_source_behind(self.handle, key(source_id), float(seconds)))
+        return True
 
     def attach_shared(self, source_id: str, name: str | None) -> None:
         """Source ``source_id`` shows the pictures in the shared memory block ``name`` (a browser page's, written

@@ -510,6 +510,11 @@ SC_API int sc_engine_source_media(sc_engine *engine, uint64_t id, struct sc_medi
  * the player's own size again). One camera opened once for sources asking different modes plays the biggest;
  * each source is laid out at the size it asked for. Stays until changed or sc_engine_source_forget. */
 SC_API int sc_engine_source_media_size(sc_engine *engine, uint64_t id, int width, int height);
+/* Source `id`'s player (sc_engine_source_media) shown `seconds` (about 0.05, at most 0.25) after its pictures come in,
+ * for 1.5 s after each ask, while the face finder looks at the newest one: what a plugin draws on a face then sits on
+ * the very picture that face was found in (sc_faces_shown). At most 4 pictures wait, on the card. 0, or no new ask: the
+ * newest picture again. Not for a phone turned on its side. Looked up by name: older libraries lack it. */
+SC_API int sc_engine_source_behind(sc_engine *engine, uint64_t id, double seconds);
 /* Source `id` shows the pictures another process writes into the named shared memory block `name` (a browser
  * page in SprigCast's browser helper): a 64-byte header (u64 counter, then u32 width, height and slot), then two
  * slots of equal size, each holding one RGBA picture; the writer fills the slot not being read, then the size and
@@ -1397,7 +1402,7 @@ typedef struct sc_face {
     float size;          /* the face's width as a share of the picture's width */
     float mouth_open, eye_open[2];  /* 0 to 1 */
     float speed[2];      /* how fast the box's middle moves, picture widths/heights a second */
-    double time; /* when the picture looked at was drawn, on sc_faces_clock (sc_faces_look: the time given) */
+    double time; /* when the picture looked at came in, on sc_faces_clock (sc_faces_look: the time given) */
     float skin;          /* the cheeks' brightness 0 to 1, with detail (for colours that show on any skin) */
 } sc_face;
 typedef struct sc_faces_status {
@@ -1431,6 +1436,10 @@ SC_API int sc_faces_mesh(uint64_t source, uint64_t scene, int index, float *out,
 SC_API int sc_faces_info(sc_faces_status *out);
 /* The finder's clock now, seconds (sc_face.time is on it): Python's clocks may run apart from it. */
 SC_API double sc_faces_clock(void);
+/* When the picture of camera `source` that the engine's next frame shows came in, on sc_faces_clock: a look at that
+ * very picture has this sc_face.time. Returns 1, or 0 when it isn't known (no faces wanted, not a player's picture).
+ * Looked up by name: older libraries lack it, and their sc_face.time is when the look was drawn. */
+SC_API int sc_faces_shown(uint64_t source, double *time);
 /* Stops looking and lets go of the models now (the off switch; sc_faces_want starts it again). */
 SC_API int sc_faces_stop(void);
 

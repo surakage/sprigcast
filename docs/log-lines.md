@@ -72,6 +72,7 @@ issues in the future so that it can be as accurate as possible".
 | 3207 | Hand-off to the phone: nothing said why the PC's stream ended, or how long the hand-off took | **New:** `hand-off: the stream ends in 5 s (Be Right Back on air / not set, details of N places asked)` (or `dry run, the stream stays live; ...`), `hand-off: details of N places ready M ms after the start`, then `hand-off: ended the stream on the PC M ms after the start` or `hand-off: dry run done after M ms, the stream stays live (bloom back / left)`, `hand-off: canceled, the stream stays live on the PC`, `hand-off: the stream had already ended`, `hand-off: <platform>'s details didn't come (<error>)`, `hand-off: Be Right Back didn't go on air (<code>)` |
 | 3222 | Canceling a hand-off to the phone kept the stream live but left Be Right Back on screen (Dew, PC trial of 2292d8f4) | **Changed:** `hand-off: canceled, the stream stays live on the PC (bloom back / left / not back)`; **new:** `hand-off: the bloom before Be Right Back couldn't come back (<code>)` |
 | (this PR) | After a hand-off Cancel (or dry run) the vertical canvas got the horizontal canvas's bloom, not its own (Dew, PC trial of 407b7c6c) | **Changed:** `hand-off: the <canvas> bloom before Be Right Back couldn't come back (<code>)` names the canvas; each canvas is put back on its own |
+| 3277 | The whole preview moved about 14 times a second with a webcam in a dark room (Dew's recording of build 18, 2027-01-01), and the log held no pictures a second for either | **New:** `preview <canvas>: N pictures a second shown for 5 s, M wanted: the engine draws ... and made ... (the card was too busy for one K times a second), the render thread fetched ...`, `preview <canvas>: no longer short of pictures ...`, `<id>: the camera gives N pictures a second, M were asked for`, `... again, after N s`. A still bloom says nothing. Off: `SPRIGCAST_NO_FEW_PICTURES_LINE=1` |
 | (this PR) | Kick's tags couldn't be set through the API, and a title-only save while Kick answered nothing (offline, before each 24/7 go-live) sent an empty tag list that would clear tags set on Kick's site | **New:** `details: Kick kept N of the M tags sent` after an API tag change and `stream details: Kick kept N of the M tags sent` after any Kick save that read fewer back (the pop-up says which), when Kick's read-back differs (Kick's tag rules aren't in its API docs); the existing `stream details: kick saved` line now never hides a tag wipe: without tags sent, none are sent to Kick |
 | (this PR) | A YouTube hand-off made a new broadcast on the phone, so viewers stayed on the PC's Be Right Back (Dew 01-01) | **New:** `hand-off: the phone joins the PC's YouTube stream` / `hand-off: YouTube shows no live stream on the PC's key, the phone starts its own` / `hand-off: YouTube's live stream couldn't be looked up (<error kind>)` |
 | (this PR) | Live on YouTube with nothing waiting on the key: 2 minutes sent, nobody could watch, SprigCast said live (Dew 01-01) | **New:** `youtube shown: YouTube shows no live stream on this key N s after the start (nothing was waiting on it?)`, `youtube shown: YouTube shows the stream (looked N s after the start)`, and the status word `Struggling (YouTube isn't showing this stream)` |
@@ -84,7 +85,7 @@ issues in the future so that it can be as accurate as possible".
 | 3257 | Interact for a game page opened from its settings card closed with the card when the user clicked outside it; a sprig holding only a page had no Interact on right-click | **New:** `interact: <id> opened`, `interact: <id> closed`, `interact: <id> kept open after its settings card closed` |
 | 3258 | A window capture gave 51 to 55 new pictures a second on a 60 fps canvas (the user's PC, 2027-01-01): a picture looked at a moment late made the next one "too soon", and it was let go | `capture: <id>: the last N min, X new pictures a second ...` showed it; **new** in `capture: closed in N ms (...)`: `N shown, M let go as sooner than wanted` (many let go on a 60 Hz screen = this fault) |
 | (this PR) | Stream Details said "Kick didn't send your details" while Kick had sent the title (Dew, build 18) | **New:** `stream details: kick left out the <title / category> (filled from your last save: ...)`; the note names only what came from the last save |
-| 3277 | The whole preview moved about 14 times a second with a webcam in a dark room (Dew's recording of build 18, 2027-01-01), and the log held no pictures a second for either | **New:** `preview <canvas>: N pictures a second shown for 5 s, M wanted: the engine draws ... and made ... (the card was too busy for one K times a second), the render thread fetched ...`, `preview <canvas>: no longer short of pictures ...`, `<id>: the camera gives N pictures a second, M were asked for`, `... again, after N s`. A still bloom says nothing. Off: `SPRIGCAST_NO_FEW_PICTURES_LINE=1` |
+| 3269 | A filter slid off a quickly moving head (user, 2027-01-02): it was placed from a look older than the picture on screen | **New:** `engine: a camera's pictures wait N ms for their faces` as the wait starts and `engine: a camera's pictures no longer wait for their faces (N shown, M ms after they came, W wanted)` as it ends (M far over W: the camera or the card is behind). No start line with a filter on: nothing waits |
 
 Looks only, nothing for the log to say: 3098 and 3113 (Tier Board), 3105 (status pill), 3106 (Garden Check
 words), 3120 and 3121 (plugin settings, open).
@@ -234,7 +235,7 @@ but the service didn't name it: Control From Anywhere left off` (the code and th
 mode: Now / Away's words are wider than their half (N px)` (a language too long for the preview's pick), and `away mode:
 settings saved (N cameras to hide, N mics to mute, guard paused|left, bloom shown|none, hotkey set|none)` (no names).
 Away started or ended from the top bar, Your Phones or a hotkey says where.
-Build 18, Dew's build 17 live pauses (New Year's stream): `preview: sprig sizes read N ms late, after a menu closed`
+Build 18, Dew's build 17 live pauses (New Year's stream): `preview: sprig sizes waited for a menu (open N s), read as it closed`
 (while a right-click menu or other pop-up is up, the once-a-second sprig sizes wait; they held menus 355 and 686 ms);
 `stream: a quick pick's look took N ms to set (N choices)` (a pick no longer sets the same look again: 1,148 ms
 while the Stream window loaded); `inspector: its rows settled in N ms` (only the inspector's own layouts, not the
@@ -304,8 +305,8 @@ chat: YouTube left to the PC (no YouTube sign-in on the phone)`. Never a token, 
 Build 18, the user's build 17 note ("Remove 'Window Capture'?" had a green Remove, and held the window 357 ms): every
 pop-up whose main button removes or deletes (Remove, Delete, Clear, Forget, Uninstall) makes it red with Enter on
 Cancel, `pop-up: ChoiceDialog's Remove is red, and Enter keeps`; a green Yes for one still warns `asked … with a green
-Yes`. The open bloom's rows wait while a pop-up asks: `blooms list: a bloom's rows were made N ms late, after a pop-up
-closed` (at 500 ms or more); core.pacing's hold line should no longer point at ask_choice -> _refresh_kids.
+Yes`. The open bloom's rows wait while a pop-up asks: `blooms list: a bloom's rows waited for a pop-up (open N s), made as
+it closed` (at 500 ms or more); core.pacing's hold line should no longer point at ask_choice -> _refresh_kids.
 Build 18, Dew's trial 3 (a Settings button had no name for screen readers): the clear × and the magnifier in search
 boxes are named (a11y.name_field on every box that has them, test_button_names guards it). Each Settings page logs
 `screen reader: N button(s) on Settings' <page> page have no name (first: a <type> in a <parent>)` when it's made with
@@ -438,6 +439,17 @@ Get Key on place <id>`, or `going live: on the used stream key anyway`). During 
 by itself only when it is shaped like TikTok's key (`stream-…`), so a copied password never lands there. Another one-word
 copy while the key is still wanted only changes the help line to "Press Paste to use what you copied." (nothing logged). A new key
 saved logs `place <id>: a new stream key, not used for a live yet`.
+
+Phone Go Live face filters held to a moving head (Marigold, 2027-01-02: "make sure the face filters are tightened up",
+"and use less resource when triggered"). A filter was drawn on the newest picture from looks that were older, so it had
+to guess ahead and slid off a quick move. Now the picture shown is the one a moment before, whose face is known:
+`face: shown N pictures back (… ms; a picture each … ms, look took … ms)` (info, when a look goes on and when N changes:
+2 is usual at 30 pictures a second, 3 at 60 or on a phone whose looks are slow). Its own time goes to the encoder, so the
+sound stays in step. `face: on the face after N ms (look took … ms)` (info) is written with the first picture a face is
+drawn on, N the real wait since the filter went on or the face was lost; before, it waited out a limit of a line in 3 s, so
+every filter read as 3 s late. `face: no face seen` at most every 3 s. `face: off, its pictures let go` (info) once when
+the last look goes off: with no such line after it, something still holds the pictures.
+
 The user's 8-core PC paused up to 1.1 s as pop-ups opened live (SC-CCX7DN, 2027-01-01). Two causes. Waiting threads
 asked for Python's lock without a pause while a window was made (a wait under 1 ms is none on Windows): it shows as
 `Python was shared by many: ... used N ms of CPU (most of N in the system itself)` right after `the window didn't answer
@@ -453,3 +465,10 @@ Phone restarts (Briar, 2027-01-02, from the S26's log: trial 2666 started again 
 each start the phone logs `LastExit: the app last closed at HH:MM:SS: crash | freeze | Android needed the memory | closed
 by hand | closed itself | a permission changed | Android said it used too much | Android's reason N (<Android's words>)`,
 once per closing. Android 11 and up.
+After build 18, Dew's PC window checks (2027-01-02): the taskbar's red dot never showed on Windows, though the log
+said "on": SprigCast's own app id makes a pinned button show its shortcut's icon, never the window's. Windows now
+gets the taskbar's own overlay on the main window's button (ITaskbarList3.SetOverlayIcon), and its answer is logged:
+`taskbar: Windows took the red dot's overlay` / `removal`, or `taskbar: Windows said no to the red dot (<step and
+HRESULT>)`. The waits for a pop-up say they are by design: `preview: sprig sizes waited for a menu (open <s> s), read
+as it closed`, `blooms list: a bloom's rows waited for a pop-up (open <s> s), made as it closed`. The TikTok place's
+Stream Key and Bitrate boxes and the Web Page card's link, globe, width, height and FPS boxes have names for screen readers; a control in a leaf card's row (the webcam's Mirror switch) takes the row's name unless it has its own.

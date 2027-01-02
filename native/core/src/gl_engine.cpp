@@ -14,6 +14,8 @@
 // Crash gates: a fault inside a frame ends that device, not the engine: a new one is made and given everything
 // again from the engine's own copies; more than five in a minute and the engine stops and says so (faulted), and
 // render/native_again.py starts a new one.
+#include "face_behind.h"
+#include "face_finder.h"
 #include "phone_turn.h"  // after internal.h, as turn_hold.h
 #include "turn_hold.h"
 #include "compose_math.h"
@@ -459,6 +461,9 @@ struct sc_engine {
     std::set<uint64_t> forgets;
     std::unordered_map<uint64_t, std::shared_ptr<void>> medias;  // sources shown straight from a media player
     std::unordered_map<uint64_t, std::pair<int, int>> media_sizes;
+    std::unordered_map<uint64_t, std::pair<double, double>> behind_asks;  // sc_engine_source_behind: seconds, until when
+    std::unordered_map<uint64_t, sc::face::Behind> behinds;  // frame thread: the pictures waiting (face_behind.h)
+    uint64_t face_pictures = 0;                              // frame thread: counts pictures while faces are wanted
     std::unordered_map<uint64_t, std::pair<int, int>> media_sized;  // frame thread: the size its picture has now
     std::unordered_map<uint64_t, sc::TurnHold> turns;  // turned videos held a moment (turn_hold.h)
     std::unordered_map<uint64_t, sc::TurnDraw> turn_draws;  // phones that say which way they're turned (phone_turn.h)
@@ -627,6 +632,7 @@ void wake(sc_engine *e) {
 // Lets go of the device and everything made on it. Runs with no frame under way.
 void drop_gpu(sc_engine &e) {
     e.media_seen.clear();  // a new device gets each player's picture again
+    e.behinds.clear();
     e.turn_draws.clear();  // and turned phones go through a hidden source on it again
     for (auto &[id, block] : e.shared_open) block.seen = 0;
     if (e.dev) {
@@ -1118,6 +1124,20 @@ void take_video_picture(sc_engine &e, uint64_t id, uint64_t to, const MediaDue &
     if (!due.data) return;
     at_source(e, "uploading a video's picture", id);
     check(sc_source_upload(e.dev, to, due.data, &due.how));
+}
+
+// The compositor's sources, for face_behind.h (engine_frame.h): the frame thread's own.
+template <typename F>
+void with_comp(sc_engine &e, F &&use) {
+    use(e.dev->comp);
+}
+
+bool take_waiting_picture(sc_engine &e, uint64_t id, uint64_t to, const MediaDue &due) {
+    with_comp(e, [&](auto &comp) { comp.sources[to].pic_w = 0; });  // set again once the picture is taken
+    take_video_picture(e, id, to, due);
+    bool taken = false;
+    with_comp(e, [&](auto &comp) { taken = comp.sources[to].pic_w > 0; });
+    return taken;
 }
 
 #include "engine_frame.h"

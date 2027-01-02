@@ -103,7 +103,8 @@ void face_collect(sc_device &dev) {
 }
 
 void face_snap(sc_device &dev, uint64_t source, uint64_t scene, uint64_t parent, double quad_w, double quad_h,
-               const std::array<float, 8> &corners, uint64_t changed, const FaceDraw &draw) {
+               const std::array<float, 8> &corners, uint64_t changed, double came,
+               const FaceDraw &draw) {
     const int side = face::faces_due(source, scene);
     if (side <= 0 || quad_w < 16 || quad_h < 16) return;
     if (!dev.face_snaps) dev.face_snaps = std::make_shared<FaceSnaps>();
@@ -148,7 +149,7 @@ void face_snap(sc_device &dev, uint64_t source, uint64_t scene, uint64_t parent,
     c.scene = scene;
     c.parent = parent;
     c.corners = corners;
-    c.time = now;
+    c.time = came > 0 ? came : now;
     leaf.changed = changed;
     leaf.next ^= 1;
 }

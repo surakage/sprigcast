@@ -489,6 +489,12 @@ class NativeCanvases:
             self._media_sizes[source_id] = size
         self._guard("media size", self.engine.media_size, source_id, size)
 
+    def behind(self, source_id: str, seconds: float) -> None:
+        """A camera's pictures show this long after they came, for 1.5 s after each ask, so what is drawn on a face
+        sits on the picture it was found in (sprigcore.Engine.behind). Asked each tick; 0 ends it."""
+        if not self.failed:
+            self._guard("a camera's wait", self.engine.behind, source_id, seconds)
+
     SPARE_ARTS = 16  # pictures a drawn source keeps on the card beyond those its newest list uses...
     SPARE_BYTES = 48 << 20  # ...and at most this much of them (the oldest used go first)
 
