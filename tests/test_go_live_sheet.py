@@ -117,7 +117,7 @@ def test_one_place_says_go_live_and_a_key_row_has_fix(sheet_world):
     for output in collection.outputs:
         output.enabled = output.service == "twitch"
     opened = []
-    window._open_place = lambda oid: opened.append(oid)
+    window._open_place = lambda oid, key_open=False: opened.append(oid)
     sheet = gl.GoLiveSheet(window, _snap(rows=[("Twitch", "Horizontal", "warning", "Needs a Stream Key")]),
                            load=lambda *a: None)
     assert sheet.go.text() == "Go Live"

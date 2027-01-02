@@ -1888,11 +1888,21 @@ class SettingsWindow(SimplePages, QDialog):
         self.place_grid.cards[to].setFocus(Qt.FocusReason.OtherFocusReason)
 
     def add_place(self) -> None:
-        """Add Place: which one first (the everyday places, then every place), then its pop-up, filled in for it."""
+        """+ Add: the Add a Destination window (user 01-02, Petal pick 1), as on Live and in Stream Setup. Without
+        the main window (a Settings on its own): which one first from a menu, then its pop-up, filled in for it."""
         from sprigcast.app import platform_logos
         from sprigcast.output.stream import SERVICES, SHOW_ALL, TOP_SERVICES
 
         self._to_places()
+        main = self.parent()
+        if hasattr(main, "_new_destination") and hasattr(main, "_open_place"):
+            from sprigcast.app.add_destination import open_add_destination
+
+            log.info("settings: + Add opens Add a Destination")
+            if open_add_destination(main, self):
+                self.stream_page.load_from(self.collection)
+                self.show_places()
+            return
         button = self.place_grid.add_button
         menu = V1Menu("", self)
         theme.rounded_menus(menu)

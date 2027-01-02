@@ -586,3 +586,36 @@ def test_every_sign_in_is_green(fake_keyring, monkeypatch, service):
     assert d.sign_in_button.text() == "Sign In"
     assert d.sign_in_button.styleSheet() == theme.SMALL_PILL_STYLE + theme.SAVE_COLORS  # Twitch's own pill
     assert d.sign_out_button.styleSheet() == theme.REMOVE_PILL
+
+
+def test_server_and_key_fold_under_use_a_stream_key_instead(fake_keyring, monkeypatch):
+    """(user 01-02 "Yes to all", Petal pick 1) a place you sign in to folds its Server and Stream Key; they open by
+    themselves for a typed key, a place with no sign-in, or Fix; folding never clears a key."""
+    app = QApplication.instance() or QApplication([])  # noqa: F841
+    from sprigcast.app.stream_dialog import StreamPage
+    from sprigcast.output import service_signin, stream_details
+
+    monkeypatch.setattr(service_signin, "available", lambda s: s in ("youtube", "kick", "tiktok"))
+    monkeypatch.setattr(stream_details, "account", lambda s: "")
+    col = SceneCollection(
+        canvases=[Canvas(id="horizontal", width=1920, height=1080)],
+        outputs=[Output(id=s, type="stream", service=s, canvas="horizontal", key_ref=f"sprigcast/{s}")
+                 for s in ("youtube", "kick", "facebook", "tiktok")],
+    )
+    fake_keyring[("SprigCast", "sprigcast/kick")] = "sk_typed"
+    d = StreamPage(col)
+
+    def show(oid):
+        d.list.setCurrentRow(next(i for i, o in enumerate(d.outputs) if o.id == oid))
+        return not d.key_fold.isHidden(), not d._key_section.isHidden()
+
+    assert show("youtube") == (True, False)  # folded: Sign In fills them
+    assert show("kick") == (True, True)  # a typed key: open
+    assert show("facebook") == (False, True)  # no sign-in: no fold, open
+    assert show("tiktok") == (False, True)  # TikTok's sign-in never gives a key
+    show("youtube")
+    d.open_key("youtube", "Fix")
+    assert not d._key_section.isHidden() and d.key_fold.isChecked()
+    d.key.setText("typed-now")
+    d.key_fold.setChecked(False)
+    assert d._key_section.isHidden() and d.key.text() == "typed-now"  # folding only hides

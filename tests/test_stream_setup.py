@@ -61,7 +61,7 @@ class Host:
         self.collection.outputs.append(out)
         return None if service == "twitch" else out.id
 
-    def _open_place(self, output_id, tab=None, parent=None):
+    def _open_place(self, output_id, tab=None, parent=None, key_open=False):
         self.did.append(("place", output_id, tab))
         return self.saves
 

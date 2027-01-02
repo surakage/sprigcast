@@ -721,3 +721,17 @@ Add puts it in`.
 window was red (the 12-02 pick) while Twitch's was green; now all four are Twitch's green pill, as are the Plugin
 Store's Sign In (was sky) and Your AI's Sign In With Discord (was sky). Signed in still shows a check and the name in
 words. Red stays for Sign Out, Remove and close. Logged once a window: `place: <service>'s Sign In is green, as Twitch's`.
+
+**One Add a Destination window (user 01-02 "Yes to all", Petal pick 1).** Live's + Add, Settings' and Stream Setup's
+all open one window (app/add_destination.py) in place of the drop-down menus: Twitch, YouTube, Kick and TikTok with
+where each stands, then More Places with the whole list inside it. `add a destination: opened (twitch signed in,
+youtube not set up, kick stream key, tiktok not set up)`; `add a destination: Sign In pressed for <service>, waiting
+for the browser`, then `... <service> signed in; the window stays open for the next one` or `... sign-in ended without
+an account`; `add a destination: TikTok Get Key pressed, so ...`; `add a destination: <key> picked from More Places`;
+`add a destination: the new <service> was closed without Save, so it's gone`. Entry lines: `live: + Add opens Add a
+Destination`, `settings: + Add opens Add a Destination`, `stream setup: + Add opens Add a Destination`. A destination's
+own window folds Server and Stream Key under "Use a Stream Key Instead" when a sign-in fills them (Twitch, YouTube,
+Kick): `place: <service>'s Server and Stream Key open|folded (<why>)`, why being no sign-in, a typed key, opened on
+the key, signed in, or sign in first; Fix and Get Key open them (`... open (Fix)`), and by hand `... opened|folded by
+hand`. Folding only hides: no key is cleared. Go Live's Fix says `go live sheet: Fix pressed for place <id>, so it opens
+on its key` when the fault is the key or server.

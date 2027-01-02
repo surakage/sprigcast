@@ -423,9 +423,11 @@ def test_where_it_goes_switches_and_edit_adds_nothing(app, tmp_path, monkeypatch
         # Edit opens the list on the first one; only + Add makes a new one.
         w._edit_destination(None)
         assert opened == ["tw"] and len(col.outputs) == 2  # opening settings adds nothing
-        # + Add opens Stream Setup, where every platform is, once its click is over.
+        # + Add opens Add a Destination (user 01-02, Petal pick 1), once its click is over.
+        import sprigcast.app.add_destination as add_destination
+
         setups = []
-        monkeypatch.setattr(w, "open_stream_setup", lambda *a, **k: setups.append(a))
+        monkeypatch.setattr(add_destination, "open_add_destination", lambda *a, **k: setups.append(a))
         side.add_place.click()
         assert not setups
         QApplication.processEvents()
