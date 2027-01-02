@@ -7,7 +7,7 @@ full release plus decimals (Beta 0.4). Each new section is grouped as Added, Cha
 
 ## Beta 0.7 (not released yet)
 
-Everything merged after Beta 0.6.1. Goes to testers as 0.7 test builds (0.7 test build 1 has #2144 to #2170; build 2 adds #2171 and #2177 to #2183; build 3 adds #2184 to #2280; build 4 adds #2281 to #2540; build 5 adds #2541 to #2654; build 6 adds #2655 to #2789; build 7 adds #2790 to #2831; build 8 adds #2832 to #2872; build 9 adds #2873 to #2878; build 10 adds #2879 and #2880; build 11 adds #2881; build 12 adds #2882 to #2992; build 13 adds #2993 to #3021; build 14 adds #3022 to #3056; build 15 adds #3057 to #3090; build 16 adds #3091 to #3110; build 17 adds #3111 to #3157).
+Everything merged after Beta 0.6.1. Goes to testers as 0.7 test builds (0.7 test build 1 has #2144 to #2170; build 2 adds #2171 and #2177 to #2183; build 3 adds #2184 to #2280; build 4 adds #2281 to #2540; build 5 adds #2541 to #2654; build 6 adds #2655 to #2789; build 7 adds #2790 to #2831; build 8 adds #2832 to #2872; build 9 adds #2873 to #2878; build 10 adds #2879 and #2880; build 11 adds #2881; build 12 adds #2882 to #2992; build 13 adds #2993 to #3021; build 14 adds #3022 to #3056; build 15 adds #3057 to #3090; build 16 adds #3091 to #3110; build 17 adds #3111 to #3157; build 18 adds #3158 to #3257).
 
 In 0.7 test build 12, connect Twitch again once if you want Chat Walkers' "Everyone in Chat", which needs a new
 Twitch permission (#2968). Five games now fetch their pictures when you add them, so the downloads are smaller (#2896).
@@ -25,6 +25,20 @@ In 0.7 test build 7, connect Twitch again once for the moderation permissions (#
 become one Blooms list, with a ".before-one-list" copy kept (#2809).
 
 ### Added
+
+- Phone and PC link: control SprigCast from your phone from anywhere through a sealed relay (Control From Anywhere,
+  with an allow-list of phones), get alerts with the app closed on Android and iPhone, use Away mode, and approve
+  from the phone. The phone's new Stream tab can move your stream to the phone and goes live only where the PC is
+  live. A Cancel or a dry run puts back each canvas's own bloom (#3199, #3202, #3203, #3207, #3208, #3209, #3216,
+  #3222, #3223, #3224, #3225, #3226, #3228, #3229, #3235, #3241, #3247, #3250, #3251).
+- Alert effects: celebrations over the screen for any alert or version, shown in the Preview and Test too
+  (#3154, #3172).
+- Discord plugin: a going-live post, chat, clips and screenshots through Discord webhooks (#3184).
+- Accounts on the phone: sign in a phone with Allow on the PC, see your devices, back up the phone, and deleting an
+  account waits a day (#3171, #3174, #3175, #3205).
+- A red dot on SprigCast's taskbar icon while live or recording (#3240).
+- Kick tags in Stream Details, and TikTok places get Paste and Get Key to fill the Server URL and Stream Key
+  (#3231, #3232, #3249, #3252).
 
 - An optional SprigCast account (Settings > Account, or the picture in the top bar). Sign in with Twitch,
   YouTube, Kick, TikTok or Discord to get a profile picture and a safety net that backs up your blooms, plugin
@@ -144,6 +158,13 @@ become one Blooms list, with a ".before-one-list" copy kept (#2809).
 
 ### Changed
 
+- Build 18: Settings and Plugins open the first time without a pause, pop-ups open quicker on a busy PC, a switch
+  to a big garden and to Main holds less, and slower PCs do less repeated work while live (#3176, #3178, #3182,
+  #3200, #3201, #3246). Remove pop-ups have a red Remove and Enter keeps (#3219). Random Clip Player's and Video
+  Requests' sprigs open their settings (#3187, #3189). A shared bitrate holds while one place alone is behind
+  (#3186). Pond Cast and other drawn plugins reuse their pictures (#3220). Critter Faces stay on a moving head
+  (#3239). Dates and Last Seen follow the chosen language (#3206, #3196, #3173, #3183, #3244).
+
 - Plugin settings are simpler: one layout in every plugin, one Preview size, a unit on every number, and only the
   reward lists wait for sign-in (#3127, #3120, #3121, #3123, #3124, #3134, #3132). Tier Vote's Preview can be read
   close up (#3129, #3113), Letter Race's answers are bigger when few (#3128), Pond Cast says how each site casts
@@ -254,6 +275,14 @@ become one Blooms list, with a ".before-one-list" copy kept (#2809).
   (#2873, #2877, #2895, #2905, #2912, #2919, #2942, #2948, #2950, #2959, #2969).
 
 ### Fixed
+
+- Build 18: right-click Interact on a web page sprig, and Interact stays open (#3257). First Seen works on Windows
+  (#3206). A capture card in Custom mode no longer refuses a mode (#3168). Letter Race stays quick (#3169). Linux
+  Build uses about half the processor with a capture showing (#3188). Chat-only redeems take no turn in the
+  on-screen line, and games stay quiet once the stream has ended (#3193, #3195, #3197, #3210, #3211). A sprig's
+  unused placement is removed with it (#3213). Saving a title no longer wipes Kick tags (#3231). TikTok's gift is
+  "Hand Heart", and TikFinity tries less while closed (#3162, #3170). Log lines name what really waited, sound gaps
+  and size changes (#3160, #3163, #3165, #3177, #3179, #3185, #3194, #3212, #3214, #3245).
 
 - Accounts: a backup asked for within 10 minutes of the last one now waits quietly and says when the next can be
   made, instead of showing Backup Didn't Work (#3149).
