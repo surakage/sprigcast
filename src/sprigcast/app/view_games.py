@@ -178,13 +178,14 @@ class GameCard(QFrame):
         self.game, self.icon, self.page = game, icon, page
         self.setObjectName("modCard")
         self.setStyleSheet(card_style())
-        # (Petal) taller on a tall window: 88 to 112 (one-line cards 48 to 60), the room shared evenly
-        self.setMinimumHeight(48 if one_line else 88)
+        # (Petal) taller on a tall window: 83 to 112 (one-line cards 56 to 60), the room shared evenly (two-line names need 56: at 48 the rows
+        # touched on a 768 high screen)
+        self.setMinimumHeight(56 if one_line else 83)
         self.setMaximumHeight(60 if one_line else 112)
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
         box = QVBoxLayout(self)
-        box.setContentsMargins(16, 6 if one_line else 8, 14, 6 if one_line else 8)
-        box.setSpacing(4)
+        box.setContentsMargins(16, 6, 14, 6)
+        box.setSpacing(2)
         top = QWidget()
         top.setStyleSheet("background: transparent;")
         line = QHBoxLayout(top)
@@ -296,7 +297,7 @@ class GamesPage(QWidget):
         box.setSpacing(10)
         grid = QGridLayout()
         grid.setHorizontalSpacing(CARD_GAP)
-        grid.setVerticalSpacing(10)
+        grid.setVerticalSpacing(8)
         self.cards: dict[str, GameCard] = {}
         for column, (title, icon, listed) in enumerate(COLUMNS):
             grid.addWidget(heading(title, icon), 0, column)
