@@ -41,16 +41,24 @@ namespace {
 constexpr int POINTS = SC_FACE_POINTS;
 // The PC's Critter Faces (store/critter_faces.py), so a filter sits on the face the same way on both:
 // One Euro over the mesh (slowest cut-off in Hz, how much faster it lets go as the face speeds up, the speed's own)
-constexpr double MIN_CUT = 3.0, BETA = 0.08, D_CUT = 5.0;
-// led on by its own speed between looks: this share of the time since the camera saw it, at most LEAD_MOST seconds,
-// by no more than LEAD_FAR of its width, and not once the finder stops sending (GONE_S); slower than LEAD_FROM widths
-// a second is led less. A look SNAP widths away, or ODD times bigger or smaller, starts again from there.
-constexpr double LEAD = 1.0, LEAD_MOST = 0.1, LEAD_FAR = 0.3, GONE_S = 0.2, LEAD_FROM = 0.3, SNAP = 0.6, ODD = 1.35;
+constexpr double MIN_CUT = 3.0, BETA = 0.08, D_CUT = 8.0;
+// The picture drawn on is held a moment (held()), so its face was mostly looked at already: between two looks the face
+// is between them. Only past the newest look is it led on, as one solid piece that moves and turns (the PC's _led): at
+// most LEAD_MOST seconds, LEAD_FAR of its width and LEAD_TURN radians, less below LEAD_FROM widths or SPIN_FROM radians
+// a second. A look SNAP widths away, or ODD times bigger or smaller, starts again from there.
+constexpr double LEAD_MOST = 0.1, LEAD_FAR = 0.3, GONE_S = 0.2, LEAD_FROM = 0.3, SNAP = 0.6, ODD = 1.35;
+constexpr double LEAD_TURN = 0.25, SPIN_FROM = 0.5;
+constexpr size_t LOOKS_KEPT = 4;
+// A head held still is looked at less (the looks are most of what a filter costs): CALM_S after it last moved faster
+// than STIR of its width a second, or the mouth did, at CALM of the usual rate.
+constexpr double STIR = 0.25, CALM_S = 0.6, CALM = 0.5;
+constexpr double MISSING_S = 2, MISSING = 0.34;  // and with no face for a while, a third of it
 constexpr double HOLD_S = 0.1, FADE_S = 0.12, FADE_IN_S = 0.25;  // a lost face stays one missed look, then fades
 constexpr int LEFT_SIDE = 234, RIGHT_SIDE = 454, TOP = 10, CHIN = 152;
 constexpr int LEFT_EYE[16] = {33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246};
 constexpr int RIGHT_EYE[16] = {263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466};
 constexpr int LIPS[20] = {61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185};
+constexpr int BROWS[20] = {70, 63, 105, 66, 107, 55, 65, 52, 53, 46, 300, 293, 334, 296, 336, 285, 295, 282, 283, 276};
 constexpr double LEVEL = 9.0;  // a level head: its forehead this many degrees nearer than its chin
 
 // A picture or a plain colour on a quad (the fruit and what's behind it), premultiplied
@@ -182,31 +190,36 @@ struct Fx::State {
     double ptime = 0;
     bool waiting = false;  // a copy not looked at yet
     bool stop = false;
-    double offered = -1e9;
+    double offered = -1e9;    // the last picture offered: when the camera took it (its own clock)
+    double offered_at = 0;    // and when it came (steady(): the two clocks are never compared)
     std::thread thread;
     // what the last look found (under lock)
     std::vector<float> found;  // 468 x (x, y 0..1, z a share of the width); empty: no face
     double found_time = 0;
     float found_skin = 0;
     uint64_t looks = 0;
-    std::atomic<double> ms{0};
+    std::atomic<double> ms{0}, usual_ms{0};  // the last look's, and what they usually take
 
     // ---- the GL thread: the face as it is followed
+    struct Seen {
+        double at = 0;            // when the camera took the picture it was seen in
+        bool jump = false;        // not a move from the look before it
+        std::vector<double> x;    // where the face is, in the drawing's pixels, steadied
+    };
+    std::vector<Seen> past;       // the newest looks that found it, oldest first
+    std::vector<double> last_raw;
+    std::atomic<double> stirred{-1e9};  // when the head (or the mouth) last moved
     uint64_t taken = 0;           // the look last taken
     std::vector<double> x, dx;    // One Euro, in the drawing's pixels
     double t = 0;
     int width = 0, height = 0;
-    double when = 0;              // when the look last taken was seen by the camera
-    double seen = -1e9, started = 0;
+    double seen = -1e9, started = 0;  // the newest look's picture that found it, and the first one's (the camera's time)
     float skin = 0.6f;
     std::vector<float> points;    // 468 x 3, the drawing's pixels, steadied and led
     GLuint program = 0, vao = 0, vbo = 0, ibo = 0;
     GLuint flat = 0, flat_vao = 0, flat_vbo = 0;
     GLint flat_colour = -1, flat_use = -1;
-    // how the head sits (the PC's Look.follow: head_fit, steadied once a look), for ears
-    uint64_t pose_look = ~0ull;
-    bool pose_ok = false;
-    double level = 0, back_x = 0, back_y = 0, broad = 0, roll_was = 0, roll_speed = 0, roll_time = 0, ear_lag = 0;
+    double roll_was = 0, roll_time = -1e9, ear_lag = 0;  // the ears' swing
     // the fruit picture shown (held until the head is clearly nearer the next one)
     const Fruit *held_fruit = nullptr;
     int held_nod = 0, held_turn = 0;
@@ -227,7 +240,7 @@ struct Fx::State {
             wake.wait_for(hold, std::chrono::seconds(1), [&] { return stop || waiting; });
             if (stop) return;
             if (!waiting) {
-                if (finder && steady() - offered > IDLE_S) finder.reset();  // let go of the models
+                if (finder && steady() - offered_at > IDLE_S) finder.reset();  // let go of the models
                 continue;
             }
             mine.swap(picture);
@@ -239,6 +252,7 @@ struct Fx::State {
             out.clear();
             const bool ok = finder->look(mine.data(), w, h, w * 4, time, true, 1, out);
             ms = finder->last_ms();
+            usual_ms = usual_ms > 0 ? usual_ms + (ms - usual_ms) * 0.1 : double(ms);
             hold.lock();
             ++looks;
             found.clear();
@@ -352,8 +366,9 @@ struct Fx::State {
         glBindBuffer(GL_ARRAY_BUFFER, 0);  // LiveGl's vertices come from the app's memory
     }
 
-    // A new look: steadied (One Euro, as the PC's Look.follow), or a fresh start when it jumped.
-    void take(const std::vector<float> &mesh, double time, float face_skin, double now) {
+    // A new look: steadied (One Euro, as the PC's Look.follow), or a fresh start when it jumped. `time`: when the camera
+    // took its picture.
+    void take(const std::vector<float> &mesh, double time, float face_skin) {
         const size_t n = mesh.size();
         std::vector<double> raw(n);
         for (int i = 0; i < POINTS; ++i) {
@@ -367,69 +382,118 @@ struct Fx::State {
         const auto mid_of = [&](const std::vector<double> &m, int axis) {
             return (m[RIGHT_SIDE * 3 + axis] + m[LEFT_SIDE * 3 + axis]) / 2;
         };
-        const bool fresh = x.size() != n || now - seen > HOLD_S + FADE_S;
+        const bool fresh = x.size() != n || time - seen > HOLD_S + FADE_S || time < seen;
         bool restart = fresh;
         if (!fresh) {
             const double was = std::max(1.0, wide_of(x)), is = wide_of(raw);
             const double far = std::hypot(mid_of(raw, 0) - mid_of(x, 0), mid_of(raw, 1) - mid_of(x, 1));
             restart = far > SNAP * was || !(1 / ODD < is / was && is / was < ODD);
         }
-        when = (0 <= now - time && now - time < 0.5) ? time : now;
         if (restart) {
             x = raw;
             dx.assign(n, 0);
-            t = when;
-            if (fresh) started = now;
+            if (fresh) {
+                started = time;
+                past.clear();
+            }
+            stirred = time;
         } else {
-            const double gap = std::max(1e-3, when - t);
-            t = when;
+            const double gap = std::max(1e-3, time - t);
             const auto a = [&](double cut) {
                 const double r = 2 * M_PI * cut * gap;
                 return r / (r + 1);
             };
             const double ad = a(D_CUT);
             for (size_t i = 0; i < n; ++i) {
-                dx[i] += ad * ((raw[i] - x[i]) / gap - dx[i]);
+                dx[i] += ad * ((raw[i] - last_raw[i]) / gap - dx[i]);  // (from look to look: from `x` it read too fast)
                 const double r = 2 * M_PI * (MIN_CUT + BETA * std::abs(dx[i])) * gap;
                 x[i] += (r / (r + 1)) * (raw[i] - x[i]);
             }
+            const auto pace = [&](const int *ids, int count) {
+                double sum = 0;
+                for (int i = 0; i < count; ++i) sum += std::hypot(dx[ids[i] * 3], dx[ids[i] * 3 + 1]);
+                return sum / count;
+            };
+            if (std::max(pace(HEAD_AT, 38), pace(LIPS, 20)) > STIR * std::max(1.0, wide_of(x))) stirred = time;
         }
+        t = time;
+        last_raw.swap(raw);
+        if (past.size() >= LOOKS_KEPT) past.erase(past.begin());
+        past.push_back({time, restart && !fresh, x});
         if (face_skin > 0) skin = skin + (face_skin - skin) * (restart ? 1.0f : 0.3f);
-        seen = now;
+        seen = time;
     }
 
-    // Where the face is now: the steadied face led on by its own speed (the whole face as one piece).
-    void place(double now) {
-        points.resize(x.size());
-        const double since = now - when;
-        const double lead = since > GONE_S ? 0.0 : std::clamp(since, 0.0, LEAD_MOST) * LEAD;
-        double sx = 0, sy = 0, sz = 0;
-        if (lead > 0) {
-            std::vector<double> ax(POINTS), ay(POINTS), az(POINTS);
-            for (int i = 0; i < POINTS; ++i) ax[i] = dx[i * 3], ay[i] = dx[i * 3 + 1], az[i] = dx[i * 3 + 2];
-            const auto median = [](std::vector<double> &v) {
-                std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end());
-                return v[v.size() / 2];
-            };
-            const double vx = median(ax), vy = median(ay), vz = median(az);
-            const double wide = std::max(1.0, std::hypot(x[RIGHT_SIDE * 3] - x[LEFT_SIDE * 3],
-                                                         x[RIGHT_SIDE * 3 + 1] - x[LEFT_SIDE * 3 + 1]));
-            const double k_ = lead * std::min(1.0, std::hypot(vx, vy) / (LEAD_FROM * wide));
-            sx = vx * k_, sy = vy * k_, sz = vz * k_;
-            const double far = std::hypot(sx, sy), most = LEAD_FAR * wide;
-            if (far > most) sx *= most / far, sy *= most / far, sz *= most / far;
+    // The newest look's points `lead` seconds on, as one solid piece: one move and one turn, from the speeds of the
+    // head's stiff points (the PC's _led), so a talking mouth moves nothing else.
+    void lead_on(double lead) {
+        const double wide = std::max(1.0, std::hypot(x[RIGHT_SIDE * 3] - x[LEFT_SIDE * 3],
+                                                     x[RIGHT_SIDE * 3 + 1] - x[LEFT_SIDE * 3 + 1]));
+        double mid[3] = {}, v[3] = {};
+        for (int i : HEAD_AT)
+            for (int a = 0; a < 3; ++a) mid[a] += x[i * 3 + a] / 38, v[a] += dx[i * 3 + a] / 38;
+        double I[3][3] = {}, L[3] = {};  // the turn: how hard it is to turn, and how much it is turning
+        for (int i : HEAD_AT) {
+            double r[3], s[3];
+            for (int a = 0; a < 3; ++a) r[a] = x[i * 3 + a] - mid[a], s[a] = dx[i * 3 + a] - v[a];
+            const double rr = r[0] * r[0] + r[1] * r[1] + r[2] * r[2];
+            for (int a = 0; a < 3; ++a)
+                for (int b = 0; b < 3; ++b) I[a][b] += (a == b ? rr : 0) - r[a] * r[b];
+            L[0] += r[1] * s[2] - r[2] * s[1], L[1] += r[2] * s[0] - r[0] * s[2], L[2] += r[0] * s[1] - r[1] * s[0];
         }
+        for (int a = 0; a < 3; ++a) I[a][a] += 1e-6 * wide * wide;
+        const auto det = [](const double (&m)[3][3]) {
+            return m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
+                   m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+        };
+        double spin[3] = {};
+        const double whole = det(I);
+        if (whole > 0)
+            for (int c = 0; c < 3; ++c) {  // (Cramer's rule)
+                double m[3][3];
+                std::memcpy(m, I, sizeof m);
+                for (int a = 0; a < 3; ++a) m[a][c] = L[a];
+                spin[c] = det(m) / whole;
+            }
+        double k_ = lead * std::min(1.0, std::hypot(v[0], v[1]) / (LEAD_FROM * wide));
+        const double far = std::hypot(v[0], v[1]) * k_;
+        if (far > LEAD_FAR * wide) k_ *= LEAD_FAR * wide / far;
+        const double rate = std::sqrt(spin[0] * spin[0] + spin[1] * spin[1] + spin[2] * spin[2]);
+        const double angle = std::min(LEAD_TURN, rate * lead * std::min(1.0, rate / SPIN_FROM));
+        const double c = std::cos(angle), s = std::sin(angle);
+        const double ux = rate > 0 ? spin[0] / rate : 0, uy = rate > 0 ? spin[1] / rate : 0, uz = rate > 0 ? spin[2] / rate : 0;
         for (int i = 0; i < POINTS; ++i) {
-            points[i * 3] = static_cast<float>(x[i * 3] + sx);
-            points[i * 3 + 1] = static_cast<float>(x[i * 3 + 1] + sy);
-            points[i * 3 + 2] = static_cast<float>(x[i * 3 + 2] + sz);
+            const double r[3] = {x[i * 3] - mid[0], x[i * 3 + 1] - mid[1], x[i * 3 + 2] - mid[2]};
+            const double along = (ux * r[0] + uy * r[1] + uz * r[2]) * (1 - c);
+            points[i * 3] = float(mid[0] + v[0] * k_ + r[0] * c + (uy * r[2] - uz * r[1]) * s + ux * along);
+            points[i * 3 + 1] = float(mid[1] + v[1] * k_ + r[1] * c + (uz * r[0] - ux * r[2]) * s + uy * along);
+            points[i * 3 + 2] = float(mid[2] + v[2] * k_ + r[2] * c + (ux * r[1] - uy * r[0]) * s + uz * along);
         }
+    }
+
+    // Where the face is in the picture the camera took at `time`: between the looks either side of it, or led on from
+    // the newest.
+    void place(double time) {
+        points.resize(x.size());
+        if (past.empty() || time >= past.back().at) {
+            const double since = past.empty() ? 0 : time - past.back().at;
+            lead_on(since > GONE_S ? 0.0 : std::min(since, LEAD_MOST));
+            return;
+        }
+        size_t b = past.size() - 1;
+        while (b > 0 && past[b - 1].at > time) --b;
+        const Seen &to = past[b], &from = past[b > 0 ? b - 1 : 0];
+        double w = b > 0 ? (time - from.at) / std::max(1e-6, to.at - from.at) : 1.0;
+        if (b > 0 && to.jump) w = w < 0.5 ? 0 : 1;  // (not a move: nothing in between)
+        for (size_t i = 0; i < points.size(); ++i) points[i] = float(from.x[i] + (to.x[i] - from.x[i]) * w);
     }
 
     double fade(double now) const {
         const double lost = now - seen;
-        if (lost <= HOLD_S) return std::min(1.0, (now - started) / FADE_IN_S);
-        return std::max(0.0, 1 - (lost - HOLD_S) / FADE_S);
+        // (a still head, looked at less, doesn't blink out on one missed look)
+        const double stays = seen - stirred > CALM_S ? HOLD_S * 1.7 : HOLD_S;
+        if (lost <= stays) return std::clamp((now - started) / FADE_IN_S, 0.0, 1.0);
+        return std::max(0.0, 1 - (lost - stays) / FADE_S);
     }
 
     void draw_shape(const sc::face::Numbers &n, GLuint paint, GLuint camera) {
@@ -469,7 +533,14 @@ double Fx::now_seconds() { return steady(); }
 
 bool Fx::due(double now, double rate) const {
     std::lock_guard<std::mutex> hold(s_->lock);
-    return !s_->waiting && now - s_->offered >= 1.0 / rate - 0.004;
+    if (now - s_->seen > MISSING_S || now < s_->seen - MISSING_S) rate *= MISSING;
+    else if (now - s_->stirred > CALM_S) rate *= CALM;
+    return !s_->waiting && now - s_->offered >= 1.0 / rate - 0.01;  // (a camera's pictures don't come quite evenly)
+}
+
+int Fx::held(double gap) const {
+    const double wait = std::max(HELD_S, 0.045 + s_->usual_ms / 1000);  // (a slower phone's looks come later)
+    return std::clamp(static_cast<int>(std::ceil(wait / std::max(1e-3, gap) - 0.2)), 1, HELD_MOST);
 }
 
 void Fx::offer(const uint8_t *rgba, int width, int height, int stride, double time) {
@@ -482,7 +553,8 @@ void Fx::offer(const uint8_t *rgba, int width, int height, int stride, double ti
                         static_cast<size_t>(width) * 4);
         s_->pw = width, s_->ph = height, s_->ptime = time;
         s_->waiting = true;
-        s_->offered = steady();
+        s_->offered = time;
+        s_->offered_at = steady();
         if (!s_->thread.joinable()) s_->thread = std::thread([this] { s_->run(); });
     }
     s_->wake.notify_one();
@@ -492,17 +564,27 @@ float Fx::skin() const { return s_->skin; }
 
 double Fx::look_ms() const { return s_->ms; }
 
-int Fx::draw(unsigned camera, int width, int height, const Look &look, double now) {
+bool Fx::seen(double time) const {
+    {
+        std::lock_guard<std::mutex> hold(s_->lock);
+        if (s_->looks != s_->taken && !s_->found.empty()) return true;
+    }
+    return !s_->x.empty() && s_->fade(time) > 0;
+}
+
+int Fx::draw(unsigned camera, int width, int height, const Look &look, double time) {
+    const double now = time;  // everything goes by the picture's own time
     State &s = *s_;
     if (s.width != width || s.height != height) {  // another size: start again
         s.width = width, s.height = height;
         s.x.clear();
+        s.past.clear();
     }
     {
         std::lock_guard<std::mutex> hold(s.lock);
         if (s.looks != s.taken) {
             s.taken = s.looks;
-            if (!s.found.empty()) s.take(s.found, s.found_time, s.found_skin, now);
+            if (!s.found.empty()) s.take(s.found, s.found_time, s.found_skin);
         }
     }
     if (s.x.empty()) return 0;
@@ -635,10 +717,25 @@ int Fx::draw(unsigned camera, int width, int height, const Look &look, double no
             const double spare = std::max(0.0, (r - l - wide) / 2);
             x = (l + r) / 2 + std::clamp(x - (l + r) / 2, -spare, spare);
         }
+        double size = wide * k / (gap / std::max(0.5, std::cos(real)) * 1.75);
+        if (shown->left >= 0 && shown->right > shown->left) {
+            // a turned face reaches further on its near side: its brows, eyes and lips stay on the fruit, not past its edge
+            double least = 0, farthest = 0;
+            const auto reach = [&](const int *ids, int count) {
+                for (int i = 0; i < count; ++i) {
+                    const double over = (p[ids[i] * 3] - middle.x) * right.x + (p[ids[i] * 3 + 1] - middle.y) * right.y;
+                    least = std::min(least, over), farthest = std::max(farthest, over);
+                }
+            };
+            reach(BROWS, 20), reach(LEFT_EYE, 16), reach(RIGHT_EYE, 16), reach(LIPS, 20);
+            const double edge = (shown->right - shown->left) * 0.13;
+            const double l = shown->left + edge, r = shown->right - edge;
+            if (farthest - least > 1) size = std::min(size, (r - l) * k / (farthest - least));
+            x = std::max(l - least * size / k, std::min(r - farthest * size / k, x));
+        }
         const double dx = (x - bw / 2) * k;
         const double dy = (fr.face_y + std::sin(nodded / deg) * fr.body * 0.2 - bh / 2) * k;
         const V2 spot{at.x + right.x * dx - up.x * dy, at.y + right.y * dx - up.y * dy};
-        const double size = wide * k / (gap / std::max(0.5, std::cos(real)) * 1.75);
         sc_face_draw &f = *s.face;
         for (int i = 0; i < POINTS; ++i) {
             f.points[i * 3] = float(p[i * 3] * size + spot.x - middle.x * size);
@@ -713,37 +810,25 @@ int Fx::draw(unsigned camera, int width, int height, const Look &look, double no
         if (rx * (e1x - e0x) + ry * (e1y - e0y) < 0) rx = -rx, ry = -ry;
         const double roll = std::atan2(ry, rx);
         const double face_w = std::hypot(pt(RIGHT_SIDE, 0) - pt(LEFT_SIDE, 0), pt(RIGHT_SIDE, 1) - pt(LEFT_SIDE, 1));
-        const double broad_now = std::sqrt(std::pow(pt(RIGHT_SIDE, 0) - pt(LEFT_SIDE, 0), 2) +
-                                           std::pow(pt(RIGHT_SIDE, 1) - pt(LEFT_SIDE, 1), 2) +
-                                           std::pow(pt(RIGHT_SIDE, 2) - pt(LEFT_SIDE, 2), 2));
         const double turn = std::clamp(face_w / (tall * 0.82), 0.55, 1.0);
         const double gap = std::hypot(e1x - e0x, e1y - e0y);
         const float *sa = p + LEFT_SIDE * 3, *sb = p + RIGHT_SIDE * 3;
         if (sa[0] > sb[0]) std::swap(sa, sb);
         const double yaw = std::atan2(sb[2] - sa[2], std::max(1.0, double(std::hypot(sb[0] - sa[0], sb[1] - sa[1])))) * 180 / M_PI;
-        const bool new_look = s.pose_look != s.taken;
-        if (new_look) {
-            double tilt = roll, mx = 0, my = 0, bx, by;
-            if (head_fit(p, tilt, mx, my)) {
-                const double fx = std::cos(tilt), fy = std::sin(tilt), ux = std::sin(tilt), uy = -std::cos(tilt);
-                const double dx = mx - topx, dy = my - topy;
-                const double along = dx * fx + dy * fy, up = (dx * ux + dy * uy) * 0.4;
-                bx = (fx * along + ux * up) / std::max(1.0, broad_now), by = (fy * along + uy * up) / std::max(1.0, broad_now);
-            } else {
-                tilt = roll, bx = 0, by = 0;
-            }
-            if (s.pose_ok) {
-                s.level += (tilt - s.level) * 0.85, s.back_x += (bx - s.back_x) * 0.8, s.back_y += (by - s.back_y) * 0.8;
-                s.broad += (broad_now - s.broad) * 0.6;
-                s.roll_speed = (roll - s.roll_was) / std::max(1e-3, now - s.roll_time);
-            } else {
-                s.level = tilt, s.back_x = bx, s.back_y = by, s.broad = broad_now, s.roll_speed = 0;
-            }
-            s.roll_was = roll, s.roll_time = now, s.pose_look = s.taken, s.pose_ok = true;
+        // The pose comes straight from the face as it is placed in this picture: already steadied, and held to the head
+        // (user 2027-01-01, trial 2679: ears floated off; 2027-01-02: "make sure the face filters are tightened up")
+        double lv = roll, mx = 0, my = 0, back_x = 0, back_y = 0;
+        if (head_fit(p, lv, mx, my)) {
+            const double fx = std::cos(lv), fy = std::sin(lv), ux = std::sin(lv), uy = -std::cos(lv);
+            const double dx = mx - topx, dy = my - topy;
+            const double along = dx * fx + dy * fy, up = (dx * ux + dy * uy) * 0.4;
+            back_x = fx * along + ux * up, back_y = fy * along + uy * up;
+        } else {
+            lv = roll;
         }
-        // held tighter to the head (user 2027-01-01, trial 2679: ears floated off): steadied less, and between looks the
-        // pose turns with the led mesh's own roll instead of waiting for the next look
-        const double lv = s.level + std::remainder(roll - s.roll_was, 2 * M_PI);
+        const double since = now - s.roll_time;
+        const double roll_speed = since > 1e-3 && since < 0.3 ? std::remainder(roll - s.roll_was, 2 * M_PI) / since : 0;
+        s.roll_was = roll, s.roll_time = now;
         const double Rx = std::cos(lv), Ry = std::sin(lv), Ux = std::sin(lv), Uy = -std::cos(lv);
         const double tilt_deg = lv * 180 / M_PI;
         // where a picture goes: scaled by k (across by k * squash), its pivot on (ax, ay), turned by deg
@@ -763,9 +848,9 @@ int Fx::draw(unsigned camera, int width, int height, const Look &look, double no
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         // ears grow from the top of the head, either side of its middle (_on_head with deep 0.6)
         if (!cr.ears.empty()) {
-            const double back_r = s.back_x * Rx + s.back_y * Ry, back_u = s.back_x * Ux + s.back_y * Uy;
-            const double crx = topx + (Rx * back_r + Ux * back_u * 0.6) * s.broad;
-            const double cry = topy + (Ry * back_r + Uy * back_u * 0.6) * s.broad;
+            const double back_r = back_x * Rx + back_y * Ry, back_u = back_x * Ux + back_y * Uy;
+            const double crx = topx + (Rx * back_r + Ux * back_u * 0.6);
+            const double cry = topy + (Ry * back_r + Uy * back_u * 0.6);
             const auto root = [&](const Critter::Ear &e, double &x, double &y) {
                 x = crx + (Rx * e.side * e.spread * turn + Ux * e.lift) * tall;
                 y = cry + (Ry * e.side * e.spread * turn + Uy * e.lift) * tall;
@@ -777,7 +862,7 @@ int Fx::draw(unsigned camera, int width, int height, const Look &look, double no
                 const double reach = e.size * tall * e.pivot_y / std::max(1.0f, e.box_h) * 1.04;
                 whole = std::min(whole, std::max(0.2, (y - 4) / std::max(1.0, reach)));
             }
-            s.ear_lag += (std::clamp(-s.roll_speed * 0.12, -0.35, 0.35) - s.ear_lag) * 0.25;
+            s.ear_lag += (std::clamp(-roll_speed * 0.12, -0.35, 0.35) - s.ear_lag) * 0.25;
             const double t = now - s.started;
             for (const auto &e : cr.ears) {
                 double x, y;
