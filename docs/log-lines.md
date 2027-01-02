@@ -413,3 +413,7 @@ Build 18, the user's "paste route" for TikTok (2027-01-02): a TikTok place has P
 the clipboard once and puts an rtmp(s):// address in Server and a key in Stream Key (both when copied together). The
 log never holds what was copied: `place <id>: Paste put in the server` / `key` / `server and key`, or
 `place <id>: Paste found no server or key to put in`.
+The phone's Stream tab on tablets (Hawthorn's iPad pictures, 2027-01-02): gaps bigger than the parts, and the My PC / This
+Phone switch jumping when tapped. Layout only, so nothing is logged; companion/test/new_look_test.dart checks the switch
+stays put on six sizes and that a tablet with no PC shows one tab alone. A refused TikTok key shows an amber key on its
+place, with the line `go live: tiktok refused its key, a new one is needed` as before.

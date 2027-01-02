@@ -32,6 +32,7 @@ import 'package:sprigcast_companion/i18n.dart';
 import 'package:sprigcast_companion/ui/chat_tab.dart';
 import 'package:sprigcast_companion/ui/help_page.dart';
 import 'package:sprigcast_companion/ui/home.dart';
+import 'package:sprigcast_companion/ui/tab_bar.dart';
 import 'package:sprigcast_companion/ui/home_tab.dart';
 import 'package:sprigcast_companion/ui/critters_page.dart';
 import 'package:sprigcast_companion/ui/kit.dart';
@@ -665,6 +666,61 @@ void main() {
     }
   }
 
+  // Petal, 3247 on the iPhone and iPad: the switch must not jump when it's tapped
+  for (final size in const [
+    Size(320, 568),
+    Size(360, 640),
+    Size(360, 780),
+    Size(412, 892),
+    Size(800, 1280),
+    Size(1280, 800),
+  ]) {
+    testWidgets('My PC / This Phone stays put on both its sides ($size)', (tester) async {
+      await phoneSetup();
+      addTearDown(() => goSetup.mode = 'pc');
+      final model = await openHome(tester, gardenPc(live: false), size: size, tab: 2);
+      goSetup.setMode('pc');
+      await settle(tester);
+      final there = tester.getRect(find.byKey(const Key('streamFrom')));
+      goSetup.setMode('phone');
+      await settle(tester);
+      expect(tester.getRect(find.byKey(const Key('streamFrom'))), there);
+      expect(tester.takeException(), isNull);
+      await closeHome(tester, model);
+    });
+  }
+
+  testWidgets('a tablet with no PC: the tab alone in the middle, at most 560 wide, from the top', (tester) async {
+    await phoneSetup(phone: true);
+    addTearDown(() => goSetup.mode = 'pc');
+    for (final size in const [Size(1024, 1366), Size(1280, 800)]) {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = size;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        RepaintBoundary(
+          child: MaterialApp(key: ValueKey(size), theme: Canopy.theme(), home: const GoLivePage()),
+        ),
+      );
+      await settle(tester);
+      expect(find.byType(PlacesPage), findsNothing);
+      final rail = tester.getRect(find.byType(TabRail)).right;
+      for (final (tab, name) in [(StreamTab, 'stream'), (MeTab, 'me')]) {
+        if (name == 'me') {
+          await tester.tap(find.text(t('Me')).last);
+          await settle(tester);
+        }
+        final page = tester.getRect(find.byType(tab));
+        expect(page.width, 560);
+        expect(page.center.dx, closeTo((rail + size.width) / 2, 1));
+      }
+      expect(tester.takeException(), isNull);
+    }
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 20));
+  });
+
   testWidgets('an open fold is two phones: Me beside its page, a pop-up in its own side, Chat over both', (
     tester,
   ) async {
@@ -802,7 +858,7 @@ void main() {
             expect(tester.takeException(), isNull, reason: '$lang, $source');
             // at normal text every part shows whole, nothing half hidden under the warning (Petal, 3247 round 1)
             final page = tester.state<ScrollableState>(
-              find.ancestor(of: find.byKey(const Key('streamFrom')), matching: find.byType(Scrollable)).first,
+              find.descendant(of: find.byType(StreamTab), matching: find.byType(Scrollable)).first,
             );
             expect(page.position.maxScrollExtent, 0, reason: '$lang, $source: the Stream tab scrolls');
           }

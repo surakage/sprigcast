@@ -12,9 +12,10 @@ import '../ui/theme.dart';
 import 'net_check.dart';
 import 'phone_details.dart';
 import 'phone_live.dart';
-import 'picture.dart' show netWords;
+import 'picture.dart' show uploadRows;
 import 'place_sheets.dart';
 import 'setup.dart' show KeysFromPc, offerKeysFromPc, showKeySheet;
+import 'tiktok_sheet.dart';
 import 'titles.dart';
 
 /// The PC runs the stream (the phone is its remote).
@@ -212,6 +213,30 @@ class _PlacesPageState extends State<PlacesPage> {
     ),
   );
 
+  /// TikTok: its key comes from the PC or is pasted, so its row opens its own sheet (the Stream tab has the same).
+  Widget _tiktok(double logo) {
+    final id = tiktokPlace.id, has = goSetup.keys.containsKey(tiktokPlace.id), on = goSetup.on.contains(tiktokPlace.id);
+    final refused = goSetup.refused.contains(id);
+    return KitRow(
+      key: const Key('place-tiktok'),
+      leading: PlaceLogo(id, size: logo),
+      title: tiktokPlace.name,
+      sub: !has
+          ? t('Server link and stream key')
+          : refused
+          ? t('New Key Needed')
+          : !on
+          ? t('Off')
+          : goSetup.fromPc.contains(id)
+          ? t('From My PC')
+          : t('Stream key only'),
+      subColor: has && refused ? Canopy.warn : null,
+      keepSub: true,
+      trailing: has ? _switch(id, on) : Icon(Icons.add_circle_rounded, color: Canopy.add, size: 28),
+      onTap: () => showTikTokSheet(context, goSetup, widget.model),
+    );
+  }
+
   List<Widget> _phonePlaces(double logo) => [
     for (final p in goPlaces)
       if (goSetup.keys.containsKey(p.id))
@@ -239,6 +264,7 @@ class _PlacesPageState extends State<PlacesPage> {
           trailing: _signIn(p.id),
           onTap: () => showKeySheet(context, goSetup, p.id),
         ),
+    _tiktok(logo),
     KitRow(
       key: const Key('place-own'),
       leading: PlaceLogo(ownPlace.id, size: logo),
@@ -293,13 +319,6 @@ class _PlacesPageState extends State<PlacesPage> {
         final tight = small(context);
         final logo = tight ? 30.0 : 38.0;
         final where = titlePlaces(m);
-        final need = needsMbps(goQuality(goSetup.quality).kbps, goSetup.picked.length);
-        final up = netCheck.mbps;
-        final upWord = netCheck.running || up == null
-            ? null
-            : up >= need
-            ? (t('Good|signal'), Canopy.accent)
-            : (t('Slow|signal'), Canopy.warn);
         if (pc && !pcPlaces.loaded) {
           return m!.link == Link.connected
               ? Center(child: CircularProgressIndicator(color: Canopy.accent))
@@ -365,28 +384,7 @@ class _PlacesPageState extends State<PlacesPage> {
             if (!pc)
               Group(
                 label: t('Upload'),
-                child: ListCard(
-                  children: [
-                    KitRow(
-                      key: const Key('uploadRow'),
-                      title: t('Upload Speed'),
-                      sub: netWords(netCheck),
-                      keepSub: true,
-                      trailing: upWord == null
-                          ? const SizedBox.shrink()
-                          : Text(
-                              upWord.$1,
-                              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: upWord.$2),
-                            ),
-                    ),
-                    KitRow(
-                      key: const Key('netAgain'),
-                      title: netCheck.running ? t('Testing…') : t('Test Again'),
-                      sub: t('Takes a few seconds and sends 3 MB'),
-                      onTap: netCheck.running ? null : () => netCheck.run(force: true),
-                    ),
-                  ],
-                ),
+                child: ListCard(children: [...uploadRows(netCheck, goSetup)]),
               ),
             // a linked PC can send the keys it has (it asks there first), in either mode: they're for going live from
             // this phone, and for moving a stream here (user 2027-01-01: "make it easier")

@@ -95,6 +95,7 @@ class _MeTabState extends State<MeTab> {
         return EvenPage(
           // Me's two groups share the height evenly on tall phones too, no band under them (Petal, 3247 round 1)
           spread: small(context) ? null : MainAxisAlignment.spaceEvenly,
+          fromTop: true,
           rows: small(context)
               ? 40
               : MediaQuery.sizeOf(context).height >= upright

@@ -184,6 +184,22 @@ class _GoLivePageState extends State<GoLivePage> {
     final keys = {if (_alone) 6: tourKeys['me']!};
     // (Pip's tour still names the phone's Home 0: that's the Stream tab now)
     void pick(int i) => setState(() => _tab = i == 6 ? 6 : 2);
+    // a tablet with no PC: the tab alone, in the middle (Petal)
+    final lone = tablet && shape.hinge == null && widget.model == null;
+    Widget middle(Widget child, {bool words = false}) => !lone
+        ? (words ? Align(heightFactor: 1, alignment: Alignment.centerLeft, child: child) : child)
+        : Align(
+            heightFactor: words ? 1 : null,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: words
+                  ? Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 18),
+                      child: Align(heightFactor: 1, alignment: Alignment.centerLeft, child: child),
+                    )
+                  : child,
+            ),
+          );
     // each side of an open fold is a phone of its own, so sizes come from in there
     Widget part(int at) => Builder(
       builder: (context) {
@@ -195,35 +211,41 @@ class _GoLivePageState extends State<GoLivePage> {
             else
               Container(
                 constraints: headHigh(context),
-                padding: EdgeInsets.fromLTRB(slim ? 14 : 18, slim ? 4 : 10, 14, slim ? 4 : 10),
+                padding: lone
+                    ? EdgeInsets.symmetric(vertical: slim ? 4 : 10)
+                    : EdgeInsets.fromLTRB(slim ? 14 : 18, slim ? 4 : 10, 14, slim ? 4 : 10),
                 decoration: BoxDecoration(
                   border: Border(bottom: BorderSide(color: Canopy.edge)),
                 ),
-                child: Align(
-                  heightFactor: 1,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
+                child: middle(
+                  Text(
                     at == 2 ? t('Stream') : t('Me'),
                     maxLines: 1,
                     style: TextStyle(fontWeight: FontWeight.w800, fontSize: slim ? 21 : 26, color: Canopy.bright),
                   ),
+                  words: true,
                 ),
               ),
             Expanded(
-              child: at == 2
-                  ? KeyedSubtree(
-                      key: _alone ? tourKeys['share'] : null,
-                      child: StreamTab(model: widget.model, guided: _alone, problem: _problem),
-                    )
-                  : MeTab(model: widget.model),
+              child: middle(
+                at == 2
+                    ? KeyedSubtree(
+                        key: _alone ? tourKeys['share'] : null,
+                        child: StreamTab(model: widget.model, guided: _alone, problem: _problem),
+                      )
+                    : MeTab(model: widget.model),
+              ),
             ),
           ],
         );
       },
     );
     final Widget page;
-    if (shape.sides && widget.model == null) {
-      // Home beside its places, Me beside the page picked in it
+    if (lone) {
+      // Places beside it only said the same again
+      page = part(_tab);
+    } else if (shape.sides && widget.model == null) {
+      // an open fold, a side each: Stream beside its places, Me beside the page picked in it
       final beside = (_tab == 6 ? _beside : null) ?? const PlacesPage();
       final left = Pane(
         name: 'tab-$_tab',
