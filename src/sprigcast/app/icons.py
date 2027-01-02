@@ -865,6 +865,25 @@ def _line_button(p: QPainter, name: str, ink: str, size: int, ratio: float) -> N
 LINE_SHARE = 0.72  # of the button's box
 
 
+def head_mark(name: str, colour: str | QColor | None = None, height: int = 20, ratio: float = 2.0) -> QPixmap:
+    """(Petal, overnight 01-02) a pop-up head's line icon with no empty box round it: the drawing itself about
+    `height` px tall, cropped to its ink, so its left edge lines up with the words under it (as Chat's head). In a
+    30 px box the 24 px drawing showed at about 14 px and started about 10 px right of the body's edge."""
+    drawn = icon_pack.APP_NAMES.get(name, name)
+    full = "plus" if drawn == "add" else "outline:" + drawn
+    first = pixmap(full, colour, 24, ratio)
+    box = QRegion(QBitmap.fromImage(first.toImage().createAlphaMask())).boundingRect()
+    if box.isEmpty():
+        return first
+    ink = max(box.width(), box.height()) / ratio  # the drawing's own size in a 24 px box
+    size = max(8, round(24 * height / ink))
+    pix = pixmap(full, colour, size, ratio)
+    box = QRegion(QBitmap.fromImage(pix.toImage().createAlphaMask())).boundingRect()
+    cut = pix.copy(box)
+    cut.setDevicePixelRatio(ratio)
+    return cut
+
+
 def ink_offset(pix: QPixmap) -> tuple[float, float]:
     """How far a drawing's middle sits from its box's middle, in screen-independent pixels: many icons sit a little
     to one side of their 24 x 24 box, and a button should centre what is seen."""

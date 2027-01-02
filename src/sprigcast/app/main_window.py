@@ -2645,13 +2645,28 @@ class MainWindow(QMainWindow):
     def _live_bloom_menu(self, menu: QMenu, scene_id: str) -> None:
         """Live's bloom tile menu (clicking the tile puts it on air): how it comes in, a screenshot, pop out,
         its name and key."""
-        from sprigcast.app.transitions_panel import KINDS
-        from sprigcast.core.scene import ANY
-
         scene = next((sc for sc in self.collection.scenes if sc.id == scene_id), None)
         if scene is None:
             return
-        into = menu.addMenu(icons.icon("leaf", theme.MUTED), tt("Comes in with"))
+        self._fill_comes_in(menu.addMenu(icons.icon("leaf", theme.MUTED), tt("Comes in with")), scene_id)
+        shot = menu.addAction(icons.icon("camera", theme.MUTED), tt("Save screenshot"))
+        shot.setToolTip(tr("A PNG of this bloom, on air or not, in your Screenshots folder"))
+        shot.triggered.connect(lambda: self._bloom_screenshot(scene_id))
+        self._projector_menu(menu, "bloom", scene_id)
+        if scene.kind == "show" and sum(c.enabled for c in self.collection.canvases) > 1:
+            link = menu.addMenu(icons.icon("link"), tr("Link With"))  # (user 2026-12-03, Dew's V1 check)
+            self._fill_link_menu(link, scene)
+        menu.addSeparator()
+        menu.addAction(tt("Rename…")).triggered.connect(lambda: self._rename_bloom(scene_id))
+        menu.addAction(icons.icon("key", theme.MUTED), tt("Set a key…")).triggered.connect(
+            lambda: self.open_hotkeys())
+
+    def _fill_comes_in(self, into: QMenu, scene_id: str) -> None:
+        """How a bloom comes in: the usual transition or one of its own (Live's tile menu and, Dew C22, Build's
+        bloom menu)."""
+        from sprigcast.app.transitions_panel import KINDS
+        from sprigcast.core.scene import ANY
+
         into.setToolTipsVisible(True)
         into.setProperty(PLAIN, True)  # (Petal, build 16 row 26) a list of transitions: no icons on any row
         rule = next((r for r in self.collection.transition_rules
@@ -2673,17 +2688,6 @@ class MainWindow(QMainWindow):
         more = getattr(self, "live_transitions", None)
         if more is not None:
             into.addAction(tt("More, like a stinger…")).triggered.connect(more.open_rules)
-        shot = menu.addAction(icons.icon("camera", theme.MUTED), tt("Save screenshot"))
-        shot.setToolTip(tr("A PNG of this bloom, on air or not, in your Screenshots folder"))
-        shot.triggered.connect(lambda: self._bloom_screenshot(scene_id))
-        self._projector_menu(menu, "bloom", scene_id)
-        if scene.kind == "show" and sum(c.enabled for c in self.collection.canvases) > 1:
-            link = menu.addMenu(icons.icon("link"), tr("Link With"))  # (user 2026-12-03, Dew's V1 check)
-            self._fill_link_menu(link, scene)
-        menu.addSeparator()
-        menu.addAction(tt("Rename…")).triggered.connect(lambda: self._rename_bloom(scene_id))
-        menu.addAction(icons.icon("key", theme.MUTED), tt("Set a key…")).triggered.connect(
-            lambda: self.open_hotkeys())
 
     def _bloom_transition(self, scene_id: str, kind: str | None) -> None:
         """Going to this bloom uses `kind` (None: the usual transition), from any bloom."""
@@ -3139,12 +3143,18 @@ class MainWindow(QMainWindow):
             under = None
         if under is not None and self._scene() is not None:
             scene = self._scene()
+            if scene.kind == "show":
+                # (Dew C22, Petal) New Bloom first, apart from red Delete, which stands alone at the foot
+                menu.addAction(tt("New {SHOW}…", SHOW=SHOW)).triggered.connect(lambda: self._add_scene())
+                menu.addSeparator()
             if scene.kind == "show":  # (Dew, build 7) the bloom's own menu adds to it too, not only New > Sprig
                 add = menu.addAction(row_icon("add"), tt("Add a Sprig…"))
                 add.triggered.connect(lambda _=False, sid=scene.id: self._tree_row_picked(("add", sid), []))
                 menu.addSeparator()
             menu.addAction(tt("Rename…")).triggered.connect(self._rename_scene)  # (Petal README 13: near the top)
             if scene.kind == "show":
+                # (Dew C22) how it comes in, as Live's tile menu has it
+                self._fill_comes_in(menu.addMenu(tt("Comes in with")), scene.id)
                 menu.addAction(tt("Duplicate")).triggered.connect(lambda _=False, sid=scene.id: self._copy_bloom(sid))
                 # (Petal ONE-PANEL-SPEC: no bloom folders) a folder's Live switch said which blooms Live lists: now each
                 # bloom says it for itself
@@ -3211,17 +3221,26 @@ class MainWindow(QMainWindow):
                     gone.setProperty(NOTE, tt("In {count} {value}", count=uses, value=cap(SHOW if uses == 1 else SHOWS)))
                     gone.setToolTip(tr("It leaves the {count} {SHOWS} it's in", count=uses, SHOWS=SHOWS))
             gone.triggered.connect(self._remove_scene)
-            menu.addSeparator()
-        new = menu.addMenu(tt("New"))
-        new.addAction(cap(SHOW)).triggered.connect(lambda: self._add_scene())
-        new.addSeparator()
-        new.addAction(cap(PART)).triggered.connect(lambda: self._add_part())
-        new.addAction(tt("{value} folder", value=cap(PART))).triggered.connect(lambda: self._add_folder(holds="part"))
+            bloom_row = scene.kind == "show"
+        else:
+            bloom_row = False
+        if not bloom_row:  # (a bloom's menu has New Bloom on top, so Delete is its last row)
+            if under is not None and self._scene() is not None:
+                menu.addSeparator()
+            new = menu.addMenu(tt("New"))
+            new.addAction(cap(SHOW)).triggered.connect(lambda: self._add_scene())
+            new.addSeparator()
+            new.addAction(cap(PART)).triggered.connect(lambda: self._add_part())
+            new.addAction(tt("{value} folder", value=cap(PART))).triggered.connect(
+                lambda: self._add_folder(holds="part"))
+        else:
+            log.info("bloom menu: New Bloom first, Delete alone at the foot (%d rows)",
+                     sum(1 for a in menu.actions() if not a.isSeparator()))
         from sprigcast.app.menu_look import group_rows
 
         group_rows(menu, ((tr("Set Up"), (tr("Rename"), tr("Preview"))),
                           (tr("Where It's Used"), ("Add “", tr("Used In"))),
-                          (tr("Looks"), (tr("Live states"), tr("Overlay"), tr("Link With"), tr("Lights"))),
+                          (tr("Looks"), (tr("Comes in with"), tr("Live states"), tr("Overlay"), tr("Link With"), tr("Lights"))),
                           (tr("Organize"), (tr("Move to Folder"), tr("Split"))),
                           (tr("More"), (tr("Projector"),))))
         theme.ui_burst()  # (as modal() does: a menu coming up builds its window)
@@ -8230,8 +8249,15 @@ class MainWindow(QMainWindow):
                                   else tr("Link this to a {shape} one first (Link, over the canvas)", shape=name))
 
     def _only_here(self) -> str:
+        # (Dew C7, Petal: one name everywhere) it said "Only Here" right after adding and "Only This Bloom" once the
+        # sprig was clicked: a sprig's own inside says Only This Sprig, anything else Only This Bloom
         scene = self._scene()
-        return tt("Only This {SHOW}", SHOW=SHOW) if scene is not None and scene.kind == "show" else tt("Only Here")
+        words = tt("Only This {SHOW}", SHOW=PART) if scene is not None and scene.kind == "part" else \
+            tt("Only This {SHOW}", SHOW=SHOW)
+        if words != getattr(self, "_only_said", None):
+            self._only_said = words
+            log.info("inspector: the shape pick says %r (open %s)", words, scene.kind if scene is not None else "nothing")
+        return words
 
     def _fill_also_menu(self) -> None:
         menu = self.prop_also_menu

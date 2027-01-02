@@ -96,5 +96,24 @@ def test_tabs_show_their_own_head_and_foot(page):
     assert all(w.property("tabHidden") for w in page.place_foot)
     page._picked("queues")
     assert page.pause.isVisible() and not page.shop_on.isVisible()
+    from PySide6.QtCore import QSettings
+
+    QSettings().setValue(rewards.KICK_REWARDS, True)  # (Kick rewards off: no list, so no tools either)
     page._picked("kick")
     assert page.add.isVisible() and not page.pause.isVisible()
+    QSettings().remove(rewards.KICK_REWARDS)
+
+
+def test_signed_out_shows_no_tools_for_a_list_it_hasnt(page, monkeypatch):
+    """(Petal, 01-02: row 17 inside Chat as in Tools > Rewards) signed out of Twitch: + Add, Find, New Folder and
+    Refresh hide; signed in again, they're back."""
+    page.show()
+    page._picked("twitch")
+    assert page.add.isVisible() and page.find_text.isVisible()
+    monkeypatch.setattr(community, "_account", lambda: "")
+    page.places["twitch"].fill()
+    assert not page.add.isVisible() and not page.find_text.isVisible()
+    assert all(w.property("tabHidden") for w in page.place_foot)
+    monkeypatch.setattr(community, "_account", lambda: "someone")
+    page.places["twitch"].fill()
+    assert page.add.isVisible() and not any(w.property("tabHidden") for w in page.place_foot)

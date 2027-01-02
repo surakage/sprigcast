@@ -368,7 +368,9 @@ class PartRow(QFrame):
         row.setContentsMargins(16, 0, 16, 0)
         row.setSpacing(10)
         mark = QLabel()
-        mark.setPixmap(icons.tile_icon(*tile, 22).pixmap(22, 22))
+        # (Petal 01-02, user 12-27 "simple line icons": no coloured tiles in lists either) the plain drawing in
+        # the words' ink
+        mark.setPixmap(icons.icon("button:" + tile[0], theme.TEXT, 22).pixmap(22, 22))
         mark.setStyleSheet("background: transparent;")
         row.addWidget(mark)
         label = QLabel(self.name)

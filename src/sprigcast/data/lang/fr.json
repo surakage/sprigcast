@@ -4830,7 +4830,7 @@
  "Your canvas size and frame rate. 720p30 is lightest; 1080p60 needs a strong {computer}.": "La taille et les fps de votre canevas. 720p30 est le plus léger ; 1080p60 demande un {computer} puissant.",
  "Your canvases, as they go out: horizontal, and vertical if you use it. On a slower PC, right-click a canvas and switch Preview off; your stream looks the same.": "Vos canevas, tels qu'ils partent : horizontal, et vertical si vous l'utilisez. Sur un ordinateur plus lent, clic droit sur un canevas et coupez l'aperçu ; votre stream reste pareil.",
  "Your own lines don't count either": "Vos propres messages ne comptent pas non plus",
- "Click one to put it on air. Only Live puts a bloom on air, so you can change things in Build without viewers seeing a jump.": "Cliquez sur l'une d'elles pour la mettre à l'antenne. Seul Live met un bloom à l'antenne, vous pouvez donc modifier dans Build sans que les spectateurs voient un saut.",
+ "Click one to put it on air. Only Live puts a bloom on air, so you can change things in Build without viewers seeing a jump.": "Cliquez sur l'un d'eux pour le mettre à l'antenne. Seul Live met un bloom à l'antenne, vous pouvez donc modifier dans Build sans que les spectateurs voient un saut.",
  "{name} is already on the Ignore List.": "{name} est déjà dans la liste ignorée.",
  "{n} waiting": "{n} en attente",
  "{place} reward": "Récompense {place}",

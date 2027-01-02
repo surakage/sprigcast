@@ -545,3 +545,13 @@ Rows 10, 11, 38, 39: a camera's settings with none plugged in say "No Camera Fou
 the list and log `camera settings: no camera found to list`; More's summary shows whole names, then "…", never
 "Pause When Hid…"; new sprigs are named as + Add's tiles say (Game, Picture, Video, Web Page); Stream Details with one
 place has no bar holding only its logo.
+Petal's follow-up to B5 (overnight 01-02): a pop-up head's line icon is about 20 px tall, cropped to its drawing, its
+left edge in line with the words under it and 12 px before the title (`icons.head_mark`; it showed at 14 px in the
+middle of a 30 px box, 10 px right of the body). Rewards inside Chat hides + Add, Find, New Folder and Refresh while
+signed out of Twitch or with Kick rewards off, and logs the change once: `rewards page: twitch signed out, so + Add,
+New Folder and Refresh hide` (or `ready ... show`). New Bloom's What Goes in It and New Sprig's Put It In use plain
+line icons, not coloured tiles; in Light, New Sprig's Plugin picture draws its bulb in the light ink on the dark
+frame. C7: the inspector's shape pick says "Only This Bloom" (a sprig's own inside: "Only This Sprig"), never "Only
+Here", and logs when the words change: `inspector: the shape pick says 'Only This Bloom' (open show)`. C22: a bloom's
+right-click menu in Build leads with New Bloom…, has Comes in With (as Live's tile menu), and Delete stands alone at
+its foot: `bloom menu: New Bloom first, Delete alone at the foot (<n> rows)`.
