@@ -368,6 +368,8 @@ class LeafShell:
         if isinstance(widget, QLayout):
             box.addLayout(widget)
         elif widget is not None:
+            if not widget.accessibleName():  # (Dew, build 18: the webcam's Mirror switch said nothing to a screen
+                widget.setAccessibleName(label)  # reader) a control is named by its row, unless it has a name
             box.addWidget(widget)
         if at is None:
             rows.addWidget(line)
@@ -405,6 +407,8 @@ class LeafShell:
         if isinstance(widget, QLayout):
             box.addLayout(widget)
         else:
+            if not widget.accessibleName():
+                widget.setAccessibleName(label)
             box.addWidget(widget)
         self.more_box.addWidget(line)
         return line
