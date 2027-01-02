@@ -586,6 +586,7 @@ class BrandKitCard(CardDialog):
     def _colour_pill(self, code: QLineEdit) -> QWidget:
         from sprigcast.app.color_picker import Swatch, color_of, hex_of, pick_color
         from sprigcast.app.settings_dialog import COLOR_PILL_STYLE
+        from sprigcast.app.press_room import give_room
 
         pill = QFrame()
         pill.setObjectName("colorPill")
@@ -595,6 +596,7 @@ class BrandKitCard(CardDialog):
         row.setContentsMargins(8, 0, 6, 0)
         row.setSpacing(6)
         swatch = Swatch(code.text(), 22)
+        give_room(swatch)
 
         def show(text: str) -> None:
             from PySide6.QtGui import QColor

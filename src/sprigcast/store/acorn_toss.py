@@ -79,14 +79,15 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 107, "adds": "Source", "platforms": ("twitch",),
+PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 108, "adds": "Source", "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension",
           "needs": ("The SprigCast Twitch extension, for viewers to throw",
                     "Chat Bot points (Leaves), for throws paid with Leaves (optional)",
                     "Bits turned on for the extension, for throws paid with Bits (optional)",
                     "A webcam, for memes that follow your face (optional)"),
           "about": "Viewers throw acorns, berries and more at your stream from the Twitch extension. Each splats where they aim.",
-          "new": "Each throw and special is a card, and goals turn on with a switch. "
+          "new": "Chat's settings are on the Goals step, so Extras is shorter. "
+                 "Before: Each throw and special is a card, and goals turn on with a switch. "
                  "Before: they were one table, and 0 meant off."}
 
 KIND = "acorn_toss"
@@ -1806,8 +1807,8 @@ class AcornTossSource(Source):
              ("Pranks and Messes", (*_special_rows("sound", "trouble", "mess"), "mess_stay")),
              ("TikTok Gifts", ("tiktok_gifts",)),
              ("Prices for All", (*_ALL, "pay_points", "say_bits", "free_every", "cooldown")),
-             ("Goals", _GOALS),
-             ("Extras", (*_EXTRAS, "say_chat", "mods")))
+             ("Goals", (*_GOALS, "say_chat", "mods")),
+             ("Extras", _EXTRAS))
     # (Petal 12-31) a switch turns each on; still one saved number, 0 when it's off, as gardens had it
     off_at_zero = {"free_every": ("Free Throws", 3600), "storm_goal": ("Storm From Leaves", 5000),
                    "storm_bits_goal": ("Storm From Bits", 500), "golden_goal": ("Golden Acorn From Bits", 1000),

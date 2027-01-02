@@ -116,7 +116,7 @@ _NAMES_CHECKED: set = set()
 
 def _check_names_soon(dialog) -> None:
     """(Petal, build 16 + log rule, user 12-31) once a pop-up shows, once for each kind: a button with no words and
-    no name, or a number box with no name, is read as nothing by a screen reader. The log says which."""
+    no name, or a box with no name, is read as nothing by a screen reader. The log says which."""
     try:
         from PySide6.QtCore import QTimer
 
@@ -126,7 +126,7 @@ def _check_names_soon(dialog) -> None:
 
 
 def _check_names(dialog) -> None:
-    from PySide6.QtWidgets import QAbstractButton, QAbstractSpinBox
+    from PySide6.QtWidgets import QAbstractButton, QAbstractSpinBox, QComboBox, QLineEdit, QPlainTextEdit
 
     try:
         key = (type(dialog).__name__, str(dialog.windowTitle()))
@@ -136,9 +136,12 @@ def _check_names(dialog) -> None:
         return
     _NAMES_CHECKED.add(key)
     unnamed = []
-    for widget in (*dialog.findChildren(QAbstractButton), *dialog.findChildren(QAbstractSpinBox)):
+    boxes = (QAbstractSpinBox, QComboBox, QLineEdit, QPlainTextEdit)
+    for widget in (w for kind in (QAbstractButton, *boxes) for w in dialog.findChildren(kind)):
         if not widget.isVisibleTo(dialog) or widget.accessibleName():
             continue
+        if isinstance(widget, QLineEdit) and isinstance(widget.parentWidget(), boxes):
+            continue  # (a number box's or drop-down's own line: the box is what's read)
         if isinstance(widget, QAbstractButton) and (widget.text().strip() or widget.toolTip().strip()):
             continue
         unnamed.append(widget.objectName() or type(widget).__name__)

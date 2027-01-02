@@ -378,12 +378,21 @@ def _board_bottom(dialog, board, made: dict) -> QWidget:
         row = QFrame()  # (Petal) a row like the card's others: the bold name, the hairline above it
         row.setObjectName("setRow")
         row.setStyleSheet("QFrame#setRow { border: none; background: transparent; }")
-        row.setFixedHeight(EVEN_ROW_H)  # (Petal) as tall as the card's other rows, its name on their left edge
+        row.setMinimumHeight(EVEN_ROW_H)  # (Petal) as tall as the card's other rows, its name on their left edge
         line = QHBoxLayout(row)
-        line.setContentsMargins(2, 0, 2, 0)
+        line.setContentsMargins(2, 7, 2, 7)
+        words = QVBoxLayout()
+        words.setSpacing(3)
         name = QLabel(tt("Start This Month Over"))
         name.setStyleSheet(NAME_CSS)
-        line.addWidget(name, 1)
+        words.addWidget(name)
+        # (Dew, build 18) a garden made for testing cleared the real month, and nothing said what goes
+        what = QLabel(tr("Clears everyone's counts for this month, in every garden."))
+        what.setObjectName("resetNote")
+        what.setWordWrap(True)
+        what.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
+        words.addWidget(what)
+        line.addLayout(words, 1)
         button = QPushButton(tt("Reset Now"))
         button.setAutoDefault(False)
         button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1145,7 +1154,9 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             rows.board = True  # (Bramble's new frame keeps a Leaderboard step whole, never two columns)
         else:
             board_keys = set()
-        colours = [k for k in members if k in COLOR_LOOK or k == "color" or k.endswith("_color")]
+        # (Petal 01-02) a plugin's own fine settings, folded under Advanced too (Live Captions' step scrolled 504 px)
+        fine = [k for k in getattr(cls, "advanced_keys", ()) if k in members] if title == LOOK_TITLE else []
+        colours = [k for k in members if (k in COLOR_LOOK or k == "color" or k.endswith("_color")) and k not in fine]
         if len(colours) == 1:  # one colour: a plain row of its own, not a Colors card holding one (Petal)
             colours = []
         groups = dict(getattr(cls, "row_groups", None) or {})
@@ -1195,6 +1206,8 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
             if key in groups:
                 _group_row(dialog, key, [k for k in groups[key] if k in made], made, _label, into=inner)
                 continue
+            if key in fine:
+                continue  # (in their own order, over Style Rules)
             if key in MORE_ALWAYS and title == LOOK_TITLE:
                 last_rows.append(key)  # (Petal check 421) Style Rules last, under Colors and Font File
                 continue
@@ -1236,7 +1249,7 @@ def build(dialog, cls: type, made: dict[str, QWidget], off_form: set) -> None:
                 file_row.setContentsMargins(2, 8, 0, 10)  # (on the other rows' left edge)
                 line.setLayout(file_row)
                 advanced.append(line)
-        for key in last_rows:
+        for key in [k for k in fine if k in made] + last_rows:
             advanced.append(_row(dialog, key, made[key], _label, inner.parentWidget()))
         if advanced:
             _advanced_fold(dialog, inner, advanced)
@@ -2232,7 +2245,7 @@ def _next_panel(dialog, column: QVBoxLayout, frame: QWidget, title: str, key: st
     return inner
 
 
-PAIR_W = 190  # each box of a pair, both the same
+PAIR_W = 236  # each box of a pair, both the same: a reward's whole name, in most (Dew, build 18)
 
 
 def _two(left: QWidget, right: QWidget) -> QWidget:
@@ -2866,7 +2879,7 @@ def _colour_row(dialog, keys: list[str], made: dict[str, QWidget], label) -> QWi
     grid.setColumnStretch(0, 1)
     grid.setColumnStretch(1, 1)
     cells = []
-    for i, key in enumerate(keys):
+    for key in keys:
         name = QLabel(dialog._name(key))
         name.setObjectName("setRowName")
         cell = QWidget()  # (Petal 12-27) a colour hidden by shows_when takes its name with it
@@ -2875,30 +2888,43 @@ def _colour_row(dialog, keys: list[str], made: dict[str, QWidget], label) -> QWi
         lay.setSpacing(4)
         lay.addWidget(name)
         lay.addWidget(made[key])
-        grid.addWidget(cell, i // 2, i % 2)
         dialog.rows[key] = cell
         cells.append(cell)
+    _two_across(grid, cells)
     row = settings_parts.SetRow(QLabel(tt("Colors")), _Wide(holder))  # (Bramble) two across, the row's full width
     row.colour_cells = cells
-    watch = _GroupWatch(row, cells)
+    watch = _GroupWatch(row, cells, lambda: _two_across(grid, cells))
     for cell in cells:
         cell.installEventFilter(watch)
     row.group_watch = watch
     return row
 
 
+def _two_across(grid, cells: list[QWidget]) -> None:
+    """(Petal 01-02) the colours that show, two across and closed up: a hidden one kept its place, so Now Playing's
+    Text Color sat alone at the right of a gap."""
+    shown = [c for c in cells if not c.isHidden()]
+    for i, cell in enumerate(shown + [c for c in cells if c.isHidden()]):  # (hidden ones last: they take no room)
+        at = grid.indexOf(cell)
+        if at < 0 or grid.getItemPosition(at)[:2] != (i // 2, i % 2):
+            grid.removeWidget(cell)
+            grid.addWidget(cell, i // 2, i % 2)
+
+
 class _GroupWatch(QObject):
     """(Petal 12-27) a group whose rows a pick hides all hides with them, its heading too: never labels alone."""
 
-    def __init__(self, group: QWidget, parts: list[QWidget]):
+    def __init__(self, group: QWidget, parts: list[QWidget], moved=None):
         super().__init__(group)
-        self.group, self.parts = group, parts
+        self.group, self.parts, self.moved = group, parts, moved
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802
         from PySide6.QtCore import QEvent
 
         if event.type() in (QEvent.Type.ShowToParent, QEvent.Type.HideToParent):
             self.group.setVisible(any(not p.isHidden() for p in self.parts))
+            if self.moved is not None:
+                self.moved()
         return False
 
 
