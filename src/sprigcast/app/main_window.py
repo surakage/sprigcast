@@ -5732,11 +5732,13 @@ class MainWindow(QMainWindow):
         if then is not None:
             then(made)
         missed = len(files) - len(made)
+        # "Converted", not "Repotted": the word people read as the file becoming an MP4 (Dew, build 18)
         if not missed:
-            text = f"Repotted {made[0].name}" if len(made) == 1 else f"Repotted {len(made)} files as MP4"
+            text = tr("Converted to MP4: {name}", name=made[0].name) if len(made) == 1 else \
+                tr("Converted {n} files to MP4", n=len(made))
         else:
-            text = f"Couldn't repot {missed} of {len(files)} (details in the log)"
-        self.statusBar().showMessage(tr(text), 10000)
+            text = tr("Couldn't convert {missed} of {n} to MP4 (details in the log)", missed=missed, n=len(files))
+        self.statusBar().showMessage(text, 10000)
 
     def _open_discord(self) -> None:
         """Help → Get help on Discord: the SprigCast server's invite in the browser."""
@@ -14208,6 +14210,26 @@ class MainWindow(QMainWindow):
             log.warning("clips: a clip couldn't be saved (%s)", "; ".join(str(p) for p in problems))
         if not paths:
             return
+        from sprigcast.app.recording_dialog import repot_choice
+
+        repot, delete = repot_choice()
+        mkvs = [Path(p) for p in paths if Path(p).suffix.lower() == ".mkv"] if repot else []
+        if mkvs:
+            # Clips follow "save as MP4" like recordings (Dew, build 18: Save Replay left an .mkv beside MP4 recordings)
+            def converted(made) -> None:
+                made = [Path(p) for p in made or []]
+                finals = [m for m in made if m.exists()] + [Path(p) for p in paths if Path(p) not in mkvs or
+                                                            Path(p).exists()]
+                log.info("clips: %d of %d clip file(s) converted to MP4", len(made), len(mkvs))
+                self._clip_done(list(dict.fromkeys(finals)) or list(paths))
+
+            self.repot(mkvs, delete, then=converted)
+            return
+        self._clip_done(paths)
+
+    def _clip_done(self, paths: list) -> None:
+        """A clip's files are on disk, in the shape they stay in: say so, and tell the plugins and the Control API."""
+        paths = [Path(p) for p in paths]
         names = ", ".join(p.name for p in paths)
         log.info("clips: clip saved (%s)", names)
         self.statusBar().showMessage(tr("Saved clip: {names}", names=names), 8000)
@@ -14349,11 +14371,27 @@ class MainWindow(QMainWindow):
         else:
             self._say(tr("Saved {names}", names=names))
             self.live_panel.set_recording("")
-            if session.paths:  # (user 2026-12-09) the saved note, with a button to the file
-                self._saved_note(tr("Recording saved"), file=session.paths[0],
-                                 detail=names if len(session.paths) > 1 else "")
             if repot and mkvs:
-                self.repot(mkvs, delete, then=step_done)
+                # The note waits for the MP4: it named the .mkv that was deleted once the MP4 was made (Dew, build 18)
+                def converted(made) -> None:
+                    step_done(made)
+                    self._recording_note(session.paths, made)
+
+                self.repot(mkvs, delete, then=converted)
+            elif session.paths:
+                self._recording_note(session.paths)
+
+    def _recording_note(self, paths: list, made=None) -> None:
+        """(user 2026-12-09) the Recording Saved note, with a button to the file: made = the MP4s the .mkvs became,
+        so the note (and the Record button's right-click) names files that are still there."""
+        if made is not None:
+            mp4s = [Path(p) for p in made]
+            finals = [p for p in dict.fromkeys([*mp4s, *map(Path, paths)]) if p.exists()] or [Path(p) for p in paths]
+            log.info("recording: the saved note names %d file(s), %d of them converted to MP4", len(finals), len(mp4s))
+            paths = finals
+            self.last_recording = paths[0]
+        self._saved_note(tr("Recording saved"), file=paths[0],
+                         detail=", ".join(Path(p).name for p in paths) if len(paths) > 1 else "")
 
     def _recording_saved(self, paths: list, made: list) -> None:
         """Every file of a stopped recording is closed, finished and repotted: record.saved names those on disk."""

@@ -33,10 +33,22 @@ def upload_about_kbps() -> int | None:
     best = max(measured, math.ceil(proven / optimize.UPLOAD_SHARE) if proven else 0)
     return best or None
 
-def upload_words(outputs, audio_kbps: int) -> tuple[str, bool]:
-    """("15.5 Mbps upload", more than this connection should carry) for the destinations that go live."""
-    used = sum(o.bitrate_kbps + audio_kbps for o in outputs
-               if o.type == "stream" and o.enabled and o.service and not (o.service == "twitch" and o.enhanced))
+_LEFT_OUT = [0]
+
+
+def upload_words(outputs, audio_kbps: int, ready: set[str] | None = None) -> tuple[str, bool]:
+    """("15.5 Mbps upload", more than this connection should carry) for the destinations that go live. ready: the
+    ids of places that can (a place that needs a key or a server URL sends nothing)."""
+    going = [o for o in outputs if o.type == "stream" and o.enabled and o.service
+             and not (o.service == "twitch" and o.enhanced)]
+    left = [o for o in going if ready is not None and o.id not in ready]
+    if ready is not None and len(left) != _LEFT_OUT[0]:  # said when it changes, not each time the card is drawn
+        import logging
+
+        _LEFT_OUT[0] = len(left)
+        logging.getLogger(__name__).info("going live: the upload leaves out %d place(s) switched on but not ready "
+                                         "(no key or server URL)", len(left))
+    used = sum(o.bitrate_kbps + audio_kbps for o in going if o not in left)
     if not used:
         return "", False
     about = upload_about_kbps()
