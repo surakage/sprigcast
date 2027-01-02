@@ -142,7 +142,7 @@ def test_the_leaf_shows_a_drawing_in_turn_and_take_down_clears_it(doodles):
         assert frame is not None and d.showing() and not said  # (Dew 12-31) a Preview never reaches the real chat
         assert d.take_down() and not d.showing()
         with d._LOCK:
-            d._PICS["real"] = d.sample_drawing()
+            d._PICS["real"] = d._small(d.sample_drawing())
         assert d.show({"pic": "real", "style": "card", "name": "Fern", "bits": 250})
         _settle(d.QUEUE[-1])
         source.video_frame()
@@ -222,3 +222,12 @@ def test_a_long_line_waits_as_small_drawings_not_made_cards(doodles):
             d._NOW.clear()
     finally:
         source.stop()
+
+
+def test_a_waiting_drawing_is_packed_small_and_comes_back_whole(doodles):
+    """(Oak, build 19's long run) each waiting drawing held half a MB until its turn."""
+    d = doodles[0]
+    image = d.sample_drawing()
+    packed = d._small(image)
+    assert len(packed) < image.sizeInBytes() / 20
+    assert d._whole(packed) == image

@@ -47,7 +47,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "doodle_patch", "name": "Doodle Patch", "version": 8, "adds": "Source",
+PLUGIN = {"id": "doodle_patch", "name": "Doodle Patch", "version": 9, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension (Play › Draw)",
           "needs": ("The SprigCast Twitch extension, for viewers to draw",
@@ -87,7 +87,7 @@ _NOW: dict[str, Any] = {}  # the drawing on screen: {"row", "at"}
 _SETTINGS: dict[str, Any] = {}
 _ON: set[str] = set()  # the Doodle Patch leaves loaded now
 _LAST: dict[str, float] = {}  # viewer -> when their last Small Corner was sent (Each Viewer Waits)
-_PICS: dict[str, Any] = {}  # "d<n>" -> the drawing (QImage), until it shows or is said no to
+_PICS: dict[str, bytes] = {}  # "d<n>" -> the drawing (packed, _small), until it shows or is said no to
 _CHIMES: list[float] = [0.0]  # when the last one showed that has a sound (time.monotonic())
 _HEARD: dict[Any, float] = {}  # where it's heard (Source.heard_on) -> the last of those given there
 _NEXT = [1]
@@ -172,6 +172,24 @@ def read_drawing(url: str):
     return flat
 
 
+def _small(image) -> bytes:
+    """A waiting drawing packed as a PNG: a few KB instead of half a MB (3.5 MB for the biggest one allowed), nothing
+    lost. Up to 60 wait at once: in line, and for a yes."""
+    from PySide6.QtCore import QBuffer, QIODevice
+
+    out = QBuffer()
+    out.open(QIODevice.OpenModeFlag.WriteOnly)
+    image.save(out, "PNG")
+    return bytes(out.data())
+
+
+def _whole(packed: bytes):
+    """A packed drawing as a QImage again."""
+    from PySide6.QtGui import QImage
+
+    return QImage.fromData(packed, "PNG").convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+
+
 def blank(image) -> bool:
     """Nothing drawn: every pixel of a small copy is about the same."""
     from PySide6.QtCore import Qt
@@ -228,12 +246,13 @@ def from_viewer(key: str, name: str, style: str, picture: str, bits: int = 0, sa
         return refuse("That drawing couldn't be read. Try again.")
     if blank(image):
         return refuse("Draw something first.")
+    packed = _small(image)
     with _LOCK:
         if len(QUEUE) >= QUEUE_MOST and style == "corner":
             return "Lots of drawings are in line already. Try again in a minute."
         pic = f"d{_NEXT[0]}"
         _NEXT[0] += 1
-        _PICS[pic] = image
+        _PICS[pic] = packed
         while len(_PICS) > PICS_MOST:
             _PICS.pop(next(iter(_PICS)))
     if saved and not acorn_extras.pouch_take(key, saved_item(style)):
@@ -293,7 +312,7 @@ def _make_next() -> None:
 
 def _make_for(row: dict) -> None:
     try:
-        card = make(row["image"], row["name"], row["style"], row["bits"])
+        card = make(_whole(row["image"]), row["name"], row["style"], row["bits"])
     except Exception:  # noqa: BLE001 (it's dropped, not the stream)
         log.warning("doodle patch: a drawing's card couldn't be made", exc_info=True)
         card = None
@@ -334,13 +353,14 @@ def preview(row: dict, w: int = 160):
         image = _PICS.get(str(row.get("pic") or ""))
     if image is None:
         return None
-    return image.scaledToWidth(w, Qt.TransformationMode.SmoothTransformation)
+    return _whole(image).scaledToWidth(w, Qt.TransformationMode.SmoothTransformation)
 
 
 def picture_of(row: dict):
     """A waiting drawing at its own size (View Big), or None when it's gone."""
     with _LOCK:
-        return _PICS.get(str(row.get("pic") or ""))
+        packed = _PICS.get(str(row.get("pic") or ""))
+    return None if packed is None else _whole(packed)
 
 
 def showing() -> bool:
@@ -631,10 +651,11 @@ class DoodlePatchSource(Source):
         style = simulation.partition(":")[2]
         if style not in STYLES:
             return False
+        packed = _small(sample_drawing())
         with _LOCK:
             pic = f"d{_NEXT[0]}"
             _NEXT[0] += 1
-            _PICS[pic] = sample_drawing()
+            _PICS[pic] = packed
         with previews.quiet():
             return show({"pic": pic, "style": style, "name": SAMPLE_NAME,
                          "bits": price(self.settings, style) if style in BITS_STYLES else 0})
