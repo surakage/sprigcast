@@ -165,7 +165,7 @@ from sprigcast.core.events import (
     Stats,
     SwitchBlooms,
 )
-from sprigcast.core import awake, hurry, previews
+from sprigcast.core import awake, hurry, later_calls, previews
 from sprigcast.core import screens as screen_power
 # Loaded with the window, not at the first internet check a moment after it shows: on the first start after an
 # update that load held the window for 4 s (PC, 2026-11-28).
@@ -225,6 +225,7 @@ from sprigcast.app.names import (ask_name, plain_problem, plugin_note, short_nam
                                  sound_name_is_ours, status_summary, status_words, window_name)
 
 log = logging.getLogger(__name__)
+later_calls.install()  # before any window is made
 HYBRID_PREVIEW = (1280, 720)  # a hybrid laptop's previews: at most this many pixels each, 15 a second
 
 
