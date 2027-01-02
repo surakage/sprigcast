@@ -716,3 +716,9 @@ API's bloom.remove is Root's.)
 G22: Add a Sprig's Not in a Bloom chips are picked first (ringed; Add says the sprig's name, cut at 22 letters with the whole name in its tip, Enter or Add puts it in;
 a kind tile picked after lets it go), no longer added on one click: `add a sprig: <name> picked from Not in a Bloom;
 Add puts it in`.
+
+**G26 (Dew, build 18 on the user's PC): a name typed in a new sprig's pop-up wasn't kept.** The pop-up's Name went
+to the thing inside (the picture), and the list shows its sprig, so "Background" stayed "Picture" (Text and Web Page
+the same). A sprig that holds only that thing now takes the name too, everywhere it shows: `settings: the name typed
+for <id> (<kind>) goes to its sprig too (was <old>)`. Save and Enter keep it; Cancel (the pop-up has no ×) keeps
+nothing, as before.
