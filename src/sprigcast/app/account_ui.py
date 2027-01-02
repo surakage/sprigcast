@@ -599,7 +599,8 @@ class AccountCards:
         codes.clicked.connect(lambda: new_codes(self.window))
         said = tt("None yet||codes") if left is None else tt("{n} left||codes", n=left)
         codes_line = line("Recovery Codes", codes, say=said)
-        codes_line.setVisible(bool(state.get("two_step")))  # (Petal) no codes to count while two-step is off
+        if not state.get("two_step"):  # (Petal) no codes to count while two-step is off
+            codes_line.hide()  # (Dew, build 18) never setVisible(True) before it has a parent: a stray window flashed
         if left is not None and left <= 2:
             for label in codes_line.findChildren(QLabel):
                 if label.text() == said:

@@ -62,6 +62,7 @@ class HealthRecord:
     seconds: int = 0
     places: list[PlaceHealth] = field(default_factory=list)
     peak_mb: int = 0
+    peak_all: bool = False  # peak_mb counts the helpers too (streams kept before build 19: the main program alone)
     hitches: int = 0  # seconds with a tenth or more of their frames late (HITCH_SHARE): a stutter viewers can see
     late_frames: int = 0
 
@@ -156,12 +157,14 @@ class SessionHealth:
     """Watches one stream. Call tick() about once a second and render() with each render Stats."""
 
     def __init__(self, session, clock=time.monotonic, now: datetime | None = None, memory_mb=None):
+        """memory_mb: SprigCast's memory with its helpers, now (0 or None when not read yet)."""
         self.session = session
         self.clock = clock
         self._started = clock()
         self.record = HealthRecord(started=f"{(now or datetime.now()):%Y-%m-%d %H:%M}")
         self._late_before: int | None = None
         self._memory_mb = memory_mb or _memory_mb
+        self.record.peak_all = memory_mb is not None
         # Every place that was live at any time, in the order first seen: name -> [its streamer, its numbers now,
         # what earlier streamers of that name had counted]. The report listed only the places live at the end, so
         # three of five and 3,961 of 10,045 dropped frames were missing (user's stream, 2026-11-27).

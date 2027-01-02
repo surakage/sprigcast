@@ -635,6 +635,7 @@ class GardenCheckPage(QWidget):
             tip = memory_tip({"ram_mb": s.ram_mb, "own_ram_mb": s.own_ram_mb})
             if self.values["ram"].toolTip() != tip:
                 self.values["ram"].setToolTip(tip)
+                self.values["ram"].parentWidget().setToolTip(tip)  # its name too, not the number alone
         put("gpu", f"{s.gpu:.0f}%" if s.gpu is not None else "–")
         put("disk", f"{s.disk_gb:.0f} GB" if s.disk_gb is not None else "–",
             "warn" if disk_low(s.disk_gb, s.disk_hours) else "bright")
