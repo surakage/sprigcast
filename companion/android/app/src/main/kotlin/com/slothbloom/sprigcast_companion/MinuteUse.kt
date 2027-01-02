@@ -54,9 +54,17 @@ class MinuteUse {
             draws == 0 -> "battery draw not given"
             else -> "battery draw ${(drawSum / draws).roundToInt()} mA"
         }
-        val words = "app used $cpu% of one core, $draw, face filter on $faceSeconds of $seconds s"
+        val words = "app used $cpu% of one core, $draw, ${memory()}, face filter on $faceSeconds of $seconds s"
         clear()
         return words
+    }
+
+    /** What the app holds in memory now (the system's own count, one short read). */
+    private fun memory(): String = try {
+        val pages = java.io.File("/proc/self/statm").readText().split(' ')[1].toLong()
+        "memory ${pages * android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE) / 1_048_576} MB"
+    } catch (_: Exception) {
+        "memory not read"
     }
 
     private companion object {
