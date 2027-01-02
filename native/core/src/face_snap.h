@@ -18,10 +18,11 @@ using FaceDraw = std::function<void(ID3D11RenderTargetView *target, int width, i
 
 // While the compositor draws live bloom `scene`: the leaf showing `source`, `quad_w` x `quad_h` canvas pixels big,
 // drawn into `parent`'s picture at `corners` (top left, top right, bottom left, bottom right; 0 to 1 of it), whose
-// camera last changed in engine frame `changed`. Draws and starts a copy only when the finder wants one and the
+// camera's picture is number `changed` and came in at `came` (0: not known, the look's own time is given). Draws and starts a copy only when the finder wants one and the
 // camera has a new picture. The device's lock must be held; the render target is left unset.
 void face_snap(sc_device &dev, uint64_t source, uint64_t scene, uint64_t parent, double quad_w, double quad_h,
-               const std::array<float, 8> &corners, uint64_t changed, const FaceDraw &draw);
+               const std::array<float, 8> &corners, uint64_t changed, double came,
+               const FaceDraw &draw);
 // Once a frame, before drawing: hands every copy the card has finished to the finder, and lets go of all of it
 // after 10 seconds with no look. The device's lock must be held.
 void face_collect(sc_device &dev);

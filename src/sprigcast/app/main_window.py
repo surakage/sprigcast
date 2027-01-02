@@ -6159,7 +6159,8 @@ class MainWindow(QMainWindow):
             self._info_held = None
             waited = 1000 * (time.monotonic() - self._info_held_at)
             if waited >= 500:
-                log.info("preview: sprig sizes read %.0f ms late, after a menu closed", waited)
+                # (Dew, build 18) by design, not a fault: the time the menu was open
+                log.info("preview: sprig sizes waited for a menu (open %.1f s), read as it closed", waited / 1000)
             yield held
         while True:
             try:
@@ -6179,7 +6180,7 @@ class MainWindow(QMainWindow):
             tray.show_state(self.streaming is not None, self.recording is not None)
         dot = task_dot()  # (user 2027-01-01) the taskbar icon's red dot while live or recording
         if dot is not None:
-            dot.show(self.streaming is not None, self.recording is not None)
+            dot.show(self.streaming is not None, self.recording is not None, self)
         self._show_tour_button()
         from sprigcast.core import showing
 
@@ -9622,7 +9623,8 @@ class MainWindow(QMainWindow):
             if began is not None:
                 waited = 1000 * (time.monotonic() - began)
                 if waited >= 500:
-                    log.info("blooms list: a bloom's rows were made %.0f ms late, after a pop-up closed", waited)
+                    log.info("blooms list: a bloom's rows waited for a pop-up (open %.1f s), made as it closed",
+                             waited / 1000)
             return False
         self.__dict__.setdefault("_kids_waited_at", time.monotonic())
         later = self.__dict__.get("_kids_later")
