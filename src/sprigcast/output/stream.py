@@ -377,6 +377,30 @@ def same_key_warnings(targets) -> list[str]:
             for names in by.values() if len(names) > 1]
 
 
+FRESH_KEY_SERVICES = ("tiktok",)  # seems to give a new stream key for every live (not confirmed, 01-02)
+# A live on the key ended this long ago: a new live, so a new key. Sooner is the same live going on (a move to the
+# phone and back, a restart after a crash: TikTok kept the key then, 01-02), never asked about.
+FRESH_AFTER_S = 30 * 60
+
+
+def used_key_places(outputs, now: float | None = None) -> list:
+    """Places whose key a live already went out on more than FRESH_AFTER_S ago, where the platform gives a new
+    key each live (TikTok)."""
+    import time
+
+    now = time.time() if now is None else now
+    return [o for o in outputs if (o.service or "") in FRESH_KEY_SERVICES and getattr(o, "key_used_at", 0)
+            and now - o.key_used_at > FRESH_AFTER_S]
+
+
+def used_key_warnings(outputs, now: float | None = None) -> list[str]:
+    """Before going live, with other warnings: the used-key places by name, never the key."""
+    names = [SERVICES[o.service].label for o in used_key_places(outputs, now)]
+    # (Petal) only what is known: TikTok's guides don't say a key is good for one live, so "if it doesn't connect"
+    return [f"This {name} Stream Key was already used for a live. If {name} doesn't connect, get a new one with "
+            f"Get Key in Settings › Going Live › Destinations." for name in dict.fromkeys(names)]
+
+
 def _and(names: list[str]) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
