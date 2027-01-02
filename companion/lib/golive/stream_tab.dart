@@ -668,7 +668,7 @@ class StreamTabState extends State<StreamTab> with WidgetsBindingObserver {
           ? 10.0
           : 14.0;
       final mic = !pc && GoSetup.iPhone && goSetup.source == 'screen';
-      final tablet = MediaQuery.sizeOf(context).height >= upright;
+      final tablet = onTablet(context);
       final places = pcLive
           ? _liveTiles()
           : pc && pcPlaces.list.isEmpty
@@ -882,11 +882,15 @@ class TabFit {
     final room = clearHeight(context);
     final little = small(context);
     final tight = little || room < (pc ? 620 : 725);
+    // a tablet with the height for it: switches of 60, buttons of 88 (Petal, 3247 on the iPad); a low one, a phone's
+    final big = onTablet(context) && MediaQuery.sizeOf(context).height >= 1000;
     return TabFit(
       squeezed: little || room < (pc ? 560 : 660),
       tight: tight,
-      slim: !tight && !pc && room < 840,
-      grow: tight
+      slim: !tight && !big && !pc && room < 840,
+      grow: big
+          ? 1.6
+          : tight
           ? 0
           : ((room -
                         (live
@@ -895,8 +899,7 @@ class TabFit {
                             ? 700
                             : 900)) /
                     190)
-                // an upright tablet: switches of 60, buttons of 88 (Petal, 3247 on the iPad)
-                .clamp(0, MediaQuery.sizeOf(context).height >= upright ? 1.6 : 2)
+                .clamp(0, 2)
                 .toDouble(),
     );
   }

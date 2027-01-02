@@ -168,7 +168,7 @@ class EvenPage extends StatelessWidget {
   /// The least space between the parts (small phones: 8).
   final double gap;
 
-  /// On an upright tablet: the parts start at the top, 32 apart, the button right after them, and what's left stays
+  /// On a tablet, either way up: the parts start at the top, 32 apart, the button right after them, and what's left stays
   /// at the bottom (Petal, 3247 on the iPad: the gaps had grown bigger than the parts).
   final bool fromTop;
 
@@ -176,7 +176,7 @@ class EvenPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final tight = small(context);
     final screen = MediaQuery.sizeOf(context);
-    final top = fromTop && screen.height >= upright;
+    final top = fromTop && onTablet(context);
     final bottom = top ? null : this.bottom;
     final children = [...this.children, if (top && this.bottom != null) this.bottom!];
     final side = screen.height >= upright && screen.width < 600;
@@ -368,6 +368,12 @@ double clearHeight(BuildContext context) {
 
 /// From this height a page is one side of an upright tablet: its parts start at the top, evenly apart.
 const upright = 1040.0;
+
+/// A tablet's page or one side of it, either way up. Phones and the sides of a fold are narrower or shorter.
+bool onTablet(BuildContext context) {
+  final page = MediaQuery.sizeOf(context);
+  return page.height >= upright || page.width >= 480 && page.height >= 700;
+}
 
 /// A tablet gets the phone's page bigger, instead of the same rows with wide gaps around them.
 class _Grown extends StatelessWidget {
