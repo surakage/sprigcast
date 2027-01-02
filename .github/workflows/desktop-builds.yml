@@ -367,8 +367,13 @@ jobs:
           if [ -n "$tag" ] && gh release download "$tag" --repo "${{ github.repository }}" --pattern "$NAME.json" --output "$RUNNER_TEMP/$NAME-before.json" 2>/dev/null; then
             echo "Comparing with $tag"; baseline=(--baseline "$RUNNER_TEMP/$NAME-before.json")
           fi
+          # Memory at rest beside the last 6 builds' (soak.py RECENT_MB): build 18 rested 70 MB higher than 17 and passed
+          mkdir -p "$RUNNER_TEMP/recent"
+          for t in $(gh api "repos/${{ github.repository }}/releases?per_page=30" --jq "[.[] | select(any(.assets[]; .name == \"$NAME.json\")) | .tag_name | select(. != \"$TESTER_TAG\")][:6][]" 2>/dev/null || true); do
+            gh release download "$t" --repo "${{ github.repository }}" --pattern "$NAME.json" --output "$RUNNER_TEMP/recent/$t.json" 2>/dev/null || true
+          done
           status=0
-          "$PY" .github/sanity/soak.py --python "$PY" --out "$out" --minutes 25 --cores "" "${baseline[@]}" --launch "$LAUNCHER" || status=$?
+          "$PY" .github/sanity/soak.py --python "$PY" --out "$out" --minutes 25 --cores "" "${baseline[@]}" --recent "$RUNNER_TEMP/recent" --launch "$LAUNCHER" || status=$?
           [ -f "$out/results.json" ] && cp "$out/results.json" "packaging/out/$NAME.json"
           if [ "$status" != 0 ] && [[ "$TESTER_TAG" != v* ]]; then
             echo "::warning::The soak test failed on Linux; this test build's download still goes out"
