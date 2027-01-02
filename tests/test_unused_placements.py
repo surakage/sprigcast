@@ -55,6 +55,49 @@ def test_a_name_two_sources_share_finds_the_one_in_a_bloom(api, caplog):
     col.sources.insert(0, leftover)  # listed first, in no bloom
     caplog.set_level(logging.INFO, logger="sprigcast.control.native")
     assert api._source({"source": shown.name}, "source") is shown
-    assert "2 sources share a name; the one placed in a bloom was taken" in caplog.text
+    assert "2 sources share a name; the one a bloom shows was taken" in caplog.text
     assert shown.name not in caplog.text
     assert api._source({"source": "left-over"}, "source") is leftover  # by id, always that one
+
+
+def test_a_sprig_placed_only_in_a_left_out_sprig_is_not_the_one_a_name_finds(api, caplog):
+    """(user 2027-01-02, "Delete it, with Undo") the one a bloom shows wins over one placed only in a sprig no bloom
+    holds, even when that one is listed first."""
+    from sprigcast.core.scene import Scene, SceneItem
+
+    col = api.col
+    placed = {i.source for scene in col.scenes for i in scene.items}
+    shown = next(s for s in col.sources if s.id in placed and s.kind != PART_KIND)
+    hidden = SourceConfig(id="hidden-twin", name=shown.name, kind=shown.kind, settings={})
+    col.sources.insert(0, hidden)
+    col.scenes.append(Scene(id="p-nowhere", name="Nowhere", canvas=col.canvases[0].id, kind="part",
+                            items=[SceneItem(source="hidden-twin")]))
+    assert "hidden-twin" in col.sources_left_out()
+    caplog.set_level(logging.INFO, logger="sprigcast.control.native")
+    assert api._source({"source": shown.name}, "source") is shown
+    assert "the one a bloom shows was taken" in caplog.text
+
+
+def test_item_remove_deletes_a_sprig_out_of_its_last_bloom(api, caplog):
+    """(user 2027-01-02, "Delete it, with Undo") as the window's Remove does, item.remove takes a sprig out of its last
+    bloom and the sprig goes, with what only it used; one filed in a folder stays."""
+    from sprigcast.core.scene import Scene, SceneItem
+
+    col = api.col
+
+    def lone(folder=None):
+        col.sources += [SourceConfig(id="lone-text", kind="text", name="Lone Text"),
+                        SourceConfig(id="lone-place", kind=PART_KIND, name="Lone", settings={"scene": "p-lone"})]
+        col.scenes.append(Scene(id="p-lone", name="Lone", canvas=col.scene("brb-h").canvas, kind="part",
+                                folder=folder, items=[SceneItem(source="lone-text")]))
+        col.scene("brb-h").items.append(SceneItem(source="lone-place"))
+
+    lone()
+    caplog.set_level(logging.INFO, logger="sprigcast.control.native")
+    out = api.run("item.remove", {"item": "Lone", "bloom": "BRB", "shape": "horizontal"})
+    assert out["sprigsRemoved"] == ["Lone"]
+    assert not any(s.id == "p-lone" for s in col.scenes) and not any(c.id == "lone-text" for c in col.sources)
+    assert "item.remove took 1 sprig(s) out of their last bloom; they went too" in caplog.text
+    lone(folder="keep")
+    out = api.run("item.remove", {"item": "Lone", "bloom": "BRB", "shape": "horizontal"})
+    assert "sprigsRemoved" not in out and any(s.id == "p-lone" for s in col.scenes)

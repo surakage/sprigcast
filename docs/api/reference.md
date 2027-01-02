@@ -1752,7 +1752,7 @@ Move, size or turn something inside a bloom or sprig (only the fields you give c
 
 #### `item.remove`
 
-Take something out of a bloom or sprig. Its source stays (source.remove removes that). A sprig taken out of its last bloom stays in the garden, in no bloom, and keeps its name. *(can be in one_step)*
+Take something out of a bloom or sprig. Its source stays (source.remove removes that). A sprig taken out of its last bloom goes too, with what only it used, unless it's filed in a folder, has Live states or is named elsewhere; sprigsRemoved names those that went. *(can be in one_step)*
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |

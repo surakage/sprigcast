@@ -807,10 +807,12 @@ class NativeApi:
         named = [s for s in sources if s.name == wanted]
         if len(named) < 2:
             return named[0] if named else None
+        left = self.col.sources_left_out()  # placed only in sprigs no bloom holds (and their sounds)
         placed = {item.source for scene in self.col.scenes for item in scene.items}
-        chosen = next((s for s in named if s.id in placed), named[0])
+        shown = {s.id for s in named if s.id in placed and s.id not in left}
+        chosen = next((s for s in named if s.id in shown), named[0])
         log.info("control: %d sources share a name; the one %s was taken", len(named),
-                 "placed in a bloom" if chosen.id in placed else "listed first (none is placed)")
+                 "a bloom shows" if chosen.id in shown else "listed first (no bloom shows any)")
         return chosen
 
     @staticmethod
@@ -1411,7 +1413,8 @@ class NativeApi:
         return self.item_lock({k: v for k, v in data.items() if k != "locked"})
 
     @action("item.remove", "Take something out of a bloom or sprig. Its source stays (source.remove removes that). "
-            "A sprig taken out of its last bloom stays in the garden, in no bloom, and keeps its name.",
+            "A sprig taken out of its last bloom goes too, with what only it used, unless it's filed in a folder, has "
+            "Live states or is named elsewhere; sprigsRemoved names those that went.",
             item="name or id", bloom="?bloom it's in", sprig="?sprig it's in",
             shape="?both (default), horizontal or vertical")
     def item_remove(self, data):
@@ -1420,14 +1423,23 @@ class NativeApi:
         for scene, item in placed:
             scene.items[:] = [i for i in scene.items if i is not item]
         source = next((s for s in self.col.sources if s.id == placed[0][1].source), None)
+        gone: list[str] = []
         if source is not None and source.kind == PART_KIND:
-            # A sprig's placement is its own entry, which only item.remove reaches: it goes with its last place,
-            # while the sprig itself stays in the garden in no bloom (Dew 12-31: six entries were left behind, and
-            # source.remove can't see them; Dew build 18: the sprig stays, as said in the help)
+            # A sprig's placement is its own entry, which only item.remove reaches: it goes with its last place
+            # (Dew 12-31: six entries were left behind, and source.remove can't see them). The sprig follows the one
+            # rule the window's Remove does (user 2027-01-02, "Delete it, with Undo"): out of its last bloom, it goes
+            part_id = source.settings.get("scene")
             if self.col.drop_unused_placements():
                 log.info("control: item.remove took a sprig out; its placement went too")
+            if part_id:
+                gone = self.col.drop_unused_part(str(part_id))
+                if gone:
+                    log.info("control: item.remove took %d sprig(s) out of their last bloom; they went too", len(gone))
         self.host.commit("items")
-        return {"removed": name, "shapes": sorted({scene.canvas for scene, _ in placed})}
+        out = {"removed": name, "shapes": sorted({scene.canvas for scene, _ in placed})}
+        if gone:
+            out["sprigsRemoved"] = gone
+        return out
 
     @action("item.duplicate", "Copy something in a bloom or sprig: a new source with the same settings and filters, "
                               "placed the same way, on top. Sprigs can't be copied this way.",
