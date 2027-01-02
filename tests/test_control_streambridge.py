@@ -62,7 +62,7 @@ def test_native_makes_a_bloom_a_browser_source_and_an_item():
     _ok(api, "item.show", bloom="Chat First", item="Hydrate")
     assert all(shape.items[0].visible for shape in col.shapes(sprig))
     # Removing the bloom takes its sprig and the now-unused source with it.
-    assert _ok(api, "bloom.remove", bloom="Chat First") == {"removed": "Chat First"}
+    assert _ok(api, "bloom.remove", bloom="Chat First") == {"removed": "Chat First", "sprigsRemoved": ["Chat First"]}
     assert not any(s.name == "Chat First" for s in col.scenes)
     assert not any(s.name == "Hydrate" for s in col.sources)
 
