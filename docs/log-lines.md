@@ -555,3 +555,8 @@ frame. C7: the inspector's shape pick says "Only This Bloom" (a sprig's own insi
 Here", and logs when the words change: `inspector: the shape pick says 'Only This Bloom' (open show)`. C22: a bloom's
 right-click menu in Build leads with New Bloom…, has Comes in With (as Live's tile menu), and Delete stands alone at
 its foot: `bloom menu: New Bloom first, Delete alone at the foot (<n> rows)`.
+C10: a sprig's right-click menu is one menu in the preview and in the list: Settings, Filters, Rename first, the
+sprig's own lines (Open Group, Sound, Refresh page...) after them, Paste beside Copy (greyed until something is
+copied), Swap With beside Order, Group for several picked and Ungroup on a group in both places, and red Remove last.
+Opened low, it moves up to stay inside the window and logs `preview menu: <px> px tall, moved up <px> px to stay
+inside the window`; at debug, `sprig menu: <its rows>` lists what it showed.

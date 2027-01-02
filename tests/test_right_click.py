@@ -164,3 +164,36 @@ def test_right_click_on_the_sprigs_heading_is_not_a_folder(app):
     assert col.find_folder(PART_ROOT) is None and col.find_folder("") is None and col.find_folder(None) is None
     folder = col.add_folder("horizontal", "Main Scenes")
     assert col.find_folder(folder.id) is folder
+
+
+
+def test_the_preview_and_the_list_give_one_menu(app, tmp_path, monkeypatch):
+    """(Dew C10, Petal) right-click a sprig in the preview or in the list: the same menu, Settings first, Paste beside
+    Copy, Remove last. It opens inside the window, never past its top."""
+    import keyring
+    from PySide6.QtCore import QPoint
+
+    monkeypatch.setattr(keyring, "get_password", lambda svc, ref: None)
+    QCoreApplication.setOrganizationName("SprigCastTests")
+    QCoreApplication.setApplicationName("RightClickC10")
+    QSettings().clear()
+    from sprigcast.app.main_window import MainWindow
+
+    w = MainWindow(_collection(), tmp_path / "scenes.json")
+    try:
+        w._on_preview_selected("horizontal", 0)
+        from_preview = _texts(w._preview_menu("horizontal", 0))
+        from_list = _texts(w._source_menu(True))
+        assert from_list == from_preview
+        rows = [t for t in from_preview if t not in ("Set Up", "Copy", "Place", "More")]
+        assert rows[0] == "Settings…" and rows[-1] == "Remove"
+        assert from_preview[from_preview.index("Paste") - 1] == "Copy"
+        w.resize(900, 600)
+        w.show()
+        QApplication.processEvents()
+        box = w.frameGeometry()
+        menu = w._source_menu(True)
+        assert w._menu_inside(menu, QPoint(box.left() + 40, box.bottom() - 10)).y() >= box.top()
+    finally:
+        w.close()
+        QSettings().clear()

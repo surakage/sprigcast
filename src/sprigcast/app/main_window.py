@@ -2423,29 +2423,12 @@ class MainWindow(QMainWindow):
         picks = [self._tree_row_key(r) for r in self.scene_tree.selectedItems() if r.data(0, ROLE_ROW) == kind]
         if key not in picks:
             picks = [key]
-        group = bool(under.data(0, ROLE_GROUP))
         if self._focus_tree_row(key, picks) is None:
             return
-        menu = self._source_menu(True)
-        first = menu.actions()[0] if menu.actions() else None
-        extra = []
-        if len(picks) > 1:
-            act = QAction(row_icon("layers"), tt("Group||verb"), menu)
-            act.triggered.connect(lambda: QTimer.singleShot(0, self, self._group_picked))
-            extra.append(act)
-        if group and len(picks) == 1:
-            act = QAction(row_icon("layers"), tt("Ungroup"), menu)
-            act.triggered.connect(lambda: QTimer.singleShot(0, self, self._ungroup_picked))
-            extra.append(act)
-        if extra:
-            menu.insertActions(first, extra)
-            from sprigcast.app import menu_look
-
-            if first is not None and not first.property(menu_look.GROUP):  # (a headed group brings its own line)
-                menu.insertSeparator(first)
+        menu = self._source_menu(True)  # (Dew C10, Petal) the same menu as the preview's, Group and Ungroup in it
         theme.ui_burst()
         menu.filling_since = began
-        menu.exec(where)
+        menu.exec(self._menu_inside(menu, where))
         menu.deleteLater()
 
     def _source_context_menu(self, pos) -> None:
@@ -2460,8 +2443,22 @@ class MainWindow(QMainWindow):
         menu = self._preview_menu(canvas_id, index)
         menu.filling_since = began
         theme.ui_burst()  # (as modal() does: a menu coming up builds its window)
-        menu.exec(where)
+        menu.exec(self._menu_inside(menu, where))
         menu.deleteLater()
+
+    def _menu_inside(self, menu: QMenu, where: QPoint) -> QPoint:
+        """(Dew C10) a menu opened low in the preview flipped up past the window's top: it starts where it fits inside
+        the window (and its screen), never above the window's top edge."""
+        size = menu.sizeHint()
+        frame = self.frameGeometry()
+        screen = QGuiApplication.screenAt(where) or self.screen()
+        room = screen.availableGeometry().intersected(frame) if screen is not None else frame
+        y = where.y()
+        if y + size.height() > room.bottom():
+            y = max(room.top(), room.bottom() - size.height())
+        if y != where.y():
+            log.info("preview menu: %d px tall, moved up %d px to stay inside the window", size.height(), where.y() - y)
+        return QPoint(where.x(), y)
 
     def _preview_menu(self, canvas_id: str, index: int) -> QMenu:
         """Right-click in a preview: the same menu as the Sources list for what's under the mouse.
@@ -2952,7 +2949,7 @@ class MainWindow(QMainWindow):
         if on_item:
             menu.addAction(tt(acts["copy"]))
         acts["paste"].setEnabled(bool(self._leaf_clipboard))
-        if self._leaf_clipboard:  # nothing copied yet: no Paste row making the menu longer
+        if self._leaf_clipboard or on_item:  # (Dew C10) beside Copy always, greyed until something is copied
             menu.addAction(tt(acts["paste"]))
         if on_item:
             menu.addAction(tt(acts["duplicate"]))  # one step, no Copy first (Ctrl+Shift+V pastes copies as their own)
@@ -3076,6 +3073,8 @@ class MainWindow(QMainWindow):
                 from sprigcast.app.transition_card import menu as transition_menu
 
                 transition_menu(menu, [item], self._changed)
+            menu.addSeparator()
+            self._add_group_rows(menu, item)
             acts["hide"].setText((tr("Show") if item is not None and not item.visible else tr("Hide")))
             acts["lock"].setCheckable(True)
             acts["lock"].setChecked(bool(item and item.locked))
@@ -3105,12 +3104,61 @@ class MainWindow(QMainWindow):
             menu.addAction(danger(tt(acts["remove"])))  # (Petal README 12: Remove in red, last)
             from sprigcast.app.menu_look import group_rows
 
+            self._settings_first(menu)
             group_rows(menu, ((tr("Set Up"), (tr("Preview"), acts["settings"].text(), acts["filters"].text(),
                                              acts["rename"].text())),
                               (tr("Copy"), (tr("Copy"), tr("Duplicate"), tr("Paste"))),
                               (tr("Place"), (tr("Transform"),)),
                               (tr("More"), (tr("Group"), tr("Projector")))))
         return menu
+
+    def _add_group_rows(self, menu: QMenu, item) -> None:
+        """(Dew C10: only the list had Group) several sprigs picked in the open bloom: Group; one group: Ungroup,
+        in the preview's menu as in the list's."""
+        rows = [r for r in self.scene_tree.selectedItems() if r.data(0, ROLE_ROW) in ("item", "inner")]
+        if len(rows) > 1 and item is not None and any(r.data(0, ROLE_ID) == item.source for r in rows):
+            menu.addAction(row_icon("layers"), tt("Group||verb")).triggered.connect(
+                lambda: QTimer.singleShot(0, self, self._group_picked))
+        elif item is not None and any(r.data(0, ROLE_ID) == item.source and r.data(0, ROLE_GROUP) for r in rows):
+            menu.addAction(row_icon("layers"), tt("Ungroup")).triggered.connect(
+                lambda: QTimer.singleShot(0, self, self._ungroup_picked))
+
+    def _settings_first(self, menu: QMenu) -> None:
+        """(Dew C10, Petal) one order in the preview and the list: Settings, Filters, Rename on top, the sprig's own
+        lines (Open Group, Sound, Refresh page...) after them, and Swap With beside Order."""
+        from sprigcast.app.menu_look import plain_words
+
+        acts = self.item_actions
+        top = [acts[k] for k in ("settings", "filters", "rename") if acts[k] in menu.actions()]
+        rows = menu.actions()
+        if top and rows and rows[0] is not top[0]:
+            lead = [a for a in rows[:rows.index(top[0])] if not a.isSeparator()]
+            for action in [*top, *lead]:
+                menu.removeAction(action)
+            head = menu.actions()[0] if menu.actions() else None
+            for action in top:
+                menu.insertAction(head, action)
+            if lead:
+                menu.insertSeparator(head)
+                for action in lead:
+                    menu.insertAction(head, action)
+            while menu.actions() and menu.actions()[-1].isSeparator():
+                menu.removeAction(menu.actions()[-1])
+        swap = next((a for a in menu.actions() if a.menu() is not None and plain_words(a.text()) == tt("Swap With")),
+                    None)
+        order = next((a for a in menu.actions() if a.menu() is not None and plain_words(a.text()) == tt("Order")), None)
+        if swap is not None and order is not None:
+            menu.removeAction(swap)
+            after = menu.actions()[menu.actions().index(order) + 1:]
+            menu.insertAction(after[0] if after else None, swap)
+        # (no two lines in a row, none on top)
+        last = None
+        for action in list(menu.actions()):
+            if action.isSeparator() and (last is None or last.isSeparator()):
+                menu.removeAction(action)
+                continue
+            last = action
+        log.debug("sprig menu: %s", " / ".join(plain_words(a.text()) for a in menu.actions() if not a.isSeparator()))
 
     def _scene_context_menu(self, pos) -> None:
         under = self.scene_tree.itemAt(pos)

@@ -339,3 +339,25 @@ def test_a_plugins_own_sprig_is_one_row_with_a_gear_and_a_plugin_sprig_when_open
     w.selected_scene_id = part.id
     w._fill_bloom_card()
     assert w.prop_head.kind.text() == "Plugin Sprig"
+
+
+def test_several_picked_get_group_in_the_list_and_the_preview(window, monkeypatch):
+    """(Dew C10: only the preview had Swap With and only the list had Group) one menu: two sprigs picked, Group in
+    both; Swap With sits beside Order."""
+    from sprigcast.app import main_window as mwm
+    from sprigcast.app.library import ROLE_ROW
+
+    col, w, app = window
+    shown = []
+    monkeypatch.setattr(mwm.V1Menu, "exec", lambda self, *a: shown.append(self))
+    w._pick_bloom("b2")
+    app.processEvents()
+    rows = [r for r in _kids(w)[1] if r.data(0, ROLE_ROW) == "item"][:2]
+    w.scene_tree.clearSelection()
+    for r in rows:
+        r.setSelected(True)
+    w._scene_context_menu(w.scene_tree.visualItemRect(rows[0]).center())
+    listed = [a.text() for a in shown[-1].actions() if a.text()]
+    assert "Group" in listed
+    preview = [a.text() for a in w._preview_menu(w.build_canvas, 0).actions() if a.text()]
+    assert "Group" in preview
