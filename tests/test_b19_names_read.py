@@ -45,3 +45,21 @@ def test_the_tiktok_place_and_the_web_page_card_name_everything(monkeypatch):
     finally:
         place.close()
         page.close()
+
+
+def test_the_webcam_card_names_its_switches():
+    """(Dew, build 18 PC) CameraDialog: "1 control has no name: Switch" (Mirror, in a plain row)."""
+    QApplication.instance() or QApplication([])
+    from sprigcast.app.camera_dialog import CameraDialog
+    from sprigcast.sources.camera import CameraDevice
+
+    devices = [CameraDevice(0, "Facecam MK.2", "cam"), CameraDevice(1, "Elgato HD60 X", "card")]
+    for only in ("camera", "card", ""):
+        card = CameraDialog(devices, {"name": "Facecam MK.2", "path": "cam"}, only=only)
+        card.show()
+        QApplication.processEvents()
+        try:
+            assert _nameless(card) == [], only
+            assert card.mirror.accessibleName() == "Mirror"
+        finally:
+            card.close()
