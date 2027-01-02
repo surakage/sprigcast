@@ -7,6 +7,7 @@ import 'dart:io';
 import 'dart:math' show min;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -751,6 +752,23 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 20));
   });
+
+  testWidgets('Look and Language name the device: iPad on an iPad, Tablet on an Android one', (tester) async {
+    await phoneSetup(phone: true);
+    addTearDown(() => goSetup.mode = 'pc');
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(1024, 1366);
+    addTearDown(tester.view.reset);
+    final name = debugDefaultTargetPlatformOverride == TargetPlatform.iOS ? 'iPad' : 'Tablet';
+    await tester.pumpWidget(MaterialApp(theme: Canopy.theme(), home: const GoLivePage(startTab: 6)));
+    await settle(tester);
+    expect(lookName('system'), 'Same As $name');
+    expect(find.text('Same As $name'), findsWidgets);
+    expect(find.text("$name's Language"), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 20));
+  }, variant: const TargetPlatformVariant({TargetPlatform.iOS, TargetPlatform.android}));
 
   testWidgets('an open fold is two phones: Me beside its page, a pop-up in its own side, Chat over both', (
     tester,
