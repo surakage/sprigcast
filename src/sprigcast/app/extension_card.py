@@ -10,6 +10,7 @@ each request and Critter Memes' meme, with Yes and No (No gives the points back)
 
 from __future__ import annotations
 
+import logging
 import time
 
 from PySide6.QtCore import QSettings, Qt, QTimer
@@ -21,6 +22,8 @@ from sprigcast.app import theme
 from sprigcast.app.badged import BadgedGroup
 from sprigcast.app.card import SAVE_PILL, CardDialog
 from sprigcast.core.lang import tr, tt
+
+log = logging.getLogger(__name__)
 
 WAIT_MS = 300  # Connect takes a moment: the card looks again this often
 WAIT_S = 15.0  # and gives up looking after this long (the link says why on its own)
@@ -156,20 +159,14 @@ def request_lines(cards: list[tuple[str, str]]) -> str:
 
 
 def request_cards(text: str) -> list[tuple[str, str]]:
-    """The typed list as cards: (name, price as typed, or "" for a line with no price). Nothing is dropped, not even
-    a line the old list would have read twice."""
-    import re
-
+    """The typed list as cards: (name, price as typed, or "" for a line with no price, which is free). Nothing is
+    dropped, not even a line the old list would have read twice."""
     out = []
     for line in str(text or "").splitlines():
-        line = line.strip()
-        if not line:
+        if not line.strip():
             continue
-        m = re.match(r"(.*?)[,;:\s]\s*(\d[\d_ ]*)\s*$", line)
-        if m and m[1].strip():
-            out.append((m[1].strip(" ,;:")[:60], str(int(re.sub(r"\D", "", m[2]) or 0))))
-        else:
-            out.append((line[:60], ""))
+        name, cost = viewer_requests.split_line(line)
+        out.append((name[:60], "" if cost is None else str(cost)))
     return out[:viewer_requests.LIST_MOST]
 
 
@@ -207,6 +204,7 @@ class RequestTile(QFrame):
         self.name.setAccessibleName(tr("Request"))
         self.name.setPlaceholderText(tr("Sing a song"))
         self.name.setCursorPosition(0)  # a long name shows its start, not its end
+        self.name.textChanged.connect(self._mark)
         self.name.textChanged.connect(changed)
         top.addWidget(self.name, 1)
         self.bin = bin_button()
@@ -221,7 +219,7 @@ class RequestTile(QFrame):
         self.price.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.price.setFixedWidth(84)
         self.price.setAccessibleName(tr("Price"))
-        self.price.textChanged.connect(self._mark)
+        self.price.setPlaceholderText(tt("Free"))  # (the placeholder's quiet colour)
         self.price.textChanged.connect(changed)
         self.price.editingFinished.connect(self._tidy)
         line.addWidget(self.price)
@@ -242,10 +240,12 @@ class RequestTile(QFrame):
         return "".join(ch for ch in self.price.text() if ch.isdigit())
 
     def _mark(self) -> None:
-        """(Petal's picks) a request with no price is never dropped: its empty box is outlined in red until it has one."""
-        missing = not self.price_digits()
-        self.price.setStyleSheet(f"QLineEdit {{ border: 2px solid {theme.BAD}; }}" if missing else "")
-        self.price.setToolTip(tr("Type a price") if missing else "")
+        """(Petal) no price is free, as the typed list always was; a card with no name can't be saved, so its name box
+        is outlined in red until it has one (or the card is removed)."""
+        self.name.setStyleSheet(f"QLineEdit {{ border: 2px solid {theme.BAD}; }}" if self.nameless() else "")
+
+    def nameless(self) -> bool:
+        return not self.name.text().strip()
 
     def value(self) -> tuple[str, str]:
         return self.name.text(), self.price_digits()
@@ -346,7 +346,8 @@ class RequestsCard(BadgedGroup):
         self._fill(request_cards(str(data.get("list", ""))))
         self.removed.clear()
         count = len(viewer_requests.items())
-        self.set_badge(tt("Points Shop") if shop else tr("{n} on the list", n=count) if count else tt("Off"))
+        self.set_badge(tt("Points Shop") if shop else tr("{n} on the list", n=count) if count else
+                       "" if data.get("enabled") else tt("Off"))
         self._saved = self._state()
         self._changed()
 
@@ -410,7 +411,9 @@ class RequestsCard(BadgedGroup):
 
     def _changed(self, *_args) -> None:
         self.undo_button.setVisible(bool(self.removed))
-        self.save_button.setEnabled(self._state() != getattr(self, "_saved", None))
+        # (Petal) a card with no name would be dropped on Save: Save waits until it has one or is removed
+        self.save_button.setEnabled(self._state() != getattr(self, "_saved", None)
+                                    and not any(tile.nameless() for tile in self.tiles))
 
     def _open_shop(self) -> None:
         from sprigcast.app import view_rewards
@@ -421,8 +424,13 @@ class RequestsCard(BadgedGroup):
         open_chat(getattr(top, "window_", top), "rewards")
 
     def _save(self) -> None:
+        if any(tile.nameless() for tile in self.tiles):
+            return
         on, say, text = self._state()
         viewer_requests.set_settings(on, text, say)
+        rows = viewer_requests.parse(text)
+        log.info("viewer requests: saved %d (%d free), %s, shop %s", len(rows), sum(1 for r in rows if not r["cost"]),
+                 "on" if on else "off", "in use" if viewer_requests.load().get("shop") else "not in use")
         self.refresh()
 
 
