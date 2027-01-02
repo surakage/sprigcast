@@ -491,3 +491,6 @@ Stream Key and Bitrate boxes and the Web Page card's link, globe, width, height 
 temperature outside its own warm-cool range (one said 8300 K) now shows the slider's number, inside the range, and
 says so once: `lights: <light> reported <K> K, outside its <warm>-<cool> K; shown as <K> K`. The Filters window's
 "No filters yet" has a green + Add under it that opens the same picker as the small + in its head.
+The Filters window's two head bands are one height (44 px with no picture), and "Changes show here first." is gone;
+the foot's "Nothing changes on stream until you press Save." says it once. "Copied 3 sprigs." goes through tr (was
+"Copied 3 leaves.", English only).

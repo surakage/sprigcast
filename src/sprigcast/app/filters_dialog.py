@@ -1606,10 +1606,7 @@ class FiltersDialog(CardWindow):
         add.setCursor(Qt.CursorShape.PointingHandCursor)
         add.clicked.connect(self._open_picker)
         header.addStretch(1)
-        if self.preview_first:  # (Petal) what the window promises, where the × was: Cancel is the one way out
-            first = QLabel(tr("Changes show here first."))
-            first.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; font-size: 13px; background: transparent;")
-            header.addWidget(first)
+        if self.preview_first:  # (Petal) Cancel is the one way out; the foot says nothing changes until Save
             close.hide()
         header.addWidget(close)
         self.empty = QLabel(tr("No filters yet"))
@@ -1639,7 +1636,9 @@ class FiltersDialog(CardWindow):
         self.list_card.setFixedWidth(COLUMN)  # the list's width, whether or not there are filters yet
         left.setSpacing(0)
         # (Petal) "On This Camera 3" with the green Add tile at its end, in the column's title bar
-        on_this_bar, on_this = flat_bar(top_line=False)
+        # (Petal 01-02) as tall as the bar across from it: the picked filter's 44 px bar when there's no picture, the
+        # 40 px Before and After bar over one; the two head bands end on one line
+        on_this_bar, on_this = flat_bar(top_line=False, height=40 if picture else 44)
         self.on_this = QLabel(tt("On This {what}", what=tt(_what(source, self.media))))
         self.on_this.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 800; font-size: {theme.SECTION_TITLE_PX - 1}px;"
                                    " background: transparent;")
