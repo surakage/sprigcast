@@ -15,6 +15,7 @@ def test_send_to_back_moves_its_sprig_in_the_bloom(tmp_path, monkeypatch, caplog
     from PySide6.QtWidgets import QApplication
 
     col, w = _window(tmp_path, monkeypatch)
+    monkeypatch.setattr(w, "_edit_source_settings", lambda *a, **k: True)  # + Add opens its settings now (C3)
     try:
         w.selected_scene_id = "a"
         w._refresh_all()
@@ -23,7 +24,16 @@ def test_send_to_back_moves_its_sprig_in_the_bloom(tmp_path, monkeypatch, caplog
             QApplication.processEvents()
         bloom = col.scene("a")
         sprig = bloom.items[-1].source
-        assert w._scene().kind == "part" and [i.source for i in bloom.items] == ["bg", sprig]
+        assert [i.source for i in bloom.items] == ["bg", sprig]
+        if w._scene().kind != "part":  # (3302, Dew C2) the bloom stays in the preview: open the sprig's own editor
+            w.last_bloom_id = "a"
+            w.selected_scene_id = col.part_of(col.source(sprig)).id
+            w._refresh_all()
+            for _ in range(3):
+                QApplication.processEvents()
+            w.source_list.setCurrentRow(0)
+            QApplication.processEvents()
+        assert w._scene().kind == "part", w._scene().kind
         caplog.set_level("INFO")
         w.item_actions["back"].trigger()
         assert [i.source for i in bloom.items] == [sprig, "bg"]
