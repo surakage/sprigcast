@@ -92,9 +92,15 @@ static void wear(sc_faces *f, int slot, NSString *path) {
     CGContextRelease(c);
 }
 
-// The camera's clock: another one than the drawing's own, so a mix-up of the two shows.
+// The camera's clock: 30 pictures a second by its own count, and far from the drawing's clock, so a mix-up shows. The
+// simulator draws without a graphics chip, several times slower than a phone: a picture that takes longer than its 33 ms
+// only makes the wait longer, it isn't a slower camera.
 static double camera_time() {
-    return 50000 + std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    static double count = 50000;
+    static auto last = std::chrono::steady_clock::now();
+    std::this_thread::sleep_until(last + std::chrono::milliseconds(33));
+    last = std::chrono::steady_clock::now();
+    return count += 1 / 30.0;
 }
 
 static int lines_shown = 0, lines_on = 0, lines_off = 0;
@@ -126,22 +132,19 @@ static CVPixelBufferRef second(sc_faces *f, CVPixelBufferRef cam, double *ms) {
     CVPixelBufferRef best = nullptr;
     double spent = 0, most = -1;
     for (int i = 0; i < 60; ++i) {
+        const double time = camera_time();
         const auto from = std::chrono::steady_clock::now();
         int did = 0;
-        CVPixelBufferRef out = frame(f, cam, camera_time(), nullptr, &did);
+        CVPixelBufferRef out = frame(f, cam, time, nullptr, &did);
         spent += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
         if (did == SC_FACES_NONE) return best;
-        if (!out) {  // (the first few are kept)
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-            continue;
-        }
+        if (!out) continue;  // (the first few are kept)
         const double much = apart(cam, out, CGRectMake(0, 0, 1, 1));
         if (much > most) {
             most = much;
             std::swap(best, out);
         }
         if (out) CVPixelBufferRelease(out);
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
     if (ms) *ms = spent / 60;
     return best;
@@ -186,8 +189,7 @@ static double drawn_at(CVPixelBufferRef plain, CVPixelBufferRef done) {
 // The stand-in's head, ear to ear, in shares of the picture's width.
 constexpr double HEAD = 0.19;
 
-// A head moving from side to side, 30 pictures a second (one that comes too late is left out, as a camera does): how far
-// what's drawn slips from it, in shares of the head's width. Each is checked against the very picture it says it is.
+// A head moving from side to side, 30 pictures a second: how far what's drawn slips from it, in shares of the head's width. Each is checked against the very picture it says it is.
 static void moving(sc_faces *f, CVPixelBufferRef cam, NSString *save_at) {
     constexpr int ROUND = 48, PICTURES = 150;  // pictures from side to side and back, and in all
     const double wide = CVPixelBufferGetWidth(cam), reach = wide * 0.08;
@@ -199,26 +201,23 @@ static void moving(sc_faces *f, CVPixelBufferRef cam, NSString *save_at) {
     }
     struct Back { CVPixelBufferRef picture; double at; };
     std::vector<Back> back;
-    const double from = camera_time();
-    int waits = 0, sent = 0;
-    double spent = 0;
+    double first = 0, spent = 0;
+    int waits = 0;
     for (int i = 0; i < PICTURES; ++i) {
-        const double due = from + i / 30.0, wait = due - camera_time();
-        if (wait < -1 / 30.0) continue;
-        if (wait > 0) std::this_thread::sleep_for(std::chrono::duration<double>(wait));
+        const double time = camera_time();
+        if (!i) first = time;
         double at = 0;
         int did = 0;
-        const double began = camera_time();
-        CVPixelBufferRef out = frame(f, way[i % ROUND].picture, due, &at, &did);
-        spent += camera_time() - began;
-        ++sent;
+        const auto began = std::chrono::steady_clock::now();
+        CVPixelBufferRef out = frame(f, way[i % ROUND].picture, time, &at, &did);
+        spent += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
         waits += did == SC_FACES_WAIT;
         if (out) back.push_back({out, at});
     }
     std::vector<double> x;  // where it's drawn, less the move
     int wrong = 0, later = 0;
     for (const Back &b : back) {
-        const int i = (int)std::lround((b.at - from) * 30);
+        const int i = (int)std::lround((b.at - first) * 30);
         if (i < 0 || apart(way[i % ROUND].picture, b.picture, CGRectMake(0, 0, 0.1, 0.1)) > 0) {
             ++wrong;
         } else if (i >= 30) {
@@ -233,7 +232,7 @@ static void moving(sc_faces *f, CVPixelBufferRef cam, NSString *save_at) {
     sc_faces_fresh(f);
     check(wrong == 0, "     each picture comes back with its own time");
     check(waits >= 1 && waits <= 4, "     only the first few are kept back");
-    check(later > 30 && (int)x.size() >= later * 9 / 10, "     a moving face stays found");
+    check(later > 100 && (int)x.size() >= later * 9 / 10, "     a moving face stays found");
     if (x.empty()) return;
     std::sort(x.begin(), x.end());
     const double middle = x[x.size() / 2];
@@ -241,9 +240,8 @@ static void moving(sc_faces *f, CVPixelBufferRef cam, NSString *save_at) {
     for (double v : x) off.push_back(std::abs(v - middle) / wide / HEAD);
     std::sort(off.begin(), off.end());
     printf("     moving: slips %.1f%% of the head's width (middle), %.1f%% (one in twenty is worse), %.1f ms a picture, "
-           "drawn on %d of %d, %d of %d pictures came in time\n",
-           off[off.size() / 2] * 100, off[off.size() * 95 / 100] * 100, spent / sent * 1000, (int)x.size(), later, sent,
-           PICTURES);
+           "drawn on %d of %d\n",
+           off[off.size() / 2] * 100, off[off.size() * 95 / 100] * 100, spent / PICTURES, (int)x.size(), later);
     check(off[off.size() / 2] < 0.03 && off[off.size() * 95 / 100] < 0.1, "     it stays on the head");
 }
 
