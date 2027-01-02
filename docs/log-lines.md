@@ -445,7 +445,8 @@ Compare minutes of one stream with the filter off and on, unplugged, at the same
 whole phone's, screen and signal included; the processor figure is the app's own and leaves out the graphics chip.
 
 Phone restarts (Briar, 2027-01-02, from the S26's log: trial 2666 started again at 12:50:47 and nothing said why): after
-each start the phone logs `LastExit: the app last closed at HH:MM:SS: crash | freeze | Android needed the memory | closed
+each start the phone logs `LastExit: the app closed at MM-DD HH:MM:SS: crash | freeze | Android needed the memory | closed
 by hand | closed itself | a permission changed | Android said it used too much | Android's reason N (<Android's words>), on screen |
 streaming or sharing out of sight | partly in use | in the background, using N MB`,
-once per closing. Android 11 and up.
+one line for each closing since the last start, then `last exit: telling the user (<kind>)` if a note is shown.
+Android 11 and up.

@@ -103,7 +103,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final kind = '${exit['kind']}';
     await Future.delayed(const Duration(seconds: 3)); // connected by then, so Send Log knows if the PC takes logs
     if (!mounted) return;
-    PhoneLog.add('last time the app closed by itself: $kind ${PhoneLog.clean('${exit['detail'] ?? ''}')}');
+    PhoneLog.add('last exit: telling the user ($kind)'); // (its time and memory: Android's LastExit lines)
     final words = switch (kind) {
       'freeze' => t('The app stopped answering last time and Android closed it.'),
       'memory' => t('Android closed the app last time to free memory.'),
