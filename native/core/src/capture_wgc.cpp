@@ -7,6 +7,8 @@
 #include <inspectable.h>
 
 #include "wgc.h"
+#include "capture_pace.h"
+#include "compose_math.h"
 
 #include <dwmapi.h>
 
@@ -215,14 +217,14 @@ struct ScreenCapture::Impl {
     bool broken = false;
     winrt::Windows::Graphics::SizeInt32 pool_size{};
     bool opaque = false;
-    std::chrono::steady_clock::duration step{};
-    std::chrono::steady_clock::time_point next_due{};
+    CapturePace pace;
+    uint64_t taken = 0, too_soon = 0;  // pictures shown, and let go because they came sooner than wanted
     int width = 0, height = 0;
     bool counted = false;  // started: one of open_captures
     bool slowed = false;   // parked: a picture a second (slow)
     bool paced = false;    // Windows was told a slower rate while parked: told the usual one again after
     int usual_ms = 0;      // the ask's interval
-    std::chrono::steady_clock::duration usual_step{};
+    double usual_step = 0.0;
 
     void close() noexcept {
         const auto began = std::chrono::steady_clock::now();
@@ -262,20 +264,21 @@ struct ScreenCapture::Impl {
             try {
                 log_line(SC_LOG_INFO, "capture: closed in " + std::to_string(ms) + " ms (" +
                                           std::to_string(handed_back) + " pictures handed back, " +
+                                          std::to_string(taken) + " shown, " + std::to_string(too_soon) +
+                                          " let go as sooner than wanted, " +
                                           std::to_string(open) + " still open)");
             } catch (...) {
             }
         }
     }
 
-    // As sources/capture.py did: steady on a grid while pictures keep up, a little slack so 60 on a 60 Hz game
-    // doesn't drop to 30.
+    // As sources/capture.py does (capture_pace.h). SPRIGCAST_CAPTURE_LATE_STARTS_OVER=1: as before 0.7 build 18.
     bool due() {
-        if (step.count() <= 0) return true;
-        const auto now = std::chrono::steady_clock::now();
-        if (now < next_due - step / 4) return false;
-        next_due = next_due > now - step ? next_due + step : now + step;
-        return true;
+        static const bool starts_over = env_says_off("SPRIGCAST_CAPTURE_LATE_STARTS_OVER");
+        const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        const bool yes = pace.due(now, starts_over);
+        ++(yes ? taken : too_soon);
+        return yes;
     }
 };
 
@@ -368,8 +371,7 @@ CapturePtr ScreenCapture::start(const ComPtr<ID3D11Device> &device, const Captur
         c.window = reinterpret_cast<HWND>(static_cast<uintptr_t>(ask.window));
         if (ask.window && ask.monitor) c.display = reinterpret_cast<HMONITOR>(static_cast<uintptr_t>(ask.monitor));
         if (ask.interval_ms > 0)
-            c.step = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-                std::chrono::milliseconds(ask.interval_ms));
+            c.pace.step = ask.interval_ms / 1000.0;
         c.session.StartCapture();
         c.counted = true;
         log_line(SC_LOG_INFO, std::string("capture: started a ") +
@@ -495,10 +497,9 @@ void ScreenCapture::slow(bool on) {
     Impl &c = *impl;
     if (on == c.slowed) return;
     c.slowed = on;
-    if (on) c.usual_step = c.step;
-    c.step = on ? std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::seconds(1))
-                : c.usual_step;
-    c.next_due = {};
+    if (on) c.usual_step = c.pace.step;
+    c.pace.step = on ? 1.0 : c.usual_step;
+    c.pace.over();
 #if defined(NTDDI_WIN11_GE) && defined(WDK_NTDDI_VERSION) && WDK_NTDDI_VERSION >= NTDDI_WIN11_GE
     // Windows draws no more often than it is taken (Windows 11 24H2+; older ones draw on, and take() skips).
     try {

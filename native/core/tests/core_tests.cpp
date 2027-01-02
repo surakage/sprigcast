@@ -2,6 +2,7 @@
 // Exit code 0 = all passed. Pixel checks against Python's reference drawing live in tests/test_sprigcore.py.
 #include "sprigcore.h"
 #include "../src/capture_drift.h"
+#include "../src/capture_pace.h"
 #include "../src/capture_pause.h"
 #include "../src/packet_times.h"
 #include "../src/regions.h"
@@ -363,6 +364,26 @@ int main() {
         sc::sound::PauseMeter waits;             // a reader that waits for sound (Linux, a Mac): only the length
         CHECK(!waits.came(0.0, 480, 48000) && waits.came(2.0, 480, 48000));
         CHECK(waits.last.late_s < 0.0 && waits.last.lost_s < 0.0);
+    }
+    {  // A captured screen's pictures, looked at every 15.6 ms (a helper's clock) as they come: 60 a second with a
+       // 16 ms step are all taken, and a faster screen is still held to the step.
+        auto run = [](double per_second, double step, bool as_before) {
+            sc::CapturePace pace;
+            pace.step = step;
+            int seen = 0, taken = 0;
+            for (int look = 0; look < 64 * 60; ++look) {
+                const double now = look / 64.0;
+                const int drawn = static_cast<int>(now * per_second);
+                if (drawn > seen && pace.due(now, as_before)) ++taken;
+                seen = drawn;
+            }
+            return taken / 60.0;
+        };
+        CHECK(run(60.0, 0.016, false) > 59.5);
+        CHECK(run(60.0, 0.016, true) < 58.0);
+        CHECK(run(144.0, 0.033, false) < 31.0);
+        std::printf("capture pace: 60 a second gives %.1f (before: %.1f)\n", run(60.0, 0.016, false),
+                    run(60.0, 0.016, true));
     }
     {  // Sound capture: the test tone reaches the mix; a missing device and the default open and close cleanly
        // (CI has no sound card: they only say why they aren't capturing).
