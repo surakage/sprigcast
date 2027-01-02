@@ -1020,10 +1020,12 @@ class _SwitchWatch(QObject):
         now = time.perf_counter()
         until_paint = 1000 * ((self.painted or now) - self.ended)
         after = 1000 * (now - self.ended)
-        level = logging.INFO if self.here + after >= MODE_SLOW_MS else logging.DEBUG
+        # every switch is said, a quick one too (Dew, overnight 01-02, G25: a Ctrl+1 left no line); slow ones are marked
+        level = logging.INFO
+        slow = " (slow)" if self.here + after >= MODE_SLOW_MS else ""
         log.log(level, "mode: the switch to %s held %.0f ms (%s), then %.0f ms laying out and drawing (%.0f before "
-                "its first paint%s)", self.name, self.here, self.parts, after, until_paint,
-                "" if self.painted is not None else ", none within 2 s")
+                "its first paint%s)%s", self.name, self.here, self.parts, after, until_paint,
+                "" if self.painted is not None else ", none within 2 s", slow)
         self.deleteLater()
 
 
@@ -5125,6 +5127,7 @@ class MainWindow(QMainWindow):
     def _set_mode(self, mode: str) -> None:
         if mode == self.mode:
             self.mode_actions[mode].setChecked(True)
+            log.info("mode: already on %s, nothing to switch", self.MODES.get(mode, mode))
             return
         self.mode = mode
         # (Dew, build 16: the switch to Main held 342 and 922 ms) each part of a switch, timed, and how long until

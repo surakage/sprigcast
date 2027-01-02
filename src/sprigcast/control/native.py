@@ -689,15 +689,17 @@ class NativeApi:
         self.host.commit("scenes")
         return self._bloom_info(bloom)
 
-    @action("bloom.remove", "Remove a bloom (in every shape). Its sources stay while other blooms use them.",
-            bloom="name or id")
+    @action("bloom.remove", "Remove a bloom (in every shape). A sprig no other bloom holds goes with it, unless it's "
+            "filed in a folder, has Live states or is named elsewhere; sprigsRemoved names those that went. Sources stay "
+            "while other blooms use them.", bloom="name or id")
     def bloom_remove(self, data):
         bloom = self._bloom(data)
         if all(len(self.col.scenes_for(s.canvas)) <= 1 for s in self.col.linked_with(bloom.id)):
             raise ApiError("not_allowed", "Each canvas needs at least one bloom.")
-        self.col.remove_bloom(bloom)
+        gone = self.col.remove_bloom(bloom)
         self.host.commit("scenes")
-        return {"removed": bloom.name}
+        log.info("control: bloom.remove took %d sprig(s) no other bloom held with it", len(gone))
+        return {"removed": bloom.name, "sprigsRemoved": gone}
 
     def _shapes(self) -> list[str]:
         return [c.id for c in self.col.canvases]

@@ -157,6 +157,24 @@ def test_a_slow_switch_between_screens_is_logged_part_by_part(window, qapp, monk
     assert len(lines) == 1, lines
     assert lines[0].startswith("mode: the switch to Live held")
     assert "panels" in lines[0] and "canvas view" in lines[0] and "laying out and drawing" in lines[0]
+    assert lines[0].endswith("(slow)")
+
+
+def test_every_switch_between_screens_is_said_a_quick_one_too(window, qapp, caplog):
+    """(Dew, overnight 01-02, G25) a Ctrl+1 left no line: a quick switch is said too, and so is Live when already there."""
+    import logging
+    import time
+
+    with caplog.at_level(logging.INFO, logger="sprigcast.app.main_window"):
+        window._set_mode("live")
+        end = time.time() + 2.5
+        while time.time() < end and not any(r.getMessage().startswith("mode: the switch") for r in caplog.records):
+            qapp.processEvents()
+            time.sleep(0.01)
+        window._set_mode("live")
+    text = caplog.text
+    assert "mode: the switch to Live held" in text
+    assert "mode: already on Live, nothing to switch" in text
 
 
 def test_no_text_box_takes_the_keyboard_on_the_way_to_build(window):

@@ -3079,7 +3079,7 @@
     {
       "name": "bloom.remove",
       "group": "bloom",
-      "about": "Remove a bloom (in every shape). Its sources stay while other blooms use them.",
+      "about": "Remove a bloom (in every shape). A sprig no other bloom holds goes with it, unless it's filed in a folder, has Live states or is named elsewhere; sprigsRemoved names those that went. Sources stay while other blooms use them.",
       "fields": [
         {
           "name": "bloom",
