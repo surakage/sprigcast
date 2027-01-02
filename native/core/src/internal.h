@@ -1,6 +1,7 @@
 // What the engine's source files share: errors, the log, the crash gate, and the device and canvas.
 #pragma once
 
+#include "face_behind.h"
 #include "base.h"
 #include "card_time.h"
 #include "face_draw.h"
@@ -156,6 +157,7 @@ struct Compositor {
     // last frame everything changed (a new snapshot, look, shape or shader): a picture through a shader that reads
     // no time (not shader_live) is drawn again only when its source changed since (sc::shade_still).
     std::unordered_map<uint64_t, uint64_t> changed_at;
+    std::unordered_map<uint64_t, face::Newest> face_newest;  // cameras while faces are wanted (face_behind.h)
     uint64_t all_changed_at = 0;
     std::map<std::pair<uint64_t, uint64_t>, face::LeafSpot> face_leaf;  // (camera, live bloom) -> its leaf
     std::shared_ptr<FaceArt> face_art;                  // face_art.h, once something is drawn on a face

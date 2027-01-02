@@ -440,3 +440,30 @@ def test_it_never_says_it_is_a_person_or_the_streamer(stage):
     answers += ["Me? I'm not a bot, promise."]
     chat_bot.heard(line("@sproutbot are you a bot?"), taken={})
     assert sent[-1] == "@Fern Yep, I'm the stream's AI chat bot."
+
+
+def test_a_partner_line_goes_out_as_it_is_while_the_ai_words_the_others(stage, monkeypatch):
+    """(Dew 2027-01-01) KeyError 'partners' in voice_wants: the "your critter grew" line was never said."""
+    from sprigcast import partners
+
+    sent, asked, _answers = stage
+    grew = []
+    monkeypatch.setattr(partners, "ON_GROW", {"test": lambda *a: grew.append(a)})
+    monkeypatch.setattr(partners, "_stream_start", lambda: None)
+    monkeypatch.setattr(partners.PARTNERS, "feed", lambda *a: [
+        ("grew", {"name": "Fern", "old": "Moplet", "new": "Mosslow", "level": 16, "num": 2, "glimmer": False})])
+    chat_bot._feed_partner("twitch:7", 5, "twitch")
+    assert len(sent) == 1 and "Mosslow" in sent[0] and not asked
+    assert grew == [("twitch:7", "Fern", 2, False)]
+
+    def broken(words):
+        raise KeyError("partners")
+
+    partners.feed("twitch:7", 5, broken)  # a line that fails: the grow alert still plays
+    assert len(grew) == 2
+
+
+def test_every_thank_you_kind_has_its_own_ai_switch():
+    turn_on("openai")
+    assert set(chat_bot.THANKS_KINDS) <= set(chat_ai.VOICE)
+    assert not chat_ai.voice_wants("a kind nobody listed", "twitch")
