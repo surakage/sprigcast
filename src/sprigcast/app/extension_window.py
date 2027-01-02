@@ -367,6 +367,7 @@ class ExtensionWindow(RailWindow):
         self.window_ = window
         self.extras = {key: cls for key, _n, _i, cls in EXTRA_PAGES if hasattr(extension_card, cls)}
         self._saves: dict[str, QWidget] = {}  # each extra page's Save, in the foot bar
+        self._undos: dict[str, QWidget] = {}  # and its Undo, where it has one
         super().__init__(page, parent if parent is not None else window)
         from sprigcast.app import platform_logos
 
@@ -406,6 +407,12 @@ class ExtensionWindow(RailWindow):
             made.layout().setContentsMargins(24, 12, 20, 0)
             inside.addWidget(made)
             save = getattr(made, "save_button", None)
+            undo = getattr(made, "undo_button", None)
+            if undo is not None:  # (Petal's picks) Undo for a removed card, left of Save, until Save
+                undo.setParent(None)
+                self.foot.insertWidget(self.foot.indexOf(self.done_button), undo)
+                self._undos[key] = undo
+                undo.setProperty("owner", made)
             if save is not None:  # (Petal 12-25) Save in the foot bar beside Done, shown with its own page
                 save.setParent(None)
                 self.foot.insertWidget(self.foot.indexOf(self.done_button), save)
@@ -634,11 +641,17 @@ class ExtensionWindow(RailWindow):
         made._place = lambda: None  # the status rides in the bar now, not over the card's title line
         made.badge.setParent(None)
         line.addWidget(made.badge, 0, Qt.AlignmentFlag.AlignVCenter)
+        add = getattr(made, "add_button", None)
+        if add is not None:  # (Petal's picks 2027-01-02) a list page's green + Add at the head's right end
+            line.addWidget(add, 0, Qt.AlignmentFlag.AlignVCenter)
         return frame
 
     def _show_save(self, key: str) -> None:
         for page, save in self._saves.items():
             save.setVisible(page == key)
+        for page, undo in self._undos.items():
+            made = undo.property("owner")
+            undo.setVisible(page == key and bool(getattr(made, "removed", None)))
 
     def page_shown(self, key: str) -> None:
         if hasattr(self, "_saves"):
