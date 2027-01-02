@@ -374,12 +374,18 @@ def _statuses() -> set[str]:
             fixed(value.body)
             fixed(value.orelse)
 
-    for path in sorted((PACKAGE / "store").glob("*.py")):
+    for path in sorted([*(PACKAGE / "store").glob("*.py"), *(PACKAGE / "sources").glob("*.py")]):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Assign) and any(isinstance(t, ast.Attribute) and t.attr == "status"
                                                     and _name(t.value) == "self" for t in node.targets):
                 fixed(node.value)
-    return found - {"ok", "idle"}
+    from sprigcast.app import browser_helper
+    from sprigcast.sources import browser
+
+    found.update((browser.NOT_A_LINK, browser_helper.HELPER_DOWN))
+    # (a source that works, or that only waits, says so by its tag: names.short_status)
+    by_tag = ("capturing", "starting", "paused", "waiting for target")
+    return {s for s in found if s not in ("ok", "idle") and not s.startswith(by_tag)}
 
 
 # Shown as they are in every language: app names, and what a box's example types.
