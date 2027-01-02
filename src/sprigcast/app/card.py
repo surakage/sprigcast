@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import time
 
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter
@@ -34,6 +35,8 @@ from PySide6.QtWidgets import (
 
 from sprigcast.app import theme
 from sprigcast.core.lang import tr, tt
+
+log = logging.getLogger(__name__)
 
 FIELD_STYLE = (
     # (V1 mockup .field: a rounded box, not a pill, with the field's own fill and edge and medium-weight words)
@@ -918,6 +921,7 @@ class CardDialog(QDialog):
         fit_width(self._scroll)
         self._widen_to_fit()
         super().showEvent(event)
+        self._shown_at = time.monotonic()
         keep_on_screen(self)
 
     def _widen_to_fit(self) -> None:
@@ -946,6 +950,17 @@ class CardDialog(QDialog):
         super().resizeEvent(event)
         # A pop-up that grows once it's up (a line of status text after a search) grew down past its screen's free
         # part, Cancel and Save cut off at the bottom (Android Screen, PC 2026-11-26): it's kept on screen again.
+        grew = event.oldSize().isValid() and (event.size().height() > event.oldSize().height()
+                                              or event.size().width() > event.oldSize().width())
+        if self.isVisible() and grew and time.monotonic() - getattr(self, "_shown_at", 0.0) < 1.0:
+            # (Dew, build 18, G2) a pop-up that fills in as it opens (the Video sprig's settings: 130 px tall when
+            # Qt centered it, 362 px a moment later) grew down from where the small one sat, low over the Sound
+            # panel with its More row cut: while it's opening, it keeps its middle where it was
+            old, new = event.oldSize(), event.size()
+            at = self.pos()
+            self.move(at.x() - (new.width() - old.width()) // 2, at.y() - (new.height() - old.height()) // 2)
+            log.info("pop-up: %s grew from %dx%d to %dx%d as it opened; kept in the middle", self.objectName()
+                     or type(self).__name__, old.width(), old.height(), new.width(), new.height())
         if self.isVisible() and event.oldSize().isValid() and event.size().height() > event.oldSize().height():
             QTimer.singleShot(0, self, lambda: keep_on_screen(self))
 

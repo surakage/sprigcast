@@ -595,7 +595,7 @@ class OptimizeWizard(CardWindow):
             self.wants_record.setChecked(bool(collection.recording.canvases))
             if not (self.wants_stream.isChecked() or self.wants_record.isChecked()):
                 self.wants_stream.setChecked(True)
-            QTimer.singleShot(0, self.start_checks)
+            QTimer.singleShot(0, self, self.start_checks)  # not after the window has gone
 
     # Pages -------------------------------------------------------------------------
 
@@ -929,6 +929,10 @@ class OptimizeWizard(CardWindow):
         self.profile = optimize.PcProfile(wants_stream=self.wants_stream.isChecked(),
                                           wants_record=self.wants_record.isChecked())
         self.profile.extra["test_upload"] = self.test_upload.isChecked()
+        if not self.one_click and self.test_upload.isChecked() and self.wants_stream.isChecked():
+            from PySide6.QtCore import QSettings
+
+            QSettings().setValue(optimize.TWITCH_TEST_OK, True)  # the first page said what the test does
         self.profile.extra[optimize.SAMPLES] = []
         self._sampled = 0.0
         self._sample_load()
@@ -970,6 +974,8 @@ class OptimizeWizard(CardWindow):
                 self.progress.setMaximum(self.progress.maximum() - 1)
                 self._say_count()
                 continue
+            if check.key == "upload" and not self._twitch_test_asked():
+                self.profile.extra["no_twitch_test"] = True  # Cloudflare's speed test instead, this time
             label = check.label_for(self.profile)
             self._labels[check.key] = label
             self._rows[check.key] = QListWidgetItem(tr("⋯   {label}", label=label), self.check_list)
@@ -988,6 +994,29 @@ class OptimizeWizard(CardWindow):
             return
         self._timer.stop()
         self.show_plan()
+
+    def _twitch_test_asked(self) -> bool:
+        """The hidden Twitch test stream runs only once the streamer has said yes: asked once, before it starts,
+        when Optimize runs with no first page (Dew, build 18: step 7 of 7 streamed to Twitch by itself). The first
+        page's "Test my upload speed" says it and counts as the yes."""
+        if not optimize._twitch_set_up(self.profile):
+            return True
+        from PySide6.QtCore import QSettings
+
+        kept = QSettings()
+        if not self.one_click or kept.value(optimize.TWITCH_TEST_OK, False, type=bool):
+            return True
+        from sprigcast.app import message
+
+        yes = message.confirm(self, "Test your upload with Twitch?",
+                              "Optimize can send a hidden 8-second test stream to Twitch (viewers never see it) to "
+                              "measure what your upload carries there. Without it, a speed test to Cloudflare is used.",
+                              "Test with Twitch", "Use a speed test", danger=False, log_as="optimize: Twitch test stream")
+        log.info("optimize: the hidden Twitch test stream %s", "is allowed from now on" if yes else "was declined: "
+                 "Cloudflare's speed test instead, and asked again next time")
+        if yes:
+            kept.setValue(optimize.TWITCH_TEST_OK, True)
+        return yes
 
     def _run_check(self, check: optimize.Check) -> None:
         _check_on_worker(check, self.profile, self._results)
@@ -1104,6 +1133,7 @@ class OptimizeWizard(CardWindow):
         self.test_again.setText(tr("Test again"))
         if probe.upload_kbps:
             self.profile.upload_kbps = probe.upload_kbps
+            self.profile.extra["measured_kbps"] = probe.upload_kbps
             self.profile.extra["upload_source"] = probe.extra.get("upload_source")
             log.info("optimize: upload tested again: %s kbps (%s)", probe.upload_kbps, probe.extra.get("upload_source"))
             self.upload.blockSignals(True)
@@ -1270,6 +1300,11 @@ class OptimizeWizard(CardWindow):
 
     def _apply(self) -> None:
         self.chosen = self._ticked()
+        measured = self.profile.extra.get("measured_kbps")
+        if measured:  # kept only now: a cancelled Optimize keeps nothing it measured
+            optimize.remember_measured(measured)
+            log.info("optimize: the measured upload %s kbps (%s) is kept for the Stream doctor", measured,
+                     self.profile.extra.get("upload_source") or "?")
         self.accept()
 
     def done(self, result: int) -> None:

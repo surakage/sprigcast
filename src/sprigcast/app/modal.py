@@ -39,8 +39,37 @@ def modal(dialog, keep: bool = False) -> int:
         delete = None if keep else getattr(dialog, "deleteLater", None)  # stand-ins in tests may not have it
         if delete is not None:
             delete()
-        if _depth == 0 and _closing is not None:
-            _close_when_free()
+        if _depth == 0:
+            if delete is not None:
+                _count_closed_soon()
+            if _closing is not None:
+                _close_when_free()
+
+
+STILL_HELD = 3  # this many closed windows of one kind: something keeps them, and each opening adds one
+_told_held: dict[str, int] = {}
+
+
+def _count_closed_soon() -> None:
+    from PySide6.QtCore import QCoreApplication, QTimer
+
+    app = QCoreApplication.instance()
+    if app is not None:
+        QTimer.singleShot(3000, app, count_closed)
+
+
+def count_closed() -> None:
+    """Says in the log which closed pop-ups are still held (each keeps its memory, up to 6 MB for a big one)."""
+    from PySide6.QtWidgets import QApplication, QDialog
+
+    held: dict[str, int] = {}
+    for window in QApplication.topLevelWidgets():
+        if isinstance(window, QDialog) and not window.isVisible():
+            held[type(window).__name__] = held.get(type(window).__name__, 0) + 1
+    for name, count in held.items():
+        if count >= max(STILL_HELD, 2 * _told_held.get(name, 0)):  # (again only when it has doubled)
+            _told_held[name] = count
+            log.info("pop-ups: %d closed %s still held in memory", count, name)
 
 
 def over_popup(window) -> None:
@@ -116,7 +145,7 @@ _NAMES_CHECKED: set = set()
 
 def _check_names_soon(dialog) -> None:
     """(Petal, build 16 + log rule, user 12-31) once a pop-up shows, once for each kind: a button with no words and
-    no name, or a number box with no name, is read as nothing by a screen reader. The log says which."""
+    no name, or a box with no name, is read as nothing by a screen reader. The log says which."""
     try:
         from PySide6.QtCore import QTimer
 
@@ -126,7 +155,7 @@ def _check_names_soon(dialog) -> None:
 
 
 def _check_names(dialog) -> None:
-    from PySide6.QtWidgets import QAbstractButton, QAbstractSpinBox
+    from PySide6.QtWidgets import QAbstractButton, QAbstractSpinBox, QComboBox, QLineEdit, QPlainTextEdit
 
     try:
         key = (type(dialog).__name__, str(dialog.windowTitle()))
@@ -136,9 +165,12 @@ def _check_names(dialog) -> None:
         return
     _NAMES_CHECKED.add(key)
     unnamed = []
-    for widget in (*dialog.findChildren(QAbstractButton), *dialog.findChildren(QAbstractSpinBox)):
+    boxes = (QAbstractSpinBox, QComboBox, QLineEdit, QPlainTextEdit)
+    for widget in (w for kind in (QAbstractButton, *boxes) for w in dialog.findChildren(kind)):
         if not widget.isVisibleTo(dialog) or widget.accessibleName():
             continue
+        if isinstance(widget, QLineEdit) and isinstance(widget.parentWidget(), boxes):
+            continue  # (a number box's or drop-down's own line: the box is what's read)
         if isinstance(widget, QAbstractButton) and (widget.text().strip() or widget.toolTip().strip()):
             continue
         unnamed.append(widget.objectName() or type(widget).__name__)

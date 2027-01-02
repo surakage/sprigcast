@@ -960,7 +960,12 @@ void read_back(sc_engine &e, int index, const sc_canvas *canvas, const Watch &wa
         out.drawn = r.drawn[s];
         ++out.seq;
     }
-    if (hold || !picture_due(e.budget.cap(want.max_fps), r.last, now)) return;
+    if (!picture_due(e.budget.cap(want.max_fps), r.last, now)) return;
+    if (hold) {
+        std::lock_guard<std::mutex> st(e.state);
+        ++e.watches[index].missed;
+        return;
+    }
     if (r.target.width != want.width || r.target.height != want.height) {
         r = Reader();
         check(make_target(dev.device.Get(), want.width, want.height, r.target));
@@ -981,7 +986,11 @@ void read_back(sc_engine &e, int index, const sc_canvas *canvas, const Watch &wa
         }
     }
     const int s = r.next;
-    if (r.pending[s]) return;  // all three still on their way: the card is behind, skip this one
+    if (r.pending[s]) {  // all three still on their way: the card is behind, skip this one
+        std::lock_guard<std::mutex> st(e.state);
+        ++e.watches[index].missed;
+        return;
+    }
     at(e, "read-back: drawing the small picture", static_cast<uint64_t>(index) + 1);
     check(draw_view(dev, r.target.target.Get(), want.width, want.height, canvas->view.Get(), 0, 0,
                     static_cast<float>(want.width), static_cast<float>(want.height), 1.0f, false));

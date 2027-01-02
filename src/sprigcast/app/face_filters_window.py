@@ -470,7 +470,9 @@ class FaceFiltersWindow(CardDialog):
         if not live:
             self._show_example()
         words = tr("Your camera, as viewers see it") if live else \
-            tr("An example. Your camera shows here while it is on.")
+            tr("An example. Open a bloom with your webcam in it to see yours.")
+        if live and self.cf.no_face(now):
+            words = tr("Looking for your face. Check the lens cover and the light.")
         if pick:
             words = tr("{name}'s pick is on: {filter}. Yours comes back in {n} s.", name=pick.get("by") or tr("A viewer"),
                        filter=tt(self.cf.NAMES.get(pick["name"], "")), n=max(1, round(pick["until"] - now)))

@@ -64,13 +64,13 @@ from sprigcast.events import EVENT_READERS, EVENTS, StreamEvent
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 121, "adds": "Source",
+PLUGIN = {"id": "pond_cast", "name": "Pond Cast", "version": 122, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Chat on Twitch, YouTube, Kick and TikTok (through TikFinity)",
           "about": "Viewers !cast at five fishing spots, buy rods and bait with Leaves, fill a Fish Book, set records "
                    "and fish in tournaments.",
-          "new": "Day times read as 6 AM and 7 PM, each site's card says how its viewers cast, and Leaves and Shop is a "
-                 "card under Casting. Before: hours were bare numbers, and it was a step of its own."}
+          "new": "Test and Preview list the catch and the fight for every site, and the Bits event under Twitch. Before: "
+                 "all three were under Twitch."}
 
 KIND = "pond_cast"
 CHAT_READERS.add(KIND)
@@ -4109,8 +4109,12 @@ class PondCastSource(Source):
 
     @classmethod
     def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
-        return [(sid, label, "twitch") for sid, label in PREVIEWS
-                if not (sid == "twitch:bits" and _small({**cls.defaults, **settings}))]  # the strip shows no pranks
+        """A catch and a fight look the same from every site's chat, so they stand under no site's name (Dew,
+        2027-01-02: "only Twitch events, though YouTube, Kick and TikTok are on"). Bits are Twitch's own."""
+        s = {**cls.defaults, **settings}
+        bits = bool(s.get("play_twitch", True)) and not _small(s)  # the strip shows no pranks
+        return [(sid, label, "twitch" if sid == "twitch:bits" else "") for sid, label in PREVIEWS
+                if bits or sid != "twitch:bits"]
 
     @classmethod
     def film(cls, settings: dict[str, Any], simulation: str) -> Film | None:

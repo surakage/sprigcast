@@ -16,6 +16,11 @@ the camera, and is there wherever the camera shows, on every canvas, from one dr
             ...                                     # with "mesh"; empty until one is found
         return d                                    # (an empty one: on, but nothing to show yet)
 
+The engine may hold that camera's picture back a moment, so that the faces in it are known by the time it shows:
+shown(camera) is then when the picture being shown was taken (time.monotonic(), like a face's "time"), and a face drawn
+where it is at that moment sits right on it however fast it moves. None: the newest picture shows. draw() is then called
+once for each of the camera's pictures. looks(camera, n) says how many looks a second are enough for now.
+
 A draw that fails is taken off, and logged. It is drawn by the native engine only (render/worn_feed.py), like the
 faces themselves.
 """
@@ -40,6 +45,8 @@ class Worn:
 
 
 _WORN: dict[str, Worn] = {}
+_SHOWN: dict[str, float] = {}  # camera -> when the picture it shows was taken (render/worn_feed.py)
+_LOOKS: dict[str, int] = {}  # camera -> the looks a second its drawings asked for
 
 
 def put(owner: str, camera: str, draw: Draw) -> None:
@@ -61,6 +68,16 @@ def drop(worn: Worn) -> None:
     with _LOCK:
         if _WORN.get(worn.owner) is worn:
             del _WORN[worn.owner]
+
+
+def shown(camera: str) -> float | None:
+    """When the picture this camera shows next was taken, while the engine holds its pictures back; else None."""
+    return _SHOWN.get(camera)
+
+
+def looks(camera: str, rate: int) -> None:
+    """How many looks a second this camera's faces need for now."""
+    _LOOKS[camera] = int(rate)
 
 
 def all_on() -> list[Worn]:

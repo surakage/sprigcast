@@ -123,10 +123,17 @@ class _Words(QLabel):
     def split(self, width: int) -> list[str]:
         """The words as they stand in that width."""
         size = self.fontMetrics()
+
+        def fits(words: list[str]) -> bool:
+            # (Petal 01-02, Canopy Quiz in French) asked the way it's cut: a whole-number width said "fits" for words
+            # a part of a pixel too long, and they were cut on one line instead of taking the second
+            text = " ".join(words)
+            return size.elidedText(text, Qt.TextElideMode.ElideRight, width) == text
+
         rest, out = self.full.split(), []
-        while rest and len(out) < self.lines - 1 and size.horizontalAdvance(" ".join(rest)) > width:
+        while rest and len(out) < self.lines - 1 and not fits(rest):
             n = 1
-            while n < len(rest) and size.horizontalAdvance(" ".join(rest[:n + 1])) <= width:
+            while n < len(rest) and fits(rest[:n + 1]):
                 n += 1
             out.append(size.elidedText(" ".join(rest[:n]), Qt.TextElideMode.ElideRight, width))
             rest = rest[n:]

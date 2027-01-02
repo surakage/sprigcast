@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
 
 from sprigcast.app import icons, theme
 from sprigcast.app.card import FIELD_STYLE
+from sprigcast.app.press_room import give_room
 from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
@@ -521,7 +522,7 @@ class ListCards(QWidget):
         self.item_bin.setStyleSheet("QPushButton { background: transparent; border: none; border-radius: 8px; }"
                                     f" QPushButton:hover {{ background: {theme.RAISED}; }}")
         self.item_bin.clicked.connect(self._remove_item)
-        bar.addWidget(self.item_bin)
+        bar.addWidget(give_room(self.item_bin))
         inside.addLayout(bar)
         inside.addWidget(_rule())
         self.item_name = _field("", ITEM_MOST, tr("Name"))

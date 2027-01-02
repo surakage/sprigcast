@@ -272,6 +272,7 @@ class AlertCard(QFrame):
         """under: the short word on a line of its own, so a name someone typed has the whole width (Petal)."""
         from sprigcast.app.list_cards import Short
         from sprigcast.app.live_stage import Switch
+        from sprigcast.app.press_room import give_room
 
         super().__init__()
         self.setObjectName("alertCard")
@@ -309,6 +310,7 @@ class AlertCard(QFrame):
         top.addStretch(1)
         top.addWidget(self.play)
         top.addWidget(self.switch)
+        give_room(self.play)  # (a near miss opened the alert)
         box.addLayout(top)
         box.addStretch(1)
         foot = QVBoxLayout() if under else QHBoxLayout()
@@ -573,6 +575,7 @@ class Step:
         head.insertWidget(max(0, head.indexOf(self.words)), self.back_link, 1)
         self.switch = Switch()
         self.switch.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.switch.setAccessibleName(self.words.text())  # (the open alert's name, once one is)
         self.switch.toggled.connect(self._head_switch)
         head.addWidget(self.switch)
 

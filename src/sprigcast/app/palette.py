@@ -6,6 +6,8 @@ in a row score higher ("gl" finds "Go live", "set str" finds "Settings: Stream")
 
 from __future__ import annotations
 
+import re
+
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -70,6 +72,12 @@ def score(text: str, query: str) -> float | None:
     if not query:
         return 0.0
     low = text.lower()
+    # (Dew, overnight 01-02: "snap" found App Split and Light Settings, never Snapping) the letters matched where
+    # they come first, so a real word further on lost to loose letters early on: the word itself, whole, wins
+    words = [m.start() for m in re.finditer(r"\b\w", low)]
+    whole = next((i for i in words if low.startswith(query, i)), None)
+    if whole is not None:
+        return 10.0 + 4.5 * len(query) - 0.02 * whole - 0.01 * len(text)
     total, pos, last = 0.0, 0, -2
     for ch in query:
         i = low.find(ch, pos)
@@ -89,6 +97,9 @@ def matched(text: str, query: str) -> list[int]:
     """Where query's letters fall in text, as score() finds them (for the indigo letters); [] when it doesn't."""
     query = "".join(query.lower().split())
     low, pos, out = text.lower(), 0, []
+    whole = next((m.start() for m in re.finditer(r"\b\w", low) if low.startswith(query, m.start())), None) if query else None
+    if whole is not None:  # (as score() finds it: the word itself)
+        return list(range(whole, whole + len(query)))
     for ch in query:
         i = low.find(ch, pos)
         if i < 0:

@@ -73,6 +73,21 @@ def test_nothing_picked_costs_nothing():
     assert native.sent == [] and feed.layers == {} and not faces.wanted()
 
 
+def test_the_camera_waits_for_its_face_only_while_something_is_on():
+    """Critter Faces stays on every camera picked, filter on or off: off, it must not keep the webcam late."""
+    drew, held = [None], []
+    native = Native()
+    native.behind = lambda camera, seconds: held.append(camera)
+    native.shown_at = lambda camera: 0.9
+    worn.put("hats", "cam", lambda found, w, h, now: drew[0])
+    feed = WornFeed()
+    tick(feed, native), tick(feed, native)
+    assert held == [] and worn.shown("cam") is None
+    drew[0] = drawn.Drawn(W, H)
+    tick(feed, native), tick(feed, native)
+    assert held == ["cam"] and worn.shown("cam") == 0.9
+
+
 def test_a_drawing_that_fails_is_taken_off_and_the_others_stay(caplog):
     worn.put("bad", "cam", lambda *a: 1 / 0)
     worn.put("hats", "cam", lambda found, w, h, now: drawn.Drawn(w, h))
@@ -210,10 +225,10 @@ def hats() -> drawn.Drawn:
 CANVAS = (640, 360)
 
 
-def show(items, effects=None, d=None, camera=None, settle=0.0, size=(W, H)) -> np.ndarray:
+def show(items, effects=None, d=None, camera=None, settle=0.0, size=(W, H),
+         key=native_bridge.canvas_key("b")) -> np.ndarray:
     """What the engine draws of a bloom whose camera has `d` on."""
     layers = {"cam": (size, ((HAT, *size),))}
-    key = native_bridge.canvas_key("b")
     draws = [native_snapshot.SceneDraw(key, Scene(id="b", name="b", canvas="h", items=items), CANVAS)]
     if (lib := native_faces.library()) is not None:  # as WornFeed asks: the engine then keeps where the camera is
         lib.sc_faces_want(sprigcore.key("cam"), 10.0, 1, 1, 0)
@@ -394,6 +409,20 @@ def test_eyes_shapes_and_touch_ups_draw_on_a_worn_camera(monkeypatch, crop):
 
 
 @needs_engine
+def test_a_covered_face_keeps_its_own_eyes_in_the_bloom_being_edited(monkeypatch):
+    """A face found in a view off air is drawn there by that view's own name (native_bridge.scene_key)."""
+    view = native_bridge.view_key("~next:b")
+    at = on_list(mesh())
+    d = drawn.Drawn(W, H)
+    d.fill((250, 250, 250, 255), 0, 0, W, H)
+    d.face_parts({**face(), "canvas": view}, at, tint=(226, 72, 58))
+    camera = slope()
+    got = show([SceneItem(source="cam")], d=d, camera=camera, settle=0.1, key=view)
+    x, y = (int(v) for v in at[list(EYE), :2].mean(0))
+    assert np.abs(got[y, x] - camera[y, x, :3]).max() <= 4
+
+
+@needs_engine
 def test_the_person_is_hidden_on_a_worn_camera():
     camera = person()
     h, w = camera.shape[:2]
@@ -451,3 +480,53 @@ def test_both_canvases_have_the_face(astronaut, on):  # noqa: F811
     x, y = wide["nose"][0] * 640 - 20, wide["nose"][1] * 360 - 10  # on the camera's picture
     assert tall["nose"] == pytest.approx(((40 + x / 2) / 360, (300 + y / 2) / 640), abs=0.01)
     assert (wide["canvas"], tall["canvas"]) == ("h", "v") and len(tall["mesh"]) == 468
+
+
+def test_a_bloom_being_edited_has_its_cameras_face_too(astronaut):  # noqa: F811
+    """user 2027-01-02, a filter "not showing on my face" with a bloom without the webcam on air: "it should work for
+    whatever bloom the sprig is set to". The view off air is looked at only while the camera isn't on air."""
+    lib = native_faces.library()
+    if lib is None:
+        pytest.skip("no face finder here")
+    h, w = astronaut.shape[:2]
+    key, view = native_bridge.canvas_key("h"), native_bridge.view_key("~next:h")
+    collection = SimpleNamespace(
+        canvases=[SimpleNamespace(id="h", enabled=True, width=640, height=360)],
+        sources=[SimpleNamespace(id="cam", kind="camera", name="Facecam", settings={"name": "Facecam"})])
+    cam = [SceneItem(source="cam", x=40, y=30, crop=(w // 8, 0, 0, h // 6))]
+    lib.sc_faces_stop()
+    faces.want(60, detail=True)
+    feed = native_faces.FaceFeed(lib)
+    with sprigcore.Engine(warp=True, fps=(30, 1)) as eng:
+        eng.upload("cam", astronaut, keep=True)
+        eng.upload(HAT, np.zeros((4, 4, 4), np.uint8), keep=True)
+        eng.draws(HAT, w, h, [], [])
+        for i, name in enumerate((key, view)):
+            eng.set_canvas(i, 640, 360)
+            eng.show(i, name)
+
+        def until(on_air, good):
+            built = native_snapshot.build(
+                [native_snapshot.SceneDraw(key, Scene(id="a", name="a", canvas="h", items=cam if on_air else []), (640, 360)),
+                 native_snapshot.SceneDraw(view, Scene(id="s", name="s", canvas="h", items=cam), (640, 360))],
+                {}, worn={"cam": ((w, h), ((HAT, w, h),))})
+            feed.wear(built.worn, {"cam"}, time.monotonic())
+            native_snapshot.hand_over(eng, built, native_snapshot.Resources())
+            ends, looks = time.monotonic() + 15, 0
+            while time.monotonic() < ends and looks < 5:
+                eng.upload("cam", astronaut, keep=True)
+                eng.read_bgra(0)
+                eng.read_bgra(1)
+                time.sleep(0.05)
+                feed.tick(collection, [view])
+                looks += bool(good())
+            assert looks == 5, native_faces.status(lib)
+
+        seen = []
+        until(False, lambda: seen.extend(feed.on_camera.get("cam", [])) or feed.on_camera.get("cam"))
+        one = seen[-1]
+        assert one["canvas"] == view and len(one["mesh"]) == 468
+        assert not faces.latest(canvas="h")  # nothing for what follows a face on air: it isn't there
+        seen.clear()
+        until(True, lambda: seen.extend(feed.on_camera.get("cam", [])) or (feed.on_camera.get("cam") and not feed._views))
+        assert seen[-1]["canvas"] == "h" and faces.latest(canvas="h")

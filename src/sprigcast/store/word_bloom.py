@@ -51,22 +51,23 @@ from sprigcast import community, stream_games as sg, word_bloom, word_bloom_soun
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.control.native import ApiError, register_action
 from sprigcast.core import moments, painted, showing
+from sprigcast.core.lang import tr
 from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_item_menu
 from sprigcast.word_bloom_words import card_words
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 89, "adds": "Source",
-          "platforms": ("twitch", "youtube", "kick"),
-          "works_with": "Chat on Twitch, YouTube and Kick",
+PLUGIN = {"id": "word_bloom", "name": "Word Bloom", "version": 90, "adds": "Source",
+          "platforms": ("twitch", "youtube", "kick", "tiktok"),
+          "works_with": "Chat on Twitch, YouTube, Kick and TikTok (through TikFinity)",
           "needs": ("The Chat Bot with Points on, for Leaves and hints (optional)",
                     "The SprigCast Twitch extension, for viewers to play from the panel (optional)",
                     "The internet, for the Global Board (optional)"),
           "about": "A word game chat plays together: find the words in the flower's letters, earn Leaves, "
                    "climb this month's board.",
-          "new": "Buyer's Head Start is how long a word waits for the viewer who bought its hint. "
-                 "Before: it was called Word Is Theirs For."}
+          "new": "The public Global Board is off until you turn it on, and its setting says what is sent. "
+                 "TikTok chat can play too, through TikFinity. Before: the board was on from the start."}
 
 KIND = "word_bloom"
 CHAT_READERS.add(KIND)
@@ -74,10 +75,13 @@ W, H = 1280, 720
 TALL_W, TALL_H = 1000, 1150  # a vertical canvas's own card (tall_twin): the flower above the words, nearly its width
 TALL_FLOWER = 1.2  # the tall card's flower, this much bigger than the wide card's
 TALL_SHARE = 1.065  # the tall card starts this share of the canvas's short side tall (about 1000 px wide on 1080x1920)
-PLACES = ("twitch", "youtube", "kick")
+PLACES = ("twitch", "youtube", "kick", "tiktok")
+# exactly what _send_global sends and what the board shows, under its switch
+SHARE_NOTE = ("Each English round with 3 or more players sends your channel, the level and letters, and each player's name, "
+              "account ID and words. Anyone can see the names and best scores online.")
 HINT_LINE = "Type any word you see in chat"  # the bottom line until the streamer types their own
 NAME_W = 130  # room beside a filled row for who found it
-PLACE_COLORS = {"twitch": "#9146ff", "youtube": "#ff2d48", "kick": "#3ccf12"}
+PLACE_COLORS = {"twitch": "#9146ff", "youtube": "#ff2d48", "kick": "#3ccf12", "tiktok": "#25f4ee"}
 MIX_EVERY_S = 15.0
 FRESH_S, FRESH_STEP_S = 0.9, 0.15  # a word just found pops on the card this long, redrawn at these steps
 TIP_S, TIP_EVERY_S = 7.0, 90.0  # the new-viewer tip shows this long, no more often than this
@@ -157,8 +161,13 @@ except Exception:  # noqa: BLE001 (an older SprigCast: Auto Mod has no list of g
     log.debug("word bloom: Auto Mod not told of guesses", exc_info=True)
 
 
+def _plays(place: str, settings: dict[str, Any]) -> bool:
+    """Chat there plays. TikTok is off until it's turned on: TikFinity lets only two lines out every 15 seconds."""
+    return bool(settings.get(f"play_{place}", place != "tiktok"))
+
+
 def _places(settings: dict[str, Any]) -> tuple[str, ...]:
-    on = tuple(p for p in PLACES if settings.get(f"play_{p}", True))
+    on = tuple(p for p in PLACES if _plays(p, settings))
     try:
         from sprigcast import chat_extras
 
@@ -227,7 +236,8 @@ def _say_level(level: word_bloom.Level, settings: dict[str, Any]) -> None:
         return
     if level.daily:
         _say(f"Word Bloom: today's Daily Bloom! Every stream has these same letters today: {_letters_line(level)} "
-             f"({len(level.rows)} words). Best round of the day goes on the global board.", settings)
+             f"({len(level.rows)} words)."
+             f"{' Best round of the day goes on the global board.' if settings.get('share_rounds') else ''}", settings)
         return
     words = str(settings.get("level_words") or LEVEL_WORDS)
     if words == OLD_LEVEL_WORDS:  # the words saved before blooms could hide two petals
@@ -379,7 +389,9 @@ def _channel() -> str:
 
 
 def _send_global(result: dict, settings: dict[str, Any]) -> None:
-    if not settings.get("global_board", True) or word_bloom.language() != "en":
+    """A finished round to the public board, only once the streamer has turned that on: it names viewers. (The
+    setting was "global_board" and on from the start until v90; that one is no longer read, as nobody was asked.)"""
+    if not settings.get("share_rounds", False) or word_bloom.language() != "en":
         return
     body = word_bloom.global_round(result, _channel())
     if body is not None:
@@ -433,7 +445,8 @@ def command(text: str, name: str, key: str, platform: str, boss: bool, settings:
                  f"{best['level'] if best else '-'}).{month}", settings, (platform,))
         return "best"
     if sub in ("hide", "show"):
-        if not settings.get("global_board", True) or _practicing():
+        # leaving works also while this stream sends nothing: an earlier round, or another stream, may have
+        if _practicing() or platform not in word_bloom.GLOBAL_PLACES:
             return sub
         if now - _STATE.get("hid", -60.0) < HIDE_EVERY_S:
             _say(f"@{name} try that again in a few seconds.", settings, (platform,))
@@ -713,7 +726,7 @@ def read_chat(settings: dict[str, Any], now: float) -> None:
         newest = max(newest, line.at)
         message = line.message
         if message.notice or getattr(message, "ignored", "") or message.platform not in PLACES \
-                or not settings.get(f"play_{message.platform}", True):
+                or not _plays(message.platform, settings):
             continue
         key = f"{message.platform}:{message.user_id or str(message.user).lower()}"
         name = message.user or "Someone"
@@ -1982,8 +1995,8 @@ class WordBloomSource(Source):
                 "buy_hints": True, "bits_hint": True, "hint_cost": word_bloom.HINT_COST_DEFAULT,
                 "hint_lock_s": word_bloom.HINT_LOCK_S_DEFAULT,
                 "new_viewer_tip": True, "say_milestones": True, "theme": "own",
-                "play_twitch": True, "play_youtube": True, "play_kick": True, "give_leaves": True,
-                "global_board": True, "monthly_reset": True, "say_levels": True, "say_finds": True, "say_winner": True,
+                "play_twitch": True, "play_youtube": True, "play_kick": True, "play_tiktok": False, "give_leaves": True,
+                "share_rounds": False, "monthly_reset": True, "say_levels": True, "say_finds": True, "say_winner": True,
                 "level_words": LEVEL_WORDS, "done_words": DONE_WORDS, "winner_words": WINNER_WORDS,
                 "title": "Word Bloom", "hint": HINT_LINE,
                 "text_color": "#f2f7f3", "card_color": "#151c19", "accent_color": "#8fd16a",
@@ -2009,9 +2022,9 @@ class WordBloomSource(Source):
               "buy_hints": "Hints for Points", "bits_hint": "One Letter for Bits", "hint_cost": "Hint Cost",
               "hint_lock_s": "Buyer's Head Start",
               "pass_bonus": "Pass Bonus", "idle_s": "Quiet For",
-              "new_viewer_tip": "How to Play, for New Viewers", "say_milestones": "Milestones", "theme": "Look", "play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick",
+              "new_viewer_tip": "How to Play, for New Viewers", "say_milestones": "Milestones", "theme": "Look", "play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick", "play_tiktok": "TikTok",
               "give_leaves": "Give Leaves", "monthly_reset": "Reset Board Each Month",
-              "global_board": "Send Best Rounds to the Global Board",
+              "share_rounds": "Send Rounds to the Public Global Board",
               "say_levels": "Each Level", "say_finds": "Each Find", "say_winner": "The Month's Winner",
               "level_words": "When a Level Starts", "done_words": "When a Level Ends", "winner_words": "Winner Words",
               "title": "Title", "hint": "Bottom Line", "petal_color": "Petal Color"}
@@ -2025,10 +2038,10 @@ class WordBloomSource(Source):
     cards = (
         ("Game", ("level_s", "find_wait_s", "first_letters", "golden_word", "rush", "streaks", "bonus_words", "boss_levels", "daily_bloom", "buy_hints", "hint_cost", "hint_lock_s", "bits_hint", "duels", "duel_s", "duel_most",
                   "idle_pause", "idle_s", "when_failed", "pass_bonus", "new_viewer_tip", "auto_restart", "next_s", "stars_skip", "only_live")),
-        ("Chat", ("play_twitch", "play_youtube", "play_kick", "command", "give_leaves", "say_levels", "level_words",
+        ("Chat", ("play_twitch", "play_youtube", "play_kick", "play_tiktok", "command", "give_leaves", "say_levels", "level_words",
                   "done_words", "say_finds", "say_milestones")),
         ("Sound", ("sounds", "sound_level", "music", "music_track", "music_level")),
-        ("Board", ("global_board", "monthly_reset", "say_winner", "winner_words")),
+        ("Board", ("share_rounds", "monthly_reset", "say_winner", "winner_words")),
         ("Card", ("on_screen", "theme", "title", "hint", "accent_color", "petal_color", "text_color", "card_color", "font")),
     )
     # (user 2026-12-27, Petal's plugins10 drawing for the shared pop-up) Quick Start is all a new streamer needs:
@@ -2038,7 +2051,8 @@ class WordBloomSource(Source):
     # drawing, "looks good" 21:55Z) short steps, each about one thing, in small named cards; no step scrolls
     step_tabs = {"Quick Start": "Start", "Levels": "Levels", "Extras": "Extras", "Leaves and Hints": "Leaves",
                  "Sound and Chat": "Sound", "Leaderboard": "Board", "Pick a Look": "Look"}
-    steps = (("Quick Start", ("difficulty", "language", "command", "on_screen", "only_live", "play_twitch", "play_youtube", "play_kick")),
+    steps = (("Quick Start", ("difficulty", "language", "command", "on_screen", "only_live", "play_twitch", "play_youtube",
+                              "play_kick", "play_tiktok")),
              ("Levels", ("level_s", "idle_pause", "idle_s", "when_failed", "find_wait_s", "auto_restart", "next_s")),
              ("Extras", ("daily_bloom", "boss_levels", "golden_word", "bonus_words", "rush", "streaks", "trick_petal",
                          "level_run", "letter_bonus", "stars_skip", "first_letters")),
@@ -2047,7 +2061,7 @@ class WordBloomSource(Source):
              ("Sound and Chat", ("sounds", "sound_level", "music", "music_track", "music_level", "new_viewer_tip",
                                  "say_levels", "level_words", "done_words", "say_finds", "say_milestones",
                                  "say_winner", "winner_words")),
-             ("Leaderboard", ("monthly_reset", "global_board")),
+             ("Leaderboard", ("monthly_reset", "share_rounds")),
              ("Pick a Look", ("theme", "title", "hint", "accent_color", "petal_color", "text_color", "card_color",
                               "font")))
     long_text = ("level_words", "done_words", "winner_words")
@@ -2062,7 +2076,8 @@ class WordBloomSource(Source):
     # picking a Difficulty by hand fills in Level Time; a time typed afterwards stays (Thyme's step cards)
     fills = {"difficulty": {pick: {"level_s": seconds} for pick, seconds in word_bloom.DIFFICULTY_TIME.items()}}
     # (Petal's "games with many settings" rules; Bramble draws these three in the shared frame)
-    place_cards = ("play_twitch", "play_youtube", "play_kick")  # where chat plays: three small cards on one row
+    place_cards = ("play_twitch", "play_youtube", "play_kick", "play_tiktok")  # where chat plays: a small card each
+    notes = {"share_rounds": (("share_rounds",), lambda _values: tr(SHARE_NOTE))}
     switch_cards = {"daily_bloom": "calendar", "boss_levels": "swords", "golden_word": "star", "bonus_words": "type",
                     "rush": "stopwatch", "streaks": "bars", "trick_petal": "eye", "level_run": "ribbon",
                     "letter_bonus": "bulb", "stars_skip": "flag", "first_letters": "target"}

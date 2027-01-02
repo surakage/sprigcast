@@ -40,6 +40,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import settings_parts, theme
+from sprigcast.app.press_room import give_room
 from sprigcast.app.settings_dialog import FIELD_STYLE
 from sprigcast.app.step_cards import _Tile, changes
 from sprigcast.core.lang import tr, tt
@@ -188,7 +189,7 @@ class WordTiles(QFrame):
             self.bin.setText("×")
         self.bin.setStyleSheet("QPushButton#listBin { background: transparent; border: none; }")
         self.bin.clicked.connect(self.remove)
-        bar.addWidget(self.bin)
+        bar.addWidget(give_room(self.bin))
         inside.addLayout(bar)
         self.edits: list[QLineEdit] = []
         for n, words in enumerate(self.columns or (spec.get("edit", "Words"),)):

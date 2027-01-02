@@ -266,7 +266,7 @@ def test_bloom_menu(fresh):
     menu = QMenu()
     fill_bloom_menu(menu, "b1", QWidget())
     texts = [a.text() for a in menu.actions() if a.text()]
-    assert texts[:4] == ["As They Are Now", "Lights On", "Lights Off", "Leave Alone"]  # the rules' own words (Dew, build 14)
+    assert texts[:4] == ["As They Are Now", "Lights On", "Lights Off", "Leave Alone"]  # the rules' own words (Dew, build 14; F7 build 18)
     assert not menu.actions()[0].isEnabled()  # no light has answered yet
     assert menu.actions()[3].isChecked()
     menu.actions()[2].trigger()

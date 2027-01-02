@@ -101,3 +101,18 @@ def test_a_head_that_looks_at_you_turns_and_its_face_stays_on_it():
         for item in (i for i in front.items if i.face):
             moved = cr._slide(front, item.box, cr.Pose(turn=turn), 1.0)
             assert moved * turn >= 0 and abs(moved) <= front.look * 1.2
+
+
+def test_a_critter_met_long_ago_keeps_only_its_width(monkeypatch):
+    """Each drawing read out holds about 0.2 MB: a long stream that met all 151 held 29 MB more."""
+    from sprigcast import critter_rig
+
+    monkeypatch.setattr(critter_rig, "RIGS_MOST", 3)
+    critter_rig.rig("burrbit")
+    wide = critter_rig.half("burrbit")
+    for name in [n for n in critter_rig._RAW if n != "burrbit"][:6]:
+        assert critter_rig.rig(name) is not None
+    assert len(critter_rig._RIGS) <= 3 and "burrbit" not in critter_rig._RIGS
+    assert critter_rig.half("burrbit") == wide != 0.45
+    assert critter_rig.rig("burrbit") is not None  # (read out again when it is next painted)
+    assert critter_rig.rig("no such critter") is None

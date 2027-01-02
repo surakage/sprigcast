@@ -115,8 +115,8 @@ def clear_now(parent, board, ask: bool = True) -> bool:
     from sprigcast import community
     from sprigcast.app import message
 
-    if ask and message.question(parent, tr("Clear Data"),
-                                tr("Clear everything this plugin keeps? It's backed up first, so Restore can undo it."),
+    asks = getattr(board, "clear_asks", "") or "Clear everything this plugin keeps? It's backed up first, so Restore can undo it."
+    if ask and message.question(parent, tr("Clear Data"), tr(asks),
                                 go=tt("Clear Data")) != QMessageBox.StandardButton.Yes:
         return False
     return bool(community.clear_data(board))

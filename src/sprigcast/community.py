@@ -598,12 +598,14 @@ class Leaderboard:
 
     def __init__(self, step: str, columns: tuple[str, ...], rows: Callable[[], list[tuple]],
                  winners: Callable[[], list[tuple]] | None = None, reset_now: Callable[[], None] | None = None,
-                 files: tuple[str, ...] = (), first: str = "Viewer", clear: Callable[[], None] | None = None):
+                 files: tuple[str, ...] = (), first: str = "Viewer", clear: Callable[[], None] | None = None,
+                 clear_asks: str = ""):
         self.step, self.columns, self.rows, self.winners = step, tuple(columns), rows, winners
         self.reset_now, self.files, self.first = reset_now, tuple(files), first  # first: the name column's head
         # (Violet) clear(): what Clear Data empties when a file holds more than the board (Critter Catch's journals
         # stay); None: every file in `files` is emptied. Back Up and Restore always copy the whole files
         self.clear = clear
+        self.clear_asks = clear_asks  # what Clear Data asks first, when some of it stays ("" the usual question)
 
 
 def _backup_dir(name: str) -> Path | None:

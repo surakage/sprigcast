@@ -62,10 +62,10 @@ from sprigcast.plugin_hooks import register_event_watcher, register_hotkeys, reg
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "goal_tracker", "name": "Goal Tracker", "version": 78, "adds": "Source",
+PLUGIN = {"id": "goal_tracker", "name": "Goal Tracker", "version": 79, "adds": "Source",
           "works_with": "Twitch, YouTube and Kick, TikTok through TikFinity (Windows), or your own count",
           "about": "Up to three goals (follows, subs, bits, TikTok coins or your own) in one small card, each with a bar.",
-          "new": "Its lists show only the platforms you're signed in to. Before: A goal can count TikTok gift coins, through the TikFinity app on Windows. Before: Simpler settings: each goal is one line with + Add a Goal, the rest in Goal Details."}
+          "new": "Test can play a TikTok follow or sub, which goals from All Places count. Before: Its lists show only the platforms you're signed in to. Before: A goal can count TikTok gift coins, through the TikFinity app on Windows. Before: Simpler settings: each goal is one line with + Add a Goal, the rest in Goal Details."}
 
 KIND = "goal_tracker"
 GOALS = (1, 2, 3)
@@ -582,8 +582,6 @@ class GoalTrackerSource(Source):
         out = []
         for sid, label, place in simulations_for(SIM_COUNTS, ("twitch", "youtube", "kick", "tiktok")):
             tracks = _sim_tracks(sid)
-            if place == "tiktok" and tracks != "gifts":
-                continue  # (TikTok's own made-up event here is a gift, for a TikTok Coins goal)
             if tracks == "bits" and place != "twitch":  # Super Chats and Kicks are money, not bits
                 continue
             if (tracks, "all") in want or (tracks, place) in want:
