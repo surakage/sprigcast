@@ -108,3 +108,45 @@ def test_live_captions_fine_settings_are_under_advanced():
 def test_acorn_toss_chat_is_on_goals():
     steps = dict(_plugin("acorn_toss").AcornTossSource.steps)
     assert {"say_chat", "mods"} <= set(steps["Goals"]) and not {"say_chat", "mods"} & set(steps["Extras"])
+
+
+def test_a_cards_second_line_wraps_before_it_is_cut():
+    """(Petal, French) "Les chats s'affrontent" lost its end at the one width where its rounded length said it fits."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.step_cards import _note
+
+    QApplication.instance() or QApplication([])
+    note = _note("Les chats s'affrontent", 2)
+    note.ensurePolished()
+    longest = note.fontMetrics().horizontalAdvance(note.full)
+    for width in range(longest - 8, longest + 9):
+        assert "…" not in "".join(note.split(width)), width
+
+
+def test_the_small_buttons_have_32_px_to_press():
+    from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
+
+    from sprigcast.app.alerts_page import AlertCard
+    from sprigcast.app.step_controls import bin_button
+
+    QApplication.instance() or QApplication([])
+    page = QWidget()
+    box = QVBoxLayout(page)
+    card, trash = AlertCard("pack:heart", "Follow", True), bin_button()
+    box.addWidget(card)
+    box.addWidget(trash)
+    page.show()
+    QApplication.processEvents()
+    for button in (card.play, trash):
+        room = button.press_room.room
+        assert room.width() >= 32 and room.height() >= 32
+    page.close()
+    d = _open("now_playing")
+    d.show()
+    QApplication.processEvents()
+    from sprigcast.app.color_picker import Swatch
+
+    dots = [s for s in d.findChildren(Swatch) if s.parentWidget().objectName() == "colorPill"]
+    assert dots and all(s.press_room.room.width() >= 32 and s.press_room.room.height() >= 32 for s in dots)
+    d.close()

@@ -5,7 +5,7 @@ everything else on the same row, so a button or box beside it keeps its own pres
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QObject, QRect, Qt
+from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtWidgets import QAbstractButton, QWidget
 
 LEAST = 32
@@ -62,8 +62,7 @@ class _Keeper(QObject):
             self.room.setParent(home)
         at = button.geometry()
         grow_w, grow_h = max(0, LEAST - at.width() + 1) // 2, max(0, LEAST - at.height() + 1) // 2
-        self.room.setGeometry(at.adjusted(-grow_w, -grow_h, grow_w, grow_h).intersected(
-            QRect(0, 0, max(home.width(), at.right() + 1), max(home.height(), at.bottom() + 1))))
+        self.room.setGeometry(at.adjusted(-grow_w, -grow_h, grow_w, grow_h))
         self.room.lower()
         self.room.setVisible(not button.isHidden())
 
