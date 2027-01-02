@@ -91,26 +91,6 @@ def plugin():
     return sys.modules.get(tool.__module__) if tool is not None else None
 
 
-def worn_on(camera_id: str) -> bool:
-    """Critter Faces is added, on, and worn on this camera leaf: its "cameras" (none picked: every camera), read
-    through the plugin's own settings, which also turn an older single "camera" into the list. (user 01-02: "need a
-    way when i set it to a sprig that i can access easily") Camera sprigs show a way to the gallery while this is so."""
-    from sprigcast.app.plugins_window import tool_class
-
-    tool = tool_class(KIND)
-    if tool is None:
-        return False
-    try:
-        values = {**(getattr(tool, "defaults", None) or {}), **(tool.load_settings() or {})}
-    except Exception:  # noqa: BLE001 (its settings unreadable: no way shown, nothing else changes)
-        return False
-    key = getattr(tool, "on_key", None)
-    if key and not values.get(key):
-        return False
-    cameras = [str(c) for c in (values.get("cameras") or [])]
-    return not cameras or str(camera_id) in cameras
-
-
 def close_up(face: dict, part: tuple[int, int, int, int], w: int, h: int, shape: float,
              gaps: float = 8.0) -> tuple[int, int, int, int]:
     """The camera's part cut closer round the face, `shape` wide for 1 high; gaps: how high it is, in gaps between the

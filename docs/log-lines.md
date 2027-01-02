@@ -447,8 +447,10 @@ Phone restarts (Briar, 2027-01-02, from the S26's log: trial 2666 started again 
 each start the phone logs `LastExit: the app last closed at HH:MM:SS: crash | freeze | Android needed the memory | closed
 by hand | closed itself | a permission changed | Android said it used too much | Android's reason N (<Android's words>)`,
 once per closing. Android 11 and up.
-- **Critter Faces from the camera** (user 2027-01-02: "need a way when i set it to a sprig that i can access easily"):
-  a camera that Critter Faces is worn on (the plugin's "cameras", none picked = every camera) shows a "Critter Faces"
-  row under Camera Settings on its card, and a line in its right-click menu. Each opening logs
-  `critter faces: the filter gallery opened from the camera's card` (or `menu`). No line while a camera's card is
-  filled, so a missing row shows as no such line after the user says they pressed it.
+- **Plugins from the thing they link to** (user 2027-01-02: "need a way when i set it to a sprig that i can access
+  easily", "plugins that does not show up as a sprig like face critter make a simple way to access it from the sprig it
+  links to"): app/plugin_links.py. A Tool plugin's `linked_to(collection)` (or its `camera_keys`: picked cameras,
+  none = every camera) names the leaves it links to. Each gets a row named after the plugin under its card's Settings
+  row (Critter Faces on a camera) and a right-click line (Voice Changer on a mic, in Sound), whether the plugin is on
+  or off. Each opening logs `plugin links: <kind> opened from the <card|menu|sound menu> of the thing it links to`;
+  a plugin that can't say what it links to logs at debug only and shows no row.
