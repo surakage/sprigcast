@@ -6,6 +6,7 @@ In Live mode the editing docks step aside; switching scenes is one click on a bi
 
 from __future__ import annotations
 
+import logging
 import sys
 from collections.abc import Callable
 
@@ -39,6 +40,8 @@ from sprigcast.app.menu_look import V1Menu
 from sprigcast.app.terms import PARTS, cap
 from sprigcast.core.scene import SceneCollection
 from sprigcast.core.lang import tr, tt
+
+log = logging.getLogger(__name__)
 
 BUTTON_HEIGHT = 30
 BUTTON_WIDTH = (96, 190)  # each button fits its name between these, then wraps onto the next line
@@ -190,6 +193,7 @@ class BloomTile(QPushButton):
     blooms on screen at once."""
 
     streaming = False  # on air right now: the showing bloom wears pink (LivePanel.set_streaming)
+    menu_open = False  # its right-click menu is up: it keeps its hover look (LivePanel._run_menu)
 
     HEIGHT = 29  # one plain row (user 12-29: no box round each)
     TALL = 46  # two lines of name, for a list too narrow for it on one
@@ -405,7 +409,7 @@ class BloomTile(QPushButton):
         during a monitor wake while live on the PC, 2026-11-18)."""
         ratio = self.devicePixelRatioF()
         enabled = self.isEnabled()
-        hover = enabled and self.underMouse()
+        hover = enabled and (self.underMouse() or self.menu_open)
         look = (self.width(), self.height(), ratio, hover, self.isChecked(), BloomTile.streaming, enabled, self.text(), self.key,
                 self.colour, self.wrap, theme.looks_applied, self.editing)
         if getattr(self, "_look", None) != look:
@@ -786,7 +790,7 @@ class LivePanel(QWidget):
             button.on_hover = lambda on, sid=scene.id: self.on_peek(sid if on else None)
             button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             button.customContextMenuRequested.connect(
-                lambda pos, sid=scene.id, b=button: self._run_menu(self.scene_menu(sid), b.mapToGlobal(pos)))
+                lambda pos, sid=scene.id, b=button: self._run_menu(self.scene_menu(sid), b.mapToGlobal(pos), b))
             button.setProperty("scene_id", scene.id)
             button.installEventFilter(self)  # Edit: a press and a pull drags it
             self._tile_look(button)
@@ -897,8 +901,19 @@ class LivePanel(QWidget):
             QTimer.singleShot(0, self, lambda: self.on_reorder(order) if self.on_reorder is not None else None)
 
     @staticmethod
-    def _run_menu(menu: QMenu, where) -> None:
-        menu.exec(where)
+    def _run_menu(menu: QMenu, where, tile=None) -> None:
+        # (Dew, build 18, G5) the pointer leaves the tile for the menu, so only the bloom on air stayed lit and the
+        # menu seemed to be for it: the clicked one keeps its hover fill while its menu is up
+        if tile is not None:
+            tile.menu_open = True
+            tile.update()
+            log.info("live: %s's menu is open (its tile stays lit)", tile.property("scene_id"))
+        try:
+            menu.exec(where)
+        finally:
+            if tile is not None:
+                tile.menu_open = False
+                tile.update()
         menu.deleteLater()  # a new menu each right-click: kept, each one held a window handle for good
 
     def rename_tile(self, scene_id: str, text: str, done: Callable[[str], None]) -> bool:

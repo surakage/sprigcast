@@ -1418,6 +1418,10 @@ class SettingsWindow(SimplePages, QDialog):
         sub = self._subs.pop(tab, "")
         if not sub:
             return
+        hotkeys = getattr(self, "hotkeys_page", None)
+        if tab == "Hotkeys" and hotkeys is not None:  # (Dew, build 18, G4) "Hotkeys/<a bloom>": that bloom's row
+            hotkeys.find(sub)
+            return
         page = self.stack.widget(TABS.index(tab)).findChild(PageCards)
         if page is not None:  # (12-29) one page, no tabs: to the card that was its tab
             self._show_card(page, sub)

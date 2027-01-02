@@ -473,7 +473,10 @@ class StarterDialog(CardDialog):
 
         self.camera = box()
         self.camera.addItem(tr("No camera"), None)
-        for cam in cameras:
+        from sprigcast.sources.camera import is_virtual
+
+        # (Dew, build 18, G6) a real camera first, virtual ones (Elgato Virtual Camera, OBS) after, as Get Started
+        for cam in sorted(cameras, key=lambda c: is_virtual(c.name)):
             self.camera.addItem(camera_label(cam.name), cam)
         if cameras:
             self.camera.setCurrentIndex(1)
@@ -583,11 +586,17 @@ class StarterDialog(CardDialog):
             pick.setAccessibleName(tr(kind.name))
             switch.setAccessibleName(tr("{name} on", name=tr(kind.name)))
 
-            def show(on: bool, r=row, p=pick) -> None:  # off: its picker faded and disabled
+            def show(on: bool, r=row, p=pick) -> None:  # off: its picker faded and disabled (not while unpicked)
                 r.label.setStyleSheet(f"color: {theme.TEXT_BRIGHT if on else theme.MUTED};")
-                p.setEnabled(on)
+                p.setEnabled(on or p.currentData() == "")
+
+            def picked(_i: int, s=switch, p=pick, name=kind.name) -> None:  # an output picked turns its type on
+                if p.currentData() != "" and not s.isChecked():
+                    log.info("starter: %s's output picked, so it's on", name)
+                    s.setChecked(True)
 
             switch.toggled.connect(show)
+            pick.activated.connect(picked)
             show(True)
             card.add(row)
             self._type_lines.append(row)
@@ -653,6 +662,18 @@ class StarterDialog(CardDialog):
                 pick.setCurrentIndex(pick.findData(None))  # the usual apps, as before
             _ends_short(pick)
             pick.blockSignals(False)
+            switch = self.type_rows[key][0]
+            off_here = getattr(self, "_off_unpicked", set())
+            self._off_unpicked = off_here
+            if pick.currentData() == "" and switch.isChecked():
+                # (Dew, build 18, G6) each type was on while it said "Pick an output…": off until one is picked
+                log.info("starter: %s has no output picked, so it starts off", key)
+                off_here.add(key)
+                switch.setChecked(False)
+            elif pick.currentData() != "" and key in off_here:  # (Show desktop audio: the usual apps) on again
+                off_here.discard(key)
+                switch.setChecked(True)
+            pick.setEnabled(switch.isChecked() or pick.currentData() == "")
 
     def app_sounds(self) -> dict[str, list[str] | None] | None:
         """Type -> picked apps (None = usual) for the types switched on; None when it's all in one."""

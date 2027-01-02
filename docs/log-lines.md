@@ -483,3 +483,8 @@ A pop-up that fills in as it opens (Dew, build 18, G2: the Video sprig's setting
 362 px a moment later, sat low over the Sound panel with its More row cut) keeps its middle while it opens:
 `pop-up: <name> grew from WxH to WxH as it opened; kept in the middle`. A pop-up that still opens low with no such line
 grew later than its first second.
+Dew's second pass (G4 to G7): a bloom's Set a Key… opens Hotkeys searched to that bloom (`hotkeys: opened on '<name>'`).
+On Live, a bloom keeps its light while its right-click menu is up (`live: <id>'s menu is open (its tile stays lit)`).
+The Starter Kit lists real cameras first and turns a Desktop Sound type off until an output is picked (`starter: <type>
+has no output picked, so it starts off`, then `starter: <type>'s output picked, so it's on`). Web Panels' Remove goes
+quiet when there is nothing to remove (`web panels: none yet, so Remove is off`).
