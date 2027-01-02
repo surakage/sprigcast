@@ -97,6 +97,11 @@ def from_key(canvas_id: str) -> str:
     return f"from:{canvas_id}"
 
 
+def scene_key(canvas: str) -> str:
+    """Where a face was seen (its "canvas"): a canvas id, or one of the views off air as it is (native_faces._views)."""
+    return canvas if canvas.startswith(view_key("")) else canvas_key(canvas)
+
+
 def view_key(name: str) -> str:
     """A view's scene in the snapshot, and its canvas slot: the same name the render thread taps it by."""
     return f"view:{name}"
@@ -425,6 +430,12 @@ class NativeCanvases:
             size, frame = size or (frame.shape[1], frame.shape[0]), CLEAR_DOT
         self._guard("upload", self.engine.upload, source_id, frame, channel_order, size, keep=keep)
 
+    def shown_at(self, source_id: str) -> float | None:
+        """When the picture of it the next frame shows was taken (time.monotonic()), while it's shown behind."""
+        if self.failed or not hasattr(self.engine, "shown_at"):
+            return None
+        return self.engine.shown_at(source_id)
+
     def attach_media(self, source_id: str, player, held: bool = False) -> bool:
         """``player`` (a sprigcore.MediaPlayer, the name of a browser page's or a capture helper feed's shared
         memory block, a sprigcore.CaptureTarget, or None) is where the engine takes this source's pictures from,
@@ -544,7 +555,7 @@ class NativeCanvases:
             if art_id is None:
                 return
             faces.append({"kind": on.kind, "before": picture.shown[on.before], "picture": art_id, "camera": on.camera,
-                          "scene": canvas_key(on.canvas), "opacity": on.opacity, "light": on.light, "skin": on.skin,
+                          "scene": scene_key(on.canvas), "opacity": on.opacity, "light": on.light, "skin": on.skin,
                           "soft": on.soft, "tint": on.tint, "amount": on.amount, "points": on.points, "seen": on.seen,
                           "from_": on.came_from})
         arts.used = used

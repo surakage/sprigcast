@@ -70,6 +70,22 @@ def _pouch_of_its_own(monkeypatch, tmp_path):
     acorn_extras.forget()
 
 
+@pytest.fixture(autouse=True)
+def _no_tier_vote_look_each_second():
+    """(Linux CI, run 53246600024: the Tier Board test lost its game at "Item 8") Tier Vote's own look each second
+    runs on the real clock whenever a test lets events through, finds no Tier Vote in the app and stops the game. A
+    slow run took over a second. Here the tests move the game themselves, with the time they give."""
+    from sprigcast.store import tier_vote as tv
+
+    timer = tv._TIMER
+    ran = timer is not None and timer.isActive()
+    if ran:
+        timer.stop()
+    yield
+    if ran:
+        timer.start()
+
+
 @pytest.fixture()
 def quiet(monkeypatch):
     said, given = [], []
@@ -3654,3 +3670,55 @@ def test_a_games_chat_line_carries_its_own_name_in_the_log(monkeypatch):
         pc.tick(settings, float(second))
     caught = [s for s in sent if s[0].startswith(("Ivy caught", "Ivy fished up"))]
     assert len(caught) == 1 and caught[0][1:] == (("twitch",), "chat game", "pond_cast")
+
+
+def test_tier_board_opened_from_plugins_comes_back_to_plugins(monkeypatch):
+    """(Dew, build 18, row E24) Tier Vote > Open on its card closed the Plugins window first, so the board's Done
+    landed on Live. The board works over a pop-up, so it opens over Plugins: Done goes back there, and closing
+    Plugins leaves the board open on its own."""
+    from types import SimpleNamespace
+
+    from PySide6.QtCore import QTimer
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication, QDialog
+
+    from sprigcast.app import plugins_window
+    from sprigcast.app.modal import modal
+    from sprigcast.store import tier_vote as tv
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(tv, "GAME", tv.Game())
+    monkeypatch.setitem(tv._TOOL, "window", None)
+    api = SimpleNamespace(col=SimpleNamespace(sources=[]))
+    plugins = QDialog()  # stands in for the Plugins window, up as it really is
+    closed, seen = [], {}
+    host = SimpleNamespace(window_=SimpleNamespace(api=api), _after=[], accept=lambda: closed.append(True))
+
+    def inside():
+        plugins_window.PluginsWindow._run_after(host, tv.open_board)
+        board = tv._TOOL["window"]
+        QTest.qWait(30)
+        seen.update(board=board, closed=list(closed), waiting=list(host._after), shown=board.isVisible(),
+                    over=board.parentWidget() is plugins)
+        board.close()  # Done
+        QTest.qWait(30)
+        seen["back"] = plugins.isVisible() and QApplication.activeModalWidget() is plugins
+        tv.open_board(api)  # open again, then Plugins closes
+        QTest.qWait(30)
+        plugins.accept()
+
+    QTimer.singleShot(0, inside)
+    QTimer.singleShot(5000, plugins, plugins.reject)  # (never hangs the run)
+    modal(plugins)
+    app.processEvents()
+    assert seen["shown"] and seen["over"] and not seen["closed"] and not seen["waiting"]  # Plugins stayed open
+    assert seen["back"]  # Done: back in Plugins
+    board = seen["board"]
+    assert board.isVisible() and board.parentWidget() is None  # Plugins closed: the board is a window of its own
+    board.close()
+    board.deleteLater()
+
+    # a tool that doesn't say so still opens once Plugins has closed (the Filter Gallery needs the main window)
+    ran = []
+    plugins_window.PluginsWindow._run_after(host, lambda _api: ran.append(1))
+    assert closed and not ran and len(host._after) == 1

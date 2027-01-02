@@ -334,6 +334,10 @@ object PhoneLive {
         audio = null
         try { gl?.release() } catch (e: Exception) { AppLog.w(TAG, "drawing not released: $e") }
         gl = null
+        // a face filter's pictures (up to 8 MB) are read again at the next start, not held while the app is out of sight
+        pictures.clear()
+        critters.clear()
+        fruits.clear()
         videoSurface?.release()
         videoSurface = null
         preview?.release()

@@ -172,7 +172,8 @@ class HealthPage(QWidget):
             tile.setToolTip({
                 "Dropped frames": "Frames that never reached a place, over every place that was live",
                 "Hitches": "Seconds when a tenth or more of the frames were drawn late (a stutter); one now and then is nothing to fix",
-                "Peak memory": "The most memory SprigCast held during the stream, shared memory included",
+                "Peak memory": "The most memory SprigCast and its helpers (web pages, captures) used during the stream" if r.peak_all
+                else "The most memory SprigCast's main program held during the stream, without its helpers",
                 "Reconnects": f"Times a place came back after dropping ({r.reconnects} tries in all)",
                 "Reconnect tries": "Every try to get back while a place was down",
             }.get(label, ""))

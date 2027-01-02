@@ -184,3 +184,36 @@ def test_exit_code_tells_a_stall_from_a_climb_or_a_close():
     assert soak.exit_code(True, False, True) == 1  # a climb fails whatever else happened
     assert soak.exit_code(False, True, False) == 1  # SprigCast closed
     assert soak.exit_code(False, False, True, worse=True) == 1
+
+
+# Memory at rest of test builds 0.7-12 to 0.7-17 on GitHub's Linux machine; 0.7-18 kept old card pictures (#3220)
+LAST_BUILDS = [582.9, 575.5, 570.8, 571.2, 579.0, 571.7]
+
+
+def test_build_18_would_have_failed_beside_the_builds_before_it():
+    assert soak.against_recent(644.3, LAST_BUILDS)["worse"]
+    for i, mb in enumerate(LAST_BUILDS):  # and none of the others
+        assert not soak.against_recent(mb, LAST_BUILDS[:i] + LAST_BUILDS[i + 1:])["worse"]
+
+
+def test_a_heavy_build_does_not_become_the_new_normal():
+    assert soak.against_recent(644.0, [*LAST_BUILDS[2:], 644.3, 650.0])["worse"]
+
+
+def test_too_few_builds_or_no_reading_judge_nothing():
+    assert soak.against_recent(900.0, LAST_BUILDS[:2]) is None
+    assert soak.against_recent(None, LAST_BUILDS) is None
+
+
+def test_recent_builds_are_read_from_a_folder(tmp_path):
+    import json
+    for i, mb in enumerate((570.8, 571.2, None)):
+        (tmp_path / f"b{i}.json").write_text(json.dumps({"summary": {"rest_memory_mb": mb}}), encoding="utf-8")
+    (tmp_path / "cut.json").write_text("{", encoding="utf-8")
+    assert soak.recent_rests(tmp_path) == [570.8, 571.2]
+    assert soak.recent_rests(None) == [] and soak.recent_rests(tmp_path / "none") == []
+
+
+def test_the_linux_soak_gets_the_recent_builds():
+    text = (ROOT / ".github" / "workflows" / "desktop-builds.yml").read_text(encoding="utf-8")
+    assert '--recent "$RUNNER_TEMP/recent"' in text[text.index("  soak-linux:"):]
