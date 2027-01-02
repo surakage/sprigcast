@@ -483,3 +483,6 @@ path now opens nothing and lists nothing: `<id>: no camera picked, so none is op
 picked, so it opens now` once one is picked. + Add logs `add: <id> is in; its settings open`, or `add: <id> is in,
 but it isn't the one picked now, so its settings don't open` when something else took the selection. The panel's
 Device row says "Choose a Camera" (or "Choose a Device" for a capture card) while none is picked.
+The Add window opens with nothing picked (Dew G3: Camera came picked, so Enter added one and opened a camera); it
+says "Pick what to add." until a tile is picked, and a search still picks its first match. What's added still logs
+`add: <id> is in; its settings open`.
