@@ -173,11 +173,11 @@ class _HandoffSheetState extends State<HandoffSheet> {
           return null;
         }
       },
-      youtubeHold: (known) async {
+      youtubeHold: (known, stream) async {
         final refresh = setup.youtubeSignIn, key = setup.keys['youtube'];
         if (refresh == null || key == null) return null;
         return KeySignIn()
-            .youtubeHoldOpen(refresh: refresh, key: key, known: known)
+            .youtubeHoldOpen(refresh: refresh, key: key, known: known, stream: stream)
             .timeout(const Duration(seconds: 8));
       },
       youtubeRelease: (id) async {

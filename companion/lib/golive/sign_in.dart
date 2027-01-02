@@ -193,6 +193,9 @@ Future<void> _signInPage(HttpRequest req, bool ok) async {
   await req.response.close();
 }
 
+/// The PC's YouTube broadcast a move carries on in, and the stream key it's fed by (never logged or kept).
+typedef YoutubeJoin = ({String id, String key});
+
 class KeySignIn {
   KeySignIn({HttpClient Function()? client, OpenPage? open, Future<bool?> Function()? pageOpen})
     : _client = client ?? HttpClient.new,
@@ -717,8 +720,17 @@ class KeySignIn {
   /// Move to This Phone, YouTube: while the PC is still live, finds the live broadcast on [key] and turns its auto-stop
   /// off, so the PC's end doesn't close it and the phone carries on in the same one, with the same viewers and link
   /// (Dew, trial 2679: the phone made a new broadcast and viewers were left on Be Right Back). Answers the broadcast's
-  /// id, or null when none is live on the key. Logs what it found. Throws [SignInProblem].
-  Future<String?> youtubeHoldOpen({required String refresh, required String key, String? known}) async {
+  /// id and the key it takes, or null when none is live. Logs what it found, never a key. Throws [SignInProblem].
+  ///
+  /// [stream]: the liveStreams id the PC sends to (handoff.start "youtube"). A PC whose YouTube place is the vertical
+  /// one has its own key ("SprigCast Vertical"), another than this phone's [key]: this one move goes to the PC's.
+  /// (Dew, trial 2689: the phone looked on its own key, found nothing and made a new broadcast.)
+  Future<YoutubeJoin?> youtubeHoldOpen({
+    required String refresh,
+    required String key,
+    String? known,
+    String? stream,
+  }) async {
     final token = await access('youtube', refresh);
     const api = 'https://www.googleapis.com/youtube/v3';
     Future<Map<String, dynamic>> yt(String method, String path, [Object? body]) async {
@@ -729,11 +741,19 @@ class KeySignIn {
 
     List<Map> items(Map<String, dynamic> a) => (a['items'] as List? ?? const []).whereType<Map>().toList();
     final streams = items(await yt('GET', 'liveStreams?part=id,cdn&mine=true&maxResults=50'));
-    final id = streams
-        .where((s) => '${((s['cdn'] as Map?)?['ingestionInfo'] as Map?)?['streamName'] ?? ''}' == key)
-        .map((s) => '${s['id']}')
-        .firstOrNull;
-    if (id == null) {
+    String keyOf(Map s) => '${((s['cdn'] as Map?)?['ingestionInfo'] as Map?)?['streamName'] ?? ''}';
+    final own = streams.where((s) => keyOf(s) == key).firstOrNull;
+    final pcs = stream == null ? null : streams.where((s) => '${s['id']}' == stream && keyOf(s).isNotEmpty).firstOrNull;
+    if (stream != null && pcs == null) {
+      PhoneLog.add(
+        'hand-off: youtube the PC\'s key isn\'t on the signed-in channel (another channel?), trying this phone\'s',
+      );
+    } else if (pcs != null && '${pcs['id']}' != '${own?['id']}') {
+      PhoneLog.add('hand-off: youtube the PC uses another key than this phone, this move goes to the PC\'s');
+    }
+    final on = pcs ?? own;
+    final id = on == null ? null : '${on['id']}';
+    if (on == null) {
       PhoneLog.add('hand-off: youtube key not on the signed-in channel, a new broadcast will be made');
       return null;
     }
@@ -778,7 +798,7 @@ class KeySignIn {
         PhoneLog.add('hand-off: youtube auto-stop not turned off: $e');
       }
     }
-    return '${b['id']}';
+    return (id: '${b['id']}', key: keyOf(on));
   }
 
   /// After a move: the joined broadcast ends by itself again when this phone stops sending.

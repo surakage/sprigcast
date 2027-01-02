@@ -481,6 +481,9 @@ class Output(BaseModel):
     bitrate_kbps: int = 6000
     key_ref: str | None = None  # name of the secret in the OS keyring, never the key itself
     server: str = ""  # ingest URL for services without a fixed one (TikTok, Kick, custom)
+    # TikTok seems to give a new Stream Key for each live: when a live last went out on this place's key (0 = not yet);
+    # a new key puts it back to 0. Going live again on a used key says to get a fresh one (never the key itself)
+    key_used_at: float = 0.0
     enabled: bool = False  # included when you press Go live
     size: tuple[int, int] | None = None  # encoded size, e.g. (1280, 720); None = the canvas size
     fps: int | None = None  # None = the canvas fps
@@ -2808,7 +2811,8 @@ class SceneCollection(BaseModel):
         return (found, plugins) if shape.items else None
 
     def fit_box(self, config: SourceConfig, scene: Scene, sizes: dict[str, tuple[int, int]],
-                start: dict[str, tuple[int, int]] | None = None, configs: dict | None = None) -> bool:
+                start: dict[str, tuple[int, int]] | None = None, configs: dict | None = None,
+                no_fit: set[tuple[str, str]] | None = None) -> bool:
         """A sprig placed whole (its box is the canvas, what it draws a small part of it) is cropped to what's in it,
         and hugs it from then on (hug_cards). Nothing moves on the canvas. (user 2026-12-28 "the box to resize does
         not match the size of the overlay", "fix all that does the same thing": one added from + Add › Plugin Sprig
@@ -2822,6 +2826,10 @@ class SceneCollection(BaseModel):
         if (item is None or part is None or any(item.crop) or item.rotation or item.bounded
                 or item.flip_x or item.flip_y):
             return False
+        if no_fit is not None:  # the rest asks nothing of this place, only of what's inside: once for each canvas
+            if (config.id, scene.canvas) in no_fit:
+                return False
+            no_fit.add((config.id, scene.canvas))
         shape = self.shape_for(part, scene.canvas)
         known = self._inside_sizes(shape, sizes, start or {}, configs or {c.id: c for c in self.sources})
         if known is None:
@@ -2852,10 +2860,13 @@ class SceneCollection(BaseModel):
         changed = False
         for _ in range(4 if loose else 0):  # a sprig in a sprig first, then the one round it
             fitted = False
+            no_fit: set[tuple[str, str]] = set()
             for scene in self.scenes:
                 for item in scene.items:
-                    if item.source in loose and not any(item.crop):
-                        fitted = self.fit_box(configs[item.source], scene, sizes, start, configs) or fitted
+                    if (item.source in loose and not any(item.crop)
+                            and self.fit_box(configs[item.source], scene, sizes, start, configs, no_fit)):
+                        fitted = True
+                        no_fit.clear()  # what's round it may fit now
             changed = changed or fitted
             if not fitted:
                 break
@@ -2974,6 +2985,10 @@ class SceneCollection(BaseModel):
         sit). Turned or boxed (bounds) places are left as set. Returns whether anything changed."""
         changed = False
         shown: dict[str, dict] = {}  # canvas id: shown_all, walked once (nothing below moves a sprig)
+        # only the way to the layouts a ticker is in (asked every second: a garden of 86 blooms was walked whole)
+        tickers = {c.id for c in self.sources if c.kind == "chat" and c.settings.get("chat_look") == "ticker"}
+        layouts = {s.id for s in self.scenes if s.kind == "part" and any(i.source in tickers for i in s.items)
+                   } if tickers else set()
         for config in self.sources:
             if config.kind != "chat" or config.settings.get("chat_look") != "ticker":
                 continue
@@ -2981,9 +2996,10 @@ class SceneCollection(BaseModel):
                       if item.source == config.id and not item.rotation and not item.bounded]
             if not places:
                 continue
-            regions = [self.view_region(scene, shown.get(scene.canvas) if scene.canvas in shown
-                                        else shown.setdefault(scene.canvas, self.shown_all(scene.canvas)))
-                       for scene, _item in places]
+            for scene, _item in places:
+                if scene.kind == "part" and scene.canvas not in shown:
+                    shown[scene.canvas] = self.shown_all(scene.canvas, layouts)
+            regions = [self.view_region(scene, shown.get(scene.canvas)) for scene, _item in places]
             wide = max(120, round(max(r[5] for r in regions)))
             if int(config.settings.get("width", 0) or 0) != wide:
                 config.settings = {**config.settings, "width": wide}
@@ -3186,11 +3202,12 @@ class SceneCollection(BaseModel):
             return 1.0, 0.0, 0.0, None
         return self.shown_all(layout.canvas).get(layout.id, (1.0, 0.0, 0.0, None))
 
-    def shown_all(self, canvas_id: str) -> dict[str, tuple[float, float, float, tuple | None]]:
+    def shown_all(self, canvas_id: str, only: set[str] | None = None) -> dict[str, tuple[float, float, float, tuple | None]]:
         """_shown for every sprig layout on a canvas, from one walk of its blooms (Dew, build 6: Bottom Ticker
         fitting walked the whole garden again for each of a ticker's places, and part_of and shape_for searched it
         again for each placed sprig, so it held the window 2.2 s in a big garden). Layouts no bloom shows are left
-        out. Make it again after anything moves."""
+        out. Make it again after anything moves. only: the layouts asked about; what doesn't lead to one of them isn't
+        walked, and may be missing from the answer."""
         configs, by_scene = self._by_id()
         canvases = {c.id: (c.width, c.height) for c in self.canvases}
         shapes_of: dict[str, dict[str, Scene]] = {}
@@ -3207,13 +3224,28 @@ class SceneCollection(BaseModel):
             part = by_scene.get(config.settings.get("scene"))
             return part if part is not None and part.kind == "part" and part.shape_of is None else None
 
+        def shape_in(part: Scene, canvas: str) -> Scene:
+            return part if part.canvas == canvas else shapes_of.get(part.id, {}).get(canvas, part)
+
+        leads: dict[str, bool] = {}  # layout id: whether one of `only` is it or somewhere in it
+
+        def leads_there(layout: Scene) -> bool:
+            if layout.id not in leads:
+                leads[layout.id] = True  # (a sprig that holds itself: walked, as it always was)
+                leads[layout.id] = layout.id in only or any(
+                    (part := part_of(configs[i.source]) if i.source in configs else None) is not None
+                    and leads_there(shape_in(part, layout.canvas)) for i in layout.items)
+            return leads[layout.id]
+
         def walk(scene: Scene, k: float, x: float, y: float, path: tuple[str, ...], clip, live: bool) -> None:
             for placed in scene.items:
                 config = configs.get(placed.source)
                 part = part_of(config) if config is not None else None
                 if part is None or part.id in path or len(path) >= 16:
                     continue
-                shape = part if part.canvas == scene.canvas else shapes_of.get(part.id, {}).get(scene.canvas, part)
+                shape = shape_in(part, scene.canvas)
+                if only is not None and not leads_there(shape):
+                    continue
                 size = canvases.get(shape.canvas)
                 if not size:
                     continue

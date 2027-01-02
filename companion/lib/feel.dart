@@ -1,5 +1,5 @@
 // How the app feels on this phone (Me > Look): text size, calmer motion, buzz on taps, and while live the screen
-// kept on and dimmed after a minute. Kept on the phone.
+// kept on (Battery Saver also dims it after a minute). Kept on the phone.
 import 'dart:async';
 
 import 'package:flutter/services.dart' show HapticFeedback;
@@ -22,7 +22,7 @@ class Feel extends ChangeNotifier {
 
   /// Null: the phone's own text size; else this many times the usual size.
   double? textSize;
-  bool calm = false, buzz = true, keepOn = true, dim = false;
+  bool calm = false, buzz = true, keepOn = true;
 
   /// Live controls on the lock screen (lib/live_card.dart).
   bool lockCard = true;
@@ -40,29 +40,20 @@ class Feel extends ChangeNotifier {
       calm = calmer == 'on';
       buzz = buzzes != 'off';
       keepOn = keeps != 'off';
-      // off unless asked for: the screen keeps the streamer's own brightness while live (user 2027-01-01, S26: "the
-      // screen darkens on its own")
-      dim = dims == 'on';
+      // no Dim switch any more: only Battery Saver dims (Petal's layout 1, user 2027-01-01 "the screen darkens on
+      // its own"), so an old saved choice goes
+      if (dims != null) _s.delete(key: 'feel.dim').catchError((_) {});
       lockCard = card != 'off';
       tellUpdates = updates != 'off';
     } catch (_) {} // storage not answering: the usual feel
     notifyListeners();
   }
 
-  void set({
-    double? Function()? textSize,
-    bool? calm,
-    bool? buzz,
-    bool? keepOn,
-    bool? dim,
-    bool? lockCard,
-    bool? tellUpdates,
-  }) {
+  void set({double? Function()? textSize, bool? calm, bool? buzz, bool? keepOn, bool? lockCard, bool? tellUpdates}) {
     if (textSize != null) _keep('text', (this.textSize = textSize())?.toString());
     if (calm != null) _keep('calm', (this.calm = calm) ? 'on' : null);
     if (buzz != null) _keep('buzz', (this.buzz = buzz) ? null : 'off');
     if (keepOn != null) _keep('keepOn', (this.keepOn = keepOn) ? null : 'off');
-    if (dim != null) _keep('dim', (this.dim = dim) ? 'on' : null);
     if (lockCard != null) _keep('lockCard', (this.lockCard = lockCard) ? null : 'off');
     if (tellUpdates != null) _keep('updates', (this.tellUpdates = tellUpdates) ? null : 'off');
     KeepAwake.settle();
@@ -86,14 +77,16 @@ class KeepAwake {
   /// Something runs that needs the phone: live, a share, or a friend's call.
   static bool get busy => _want.isNotEmpty;
 
-  /// Live now, or the camera is shared (often for hours on a stand), so the app may dim after a minute. Never while the phone's own screen is what viewers see.
+  /// This phone is live in Battery Saver, so the app dims a minute after the last touch. Nothing else dims it (user
+  /// 2027-01-01: "the screen darkens on its own"), and never while the phone's own screen is what viewers see.
   static final dims = ValueNotifier(false);
-  static bool _screen = false;
+  static bool _screen = false, _saver = false;
 
-  static void want(String who, bool on, {bool screen = false}) {
+  static void want(String who, bool on, {bool screen = false, bool saver = false}) {
     if (who == phoneLive || who == 'slottrue') _screen = on && (screen || who == 'slottrue');
+    if (who == phoneLive) _saver = on && saver;
     if (on ? _want.add(who) : _want.remove(who)) settle();
-    dims.value = !_screen && (_want.contains(live) || _want.contains(phoneLive) || _want.contains(camera));
+    dims.value = !_screen && _saver && _want.contains(phoneLive);
   }
 
   static void settle() {
@@ -107,7 +100,7 @@ class KeepAwake {
   static void reset() {
     _want.clear();
     _on = false;
-    dims.value = _screen = false;
+    dims.value = _screen = _saver = false;
   }
 }
 
@@ -127,12 +120,11 @@ class _DimWhenIdleState extends State<DimWhenIdle> {
   Timer? _timer;
   bool _dim = false;
 
-  bool get _wanted => widget.live && feel.dim;
+  bool get _wanted => widget.live;
 
   @override
   void initState() {
     super.initState();
-    feel.addListener(_settle);
     _settle();
   }
 
@@ -144,7 +136,6 @@ class _DimWhenIdleState extends State<DimWhenIdle> {
 
   @override
   void dispose() {
-    feel.removeListener(_settle);
     _timer?.cancel();
     super.dispose();
   }

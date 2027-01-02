@@ -7,10 +7,14 @@ import 'dart:io';
 import 'dart:math' show min;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:sprigcast_companion/golive/stream_tab.dart';
+import 'package:sprigcast_companion/golive/tiktok_sheet.dart';
+import 'package:sprigcast_companion/ui/share_page.dart';
 import 'package:sprigcast_companion/api/client.dart';
 import 'package:sprigcast_companion/api/critters.dart' show Keeper;
 import 'package:sprigcast_companion/api/model.dart';
@@ -29,6 +33,7 @@ import 'package:sprigcast_companion/i18n.dart';
 import 'package:sprigcast_companion/ui/chat_tab.dart';
 import 'package:sprigcast_companion/ui/help_page.dart';
 import 'package:sprigcast_companion/ui/home.dart';
+import 'package:sprigcast_companion/ui/tab_bar.dart';
 import 'package:sprigcast_companion/ui/home_tab.dart';
 import 'package:sprigcast_companion/ui/critters_page.dart';
 import 'package:sprigcast_companion/ui/kit.dart';
@@ -62,6 +67,8 @@ FakeSprigCast gardenPc({required bool live}) {
       'chatbot.phone',
       'phone.addLeaf',
       'phone.away',
+      'phone.streamKeys',
+      'phone.handoff',
     ],
   };
   if (!live) {
@@ -265,12 +272,29 @@ void main() {
   void alone(BuildContext c, Widget page) =>
       Navigator.of(c, rootNavigator: true).pushReplacement(MaterialPageRoute<void>(builder: (_) => page));
   void push(BuildContext c, Widget page) => openPage<void>(c, page);
-  void sheet(BuildContext c, Widget s) => showModalBottomSheet<void>(
-    context: c,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
-    builder: (_) => s,
-  );
+
+  // TikTok's own place in every state (Petal's board 9)
+  const fromPc = {
+    'places': [
+      {'service': 'twitch', 'server': '', 'key': 'a'},
+      {'service': 'youtube', 'server': '', 'key': 'b'},
+      {'service': 'tiktok', 'server': 'rtmp://push.example/live', 'key': 'c'},
+    ],
+  };
+  void noTikTok() {
+    for (final id in ['tiktok', 'youtube']) {
+      goSetup.saveKey(id, '', null);
+      goSetup.setFromPc(id, false);
+      goSetup.setRefused(id, false);
+    }
+  }
+
+  void savedTikTok({bool refused = false}) {
+    addTearDown(noTikTok);
+    goSetup.saveKey('tiktok', 'c', 'rtmp://push.example/live');
+    goSetup.setFromPc('tiktok');
+    if (refused) goSetup.setRefused('tiktok');
+  }
 
   String? tapped; // a page opened by its own button
   final pages = <(String, {int tab, bool live, bool phone, Open? open})>[
@@ -279,18 +303,136 @@ void main() {
     ('home-phone', tab: 0, live: false, phone: true, open: null),
     ('chat', tab: 1, live: true, phone: false, open: null),
     ('deck', tab: 4, live: true, phone: false, open: null),
-    ('share', tab: 2, live: true, phone: false, open: null),
-    ('goesto', tab: 2, live: true, phone: false, open: (c, m, _) => tapped = 'changeLeaf'),
-    ('sharesettings', tab: 2, live: true, phone: false, open: (c, m, _) => tapped = 'shareOptions'),
-    ('sharescreen', tab: 2, live: true, phone: false, open: (c, m, _) => tapped = 'share-screen'),
+    ('stream', tab: 2, live: true, phone: false, open: null),
+    ('stream-pc', tab: 2, live: false, phone: false, open: null),
+    ('stream-phone', tab: 2, live: false, phone: true, open: null),
+    ('share', tab: 2, live: true, phone: false, open: (c, m, _) => push(c, SharePage(model: m))),
+    (
+      'goesto',
+      tab: 2,
+      live: true,
+      phone: false,
+      open: (c, m, _) {
+        push(c, SharePage(model: m));
+        tapped = 'changeLeaf';
+      },
+    ),
+    (
+      'sharesettings',
+      tab: 2,
+      live: true,
+      phone: false,
+      open: (c, m, _) {
+        push(c, SharePage(model: m));
+        tapped = 'shareOptions';
+      },
+    ),
+    ('sharescreen', tab: 2, live: true, phone: false, open: (c, m, _) => push(c, SharePage(model: m, screen: true))),
+    ('tiktok', tab: 2, live: false, phone: true, open: (c, m, _) => showTikTokSheet(c, goSetup, m)),
+    (
+      'tiktok-wait',
+      tab: 2,
+      live: false,
+      phone: true,
+      open: (c, m, _) {
+        showKitSheet<void>(c, (_) => TikTokSheet(setup: goSetup, model: m, ask: () async => {'waiting': true}));
+        tapped = 'tiktokGet';
+      },
+    ),
+    (
+      'tiktok-came',
+      tab: 2,
+      live: false,
+      phone: true,
+      open: (c, m, _) {
+        addTearDown(noTikTok);
+        showKitSheet<void>(c, (_) => TikTokSheet(setup: goSetup, model: m, ask: () async => fromPc));
+        tapped = 'tiktokGet';
+      },
+    ),
+    (
+      'tiktok-saved',
+      tab: 2,
+      live: false,
+      phone: true,
+      open: (c, m, _) {
+        savedTikTok();
+        showTikTokSheet(c, goSetup, m);
+      },
+    ),
+    (
+      'tiktok-newkey',
+      tab: 2,
+      live: false,
+      phone: true,
+      open: (c, m, _) {
+        savedTikTok(refused: true);
+        showTikTokSheet(c, goSetup, m);
+      },
+    ),
+    (
+      'tiktok-pcoff',
+      tab: 2,
+      live: false,
+      phone: true,
+      open: (c, m, _) {
+        m.link = Link.reconnecting;
+        showTikTokSheet(c, goSetup, m);
+      },
+    ),
+    ('stream-newkey', tab: 2, live: false, phone: true, open: (c, m, _) => savedTikTok(refused: true)),
+    ('stream-tiktokpc', tab: 2, live: true, phone: true, open: null),
+    (
+      'stream-pcoff',
+      tab: 2,
+      live: false,
+      phone: false,
+      open: (c, m, _) {
+        m.link = Link.reconnecting;
+        // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+        m.notifyListeners();
+      },
+    ),
+    (
+      'modeface',
+      tab: 2,
+      live: false,
+      phone: true,
+      open: (c, m, _) {
+        const store = FlutterSecureStorage();
+        store.write(key: 'golive.fx.face', value: 'skull');
+        addTearDown(() => store.delete(key: 'golive.fx.face'));
+        goSetup.setStreamMode('saver');
+        addTearDown(() => goSetup.setStreamMode('optimized'));
+        showPictureSheet(c);
+      },
+    ),
+    ('whilelive', tab: 2, live: false, phone: true, open: (c, m, _) => push(c, const WhileLivePage())),
+    ('chatgear', tab: 1, live: true, phone: false, open: (c, m, _) => showChatMore(c, m)),
     ('me', tab: 6, live: false, phone: false, open: null),
-    ('golive', tab: 0, live: false, phone: false, open: (c, m, _) => sheet(c, GoLiveSheet(model: m, status: status))),
+    (
+      'golive',
+      tab: 0,
+      live: false,
+      phone: false,
+      open: (c, m, _) => push(
+        c,
+        Scaffold(
+          body: StreamTab(model: m, guided: false, status: status),
+        ),
+      ),
+    ),
     (
       'golive-phone',
       tab: 0,
       live: false,
       phone: true,
-      open: (c, m, _) => sheet(c, GoLiveSheet(model: m, status: status)),
+      open: (c, m, _) => push(
+        c,
+        Scaffold(
+          body: StreamTab(model: m, guided: false, status: status),
+        ),
+      ),
     ),
     (
       'golive-iphone', // Screen: the broadcast sheet's Microphone starts off
@@ -304,7 +446,12 @@ void main() {
           GoSetup.testAndroid = true;
           goSetup.setSource('camera');
         });
-        sheet(c, GoLiveSheet(model: m, status: status));
+        push(
+          c,
+          Scaffold(
+            body: StreamTab(model: m, guided: false, status: status),
+          ),
+        );
       },
     ),
     ('fix', tab: 0, live: false, phone: true, open: (c, m, _) => showSlowUpload(c, goSetup, onGo: () {})),
@@ -413,6 +560,7 @@ void main() {
     for (final (kind, size, dark, lang, text) in [
       ('big', const Size(412, 892), true, 'en', 1.0),
       ('big', const Size(412, 892), false, 'en', 1.0),
+      ('s26', const Size(360, 780), true, 'en', 1.0),
       ('small', const Size(320, 568), true, 'en', 1.0),
       ('small', const Size(320, 568), false, 'fr', 1.0),
       if (shots != null) ('small', const Size(320, 568), false, 'en', 1.0), // for the style check
@@ -436,9 +584,19 @@ void main() {
         addTearDown(tester.platformDispatcher.clearAllTestValues);
         await phoneSetup(phone: phone);
         addTearDown(() => goSetup.mode = 'pc');
+        final pc = gardenPc(live: live);
+        if (name == 'stream-tiktokpc') {
+          pc.answers['stream.status'] = {
+            'on': true,
+            'seconds': 3725,
+            'places': [
+              {'place': 'out-1', 'name': 'TikTok', 'service': 'tiktok', 'state': 'live', 'on': true},
+            ],
+          };
+        }
         final model = await openHome(
           tester,
-          gardenPc(live: live),
+          pc,
           size: size,
           dark: dark,
           tab: tab,
@@ -455,7 +613,10 @@ void main() {
               ? find.byType(Home)
               : find.descendant(of: side.first, matching: find.byType(Scaffold)).first;
           open(tester.element(from), model, titles);
-          if (tapped != null) await tester.tap(find.byKey(Key(tapped!)));
+          if (tapped != null) {
+            await settle(tester);
+            await tester.tap(find.byKey(Key(tapped!)));
+          }
           tapped = null;
           await settle(tester);
           if (name.startsWith('critter')) {
@@ -506,6 +667,109 @@ void main() {
     }
   }
 
+  // Petal, 3247 on the iPhone and iPad: the switch must not jump when it's tapped
+  for (final size in const [
+    Size(320, 568),
+    Size(360, 640),
+    Size(360, 780),
+    Size(412, 892),
+    Size(800, 1280),
+    Size(1280, 800),
+  ]) {
+    testWidgets('My PC / This Phone stays put on both its sides ($size)', (tester) async {
+      await phoneSetup();
+      addTearDown(() => goSetup.mode = 'pc');
+      final model = await openHome(tester, gardenPc(live: false), size: size, tab: 2);
+      goSetup.setMode('pc');
+      await settle(tester);
+      final there = tester.getRect(find.byKey(const Key('streamFrom')));
+      goSetup.setMode('phone');
+      await settle(tester);
+      expect(tester.getRect(find.byKey(const Key('streamFrom'))), there);
+      expect(tester.takeException(), isNull);
+      await closeHome(tester, model);
+    });
+  }
+
+  // Petal, 3253 on the iPad: gaps of 32 at most, what's left over at the bottom, and nothing scrolls
+  for (final size in const [Size(1376, 1032), Size(1180, 820), Size(1280, 800), Size(1133, 744), Size(1032, 1376)]) {
+    testWidgets('a tablet starts at the top, either way up ($size)', (tester) async {
+      await phoneSetup();
+      addTearDown(() => goSetup.mode = 'pc');
+      addTearDown(() => appLang.value = 'en');
+      for (final lang in ['en', 'fr']) {
+        appLang.value = lang;
+        final model = await openHome(tester, gardenPc(live: false), size: size, tab: 2);
+        for (final mode in ['pc', 'phone']) {
+          goSetup.setMode(mode);
+          await settle(tester);
+          double top(String key) => tester.getRect(find.byKey(Key(key))).top;
+          final last = tester.getRect(find.byType(OptionButton).last).bottom;
+          final warned = find.byKey(const Key('goWarning')).evaluate().isNotEmpty;
+          expect(top(warned ? 'goWarning' : 'goHold') - last, closeTo(32, 1), reason: '$lang $mode');
+          final page = tester.state<ScrollableState>(
+            find.descendant(of: find.byType(StreamTab), matching: find.byType(Scrollable)).first,
+          );
+          expect(page.position.maxScrollExtent, 0, reason: '$lang $mode scrolls');
+          if (shots != null) await shot(tester, '$shots/pad-$mode-$lang-${size.width.round()}.png');
+        }
+        await tester.tap(find.text(t('Me')).last);
+        await settle(tester);
+        if (shots != null) await shot(tester, '$shots/pad-me-$lang-${size.width.round()}.png');
+        expect(tester.takeException(), isNull);
+        await closeHome(tester, model);
+      }
+    });
+  }
+
+  testWidgets('a tablet with no PC: the tab alone in the middle, at most 560 wide, from the top', (tester) async {
+    await phoneSetup(phone: true);
+    addTearDown(() => goSetup.mode = 'pc');
+    for (final size in const [Size(1024, 1366), Size(1280, 800)]) {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = size;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        RepaintBoundary(
+          child: MaterialApp(key: ValueKey(size), theme: Canopy.theme(), home: const GoLivePage()),
+        ),
+      );
+      await settle(tester);
+      expect(find.byType(PlacesPage), findsNothing);
+      final rail = tester.getRect(find.byType(TabRail)).right;
+      for (final (tab, name) in [(StreamTab, 'stream'), (MeTab, 'me')]) {
+        if (name == 'me') {
+          await tester.tap(find.text(t('Me')).last);
+          await settle(tester);
+        }
+        final page = tester.getRect(find.byType(tab));
+        expect(page.width, 560);
+        expect(page.center.dx, closeTo((rail + size.width) / 2, 1));
+      }
+      expect(tester.takeException(), isNull);
+    }
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 20));
+  });
+
+  testWidgets('Look and Language name the device: iPad on an iPad, Tablet on an Android one', (tester) async {
+    await phoneSetup(phone: true);
+    addTearDown(() => goSetup.mode = 'pc');
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(1024, 1366);
+    addTearDown(tester.view.reset);
+    final name = debugDefaultTargetPlatformOverride == TargetPlatform.iOS ? 'iPad' : 'Tablet';
+    await tester.pumpWidget(MaterialApp(theme: Canopy.theme(), home: const GoLivePage(startTab: 6)));
+    await settle(tester);
+    expect(lookName('system'), 'Same As $name');
+    expect(find.text('Same As $name'), findsWidgets);
+    expect(find.text("$name's Language"), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 20));
+  }, variant: const TargetPlatformVariant({TargetPlatform.iOS, TargetPlatform.android}));
+
   testWidgets('an open fold is two phones: Me beside its page, a pop-up in its own side, Chat over both', (
     tester,
   ) async {
@@ -514,15 +778,14 @@ void main() {
     const middle = 669 / 2;
     await tester.tap(find.byKey(const Key('homeGo')));
     await settle(tester);
-    expect(tester.getRect(find.byType(KitSheet)).right, lessThanOrEqualTo(middle), reason: 'Go Live stays on its side');
+    expect(tester.getRect(find.byType(StreamTab)).right, lessThanOrEqualTo(middle), reason: 'Go Live opens Stream');
     await tester.tap(find.text(t('Me')).last);
     await settle(tester);
-    expect(find.byType(KitSheet), findsNothing);
-    expect(tester.getTopLeft(find.byType(PlacesPage)).dx, greaterThanOrEqualTo(middle));
-    await tester.tap(find.byKey(const Key('meApp')));
+    expect(tester.getTopLeft(find.byType(MyPcPage)).dx, greaterThanOrEqualTo(middle));
+    await tester.tap(find.byKey(const Key('meLook')));
     await settle(tester);
-    expect(find.byType(PlacesPage), findsNothing);
-    expect(tester.getTopLeft(find.byType(AppSettingsPage)).dx, greaterThanOrEqualTo(middle));
+    expect(find.byType(MyPcPage), findsNothing);
+    expect(tester.getTopLeft(find.byType(LookPage)).dx, greaterThanOrEqualTo(middle));
     expect(tester.getRect(find.byType(MeTab)).right, lessThanOrEqualTo(middle), reason: 'Me stays');
     await tester.tap(find.byIcon(Icons.chat_bubble_rounded).last);
     await settle(tester);
@@ -554,9 +817,9 @@ void main() {
     await tester.tap(find.byIcon(Icons.person_rounded).last);
     await settle(tester);
     expect(find.byType(ChatTab), findsNothing);
-    await tester.tap(find.byKey(const Key('meApp')));
+    await tester.tap(find.byKey(const Key('meLook')));
     await settle(tester);
-    expect(tester.getTopLeft(find.byType(AppSettingsPage)).dx, greaterThan(tester.getRect(find.byType(MeTab)).right));
+    expect(tester.getTopLeft(find.byType(LookPage)).dx, greaterThan(tester.getRect(find.byType(MeTab)).right));
     expect(tester.takeException(), isNull);
     await closeHome(tester, model);
   });
@@ -578,6 +841,22 @@ void main() {
   }
 
   // Hawthorn's iPhone 16 Pro picture, 2026-12-24: the last reading was cut in half behind Go Live
+  test('a refused TikTok key asks for a new one until another key, or a good start', () async {
+    savedTikTok();
+    phoneLive.onEvent({'type': 'place', 'name': 'TikTok', 'state': 'failed', 'words': 'x'});
+    expect(goSetup.refused, isEmpty, reason: 'a lost connection is not a refused key');
+    phoneLive.onEvent({'type': 'place', 'name': 'TikTok', 'state': 'failed', 'words': 'x', 'refused': true});
+    expect(goSetup.refused, {'tiktok'});
+    goSetup.takeFromPc(fromPc['places']!);
+    expect(goSetup.refused, {'tiktok'}, reason: 'the PC still has the old key');
+    goSetup.saveKey('tiktok', 'new', 'rtmp://push.example/live');
+    expect(goSetup.refused, isEmpty);
+    goSetup.setRefused('tiktok');
+    phoneLive.onEvent({'type': 'place', 'name': 'TikTok', 'state': 'live', 'words': 'x'});
+    expect(goSetup.refused, isEmpty);
+    phoneLive.places.clear();
+  });
+
   for (final (size, top, bottom) in const [
     (Size(320, 568), 20.0, 0.0),
     (Size(360, 640), 24.0, 0.0),
@@ -592,35 +871,50 @@ void main() {
     (Size(412, 915), 32.0, 48.0),
     (Size(440, 956), 62.0, 34.0),
   ]) {
-    testWidgets('This Phone: every reading is in sight over Go Live, ${size.width.round()} x ${size.height.round()}', (
-      tester,
-    ) async {
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
-        const MethodChannel('sprigcast/phoneLive'),
-        (call) async => call.method == 'status' ? {'battery': 86, 'charging': true, 'heat': 34.0} : null,
-      );
-      await phoneSetup(phone: true);
-      addTearDown(() => goSetup.mode = 'pc');
-      final model = await openHome(tester, gardenPc(live: false), size: size);
-      tester.view.padding = FakeViewPadding(top: top * 2, bottom: bottom * 2);
-      tester.view.viewPadding = tester.view.padding;
-      addTearDown(() => appLang.value = 'en');
-      for (final lang in ['en', 'es', 'fr']) {
-        appLang.value = lang;
-        await settle(tester);
-        if (shots != null) await shot(tester, '$shots/readings-${size.width.round()}x${size.height.round()}-$lang.png');
-        final page = tester.state<ScrollableState>(
-          find.ancestor(of: find.byKey(const Key('homeSource')), matching: find.byType(Scrollable)).first,
+    testWidgets(
+      'This Phone: the warning and Hold To Go Live stay in sight, ${size.width.round()} x ${size.height.round()}',
+      (tester) async {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+          const MethodChannel('sprigcast/phoneLive'),
+          (call) async => call.method == 'status' ? {'battery': 86, 'charging': true, 'heat': 41.0} : null,
         );
-        expect(find.byIcon(Icons.device_thermostat_rounded), findsOneWidget);
-        for (final source in ['screen', 'camera']) {
-          goSetup.setSource(source); // the screen brings the Hide Pop-ups row
+        await phoneSetup(phone: true);
+        addTearDown(() => goSetup.mode = 'pc');
+        final model = await openHome(tester, gardenPc(live: false), size: size, tab: 2);
+        tester.view.padding = FakeViewPadding(top: top * 2, bottom: bottom * 2);
+        tester.view.viewPadding = tester.view.padding;
+        addTearDown(() => appLang.value = 'en');
+        for (final lang in ['en', 'es', 'fr']) {
+          appLang.value = lang;
+          // every word on the page in this language now, not at its next change (the pictures were one behind)
+          void again(Element e) {
+            e.markNeedsBuild();
+            e.visitChildren(again);
+          }
+
+          tester.element(find.byType(Home)).visitChildren(again);
           await settle(tester);
-          expect(page.position.maxScrollExtent, 0, reason: '$lang, $source');
+          expect(find.textContaining(t('Slow Upload'), findRichText: true), findsOneWidget, reason: lang);
+          if (shots != null) {
+            await shot(tester, '$shots/readings-${size.width.round()}x${size.height.round()}-$lang.png');
+          }
+          // the Stream tab may scroll; the warning and the big button sit pinned under it
+          for (final source in ['screen', 'camera']) {
+            goSetup.setSource(source);
+            await settle(tester);
+            expect(find.byKey(const Key('goWarning')).hitTestable(), findsOneWidget, reason: '$lang, $source');
+            expect(find.byKey(const Key('goHold')).hitTestable(), findsOneWidget, reason: '$lang, $source');
+            expect(tester.takeException(), isNull, reason: '$lang, $source');
+            // at normal text every part shows whole, nothing half hidden under the warning (Petal, 3247 round 1)
+            final page = tester.state<ScrollableState>(
+              find.descendant(of: find.byType(StreamTab), matching: find.byType(Scrollable)).first,
+            );
+            expect(page.position.maxScrollExtent, 0, reason: '$lang, $source: the Stream tab scrolls');
+          }
         }
-      }
-      await closeHome(tester, model);
-    });
+        await closeHome(tester, model);
+      },
+    );
   }
 
   for (final size in const [Size(412, 892), Size(320, 568), Size(344, 882), Size(800, 1280), Size(1280, 800)]) {

@@ -11,3 +11,15 @@
 - Letter Race stays quick during a round.
 - TikFinity: while it's closed, SprigCast tries less often, and tries at once when you open it or go live. TikTok's "Hand Heart" is spelled right.
 - Spanish and French: each alert's versions are translated, and a garden is called garden everywhere.
+- Phone and PC link: control SprigCast from your phone from anywhere, get alerts with the app closed, use Away mode, and move your stream to the phone from its new Stream tab. The move goes live only where the PC is.
+- The taskbar icon shows a red dot while you're live or recording.
+- Remove buttons are red, Enter keeps things as they are, and the Remove pop-up opens without a hold.
+- Switching to a big garden keeps the window waiting less, and slower PCs pause less while live.
+- Kick: a tag box in Stream Details, and saving a title no longer wipes your Kick tags.
+- TikTok places: Paste fills the Server URL and Stream Key from what you copied.
+- Critter Faces: ears, hats and horns stay on a head that tilts or turns.
+- Pond Cast and other drawn plugins are lighter.
+- Chat-only redeems no longer take a turn in the on-screen line, and games stay quiet once the stream has ended.
+- Dates and Last Seen show in your language, and First Seen works on Windows.
+- Search boxes' buttons have names for screen readers.
+- The status word names the connection that skips frames.

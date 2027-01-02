@@ -1709,7 +1709,7 @@ def rounded_menus(menu) -> None:
 # lasts at most BURST_MAX_S. Started by any restyle, a label recoloured every second on the Live screen kept
 # it on for good: every thread then swapped the lock every 0.1 ms, and the 2026-11-17 heavy run on build
 # 44094725157 fell from ~55 to 14-41 fps with SprigCast's CPU doubled (10 to 22%).
-BURST_SWITCH_S = quick_switch_s()  # 1 ms on a Windows PC with few cores
+BURST_SWITCH_S = quick_switch_s()  # 1 ms on Windows, where a shorter wait is none at all
 BURST_HOLD_S = 0.4
 BURST_MAX_S = 3.0
 _burst_until = 0.0

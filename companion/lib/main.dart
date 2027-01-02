@@ -20,7 +20,7 @@ import 'ui/alerts_page.dart' show openAlert;
 import 'ui/form.dart';
 import 'ui/guest_screen.dart';
 import 'ui/home.dart';
-import 'ui/me_tab.dart' show openCrittersSide, pairAnotherPc;
+import 'ui/me_tab.dart' show openCrittersSide, pairAnotherPc, pairPc;
 import 'ui/get_ready.dart';
 import 'ui/pair_screen.dart';
 import 'ui/panes.dart' show PaneSplit;
@@ -287,6 +287,7 @@ class _RootState extends State<Root> {
     });
     pairAnotherPc = _another;
     openCrittersSide = _toCritters;
+    pairPc = _pairFirst;
     viewer.addListener(_side);
     PaneSplit.load(); // where the line between a page and Chat was dragged to
     // iPhone/iPad: iOS may have closed the app while the screen kept streaming; show that stream again
@@ -316,6 +317,7 @@ class _RootState extends State<Root> {
   void dispose() {
     phoneLive.removeListener(_phoneLive);
     if (pairAnotherPc == _another) pairAnotherPc = null;
+    if (pairPc == _pairFirst) pairPc = null;
     if (openCrittersSide == _toCritters) openCrittersSide = null;
     viewer.removeListener(_side);
     super.dispose();
@@ -342,6 +344,15 @@ class _RootState extends State<Root> {
   }
 
   /// Pair Another PC: the same scan page over everything. The PC linked now stays linked if the new one doesn't work.
+  /// No PC paired, on the Stream tab or Me: My PC > Pair A PC opens the pairing screen (Petal's layout 1).
+  void _pairFirst(BuildContext context) {
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    setState(() {
+      phoneOnly = false;
+      _streams = true;
+    });
+  }
+
   void _another(BuildContext context) {
     final nav = Navigator.of(context, rootNavigator: true);
     nav.push(

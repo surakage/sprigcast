@@ -14,6 +14,7 @@ import '../i18n.dart';
 import '../log.dart';
 import '../ui/form.dart' show onDevice;
 import 'phone_live.dart';
+import 'sign_in.dart' show YoutubeJoin;
 
 typedef HandoffAsk = Future<Map<String, dynamic>> Function(String action, [Map<String, dynamic> data, bool held]);
 
@@ -51,8 +52,9 @@ class Handoff extends ChangeNotifier {
   /// died quietly no news ever comes, so the wait asks instead of trusting the last word (Dew's run C, 2027-01-01).
   final Future<bool?> Function()? check;
 
-  /// YouTube moving with the phone's own sign-in: keeps the PC's broadcast open for the phone (answers its id).
-  final Future<String?> Function(String? known)? youtubeHold;
+  /// YouTube moving with the phone's own sign-in: keeps the PC's broadcast open for the phone ([stream]: the one the
+  /// PC sends to, which may be on another key than the phone's).
+  final Future<YoutubeJoin?> Function(String? known, String? stream)? youtubeHold;
 
   /// A move that didn't happen: the PC's broadcast gets its auto-stop back.
   final Future<void> Function(String id)? youtubeRelease;
@@ -184,12 +186,12 @@ class Handoff extends ChangeNotifier {
     youtubePrivacy = hidden;
     // while the PC is still live: find its YouTube broadcast and keep it open, so viewers stay in the same one
     if (places.any((p) => p.id == 'youtube') && setup.youtubeSignIn != null && youtubeHold != null) {
+      final named = got['youtube'] is Map ? got['youtube'] as Map : null;
       unawaited(
         youtubeHold!(
-          got['youtube'] is Map && (got['youtube'] as Map)['broadcastId'] is String
-              ? '${(got['youtube'] as Map)['broadcastId']}'
-              : null,
-        ).then((id) => setup.youtubeJoin = id).catchError((Object e) {
+          named?['broadcastId'] is String ? '${named!['broadcastId']}' : null,
+          named?['streamId'] is String ? '${named!['streamId']}' : null,
+        ).then((join) => setup.youtubeJoin = join).catchError((Object e) {
           PhoneLog.add('hand-off: youtube broadcast not looked up: $e');
           return null;
         }),
@@ -288,7 +290,7 @@ class Handoff extends ChangeNotifier {
       setup.youtubeJoin = null;
       unawaited(
         youtubeRelease
-            ?.call(held)
+            ?.call(held.id)
             .catchError((Object e) => PhoneLog.add('hand-off: youtube auto-stop not put back: $e')),
       );
     }

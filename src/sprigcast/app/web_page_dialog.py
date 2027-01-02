@@ -640,17 +640,9 @@ class WebPageDialog(CardDialog):
         self.switch_names[key] = name
 
     def _interact(self, on_interact: Callable[[QWidget], Any]) -> None:
-        window = on_interact(self)
-        if window is not None and window is not self._interact_window:
-            self._interact_window = window
-            self.finished.connect(lambda *_: self._close_interact(window))
-
-    def _close_interact(self, window: Any) -> None:
-        try:
-            if window.isVisible():
-                window.close()  # puts the page back off screen before this card goes
-        except RuntimeError:  # already gone
-            pass
+        # The window stays open when this card goes, until it's closed itself (user 2027-01-01: a keyboard game
+        # closed with the card when they clicked outside it); whoever opens it keeps it (main_window._interact)
+        self._interact_window = on_interact(self)
 
     def _show_where(self) -> None:
         link = self.link_tab.isChecked()

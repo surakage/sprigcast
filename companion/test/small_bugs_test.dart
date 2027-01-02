@@ -7,12 +7,13 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:sprigcast_companion/golive/stream_tab.dart';
 import 'package:sprigcast_companion/feel.dart';
-import 'package:sprigcast_companion/golive/go_sheet.dart';
 import 'package:sprigcast_companion/golive/phone_live.dart';
 import 'package:sprigcast_companion/golive/place_sheets.dart';
 import 'package:sprigcast_companion/golive/titles.dart';
 import 'package:sprigcast_companion/ui/me_tab.dart';
+import 'package:sprigcast_companion/golive/setup.dart' show ReadAloudSwitch;
 import 'package:sprigcast_companion/ui/pair_screen.dart';
 
 void main() {
@@ -40,18 +41,24 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('live, the screen never dims by itself unless Dim After 1 Minute is on', (tester) async {
-    expect(feel.dim, isFalse, reason: 'off to start (user 2027-01-01)');
-    await tester.pumpWidget(const MaterialApp(home: DimWhenIdle(live: true, child: ColoredBox(color: Colors.white))));
-    await tester.pump(const Duration(minutes: 5));
-    expect(find.byKey(const Key('dimmed')), findsNothing);
-    await tester.pumpWidget(const SizedBox());
+  test('only Battery Saver dims: never a PC stream, a share or another mode (user 2027-01-01)', () {
+    KeepAwake.reset();
+    addTearDown(KeepAwake.reset);
+    KeepAwake.want(KeepAwake.live, true);
+    KeepAwake.want(KeepAwake.camera, true);
+    expect(KeepAwake.dims.value, isFalse, reason: 'the PC live, the camera shared');
+    KeepAwake.want(KeepAwake.phoneLive, true);
+    expect(KeepAwake.dims.value, isFalse, reason: 'this phone live, Optimized');
+    KeepAwake.want(KeepAwake.phoneLive, true, saver: true);
+    expect(KeepAwake.dims.value, isTrue, reason: 'this phone live in Battery Saver');
+    KeepAwake.want(KeepAwake.phoneLive, true, saver: true, screen: true);
+    expect(KeepAwake.dims.value, isFalse, reason: "the phone's own screen is what viewers see");
+    KeepAwake.want(KeepAwake.phoneLive, false);
+    expect(KeepAwake.dims.value, isFalse);
   });
 
   testWidgets('dimmed: any touch wakes the screen, without waiting for something else to draw', (tester) async {
     var pressed = 0;
-    feel.set(dim: true);
-    addTearDown(() => feel.set(dim: false));
     await tester.pumpWidget(
       MaterialApp(
         home: DimWhenIdle(
@@ -116,7 +123,7 @@ void main() {
       goSetup.setSource(source);
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(body: GoLiveSheet(status: const PhoneStatus(battery: 90, heatC: 30))),
+          home: Scaffold(body: StreamTab(guided: false, status: const PhoneStatus(battery: 90, heatC: 30))),
         ),
       );
       await tester.pump(const Duration(milliseconds: 400));
@@ -126,15 +133,16 @@ void main() {
     }
   });
 
-  testWidgets('Read Chat Aloud can be switched on before going live, on the Look page', (tester) async {
+  testWidgets("Read Chat Aloud can be switched on before going live (Chat's gear)", (tester) async {
     GoSetup.testAndroid = true;
     addTearDown(() => GoSetup.testAndroid = null);
     tester.view.physicalSize = const Size(390, 1200);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(const MaterialApp(home: LookPage()));
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: ReadAloudSwitch())));
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.descendant(of: find.byType(LookPage), matching: find.text('Read Chat Aloud')), findsOneWidget);
+    expect(find.text('Read Chat Aloud'), findsOneWidget);
+    expect(find.byType(LookPage), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });

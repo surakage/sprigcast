@@ -69,10 +69,7 @@ void main() {
     );
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('meApp')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('meLook')));
-    await tester.pumpAndSettle();
+    // Language is its own row in Me (Petal's layout 1)
     await tester.ensureVisible(find.byKey(const Key('menuLanguage')));
     await tester.pumpAndSettle();
     expect(find.text("Phone's Language"), findsOneWidget);
@@ -135,7 +132,7 @@ void main() {
         );
         await tester.tap(find.text('open'));
         await tester.pumpAndSettle();
-        for (final k in ['meMyPc', 'meFriend', 'meApp']) {
+        for (final k in ['meMyPc', 'meLook', 'menuLanguage', 'meUpdates', 'meHelp']) {
           expect(find.byKey(Key(k)), findsOneWidget);
         }
         await tester.tap(find.byKey(const Key('meMyPc')));
@@ -145,10 +142,6 @@ void main() {
         await tester.tap(find.byKey(const Key('pageBack')).last);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
-        await tester.ensureVisible(find.byKey(const Key('meApp')));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('meApp')));
-        await tester.pumpAndSettle();
         await tester.ensureVisible(find.byKey(const Key('meHelp')));
         await tester.pump(const Duration(milliseconds: 400));
         await tester.tap(find.byKey(const Key('meHelp')));

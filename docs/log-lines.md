@@ -80,6 +80,8 @@ issues in the future so that it can be as accurate as possible".
 | (this PR) | A YouTube-only live turned Twitch's Shield Mode off (Offline Lock "live again", Dew 01-01) | **New:** `bot defense: live, but not on Twitch, so Offline Lock keeps Twitch chat as it is` |
 | (this PR) | The phone couldn't get the TikTok key saved in SprigCast (hard to type on a phone; user 2027-01-01) | **New:** `phone keys: N TikTok places handed over, M left out (no server URL saved)` |
 | 3245 | A mic and a capture card both went quiet for 1.6 s while live, and the log said only "its sound system paused", whoever held it up (a tester's E2-7110, build 17); a late look by Python could even say it of sound that was all there | **Changed:** `sound <id>: <device> gave nothing for N s, then went on (...)` now says which: `Windows passed on no sound; SprigCast looked all the while, at most N ms apart`, with `N s it recorded meanwhile never came` or `the device itself recorded nothing meanwhile`; or `this computer was too busy: SprigCast's reader got no turn for N s`; or `its device was gone, then came back`. Nothing is said when nothing was missing |
+| (this PR) | Hand-off looked up the horizontal YouTube key while only the vertical place was live, so the phone made a new broadcast (Briar 01-02) | **Changed:** `hand-off: the phone joins the PC's YouTube stream (the <canvas> place)`, with `; the <canvas> one ends with the PC` when both are live |
+| 3257 | Interact for a game page opened from its settings card closed with the card when the user clicked outside it; a sprig holding only a page had no Interact on right-click | **New:** `interact: <id> opened`, `interact: <id> closed`, `interact: <id> kept open after its settings card closed` |
 
 Looks only, nothing for the log to say: 3098 and 3113 (Tier Board), 3105 (status pill), 3106 (Garden Check
 words), 3120 and 3121 (plugin settings, open).
@@ -381,12 +383,26 @@ Going live, `go live: youtube carries on in the PC's broadcast (live, private)`,
 is complete, making a new one` then `go live: youtube made a new broadcast (private)`. 30 s later `go live: youtube
 auto-stop back on (200)`; a move that doesn't happen puts it back too. A `made a new broadcast` after a move is this
 fault again.
+The PC on another YouTube key than the phone (Dew, trial 2689: the PC's YouTube place was the vertical one, with its own
+key, so the phone found nothing on its key and made a new broadcast). The phone now takes the stream the PC names in
+handoff.start and sends to that one's key for this one live, never kept: `hand-off: youtube the PC uses another key than
+this phone, this move goes to the PC's`, then at the start `go live: youtube sends to the PC's key for this move`. `the
+PC's key isn't on the signed-in channel (another channel?)` = the phone is signed in to another YouTube channel than
+the PC. Keys are never logged.
 The phone's screen darkened by itself while live (user 2027-01-01, S26 trial 2679). That was the app's own Dim After 1
 Minute (Look), on to start. It is now off to start and only on when the streamer turns it on; the screen keeps their own
 brightness. The phone's own screen timeout never applies while live (Keep Screen On). Nothing is logged per dim.
 Build 18, the user's ask (a red dot on the taskbar icon while live, and while recording): app/task_dot.py draws it on
 the app icon (Windows taskbar, Mac Dock, Linux docks that show a window's icon), changed only when it comes or goes:
 `taskbar: the red dot is on (live and recording)` / `taskbar: the red dot is off`.
+Layout 1 on the phone (user 2027-01-01 "lets try layout 1", "yes organize it"): the Stream tab takes the Share tab,
+the Go Live sheet and the On Air sheet. A hold there logs `go live: held on the Stream tab (my PC | this phone, camera)`
+and `go live: Hold To End on the Stream tab`, so a report shows which button started or ended a stream. Stream Mode
+(Performance, Optimized, Battery Saver) logs `stream mode: saver (480p30, long stream)` once per change; only Battery
+Saver dims the screen (KeepAwake saver), so a screen that darkens with any other mode is a fault. TikTok's own place
+logs `tiktok: keys from the PC (tiktok saved | no tiktok on the PC)` or `tiktok: link and key pasted`; keys are never
+logged. A refused TikTok key logs `go live: tiktok refused its key, a new one is needed`, and `key trouble over` once
+another is saved or it goes live. An old saved Dim After 1 Minute is dropped at start.
 The window paused for about half a second some 100 times in 82 minutes (Mikedog151's E2-7110, build 17, SC-TTFPXD; the PC
 was at 90 to 100% CPU). While live the render thread asked every sound and every placed sprig for a picture, and the
 same lookups ran thousands of times a minute. What shows it again: `CPU by thread: ...` (every 6 minutes live;
@@ -395,3 +411,28 @@ line read as if SprigCast weren't in its number; it is: `PC CPU N% for 5 s or mo
 Its own checks were in some of those pauses too: each asked Windows once for every thread on the PC (`_windows_thread_count`,
 `_windows_thread_times` in the "meanwhile" and "busy then" parts). They ask once now, so those names should be gone from
 them. `critter-strips at critter_models.py ... _read` there = a critter's film being read.
+Build 18, the user's "paste route" for TikTok (2027-01-02): a TikTok place has Paste beside its key; each press reads
+the clipboard once and puts an rtmp(s):// address in Server and a key in Stream Key (both when copied together). The
+log never holds what was copied: `place <id>: Paste put in the server` / `key` / `server and key`, or
+`place <id>: Paste found no server or key to put in`.
+The phone's Stream tab on tablets (Hawthorn's iPad pictures, 2027-01-02): gaps bigger than the parts, and the My PC / This
+Phone switch jumping when tapped. Layout only, so nothing is logged; companion/test/new_look_test.dart checks the switch
+stays put on six sizes and that a tablet with no PC shows one tab alone. A refused TikTok key shows an amber key on its
+place, with the line `go live: tiktok refused its key, a new one is needed` as before.
+Then the user's "Get Key, then fill on copy" (2027-01-02): Get Key beside Paste opens TikTok LIVE Producer in the
+browser, `place <id>: Get Key opened TikTok's page; copies fill the boxes for 5 minutes` (with "the browser didn't say
+it opened" when it didn't). For those 5 minutes each copy of a server or key fills its box, `place <id>: a copy put in
+the server` / `key`, until `place <id>: copies stopped filling the boxes (<why>)`: both are in, 5 minutes went by,
+the place closed, another place was picked. Nothing else copied is read after that, and nothing copied is logged.
+TikTok seems to give a new key each live (not confirmed; the card says "if TikTok doesn't connect"): a live's start and end mark its key used (`Output.key_used_at`), and a Go Live more
+than 30 minutes after that end (sooner is the same live going on; an app's or hand-off's Go Live never asks) logs `going live: <n> place(s) on a stream key a live already used (a fresh one is needed)` and asks first in the
+Stream doctor card; when that is its only line, its middle button is Get Key for that place (`going live: held for
+Get Key on place <id>`, or `going live: on the used stream key anyway`). During the 5 minutes a copy fills Stream Key
+by itself only when it is shaped like TikTok's key (`stream-…`), so a copied password never lands there. Another one-word
+copy while the key is still wanted only changes the help line to "Press Paste to use what you copied." (nothing logged). A new key
+saved logs `place <id>: a new stream key, not used for a live yet`.
+The user's 8-core PC paused up to 1.1 s as pop-ups opened live (SC-CCX7DN, 2027-01-01). Two causes. Waiting threads
+asked for Python's lock without a pause while a window was made (a wait under 1 ms is none on Windows): it shows as
+`Python was shared by many: ... used N ms of CPU (most of N in the system itself)` right after `the window didn't answer
+for ...`, with the window's own thread among them. And each second the window walked the whole garden
+(`fit_boxes`, `fit_tickers`, `shown_all` in the hold's line).

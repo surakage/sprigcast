@@ -308,10 +308,22 @@ class CompanionModel extends ChangeNotifier {
   CameraSlot cameraSlot({required bool screen, CameraKeeper? keeper}) =>
       _slots[screen] ??= CameraSlot(screen: screen, keeper: keeper, overUsb: () => client.viaUsb)
         ..addListener(() {
+          if (sharing != _wasSharing) {
+            _wasSharing = !_wasSharing;
+            notifyListeners(); // the Stream tab's dot and Share To My PC's On
+          }
           _sendPaused();
           _sendBattery(newOnly: true);
           _wantSecret(_codeOf(_slots[screen]?.link)); // linked (again) after phone.cameras said its switch is on
         });
+
+  bool _wasSharing = false;
+
+  /// The camera or the screen goes to the PC now (the Stream tab's dot and its Share To My PC button).
+  bool get sharing => _slots.values.any((slot) {
+    final st = slot.sender?.state;
+    return st != null && st != Sending.off && st != Sending.failed;
+  });
 
   /// Privacy Pause on a leaf this phone feeds (Root PR 1736: the leaf shows the Stand By card): phone.update
   /// {code, paused} on each change, and every leaf's value again whenever the link (re)starts, so a card never sticks.
