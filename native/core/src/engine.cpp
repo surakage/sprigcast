@@ -14,6 +14,8 @@
 #include "compose_math.h"  // after internal.h, as compositor.cpp
 #include "marquee.h"
 #include "still_pack.h"  // after internal.h: it says the library is being built (SC_API exports)
+#include "face_behind.h"
+#include "face_finder.h"
 #include "phone_turn.h"  // after internal.h, as turn_hold.h
 #include "turn_hold.h"  // after internal.h: it says the library is being built (SC_API exports)
 #include "thread_calm.h"
@@ -467,6 +469,9 @@ struct sc_engine {
     // A media source laid out at another size than its player's picture (sc_engine_source_media_size): one camera
     // opened once for two sources asking 1080p and 720p gives both the 1080p picture, the second shown as 720p.
     std::unordered_map<uint64_t, std::pair<int, int>> media_sizes;
+    std::unordered_map<uint64_t, std::pair<double, double>> behind_asks;  // sc_engine_source_behind: seconds, until when
+    std::unordered_map<uint64_t, sc::face::Behind> behinds;  // frame thread: the pictures waiting (face_behind.h)
+    uint64_t face_pictures = 0;                              // frame thread: counts pictures while faces are wanted
     std::unordered_map<uint64_t, std::pair<int, int>> media_sized;  // frame thread: the size its picture has now
     std::unordered_map<uint64_t, sc::TurnHold> turns;  // turned videos held a moment (turn_hold.h)
     std::unordered_map<uint64_t, sc::TurnDraw> turn_draws;  // phones that say which way they're turned (phone_turn.h)
@@ -628,6 +633,7 @@ void drop_gpu(sc_engine &e) {
     e.capture_staging.clear();
     e.shown.clear();
     e.media_seen.clear();  // a new device gets each player's picture again
+    e.behinds.clear();
     e.turn_draws.clear();  // and turned phones go through a hidden source on it again
     for (auto &[id, block] : e.shared_open) {  // and each shared block's, its texture opened on the new device
         block.seen = 0;
@@ -1421,6 +1427,38 @@ void take_video_picture(sc_engine &e, uint64_t id, uint64_t to, const MediaDue &
                                      sc_last_error());
         media_card_refused();  // the next ones come in memory; this one is skipped
     }
+}
+
+// The compositor's sources, for face_behind.h (engine_frame.h).
+template <typename F>
+void with_comp(sc_engine &e, F &&use) {
+    std::lock_guard<std::mutex> lock(e.dev->lock);
+    use(e.dev->comp);
+}
+
+// A picture that waits its turn goes to hidden source `to`. What the camera's pictures go up through is lent to it, so
+// only the picture itself is kept more than once. False when the card was too busy to take it.
+bool take_waiting_picture(sc_engine &e, uint64_t id, uint64_t to, const MediaDue &due) {
+    const auto lend = [&] {
+        with_comp(e, [&](auto &comp) {
+            sc::Source &own = comp.sources[id], &slot = comp.sources[to];
+            std::swap(own.nv12, slot.nv12);
+            std::swap(own.nv12_y, slot.nv12_y);
+            std::swap(own.nv12_uv, slot.nv12_uv);
+            std::swap(own.nv12_staging, slot.nv12_staging);
+            std::swap(own.nv12_next, slot.nv12_next);
+            std::swap(own.up_staging, slot.up_staging);
+            std::swap(own.up_next, slot.up_next);
+            std::swap(own.staged_at, slot.staged_at);
+        });
+    };
+    with_comp(e, [&](auto &comp) { comp.sources[to].pic_w = 0; });  // set again once the picture is taken
+    lend();
+    take_video_picture(e, id, to, due);
+    lend();
+    bool taken = false;
+    with_comp(e, [&](auto &comp) { taken = comp.sources[to].pic_w > 0; });
+    return taken;
 }
 
 #include "engine_frame.h"

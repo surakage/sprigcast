@@ -15,9 +15,10 @@ import kotlin.math.roundToInt
  * everything here but the settings runs on LiveGl's thread, with its context current.
  *
  * Each new camera picture: the camera drawn upright (turned and mirrored as the stream shows it) into a texture; a
- * small copy of it for the finder (at most [RATE] a second, 480 on its long side, as the PC); the same picture with
- * the face drawn over it into a second texture, which LiveGl then draws in place of the camera. Nothing of it runs
- * while no look is on, and never for Screen.
+ * small copy of it for the finder (at most [RATE] a second, 480 on its long side, as the PC). The picture shown is the
+ * one a moment before it (facefx::Fx::held, 2 pictures at 30 a second): its face has been looked at by then, so the
+ * filter is drawn where the face is in that very picture, however fast it moves. LiveGl shows and sends it with its own
+ * time ([shownNs]), so the sound stays in step. Nothing of it runs while no look is on, and never for Screen.
  */
 class FaceFx {
     // ---- the look (any thread; Dart's whole state each time, PhoneLive.fx)
@@ -169,8 +170,23 @@ class FaceFx {
     private var handle = 0L
     private var w = 0
     private var h = 0
-    private var camFbo = 0
-    private var camTex = 0
+
+    /** A camera picture kept until its face is known, and when LiveGl took it. */
+    private class Kept(val tex: Int, val fbo: Int) {
+        var ns = 0L
+    }
+
+    private val kept = ArrayDeque<Kept>() // oldest first
+    private val spare = ArrayList<Kept>()
+    private var from = 0 // the camera and the way it's turned, as LiveGl names it: another one starts again
+    private var gapS = 1.0 / 30 // the usual seconds between pictures
+    private var back = 0 // how many pictures back the shown one is
+    private var backNew = 0
+    private var backSinceNs = 0L
+
+    /** When LiveGl took the picture [frame] gave back last (its own nanoTime). */
+    var shownNs = 0L
+        private set
     private var outFbo = 0
     private var outTex = 0
     private var lookFbo = 0
@@ -180,6 +196,7 @@ class FaceFx {
     private var pixels: ByteBuffer? = null
     private var blit = 0
     private var drawnSaid = -1
+    private var sinceMs = 0L // the filter was turned on, or its face was lost
     private var lastSaidMs = 0L
     private var lastErrorMs = 0L
 
@@ -199,39 +216,115 @@ class FaceFx {
         return max(16, (uprightW * k).roundToInt() and 1.inv()) to max(16, (uprightH * k).roundToInt() and 1.inv())
     }
 
+    /** The held pictures go (a filter turned off, another camera or size): none of them is shown again. */
+    private fun drop() {
+        for (k in kept + spare) {
+            GLES20.glDeleteFramebuffers(1, intArrayOf(k.fbo), 0)
+            GLES20.glDeleteTextures(1, intArrayOf(k.tex), 0)
+        }
+        kept.clear()
+        spare.clear()
+    }
+
+    /** The next picture starts afresh: none taken before it is shown (coming back from Stand By or a locked phone). */
+    fun forgetHeld() = drop()
+
+    /** Nothing is on: what only a look needs is let go (LiveGl calls it for each picture without one). */
+    fun off() {
+        if (kept.isEmpty() && spare.isEmpty() && outTex == 0) return
+        drop()
+        if (outTex != 0) GLES20.glDeleteTextures(2, intArrayOf(outTex, lookTex), 0)
+        if (outFbo != 0) GLES20.glDeleteFramebuffers(2, intArrayOf(outFbo, lookFbo), 0)
+        outTex = 0; lookTex = 0; outFbo = 0; lookFbo = 0; w = 0; h = 0
+        pixels = null
+        makeup.gone()
+        filter.gone()
+        swapFruit()
+        swapCritter()
+        drawnSaid = -1
+        sinceMs = 0L
+        lostSinceMs = 0L
+        seen = null
+        rest()
+        AppLog.i(TAG, "face: off, its pictures let go")
+    }
+
+    /** How many pictures back to show, from the camera's own pace; a change has to last a second. */
+    private fun howFarBack(ns: Long) {
+        val want = nativeHeld(handle, gapS)
+        if (back != 0 && want == back) {
+            backSinceNs = 0L
+            return
+        }
+        if (back != 0 && (want != backNew || backSinceNs == 0L)) {
+            backNew = want
+            backSinceNs = ns
+            return
+        }
+        if (back != 0 && ns - backSinceNs < 1_000_000_000L) return
+        back = want
+        backSinceNs = 0L
+        AppLog.i(TAG, "face: shown %d pictures back (%.0f ms; a picture each %.0f ms, look took %.0f ms)".format(
+            back, back * gapS * 1000, gapS * 1000, nativeLookMs(handle)))
+    }
+
     /**
-     * One new camera picture. [drawCamera] draws the camera upright into the bound framebuffer (w x h, its first row
-     * the picture's top). The texture to show in its place, or 0 (nothing on, or this phone can't).
+     * One new camera picture, taken at [ns]. [source]: which camera it is and the way it's turned. [drawCamera] draws
+     * the camera upright into the bound framebuffer (w x h, its first row the picture's top). The texture to show in its
+     * place, from the picture of [shownNs], or 0 (nothing on, or this phone can't).
      */
-    fun frame(width: Int, height: Int, drawCamera: () -> Unit): Int {
+    fun frame(width: Int, height: Int, source: Int, ns: Long, drawCamera: () -> Unit): Int {
         if (!wanted || !ready()) return 0
+        if (sinceMs == 0L) sinceMs = System.currentTimeMillis()
         if (width != w || height != h) size(width, height)
-        // the camera, upright
-        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, camFbo)
+        val last = kept.lastOrNull()
+        if (last != null) {
+            val gap = (ns - last.ns) / 1e9
+            if (source != from || gap > 0.3 || gap <= 0) drop() else gapS += (gap - gapS) * 0.05
+        }
+        if (source != from) nativeStartAgain(handle, ns / 1e9) // the face was somewhere else in the other view
+        from = source
+        howFarBack(ns)
+        // the camera, upright, in place of the oldest picture once enough are held
+        while (kept.size > back) spare.add(kept.removeFirst())
+        val now = spare.removeLastOrNull() ?: texture(0, w, h).let { Kept(it, framebuffer(0, it)) }
+        while (spare.isNotEmpty()) spare.removeAt(spare.size - 1).let {
+            GLES20.glDeleteFramebuffers(1, intArrayOf(it.fbo), 0)
+            GLES20.glDeleteTextures(1, intArrayOf(it.tex), 0)
+        }
+        now.ns = ns
+        kept.addLast(now)
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, now.fbo)
         GLES20.glViewport(0, 0, w, h)
         drawCamera()
         // a small copy for the finder, now and then
-        if (nativeDue(handle, RATE)) {
+        if (nativeDue(handle, ns / 1e9, RATE)) {
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, lookFbo)
             GLES20.glViewport(0, 0, lw, lh)
-            copy(camTex)
+            copy(now.tex)
             val buf = pixels ?: ByteBuffer.allocateDirect(lw * lh * 4).order(ByteOrder.nativeOrder()).also { pixels = it }
             buf.position(0)
             GLES20.glReadPixels(0, 0, lw, lh, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, buf)
-            nativeOffer(handle, buf, lw, lh, nativeNow())
+            nativeOffer(handle, buf, lw, lh, ns / 1e9)
         }
-        // the picture with the face drawn on it
+        // the picture held longest, with the face drawn on it where it is in it
+        val shown = kept.first()
+        shownNs = shown.ns
         val skin = nativeSkin(handle)
         makeup.swap(skin)
         filter.swap(skin)
         swapFruit()
         swapCritter()
-        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, outFbo)
-        GLES20.glViewport(0, 0, w, h)
-        copy(camTex)
-        val drawn = nativeDraw(
-            handle, camTex, w, h, smooth, eyes, under, glow, makeup.tex, makeupOpacity, filter.tex, paintOpacity, light,
-        )
+        var drawn = 0
+        if (nativeSeen(handle, shown.ns / 1e9)) {
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, outFbo)
+            GLES20.glViewport(0, 0, w, h)
+            copy(shown.tex)
+            drawn = nativeDraw(
+                handle, shown.tex, w, h, shown.ns / 1e9, smooth, eyes, under, glow, makeup.tex, makeupOpacity, filter.tex,
+                paintOpacity, light,
+            )
+        }
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
         // the face drawing leaves its vertex buffer bound: LiveGl's (and copy's) vertices come from the app's memory,
         // and with a buffer bound they'd be read from it instead, so every later picture came out black, even with
@@ -246,16 +339,31 @@ class FaceFx {
             if (lostSinceMs == 0L) lostSinceMs = nowMs
             if (seen != false && nowMs - lostSinceMs >= LOST_MS) { seen = false; onSeen?.invoke(false) }
         }
-        if (drawn != drawnSaid && System.currentTimeMillis() - lastSaidMs > 3000) {
-            drawnSaid = drawn
-            lastSaidMs = System.currentTimeMillis()
-            AppLog.i(TAG, if (drawn > 0) "face: on the face (look took %.0f ms)".format(nativeLookMs(handle)) else "face: no face seen")
-        }
+        say(drawn > 0, nowMs)
         if (glError != GLES20.GL_NO_ERROR && nowMs - lastErrorMs > 3000) {
             lastErrorMs = nowMs
             AppLog.w(TAG, "face: drawing left GL error 0x${Integer.toHexString(glError)} (${w}x$h)")
         }
-        return outTex
+        return if (drawn > 0) outTex else shown.tex
+    }
+
+    /**
+     * The log's word on the face: the first one drawn at once, with how long it really took (a limit of one line in 3 s
+     * used to make every filter look 3 s late: S26 logs 2027-01-01); a face that comes and goes, at most every 3 s.
+     */
+    private fun say(on: Boolean, nowMs: Long) {
+        val word = if (on) 1 else 0
+        if (word == drawnSaid) return
+        if (!on && nowMs - lostSinceMs < LOST_MS) return
+        if (!on && lastSaidMs != 0L && nowMs - lastSaidMs < 3000) return
+        if (on) {
+            AppLog.i(TAG, "face: on the face after %d ms (look took %.0f ms)".format(nowMs - sinceMs, nativeLookMs(handle)))
+        } else {
+            sinceMs = lostSinceMs
+            AppLog.i(TAG, "face: no face seen")
+        }
+        drawnSaid = word
+        lastSaidMs = nowMs
     }
 
     fun release() {
@@ -264,9 +372,11 @@ class FaceFx {
             nativeFree(handle)
             handle = 0L
         }
-        val textures = intArrayOf(camTex, outTex, lookTex).filter { it != 0 }.toIntArray()
+        drop()
+        back = 0
+        val textures = intArrayOf(outTex, lookTex).filter { it != 0 }.toIntArray()
         if (textures.isNotEmpty()) GLES20.glDeleteTextures(textures.size, textures, 0)
-        val fbos = intArrayOf(camFbo, outFbo, lookFbo).filter { it != 0 }.toIntArray()
+        val fbos = intArrayOf(outFbo, lookFbo).filter { it != 0 }.toIntArray()
         if (fbos.isNotEmpty()) GLES20.glDeleteFramebuffers(fbos.size, fbos, 0)
         if (blit != 0) GLES20.glDeleteProgram(blit)
         makeup.gone()
@@ -277,7 +387,7 @@ class FaceFx {
         if (critterTex.isNotEmpty()) GLES20.glDeleteTextures(critterTex.size, critterTex, 0)
         critterTex = IntArray(0)
         critterShown = null
-        camTex = 0; outTex = 0; lookTex = 0; camFbo = 0; outFbo = 0; lookFbo = 0; blit = 0; w = 0; h = 0
+        outTex = 0; lookTex = 0; outFbo = 0; lookFbo = 0; blit = 0; w = 0; h = 0
     }
 
     private fun ready(): Boolean {
@@ -293,10 +403,9 @@ class FaceFx {
         lw = max(16, (w * k).roundToInt())
         lh = max(16, (h * k).roundToInt())
         pixels = null
-        camTex = texture(camTex, w, h)
+        drop()
         outTex = texture(outTex, w, h)
         lookTex = texture(lookTex, lw, lh)
-        camFbo = framebuffer(camFbo, camTex)
         outFbo = framebuffer(outFbo, outTex)
         lookFbo = framebuffer(lookFbo, lookTex)
     }
@@ -397,10 +506,10 @@ class FaceFx {
 
         @JvmStatic private external fun nativeNew(): Long
         @JvmStatic private external fun nativeFree(fx: Long)
-        @JvmStatic private external fun nativeDue(fx: Long, rate: Double): Boolean
+        @JvmStatic private external fun nativeDue(fx: Long, time: Double, rate: Double): Boolean
         @JvmStatic private external fun nativeOffer(fx: Long, rgba: ByteBuffer, w: Int, h: Int, time: Double)
         @JvmStatic private external fun nativeDraw(
-            fx: Long, camera: Int, w: Int, h: Int, smooth: Float, eyes: Float, under: Float, glow: Float,
+            fx: Long, camera: Int, w: Int, h: Int, time: Double, smooth: Float, eyes: Float, under: Float, glow: Float,
             makeup: Int, makeupOpacity: Float, paint: Int, opacity: Float, light: Float,
         ): Int
         @JvmStatic private external fun nativeCritter(
@@ -409,7 +518,9 @@ class FaceFx {
         @JvmStatic private external fun nativeFruit(fx: Long, textures: IntArray, meta: FloatArray?, pictures: FloatArray?)
         @JvmStatic private external fun nativeSkin(fx: Long): Float
         @JvmStatic private external fun nativeLookMs(fx: Long): Double
-        @JvmStatic private external fun nativeNow(): Double
+        @JvmStatic private external fun nativeStartAgain(fx: Long, time: Double)
+        @JvmStatic private external fun nativeHeld(fx: Long, gap: Double): Int
+        @JvmStatic private external fun nativeSeen(fx: Long, time: Double): Boolean
         @JvmStatic private external fun nativeReleaseGl(fx: Long)
     }
 }

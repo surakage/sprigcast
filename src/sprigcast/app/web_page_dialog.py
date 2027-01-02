@@ -312,7 +312,15 @@ class WebPageDialog(CardDialog):
             tabs.addWidget(tab, 1)
         box.addWidget(pill)
         self.url = self.line_edit("Paste the page's link, like an alert box or chat widget")
-        self.url.addAction(icons.icon("globe", theme.LABEL, 14), self.url.ActionPosition.LeadingPosition)
+        globe = self.url.addAction(icons.icon("globe", theme.LABEL, 14), self.url.ActionPosition.LeadingPosition)
+        from PySide6.QtWidgets import QToolButton
+
+        from sprigcast.app import a11y
+
+        a11y.name_field(self.url, tr("Link"))  # (Dew, build 18) the box and its globe had no name for screen readers
+        for button in self.url.findChildren(QToolButton):
+            if button.defaultAction() is globe:
+                button.setAccessibleName(tr("Link"))
         url = str(s.get("url", "") or "")
         self.url.setText("" if url in ("https://", "http://") else url)
         box.addWidget(self.url)
@@ -353,6 +361,8 @@ class WebPageDialog(CardDialog):
         # (user 2026-12-16) the resolution is the streamer's to set, as in OBS: a new page starts at the canvas's size
         grid.addWidget(field_label("Resolution"), 0, 0)
         self.width_box, self.height_box = self._spin(int(s["width"]), 1, 7680), self._spin(int(s["height"]), 1, 7680)
+        self.width_box.setAccessibleName(tr("Width"))  # (Dew, build 18) a screen reader said nothing on them
+        self.height_box.setAccessibleName(tr("Height"))
         size = QHBoxLayout()
         size.setSpacing(10)
         size.addWidget(self.width_box)
@@ -389,6 +399,7 @@ class WebPageDialog(CardDialog):
         self.custom_fps = self._switch("custom_fps", fps != STANDARD_FPS or bool(settings.get("custom_fps")))
         rate.addWidget(self.custom_fps)
         self.fps_box = self._spin(fps if fps != STANDARD_FPS else int(s["fps"] or STANDARD_FPS), 1, 120)
+        self.fps_box.setAccessibleName(tr("FPS"))
         self.fps_note = _muted(f"Standard ({STANDARD_FPS})")
         rate.addWidget(self.fps_note)
         rate.addWidget(self.fps_box)

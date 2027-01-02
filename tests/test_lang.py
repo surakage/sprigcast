@@ -56,6 +56,15 @@ def test_translations_keep_names_tags_and_lines(code):
     assert not wrong, wrong[:10]
 
 
+def test_french_says_vous():
+    """SprigCast's French says "vous" on the PC and the phone; a "tu" line slips in when a PR writes its own French.
+    "Ton" with a capital is the Tone filter."""
+    words = re.compile(r"\b([Tt]u|[Tt]es|[Tt]oi|[Tt]a|ton)\b")
+    for path in ("src/sprigcast/data/lang/fr.json", "companion/lang/fr.json"):
+        lines = json.loads((Path(__file__).parents[1] / path).read_text(encoding="utf-8"))
+        assert [line for line in lines.values() if words.search(line)] == [], path
+
+
 @pytest.mark.parametrize("code", LANGS)
 def test_own_names_stay_english(code):
     catalog = _catalog(code)
