@@ -272,7 +272,7 @@ struct ScreenCapture::Impl {
         }
     }
 
-    // As sources/capture.py does (capture_pace.h). SPRIGCAST_CAPTURE_LATE_STARTS_OVER=1: as before 0.7 build 18.
+    // As sources/capture.py does (capture_pace.h). SPRIGCAST_CAPTURE_LATE_STARTS_OVER=1: as before 0.7 build 19.
     bool due() {
         static const bool starts_over = env_says_off("SPRIGCAST_CAPTURE_LATE_STARTS_OVER");
         const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
