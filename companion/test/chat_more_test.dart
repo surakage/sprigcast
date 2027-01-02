@@ -262,8 +262,8 @@ void main() {
         await tester.tap(find.bySemanticsLabel('Events Only'));
         await tester.pump();
 
-        // Chat Look: Big Text, Done keeps it
-        await tester.tap(find.bySemanticsLabel('Chat Look'));
+        // Chat Look (from Chat's gear in the header): Big Text, Done keeps it
+        openChatLook!();
         await tester.pumpAndSettle();
         await shot('chatlook');
         await tester.tap(find.bySemanticsLabel('Big Text'));

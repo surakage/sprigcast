@@ -101,6 +101,16 @@ class GoFun extends ChangeNotifier {
     goSetupChanged?.call(k);
   }
 
+  /// Whether the next stream starts with a face filter on (Stream Mode says Battery Saver leaves it on).
+  Future<bool> keepsFace() async {
+    if (_read) return faceId != null;
+    try {
+      return (await store.read(key: 'golive.fx.face'))?.isNotEmpty ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> _readPicks() async {
     if (_read) return;
     _read = true;

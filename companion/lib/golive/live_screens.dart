@@ -14,7 +14,6 @@ import '../ui/chat_bubble.dart' show chatPieces;
 import '../ui/chat_tab.dart' show PlatformMark;
 import '../ui/kit.dart';
 import '../ui/home.dart' show Shape;
-import '../ui/home_tab.dart' show PhoneHome;
 import '../ui/me_tab.dart';
 import 'effects_panel.dart';
 import 'go_sheet.dart';
@@ -30,6 +29,7 @@ import 'own_chat.dart';
 import 'phone_details.dart';
 import 'phone_live.dart';
 import 'places_page.dart';
+import 'stream_tab.dart';
 import 'read_aloud.dart';
 import '../i18n.dart';
 
@@ -114,12 +114,12 @@ class GoHeader extends StatelessWidget {
   }
 }
 
-/// The page for a phone that isn't linked to a PC: the same Home, with Me beside it. Chat, Deck and Share need a PC.
+/// The page for a phone that isn't linked to a PC: the Stream tab and Me (Petal's layout 1). Chat and the Deck need a PC.
 class GoLivePage extends StatefulWidget {
   const GoLivePage({super.key, this.model, this.startTab = 0});
   final CompanionModel? model;
 
-  /// 0 is Home, 6 is Me (Home's own tab numbers).
+  /// 2 is Stream, 6 is Me (Home's own tab numbers; an old 0 is Stream too).
   final int startTab;
 
   @override
@@ -128,7 +128,7 @@ class GoLivePage extends StatefulWidget {
 
 class _GoLivePageState extends State<GoLivePage> {
   bool _touring = false;
-  late int _tab = widget.startTab;
+  late int _tab = widget.startTab == 6 ? 6 : 2;
 
   /// Open fold: the page beside Me, and how many were shown.
   Widget? _beside;
@@ -140,6 +140,7 @@ class _GoLivePageState extends State<GoLivePage> {
   @override
   void initState() {
     super.initState();
+    if (widget.model == null) openStreamTab ??= _toStream;
     if (!_alone) return;
     tourWanted.addListener(_tour);
     tourHosts++;
@@ -156,8 +157,20 @@ class _GoLivePageState extends State<GoLivePage> {
     _tour();
   }
 
+  void _toStream({String? problem}) {
+    if (mounted) {
+      setState(() {
+        _tab = 2;
+        _problem = problem;
+      });
+    }
+  }
+
+  String? _problem;
+
   @override
   void dispose() {
+    if (openStreamTab == _toStream) openStreamTab = null;
     tourWanted.removeListener(_tour);
     if (_alone) tourHosts--;
     super.dispose();
@@ -167,20 +180,18 @@ class _GoLivePageState extends State<GoLivePage> {
   Widget build(BuildContext context) {
     final shape = Shape.of(MediaQuery.of(context));
     final tablet = shape.form.tablet;
-    final tabs = [(0, t('Home'), Icons.home_rounded), (6, t('Me'), Icons.person_rounded)];
+    final tabs = [(2, t('Stream'), Icons.sensors_rounded), (6, t('Me'), Icons.person_rounded)];
     final keys = {if (_alone) 6: tourKeys['me']!};
-    void pick(int i) => setState(() => _tab = i);
+    // (Pip's tour still names the phone's Home 0: that's the Stream tab now)
+    void pick(int i) => setState(() => _tab = i == 6 ? 6 : 2);
     // each side of an open fold is a phone of its own, so sizes come from in there
     Widget part(int at) => Builder(
       builder: (context) {
         final slim = shape.short || small(context);
         return Column(
           children: [
-            // its Home has a top of its own; a bar only where there's a page to go back to
-            if (at == 0 && !Navigator.canPop(context))
-              const SizedBox.shrink()
-            else if (at == 0)
-              GoHeader(t('Go Live On Phone'), model: widget.model, menu: false)
+            if (at == 2 && Navigator.canPop(context))
+              GoHeader(t('Stream'), model: widget.model, menu: false)
             else
               Container(
                 constraints: headHigh(context),
@@ -192,14 +203,19 @@ class _GoLivePageState extends State<GoLivePage> {
                   heightFactor: 1,
                   alignment: Alignment.centerLeft,
                   child: Text(
-                    t('Me'),
+                    at == 2 ? t('Stream') : t('Me'),
                     maxLines: 1,
                     style: TextStyle(fontWeight: FontWeight.w800, fontSize: slim ? 21 : 26, color: Canopy.bright),
                   ),
                 ),
               ),
             Expanded(
-              child: at == 0 ? PhoneHome(model: widget.model, guided: _alone) : MeTab(model: widget.model),
+              child: at == 2
+                  ? KeyedSubtree(
+                      key: _alone ? tourKeys['share'] : null,
+                      child: StreamTab(model: widget.model, guided: _alone, problem: _problem),
+                    )
+                  : MeTab(model: widget.model),
             ),
           ],
         );
@@ -216,7 +232,7 @@ class _GoLivePageState extends State<GoLivePage> {
       page = SideBySide(
         hinge: shape.hinge,
         drags: tablet,
-        left: _tab == 0
+        left: _tab == 2
             ? left
             : OtherSide(
                 showing: beside.runtimeType,
@@ -232,10 +248,10 @@ class _GoLivePageState extends State<GoLivePage> {
       page = part(_tab);
     }
     return PopScope(
-      // Android's Back on Me goes to Home first
-      canPop: _tab == 0,
+      // Android's Back on Me goes to Stream first
+      canPop: _tab == 2,
       onPopInvokedWithResult: (popped, _) {
-        if (!popped) pick(0);
+        if (!popped) pick(2);
       },
       child: Stack(
         children: [

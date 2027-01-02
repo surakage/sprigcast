@@ -793,18 +793,21 @@ class _ModSideState extends State<ModSide> {
     return ListView(
       padding: EdgeInsets.all(pad),
       children: [
-        // one row that scrolls sideways, never a tab alone on a second line (Petal, SE)
-        SingleChildScrollView(
+        // one row that shares the width: every tab in sight without sliding, on an SE in French too (Hawthorn's
+        // iPhone pictures, Petal 2027-01-01)
+        Row(
           key: const Key('modTabs'),
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              for (final (i, p) in parts.indexed) ...[
-                if (i > 0) const SizedBox(width: 8),
-                Chip2(label: t(p), on: part == p, onTap: () => _pick(p)),
-              ],
+          children: [
+            for (final (i, p) in parts.indexed) ...[
+              if (i > 0) const SizedBox(width: 6),
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Chip2(label: t(p), on: part == p, onTap: () => _pick(p)),
+                ),
+              ),
             ],
-          ),
+          ],
         ),
         const SizedBox(height: 12),
         ...switch (part) {

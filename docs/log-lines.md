@@ -387,6 +387,14 @@ brightness. The phone's own screen timeout never applies while live (Keep Screen
 Build 18, the user's ask (a red dot on the taskbar icon while live, and while recording): app/task_dot.py draws it on
 the app icon (Windows taskbar, Mac Dock, Linux docks that show a window's icon), changed only when it comes or goes:
 `taskbar: the red dot is on (live and recording)` / `taskbar: the red dot is off`.
+Layout 1 on the phone (user 2027-01-01 "lets try layout 1", "yes organize it"): the Stream tab takes the Share tab,
+the Go Live sheet and the On Air sheet. A hold there logs `go live: held on the Stream tab (my PC | this phone, camera)`
+and `go live: Hold To End on the Stream tab`, so a report shows which button started or ended a stream. Stream Mode
+(Performance, Optimized, Battery Saver) logs `stream mode: saver (480p30, long stream)` once per change; only Battery
+Saver dims the screen (KeepAwake saver), so a screen that darkens with any other mode is a fault. TikTok's own place
+logs `tiktok: keys from the PC (tiktok saved | no tiktok on the PC)` or `tiktok: link and key pasted`; keys are never
+logged. A refused TikTok key logs `go live: tiktok refused its key, a new one is needed`, and `key trouble over` once
+another is saved or it goes live. An old saved Dim After 1 Minute is dropped at start.
 The window paused for about half a second some 100 times in 82 minutes (Mikedog151's E2-7110, build 17, SC-TTFPXD; the PC
 was at 90 to 100% CPU). While live the render thread asked every sound and every placed sprig for a picture, and the
 same lookups ran thousands of times a minute. What shows it again: `CPU by thread: ...` (every 6 minutes live;
