@@ -37,6 +37,7 @@ from sprigcast.app.card import FIELD_STYLE, PRIMARY_PILL, CardDialog, combo, scr
 from sprigcast.app.leaf_pops import _number, field_label
 from sprigcast.app.live_stage import Switch
 from sprigcast.app.media_dialog import Choice
+from sprigcast.app.modal import modal
 from sprigcast.app.rewards_window import TEXT_BOX, _counted, _Runner, _switch_row, _tile_button
 from sprigcast.core.lang import tr, tt
 
@@ -3073,7 +3074,7 @@ class ChatBotWindow(CardDialog):
         except Exception:  # noqa: BLE001 - no Stream Helpers: the cards show the commands only
             helpers_on = {}
         pop = ReadyMadeDialog(self, have, helpers_on)  # (Petal seven-ready) cards, groups left, a sample right
-        if not pop.exec():
+        if not modal(pop):
             return
         switches = pop.chosen_switches()
         if switches:  # (Fir) a helper word is a switch, not a row in the list
@@ -3198,7 +3199,7 @@ class ChatBotWindow(CardDialog):
             texts = {p: own.get(p) or shared for p in places if own.get(p) or shared}
             groups = {i.get("group") or "" for i in self.data["timed"]["items"]}
             pop = RepliesDialog(self, texts, places, timed=True, group=entry.get("group") or "", groups=groups)
-            if not pop.exec():
+            if not modal(pop):
                 return
             shared, own = split_texts(pop.texts(), places)
             entry["texts"] = own
@@ -3528,7 +3529,7 @@ class ChatBotWindow(CardDialog):
         places = self.places.places() or _start()
         texts = {p: self.own.get(p) or self.shared for p, _ in SAY_PLACES if p in places and (self.own.get(p) or self.shared)}
         pop = RepliesDialog(self, texts, places, self.name.text().strip().lstrip("!").lower())
-        if pop.exec():
+        if modal(pop):
             self.shared, self.own = split_texts(pop.texts(), places)
             self.problem.hide()
             self._reply_changed()
@@ -3874,8 +3875,6 @@ from sprigcast.app.chat_bot_here import has_chat_bot  # noqa: E402,F401 (asked w
 
 
 def open_chat_bot(window, page: str = "commands") -> ChatBotWindow:
-    from sprigcast.app.modal import modal
-
     card = ChatBotWindow(window, page=page)
     modal(card)
     return card

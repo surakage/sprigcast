@@ -484,8 +484,11 @@ class LinkMarks(QWidget):
         self._watching = None
         from sprigcast import away_mode
 
-        away_mode.on_changed(lambda _on: QTimer.singleShot(0, self, self.look))
+        away_mode.on_changed(self._away_changed)
         self.look()
+
+    def _away_changed(self, _on: bool) -> None:
+        QTimer.singleShot(0, self, self.look)
 
     def _away_chip(self) -> QWidget:
         from PySide6.QtWidgets import QFrame, QHBoxLayout

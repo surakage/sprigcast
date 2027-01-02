@@ -39,8 +39,37 @@ def modal(dialog, keep: bool = False) -> int:
         delete = None if keep else getattr(dialog, "deleteLater", None)  # stand-ins in tests may not have it
         if delete is not None:
             delete()
-        if _depth == 0 and _closing is not None:
-            _close_when_free()
+        if _depth == 0:
+            if delete is not None:
+                _count_closed_soon()
+            if _closing is not None:
+                _close_when_free()
+
+
+STILL_HELD = 3  # this many closed windows of one kind: something keeps them, and each opening adds one
+_told_held: dict[str, int] = {}
+
+
+def _count_closed_soon() -> None:
+    from PySide6.QtCore import QCoreApplication, QTimer
+
+    app = QCoreApplication.instance()
+    if app is not None:
+        QTimer.singleShot(3000, app, count_closed)
+
+
+def count_closed() -> None:
+    """Says in the log which closed pop-ups are still held (each keeps its memory, up to 6 MB for a big one)."""
+    from PySide6.QtWidgets import QApplication, QDialog
+
+    held: dict[str, int] = {}
+    for window in QApplication.topLevelWidgets():
+        if isinstance(window, QDialog) and not window.isVisible():
+            held[type(window).__name__] = held.get(type(window).__name__, 0) + 1
+    for name, count in held.items():
+        if count >= max(STILL_HELD, 2 * _told_held.get(name, 0)):  # (again only when it has doubled)
+            _told_held[name] = count
+            log.info("pop-ups: %d closed %s still held in memory", count, name)
 
 
 def over_popup(window) -> None:

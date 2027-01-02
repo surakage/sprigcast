@@ -134,7 +134,12 @@ class Strip:
 
 
 _RAW: dict[str, bytes] = {}  # each critter's drawing, zipped JSON (read out, all 151 hold 15 MB; a dozen are ever used)
-_RIGS: dict[str, Rig | None] = {}
+# The drawings read out lately, the newest last. Each holds about 0.2 MB of shapes and is only used while its moves are
+# painted: kept for good, a long stream that meets all 151 held 29 MB more (2027-01-02).
+_RIGS: OrderedDict[str, Rig] = OrderedDict()
+RIGS_MOST = 1000 if os.environ.get("SPRIGCAST_EVERY_DRAWING_STAYS") == "1" else 24
+_NO_ART: set[str] = set()  # names with no moving art
+_HALF: dict[str, tuple[float, float]] = {}  # half a critter's width, and its height, as shares of its size: half()
 _STRIPS: OrderedDict[tuple, Strip] = OrderedDict()
 # An alert's cheer is shown once, a few seconds, at its own size: kept here, so it never pushes a walker's moves out of
 # _STRIPS (Hemlock 12-25: with Critter Catch's films on air too, each cheer zipped walkers' moves and their films were
@@ -184,8 +189,9 @@ def _drawings(text: str) -> dict[str, bytes]:
 
 def rig(name: str) -> Rig | None:
     """A critter by its art name ("burrbit"), or None when it has no moving art."""
-    if name in _RIGS:
-        return _RIGS[name]
+    kept = _RIGS.get(name)
+    if kept is not None or name in _NO_ART:
+        return kept
     if not _RAW:
         try:
             _RAW.update(_drawings(gzip.decompress(RIGS.read_bytes()).decode()))
@@ -209,7 +215,16 @@ def rig(name: str) -> Rig | None:
         made.winged = name == "auroray" or any(m[0] in flaps for i in items for m in i.moves)
         _face(made)
         made.four = len(made.legs) > 3 and made.style == "walk" and "a0" not in made.parts
+    if made is None:
+        _NO_ART.add(name)
+        return None
+    _HALF[name] = made.half / made.full, (made.ground - made.top) / made.full
     _RIGS[name] = made
+    while len(_RIGS) > RIGS_MOST:
+        try:
+            _RIGS.popitem(last=False)
+        except KeyError:  # (another thread took the last one)
+            break
     return made
 
 
@@ -905,13 +920,13 @@ def _mirrored(key: tuple) -> Strip | None:
 
 def half(name: str) -> float:
     """Half its body's width as a share of the walkers' size (0.45 until its drawing is loaded, never from here)."""
-    r = _RIGS.get(name)
-    if r is None:
+    known = _HALF.get(name)
+    if known is None:
         return 0.45
     film = critter_models.info(name)
     if film:
-        return min(0.8, film["half"] / film["tall"] * (r.ground - r.top) / r.full)
-    return min(0.8, r.half / r.full)
+        return min(0.8, film["half"] / film["tall"] * known[1])
+    return min(0.8, known[0])
 
 
 def _here(pack: str) -> None:

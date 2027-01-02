@@ -337,3 +337,64 @@ def test_the_polaroid_card_needs_no_fonts(added):  # noqa: F811
     assert snap.print_path() not in snap.frame_svg((300, 900)).decode()  # too narrow for the print: the mark only
     create_source("snap", "snap-2", {})
     assert snap._WARM.is_set()
+
+
+def _bare_bridge(monkeypatch):
+    """(a bridge with an engine that only notes its calls, the calls, a clock to set)"""
+    from sprigcast.render import native_bridge
+
+    calls, clock = [], [100.0]
+
+    class Engine:
+        def __getattr__(self, name):
+            return lambda *a, **k: calls.append((name, a[0]))
+
+    monkeypatch.setattr(native_bridge.time, "monotonic", lambda: clock[0])
+    bridge = native_bridge.NativeCanvases.__new__(native_bridge.NativeCanvases)
+    bridge.engine, bridge.failed = Engine(), False
+    bridge._arts, bridge._last_upload, bridge._media, bridge._lists = {}, {}, {}, 0
+    bridge._resting, bridge._media_sizes, bridge._held = set(), {}, set()
+    return bridge, calls, clock
+
+
+def _list_of(*keys):
+    d = drawn.Drawn(200, 100)
+    for key in keys:
+        d.image(key, _picture(60, 40), 0, 0, 60, 40)
+    return d
+
+
+def test_a_card_that_is_over_leaves_none_of_its_pictures(monkeypatch):
+    """Build 18 climbed: each round of Pond Cast left the last card's pictures with the engine, off screen too."""
+    bridge, calls, clock = _bare_bridge(monkeypatch)
+    for round_ in range(9):
+        bridge.draw_list("pond", _list_of("board", f"card{round_}.0"))
+        bridge.draw_list("pond", _list_of("board", f"card{round_}.1"))  # its second paper: the first is used again soon
+        assert f"card{round_}.0" in bridge._arts["pond"]
+        bridge.rest("pond")
+        assert set(bridge._arts["pond"]) == {"board", f"card{round_}.1"}
+        bridge.shown_again("pond")
+        clock[0] += 60
+    assert ("forget", "pond/art/card3.0") in calls and ("forget", "pond/art/board") not in calls
+    assert bridge.art_note() == "parts of 1 drawn card 0 MB (most: pond 0 MB in 2)"
+
+
+def test_an_old_picture_goes_while_the_card_stays_on(monkeypatch):
+    bridge, calls, clock = _bare_bridge(monkeypatch)
+    bridge.draw_list("pond", _list_of("a", "b"))
+    clock[0] += bridge.SPARE_S - 1
+    bridge.draw_list("pond", _list_of("a"))
+    assert set(bridge._arts["pond"]) == {"a", "b"}
+    clock[0] += 2
+    bridge.draw_list("pond", _list_of("a"))
+    assert set(bridge._arts["pond"]) == {"a"} and calls[-2] == ("forget", "pond/art/b")
+
+
+def test_the_switch_keeps_old_pictures_as_before(monkeypatch):
+    monkeypatch.setenv("SPRIGCAST_OLD_ART_STAYS", "1")
+    bridge, _calls, clock = _bare_bridge(monkeypatch)
+    bridge.draw_list("pond", _list_of("a", "b"))
+    clock[0] += 100
+    bridge.draw_list("pond", _list_of("a"))
+    bridge.rest("pond")
+    assert set(bridge._arts["pond"]) == {"a", "b"}

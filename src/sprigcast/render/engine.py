@@ -1070,7 +1070,7 @@ class Engine:
         gpu_share.set_native(native)  # encoders opened from now on take its frames on the card
         from sprigcast.core import memory_map
 
-        memory_map.engine_holds = lambda: native.engine.memory_note()  # what the memory map line says it holds
+        memory_map.engine_holds = lambda: "; ".join(filter(None, (native.engine.memory_note(), native.art_note())))  # what the memory map line says it holds
 
     def _engine_stopped(self, why: str) -> bool:
         """The engine gave up (NativeCanvases.fail) or didn't start. True when it's started again right away
