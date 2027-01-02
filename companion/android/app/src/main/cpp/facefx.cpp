@@ -258,9 +258,9 @@ struct Fx::State {
     GLint flat_colour = -1, flat_use = -1, flat_dim = -1, paint_dim = -1;
     std::atomic<float> room{-1};  // how light the camera's picture is...
     float dim = 1;                // ...and how bright what is drawn is for it: white ears in a dim room looked stuck on
-    void dim_to_room() {
+    void dim_to_room(bool fruit) {  // (not a fruit: it covers the room, and its skin colour and background stay as they are)
         const float light = room;
-        dim = light < 0 ? 1.0f : std::clamp(1.0f - (0.28f - light) * 2.0f, 0.58f, 1.0f);
+        dim = light < 0 || fruit ? 1.0f : std::clamp(1.0f - (0.40f - light) * 1.8f, 0.58f, 1.0f);
     }
     double roll_was = 0, roll_time = -1e9, ear_lag = 0;  // the ears' swing
     // the fruit picture shown (held until the head is clearly nearer the next one)
@@ -644,7 +644,7 @@ int Fx::draw(unsigned camera, int width, int height, const Look &look, double ti
     }
     if (s.x.empty()) return 0;
     const double fade = s.fade(now);
-    s.dim_to_room();
+    s.dim_to_room(look.fruit != nullptr);
     if (fade <= 0) return 0;
     const bool touch = look.smooth > 0 || look.eyes > 0 || look.under > 0 || look.glow > 0;
     const Fruit *fruit = look.fruit && !look.fruit->pictures.empty() ? look.fruit : nullptr;

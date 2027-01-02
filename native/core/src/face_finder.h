@@ -44,7 +44,7 @@ struct Found {
     uint32_t id = 0;             // the same face keeps its number from look to look
 };
 
-// How light the camera's room is, 0 to 1 (the lightest fifth of its picture left out): RGBA rows of `stride` bytes.
+// How light the camera's room is, 0 to 1 (a lamp, deep skin and dark clothes left out of it): RGBA rows of `stride` bytes.
 float room_light(const uint8_t *rgba, int width, int height, int stride);
 
 // A face finder for one picture source: it remembers the faces it follows and smooths them.
