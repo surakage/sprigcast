@@ -692,7 +692,9 @@ def simulate_button(sims: list[tuple[str, str, str]], run: Callable[[str], None]
         for sim_id, label, where in listed:
             if where != platform:
                 continue
-            action = menu.addAction(platform_logos.icon(platform, 18), tt(label))
+            # (one of no place has no logo: an empty tile looked like a box to tick)
+            logo = (platform_logos.icon(platform, 18),) if platform else ()
+            action = menu.addAction(*logo, tt(label))
             action.triggered.connect(lambda _=False, i=sim_id: run(i))
     button.setMenu(menu)
     button.sims = sims
