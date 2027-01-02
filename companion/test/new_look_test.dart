@@ -65,6 +65,8 @@ FakeSprigCast gardenPc({required bool live}) {
       'chatbot.phone',
       'phone.addLeaf',
       'phone.away',
+      'phone.streamKeys',
+      'phone.handoff',
     ],
   };
   if (!live) {
@@ -269,6 +271,29 @@ void main() {
       Navigator.of(c, rootNavigator: true).pushReplacement(MaterialPageRoute<void>(builder: (_) => page));
   void push(BuildContext c, Widget page) => openPage<void>(c, page);
 
+  // TikTok's own place in every state (Petal's board 9)
+  const fromPc = {
+    'places': [
+      {'service': 'twitch', 'server': '', 'key': 'a'},
+      {'service': 'youtube', 'server': '', 'key': 'b'},
+      {'service': 'tiktok', 'server': 'rtmp://push.example/live', 'key': 'c'},
+    ],
+  };
+  void noTikTok() {
+    for (final id in ['tiktok', 'youtube']) {
+      goSetup.saveKey(id, '', null);
+      goSetup.setFromPc(id, false);
+      goSetup.setRefused(id, false);
+    }
+  }
+
+  void savedTikTok({bool refused = false}) {
+    addTearDown(noTikTok);
+    goSetup.saveKey('tiktok', 'c', 'rtmp://push.example/live');
+    goSetup.setFromPc('tiktok');
+    if (refused) goSetup.setRefused('tiktok');
+  }
+
   String? tapped; // a page opened by its own button
   final pages = <(String, {int tab, bool live, bool phone, Open? open})>[
     ('home', tab: 0, live: true, phone: false, open: null),
@@ -302,6 +327,74 @@ void main() {
     ),
     ('sharescreen', tab: 2, live: true, phone: false, open: (c, m, _) => push(c, SharePage(model: m, screen: true))),
     ('tiktok', tab: 2, live: false, phone: true, open: (c, m, _) => showTikTokSheet(c, goSetup, m)),
+    (
+      'tiktok-wait',
+      tab: 2,
+      live: false,
+      phone: true,
+      open: (c, m, _) {
+        showKitSheet<void>(c, (_) => TikTokSheet(setup: goSetup, model: m, ask: () async => {'waiting': true}));
+        tapped = 'tiktokGet';
+      },
+    ),
+    (
+      'tiktok-came',
+      tab: 2,
+      live: false,
+      phone: true,
+      open: (c, m, _) {
+        addTearDown(noTikTok);
+        showKitSheet<void>(c, (_) => TikTokSheet(setup: goSetup, model: m, ask: () async => fromPc));
+        tapped = 'tiktokGet';
+      },
+    ),
+    (
+      'tiktok-saved',
+      tab: 2,
+      live: false,
+      phone: true,
+      open: (c, m, _) {
+        savedTikTok();
+        showTikTokSheet(c, goSetup, m);
+      },
+    ),
+    (
+      'tiktok-newkey',
+      tab: 2,
+      live: false,
+      phone: true,
+      open: (c, m, _) {
+        savedTikTok(refused: true);
+        showTikTokSheet(c, goSetup, m);
+      },
+    ),
+    ('stream-newkey', tab: 2, live: false, phone: true, open: (c, m, _) => savedTikTok(refused: true)),
+    ('stream-tiktokpc', tab: 2, live: true, phone: true, open: null),
+    (
+      'stream-pcoff',
+      tab: 2,
+      live: false,
+      phone: false,
+      open: (c, m, _) {
+        m.link = Link.reconnecting;
+        // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+        m.notifyListeners();
+      },
+    ),
+    (
+      'modeface',
+      tab: 2,
+      live: false,
+      phone: true,
+      open: (c, m, _) {
+        const store = FlutterSecureStorage();
+        store.write(key: 'golive.fx.face', value: 'skull');
+        addTearDown(() => store.delete(key: 'golive.fx.face'));
+        goSetup.setStreamMode('saver');
+        addTearDown(() => goSetup.setStreamMode('optimized'));
+        showPictureSheet(c);
+      },
+    ),
     ('whilelive', tab: 2, live: false, phone: true, open: (c, m, _) => push(c, const WhileLivePage())),
     ('chatgear', tab: 1, live: true, phone: false, open: (c, m, _) => showChatMore(c, m)),
     ('me', tab: 6, live: false, phone: false, open: null),
@@ -455,6 +548,7 @@ void main() {
     for (final (kind, size, dark, lang, text) in [
       ('big', const Size(412, 892), true, 'en', 1.0),
       ('big', const Size(412, 892), false, 'en', 1.0),
+      ('s26', const Size(360, 780), true, 'en', 1.0),
       ('small', const Size(320, 568), true, 'en', 1.0),
       ('small', const Size(320, 568), false, 'fr', 1.0),
       if (shots != null) ('small', const Size(320, 568), false, 'en', 1.0), // for the style check
@@ -478,9 +572,19 @@ void main() {
         addTearDown(tester.platformDispatcher.clearAllTestValues);
         await phoneSetup(phone: phone);
         addTearDown(() => goSetup.mode = 'pc');
+        final pc = gardenPc(live: live);
+        if (name == 'stream-tiktokpc') {
+          pc.answers['stream.status'] = {
+            'on': true,
+            'seconds': 3725,
+            'places': [
+              {'place': 'out-1', 'name': 'TikTok', 'service': 'tiktok', 'state': 'live', 'on': true},
+            ],
+          };
+        }
         final model = await openHome(
           tester,
-          gardenPc(live: live),
+          pc,
           size: size,
           dark: dark,
           tab: tab,
@@ -622,6 +726,22 @@ void main() {
   }
 
   // Hawthorn's iPhone 16 Pro picture, 2026-12-24: the last reading was cut in half behind Go Live
+  test('a refused TikTok key asks for a new one until another key, or a good start', () async {
+    savedTikTok();
+    phoneLive.onEvent({'type': 'place', 'name': 'TikTok', 'state': 'failed', 'words': 'x'});
+    expect(goSetup.refused, isEmpty, reason: 'a lost connection is not a refused key');
+    phoneLive.onEvent({'type': 'place', 'name': 'TikTok', 'state': 'failed', 'words': 'x', 'refused': true});
+    expect(goSetup.refused, {'tiktok'});
+    goSetup.takeFromPc(fromPc['places']!);
+    expect(goSetup.refused, {'tiktok'}, reason: 'the PC still has the old key');
+    goSetup.saveKey('tiktok', 'new', 'rtmp://push.example/live');
+    expect(goSetup.refused, isEmpty);
+    goSetup.setRefused('tiktok');
+    phoneLive.onEvent({'type': 'place', 'name': 'TikTok', 'state': 'live', 'words': 'x'});
+    expect(goSetup.refused, isEmpty);
+    phoneLive.places.clear();
+  });
+
   for (final (size, top, bottom) in const [
     (Size(320, 568), 20.0, 0.0),
     (Size(360, 640), 24.0, 0.0),
@@ -662,6 +782,11 @@ void main() {
             expect(find.byKey(const Key('goWarning')).hitTestable(), findsOneWidget, reason: '$lang, $source');
             expect(find.byKey(const Key('goHold')).hitTestable(), findsOneWidget, reason: '$lang, $source');
             expect(tester.takeException(), isNull, reason: '$lang, $source');
+            // at normal text every part shows whole, nothing half hidden under the warning (Petal, 3247 round 1)
+            final page = tester.state<ScrollableState>(
+              find.ancestor(of: find.byKey(const Key('streamFrom')), matching: find.byType(Scrollable)).first,
+            );
+            expect(page.position.maxScrollExtent, 0, reason: '$lang, $source: the Stream tab scrolls');
           }
         }
         await closeHome(tester, model);

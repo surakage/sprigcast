@@ -663,7 +663,10 @@ String cardJoke(String card) => switch (card) {
 /// Read Chat Aloud before going live: rows for Me > Look > While Live (while live it's a chip on the live screen).
 /// Test Voice (S26 2026-12-13: nothing was heard all stream): one line said now, before going live.
 class ReadAloudSwitch extends StatefulWidget {
-  const ReadAloudSwitch({super.key});
+  const ReadAloudSwitch({super.key, this.leading});
+
+  /// An icon before the switch, where the rows around it have one (Chat's gear).
+  final Widget? leading;
 
   @override
   State<ReadAloudSwitch> createState() => _ReadAloudSwitchState();
@@ -715,6 +718,7 @@ class _ReadAloudSwitchState extends State<ReadAloudSwitch> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SwitchRow(
+            leading: widget.leading,
             title: t('Read Chat Aloud'),
             sub: note,
             subColor: warn ? Canopy.warn : null,

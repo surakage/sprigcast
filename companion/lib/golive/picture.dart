@@ -48,6 +48,7 @@ String netWords(NetCheck net) {
 Future<void> showPictureSheet(BuildContext context, {NetCheck? net, GoSetup? setup}) {
   final n = net ?? netCheck, s = setup ?? goSetup;
   n.run();
+  final face = phoneLive.fun.keepsFace();
   return showKitSheet<void>(
     context,
     (context) => ListenableBuilder(
@@ -56,15 +57,18 @@ Future<void> showPictureSheet(BuildContext context, {NetCheck? net, GoSetup? set
         final places = s.picked.length;
         // Optimized is best unless the tested upload can't carry it
         final best = n.mbps != null && n.mbps! < needsMbps(goQuality('720p30').kbps, places) ? 'saver' : 'optimized';
+        final tight = small(context) || MediaQuery.sizeOf(context).height < 700;
         return KitSheet(
           title: t('Stream Mode'),
-          sub: netWords(n),
+          // small phones: the three cards and More Picture Settings come first (Petal, 3247 round 1)
+          sub: tight ? null : netWords(n),
           closeLabel: t('Done'),
           children: [
-            for (final (id, q, _) in GoSetup.streamModes)
+            for (final (id, q, _) in GoSetup.streamModes) ...[
               PickCard(
                 key: Key('mode-$id'),
-                leading: KitTile(modeIcon(id), modeColor(id), size: 40),
+                compact: true,
+                leading: KitTile(modeIcon(id), modeColor(id), size: tight ? 34 : 40),
                 title: modeName(id),
                 badge: best == id ? t('Best|mode') : null,
                 text: switch (id) {
@@ -83,6 +87,19 @@ Future<void> showPictureSheet(BuildContext context, {NetCheck? net, GoSetup? set
                   s.setStreamMode(id);
                 },
               ),
+              // never off by itself: some people hide their face with it
+              if (id == 'saver' && s.streamMode == id && s.source != 'screen')
+                FutureBuilder<bool>(
+                  future: face,
+                  builder: (context, on) => on.data != true
+                      ? const SizedBox.shrink()
+                      : Text(
+                          t('Your face filter stays on. Turn it off in Effects to save more.'),
+                          key: const Key('modeFace'),
+                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: Canopy.text),
+                        ),
+                ),
+            ],
             ListCard(
               children: [
                 KitRow(

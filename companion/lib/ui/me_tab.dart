@@ -93,88 +93,99 @@ class _MeTabState extends State<MeTab> {
         // Petal's layout 1 (user 2027-01-01): eight rows, no pages inside pages. Streaming moved to the Stream tab,
         // the Chat Bot and Critter Catch to Chat's gear, Tip to Help And Logs.
         return EvenPage(
+          // Me's two groups share the height evenly on tall phones too, no band under them (Petal, 3247 round 1)
+          spread: small(context) ? null : MainAxisAlignment.spaceEvenly,
           rows: small(context)
               ? 40
               : MediaQuery.sizeOf(context).height >= upright
               ? roomyRows(context)
-              : null,
+              // room goes to the eight rows, not to gaps around them (user 2027-01-01: "spacious")
+              : ((clearHeight(context) - 204) / 8).clamp(56, 86).toDouble(),
           children: [
-            ListCard(
-              key: widget.guided ? tourKeys['mypc'] : null,
+            // one list, a full line between its two groups: no gap with nothing in it (Petal's board 10)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                AccountRow(picked: OtherSide.shows(context, AccountPage) || OtherSide.shows(context, AccountIntroPage)),
-                KitRow(
-                  key: const Key('meMyPc'),
-                  picked: OtherSide.shows(context, MyPcPage),
-                  leading: KitTile(Icons.desktop_windows_rounded, Canopy.details, size: small(context) ? 42 : 48),
-                  title: t('My PC'),
-                  sub: m == null ? t('Pair A PC') : words,
-                  subColor: color,
-                  big: true,
-                  onTap: () => m == null
-                      ? (pairPc ?? (_) => showStreamFrom(context, null))(context)
-                      : openPage(context, MyPcPage(model: m)),
+                ListCard(
+                  key: widget.guided ? tourKeys['mypc'] : null,
+                  children: [
+                    AccountRow(
+                      picked: OtherSide.shows(context, AccountPage) || OtherSide.shows(context, AccountIntroPage),
+                    ),
+                    KitRow(
+                      key: const Key('meMyPc'),
+                      picked: OtherSide.shows(context, MyPcPage),
+                      leading: KitTile(Icons.desktop_windows_rounded, Canopy.details, size: small(context) ? 42 : 48),
+                      title: t('My PC'),
+                      sub: m == null ? t('Pair A PC') : words,
+                      subColor: color,
+                      big: true,
+                      onTap: () => m == null
+                          ? (pairPc ?? (_) => showStreamFrom(context, null))(context)
+                          : openPage(context, MyPcPage(model: m)),
+                    ),
+                    if (m != null) ...[
+                      KitRow(
+                        key: const Key('meAnywhere'),
+                        picked: OtherSide.shows(context, FromAnywherePage),
+                        leading: KitTile(Icons.public_rounded, anywhereBlue, size: tile),
+                        title: t('From Anywhere'),
+                        value: m.anywhereOn ? t('On') : t('Off'),
+                        onTap: () async {
+                          final code = await _cameraCode(m);
+                          if (context.mounted) unawaited(openPage(context, FromAnywherePage(model: m, code: code)));
+                        },
+                      ),
+                      // always here; with Control From Anywhere off it says how to get alerts
+                      KitRow(
+                        key: const Key('meAlerts'),
+                        picked: OtherSide.shows(context, AlertsPage),
+                        leading: KitTile(Icons.notifications_rounded, Canopy.edit, size: tile),
+                        title: t('Alerts||phone'),
+                        sub: m.anywhereOn ? null : t('Turn on Control in From Anywhere'),
+                        keepSub: true,
+                        onTap: () async {
+                          if (m.anywhereOn) return openPage(context, AlertsPage(model: m));
+                          final code = await _cameraCode(m);
+                          if (context.mounted) unawaited(openPage(context, FromAnywherePage(model: m, code: code)));
+                        },
+                      ),
+                    ],
+                  ],
                 ),
-                if (m != null) ...[
-                  KitRow(
-                    key: const Key('meAnywhere'),
-                    picked: OtherSide.shows(context, FromAnywherePage),
-                    leading: KitTile(Icons.public_rounded, anywhereBlue, size: tile),
-                    title: t('From Anywhere'),
-                    value: m.anywhereOn ? t('On') : t('Off'),
-                    onTap: () async {
-                      final code = await _cameraCode(m);
-                      if (context.mounted) unawaited(openPage(context, FromAnywherePage(model: m, code: code)));
-                    },
-                  ),
-                  // always here; with Control From Anywhere off it says how to get alerts
-                  KitRow(
-                    key: const Key('meAlerts'),
-                    picked: OtherSide.shows(context, AlertsPage),
-                    leading: KitTile(Icons.notifications_rounded, Canopy.edit, size: tile),
-                    title: t('Alerts||phone'),
-                    sub: m.anywhereOn ? null : t('Turn on Control in From Anywhere'),
-                    keepSub: true,
-                    onTap: () async {
-                      if (m.anywhereOn) return openPage(context, AlertsPage(model: m));
-                      final code = await _cameraCode(m);
-                      if (context.mounted) unawaited(openPage(context, FromAnywherePage(model: m, code: code)));
-                    },
-                  ),
-                ],
-              ],
-            ),
-            ListCard(
-              key: widget.guided ? tourKeys['streaming'] : null,
-              children: [
-                KitRow(
-                  key: const Key('meLook'),
-                  picked: OtherSide.shows(context, LookPage),
-                  leading: KitTile(Icons.palette_rounded, Canopy.menu, size: tile),
-                  title: t('Look'),
-                  value: lookName(look.value),
-                  onTap: () => openPage(context, const LookPage()),
-                ),
-                KitRow(
-                  key: const Key('menuLanguage'),
-                  leading: KitTile(Icons.translate_rounded, Canopy.camera, size: tile),
-                  title: t('Language'),
-                  value: LookPage._language(langPick),
-                  onTap: () => LookPage.chooseLanguage(context),
-                ),
-                KitRow(
-                  key: const Key('meUpdates'),
-                  picked: OtherSide.shows(context, UpdatesPage),
-                  leading: KitTile(Icons.system_update_rounded, Canopy.apply.edge, size: tile),
-                  title: t('Updates'),
-                  onTap: () => openPage(context, UpdatesPage(model: m)),
-                ),
-                KitRow(
-                  key: const Key('meHelp'),
-                  picked: OtherSide.shows(context, HelpPage),
-                  leading: KitTile(Icons.help_rounded, Canopy.details, size: tile),
-                  title: t('Help And Logs'),
-                  onTap: () => openPage(context, HelpPage(model: m)),
+                ListCard(
+                  key: widget.guided ? tourKeys['streaming'] : null,
+                  children: [
+                    KitRow(
+                      key: const Key('meLook'),
+                      picked: OtherSide.shows(context, LookPage),
+                      leading: KitTile(Icons.palette_rounded, Canopy.menu, size: tile),
+                      title: t('Look'),
+                      value: lookName(look.value),
+                      onTap: () => openPage(context, const LookPage()),
+                    ),
+                    KitRow(
+                      key: const Key('menuLanguage'),
+                      leading: KitTile(Icons.translate_rounded, Canopy.camera, size: tile),
+                      title: t('Language'),
+                      value: LookPage._language(langPick),
+                      onTap: () => LookPage.chooseLanguage(context),
+                    ),
+                    KitRow(
+                      key: const Key('meUpdates'),
+                      picked: OtherSide.shows(context, UpdatesPage),
+                      leading: KitTile(Icons.system_update_rounded, Canopy.apply.edge, size: tile),
+                      title: t('Updates'),
+                      onTap: () => openPage(context, UpdatesPage(model: m)),
+                    ),
+                    KitRow(
+                      key: const Key('meHelp'),
+                      picked: OtherSide.shows(context, HelpPage),
+                      leading: KitTile(Icons.help_rounded, Canopy.details, size: tile),
+                      title: t('Help And Logs'),
+                      onTap: () => openPage(context, HelpPage(model: m)),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -280,7 +291,6 @@ class MyPcPage extends StatefulWidget {
 class _MyPcPageState extends State<MyPcPage> {
   Timer? _timer;
   int? _ms;
-  String _code = '';
 
   CompanionModel get m => widget.model;
 
@@ -290,9 +300,6 @@ class _MyPcPageState extends State<MyPcPage> {
     _measure();
     _timer = Timer.periodic(const Duration(seconds: 3), (_) {
       if (!PhoneLog.away.value) _measure();
-    });
-    m.cameraCode().then((c) {
-      if (mounted) setState(() => _code = c);
     });
   }
 
@@ -326,7 +333,6 @@ class _MyPcPageState extends State<MyPcPage> {
             : ms <= fair
             ? (t('Fair|signal'), Canopy.warn)
             : (t('Slow|signal'), Canopy.bad);
-        final away = m.away[_code];
         return EvenPage(
           rows: roomyRows(context),
           children: [
@@ -378,25 +384,7 @@ class _MyPcPageState extends State<MyPcPage> {
                     style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: signalColor),
                   ),
                 ),
-                if (GoSetup.supported)
-                  KitRow(
-                    key: const Key('streamFrom'),
-                    title: t('Stream From'),
-                    value: goSetup.mode == 'phone' ? t('This Phone Only') : t('My PC'),
-                    onTap: () => showStreamFrom(context, m),
-                  ),
-                // one row for both: on if either is, and which in the second line (Petal's review 5)
-                KitRow(
-                  key: const Key('pcAnywhere'),
-                  leading: Icon(Icons.public_rounded, color: anywhereBlue),
-                  title: t('From Anywhere'),
-                  sub: m.anywhereOn || away?.on == true
-                      ? [if (m.anywhereOn) t('Control'), if (away?.on == true) t('Camera')].join(' · ')
-                      : t("Control this PC when you're out"),
-                  keepSub: true,
-                  value: m.anywhereOn || away?.on == true ? t('On') : t('Off'),
-                  onTap: () => openPage(context, FromAnywherePage(model: m, code: _code)),
-                ),
+                // Stream From lives on the Stream tab, From Anywhere in Me (Petal, 3247 round 1)
                 if (m.anywhereOn)
                   KitRow(
                     key: const Key('pcAlerts'),

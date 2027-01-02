@@ -174,7 +174,8 @@ final class PhoneLiveStream {
       out.setMeta(width: Int(size.width), height: Int(size.height), fps: plan.fps, kbps: plan.kbps, audio: true)
       out.onState = { [weak self, weak out] state, words in
         guard let self, let out else { return }
-        self.onEvent?(["type": "place", "name": out.name, "state": state, "words": words])
+        self.onEvent?(["type": "place", "name": out.name, "state": state, "words": words,
+                        "refused": state == "failed"])  // a place only fails here when it refuses the key
         if state == "live" { self.work.async { self.video.keyframeNext() } }  // the place starts at a keyframe
         if state == "failed" { self.checkAllFailed() }
       }

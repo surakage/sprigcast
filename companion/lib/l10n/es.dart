@@ -300,7 +300,6 @@ const es = <String, String>{
   'Control From Anywhere Is Off': 'Control a distancia desactivado',
   'Control From Anywhere Is Off|title': 'Control a distancia\ndesactivado',
   'Control my stream from here': 'Controlar mi directo desde aquí',
-  'Control this PC when you\'re out': 'Controla este PC fuera de casa',
   'Cool': 'Fría',
   'Cool Padlock': 'Candado guay',
   'Coolmint Leaf': 'Hoja de menta',
@@ -892,6 +891,7 @@ const es = <String, String>{
   'Never Went Live: {0}': 'No llegó a estar en directo: {0}',
   'New Answer': 'Respuesta nueva',
   'New Bloom': 'Nuevo bloom',
+  'New Key Needed': 'Necesita clave nueva',
   'New Page': 'Nueva página',
   'New key from TikTok? Save it in SprigCast, then tap Get Again.':
       '¿Clave nueva de TikTok? Guárdala en SprigCast y toca Traer de nuevo.',
@@ -1246,7 +1246,6 @@ const es = <String, String>{
   'Recording': 'Grabando',
   'Recording Stopped': 'La grabación se detuvo',
   'Recording|deck key': 'Grabando',
-  'Record|disc': 'Grabar',
   'Recovery Codes': 'Códigos de recuperación',
   'Red': 'Rojo',
   'Refills every move your partner knows.': 'Recarga todos los ataques de tu compañero.',
@@ -2136,6 +2135,8 @@ const es = <String, String>{
   'Your camera, your screen, or both at once.': 'Tu cámara, tu pantalla o las dos a la vez.',
   'Your critters are open on another phone.': 'Tus critters están abiertos en otro móvil.',
   'Your face bubble. Drag to move.': 'La burbuja de tu cara. Arrastra para mover.',
+  'Your face filter stays on. Turn it off in Effects to save more.':
+      'Tu filtro facial sigue activo. Desactívalo en Efectos para ahorrar más.',
   'Your first critter is free': 'Tu primer critter es gratis',
   'Your friend opens Tools > Phone & Guests > Guest Link in SprigCast and shows you its code.':
       'Tu amigo abre Herramientas > Teléfono e invitados > Enlace de invitado en SprigCast y te enseña su código.',

@@ -59,8 +59,6 @@ void main() {
 
   testWidgets('dimmed: any touch wakes the screen, without waiting for something else to draw', (tester) async {
     var pressed = 0;
-    feel.set(dim: true);
-    addTearDown(() => feel.set(dim: false));
     await tester.pumpWidget(
       MaterialApp(
         home: DimWhenIdle(
