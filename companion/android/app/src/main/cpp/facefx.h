@@ -77,6 +77,9 @@ public:
     // The newest small picture: rgba, its first row the picture's top. Any thread; returns at once (looked at on the
     // finder's own thread, the copy before it dropped). `time`: when the camera took it, steady seconds.
     void offer(const uint8_t *rgba, int width, int height, int stride, double time);
+    // Another camera, or turned another way, from the picture taken at `time` on: looks at the view before it don't
+    // count, one still on its way included (the GL thread).
+    void start_again(double time);
     // Whether there may be a face in the picture the camera took at `time` (the GL thread): with none, draw() would draw
     // nothing, and the picture can be shown as it is, with no copy made.
     bool seen(double time) const;

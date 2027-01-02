@@ -213,6 +213,7 @@ struct Fx::State {
     std::vector<double> x, dx;    // One Euro, in the drawing's pixels
     double t = 0;
     int width = 0, height = 0;
+    double counts_from = -1e18;  // looks at pictures before this don't count (start_again)
     double seen = -1e9, started = 0;  // the newest look's picture that found it, and the first one's (the camera's time)
     float skin = 0.6f;
     std::vector<float> points;    // 468 x 3, the drawing's pixels, steadied and led
@@ -564,6 +565,12 @@ float Fx::skin() const { return s_->skin; }
 
 double Fx::look_ms() const { return s_->ms; }
 
+void Fx::start_again(double time) {
+    s_->x.clear();
+    s_->past.clear();
+    s_->counts_from = time;
+}
+
 bool Fx::seen(double time) const {
     {
         std::lock_guard<std::mutex> hold(s_->lock);
@@ -584,7 +591,7 @@ int Fx::draw(unsigned camera, int width, int height, const Look &look, double ti
         std::lock_guard<std::mutex> hold(s.lock);
         if (s.looks != s.taken) {
             s.taken = s.looks;
-            if (!s.found.empty()) s.take(s.found, s.found_time, s.found_skin);
+            if (!s.found.empty() && s.found_time >= s.counts_from) s.take(s.found, s.found_time, s.found_skin);
         }
     }
     if (s.x.empty()) return 0;
