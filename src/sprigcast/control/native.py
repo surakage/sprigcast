@@ -1398,8 +1398,8 @@ class NativeApi:
     def item_toggle_lock(self, data):
         return self.item_lock({k: v for k, v in data.items() if k != "locked"})
 
-    @action("item.remove", "Take something out of a bloom or sprig. Its source stays (source.remove removes that); "
-            "a sprig put there goes with its last place.",
+    @action("item.remove", "Take something out of a bloom or sprig. Its source stays (source.remove removes that). "
+            "A sprig taken out of its last bloom stays in the garden, in no bloom, and keeps its name.",
             item="name or id", bloom="?bloom it's in", sprig="?sprig it's in",
             shape="?both (default), horizontal or vertical")
     def item_remove(self, data):
@@ -1409,8 +1409,9 @@ class NativeApi:
             scene.items[:] = [i for i in scene.items if i is not item]
         source = next((s for s in self.col.sources if s.id == placed[0][1].source), None)
         if source is not None and source.kind == PART_KIND:
-            # A sprig's placement is its own entry, which only item.remove reaches: it goes with its last place
-            # (Dew 12-31: six were left behind, and source.remove can't see them)
+            # A sprig's placement is its own entry, which only item.remove reaches: it goes with its last place,
+            # while the sprig itself stays in the garden in no bloom (Dew 12-31: six entries were left behind, and
+            # source.remove can't see them; Dew build 18: the sprig stays, as said in the help)
             if self.col.drop_unused_placements():
                 log.info("control: item.remove took a sprig out; its placement went too")
         self.host.commit("items")
