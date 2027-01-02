@@ -792,7 +792,7 @@ class NativeApi:
         wanted = _get(data, key, str)
         sources = [s for s in self.col.sources if s.kind != PART_KIND]
         source = next((s for s in sources if s.id == wanted), None) or (
-            None if _exact(data, key) else next((s for s in sources if s.name == wanted), None))
+            None if _exact(data, key) else self._by_name(sources, wanted))
         if source is None:
             source = self.col.source_by_id(wanted)  # its id as it was spelled before, or is now
             if source is not None and source.kind == PART_KIND:
@@ -800,6 +800,18 @@ class NativeApi:
         if source is None:
             raise _missing(f"No source called {wanted!r}.", "source", wanted)
         return source
+
+    def _by_name(self, sources: list[SourceConfig], wanted: str) -> SourceConfig | None:
+        """The source with this name. Two can share one once a sprig taken out of its last bloom lets its name go
+        (Bramble 01-02, PR 3260): the one placed somewhere is meant, not the leftover in no bloom."""
+        named = [s for s in sources if s.name == wanted]
+        if len(named) < 2:
+            return named[0] if named else None
+        placed = {item.source for scene in self.col.scenes for item in scene.items}
+        chosen = next((s for s in named if s.id in placed), named[0])
+        log.info("control: %d sources share a name; the one %s was taken", len(named),
+                 "placed in a bloom" if chosen.id in placed else "listed first (none is placed)")
+        return chosen
 
     @staticmethod
     def _has_sound(source: SourceConfig) -> bool:

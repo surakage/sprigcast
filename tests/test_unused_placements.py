@@ -43,3 +43,18 @@ def test_a_saved_garden_keeps_placements_something_still_names(caplog):
     assert "part-src-175" in ids  # another entry names it: kept
     assert _placements(loaded) - {"part-src-175"} == _placements(col) - {"part-src-174", "part-src-175"}
     assert "garden: 1 placed-sprig entries nothing used were removed" in caplog.text
+
+
+def test_a_name_two_sources_share_finds_the_one_in_a_bloom(api, caplog):
+    """Bramble 01-02 (PR 3260): a sprig taken out of its last bloom lets its name go, so a new source can get the
+    same one. The API's name lookup takes the one placed in a bloom, not the leftover in no bloom."""
+    col = api.col
+    placed = {i.source for scene in col.scenes for i in scene.items}
+    shown = next(s for s in col.sources if s.id in placed and s.kind != PART_KIND)
+    leftover = SourceConfig(id="left-over", name=shown.name, kind=shown.kind, settings={})
+    col.sources.insert(0, leftover)  # listed first, in no bloom
+    caplog.set_level(logging.INFO, logger="sprigcast.control.native")
+    assert api._source({"source": shown.name}, "source") is shown
+    assert "2 sources share a name; the one placed in a bloom was taken" in caplog.text
+    assert shown.name not in caplog.text
+    assert api._source({"source": "left-over"}, "source") is leftover  # by id, always that one
