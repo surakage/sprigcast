@@ -16,6 +16,7 @@ their newest value only (key_lights.change), and the window hears answers throug
 
 from __future__ import annotations
 
+import logging
 import sys
 import threading
 
@@ -38,6 +39,8 @@ from sprigcast.app.card import CardDialog, combo
 from sprigcast.app.labels import literal
 from sprigcast.app.live_stage import Switch
 from sprigcast.core.lang import tr, tt
+
+log = logging.getLogger(__name__)
 
 PAGES = (("lights", "Your Lights"), ("add", "Add Lights"), ("rules", "Rules"), ("viewers", "Viewers"))
 SWATCHES = (("", "White"), ("#ff0000", "Red"), ("#ff8000", "Orange"), ("#ffff00", "Yellow"), ("#00ff00", "Green"),
@@ -250,7 +253,13 @@ class LightRow(QWidget):
                 self.switch.setChecked(st.on)
                 self.kelvin.setValue(st.kelvin)
                 self.brightness.setValue(st.brightness)
-                self._say(self.kelvin_text, st.kelvin)
+                # (Dew, build 18, F7; Petal) a light said 8300 K, past what it can do: the number is the slider's, which
+                # keeps to the light's own range
+                if st.kelvin != self.kelvin.value() and not getattr(self, "_told_range", False):
+                    self._told_range = True
+                    log.info("lights: %s reported %d K, outside its %d-%d K; shown as %d K", self.light_id, st.kelvin,
+                             self.kelvin.minimum(), self.kelvin.maximum(), self.kelvin.value())
+                self._say(self.kelvin_text, self.kelvin.value())
                 self._say(self.brightness_text, st.brightness)
                 self._mark(st.color)
         finally:

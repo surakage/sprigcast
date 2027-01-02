@@ -578,3 +578,10 @@ opens`; one place says "Go Live". `critter window: Get Critter Catch pressed, so
 `video requests: + Add pressed, so its sprig is made in Plugins`.
 Empty Commands and Timed Messages get a green + Add where the rows go; Rewards signed out of Twitch gets a Sign In
 button (`rewards: Sign In pressed, so Settings opens on Destinations`).
+**Lights past their own range; Filters' empty page (overnight 01-02, Dew F7 + Petal B4 16).** A light that reports a
+temperature outside its own warm-cool range (one said 8300 K) now shows the slider's number, inside the range, and
+says so once: `lights: <light> reported <K> K, outside its <warm>-<cool> K; shown as <K> K`. The Filters window's
+"No filters yet" has a green + Add under it that opens the same picker as the small + in its head.
+The Filters window's two head bands are one height (44 px with no picture), and "Changes show here first." is gone;
+the foot's "Nothing changes on stream until you press Save." says it once. "Copied 3 sprigs." goes through tr (was
+"Copied 3 leaves.", English only).

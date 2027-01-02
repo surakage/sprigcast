@@ -12966,8 +12966,9 @@ class MainWindow(QMainWindow):
         if picked:
             self._leaf_clipboard = picked
             count = len(picked)
-            self.statusBar().showMessage(
-                "Copied " + (f"{count} leaves" if count > 1 else picked[0][1].name) + ".", 3000)
+            # (Petal row 40) the screen says sprigs, and the line goes through tr like every other
+            self.statusBar().showMessage(tr("Copied {count} sprigs.", count=count) if count > 1
+                                         else tr("Copied {name}.", name=picked[0][1].name), 3000)
 
     def _duplicate_leaves(self) -> None:
         """Duplicate (Ctrl+D): the selected leaves again in this sprig, in one step (no Copy first), a little down
