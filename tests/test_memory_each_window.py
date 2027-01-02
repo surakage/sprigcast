@@ -81,7 +81,7 @@ def _inside(out: str, times: int, names: list[str]) -> None:
     from sprigcast.app import theme
     from sprigcast.app.main import load_collection
     from sprigcast.app.main_window import MainWindow
-    from sprigcast.core import source
+    from sprigcast.core import later_calls, source
     from sprigcast.core.scene import SourceConfig
 
     theme.apply_theme(app)
@@ -140,6 +140,7 @@ def _inside(out: str, times: int, names: list[str]) -> None:
             settle(0.05)
             QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
             QPixmapCache.clear()  # (Qt's own, 10 MB at most)
+            later_calls.let_go()  # (the app's own beat does it)
             gc.collect()
             info = libc.mallinfo2()
             held.append(round((info.uordblks + info.hblkhd) / 2**20 + sys.getallocatedblocks() * 90 / 2**20, 2))
