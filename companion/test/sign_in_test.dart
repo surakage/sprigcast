@@ -16,6 +16,7 @@ import 'package:sprigcast_companion/golive/phone_live.dart';
 import 'package:sprigcast_companion/golive/setup.dart';
 import 'package:sprigcast_companion/golive/sign_in.dart';
 import 'package:sprigcast_companion/golive/sign_in_again.dart';
+import 'package:sprigcast_companion/log.dart';
 import 'package:sprigcast_companion/ui/theme.dart';
 
 import 'fit_test.dart' show loadFonts;
@@ -123,7 +124,10 @@ void main() {
       }
 
       final hold = FakeYoutube((m, u, j) => live(m, u, j));
-      expect(await hold.youtubeHoldOpen(refresh: 'r', key: 'aaaa-bbbb-cccc-dddd'), 'pc1');
+      expect(await hold.youtubeHoldOpen(refresh: 'r', key: 'aaaa-bbbb-cccc-dddd'), (
+        id: 'pc1',
+        key: 'aaaa-bbbb-cccc-dddd',
+      ));
       final off = hold.sent[hold.asked.indexWhere((a) => a.startsWith('PUT liveBroadcasts'))] as Map;
       expect((off['contentDetails'] as Map)['enableAutoStop'], false);
 
@@ -142,6 +146,83 @@ void main() {
       await back.youtubeAutoStopOn(refresh: 'r', id: 'pc1');
       final on = back.sent[back.asked.indexWhere((a) => a.startsWith('PUT liveBroadcasts'))] as Map;
       expect((on['contentDetails'] as Map)['enableAutoStop'], true);
+    });
+
+    test(
+      'a move with the PC on another key (its vertical place): the PC\'s broadcast is found and its key answered',
+      () async {
+        // Dew, trial 2689: the phone looked on its own key only and made a new broadcast
+        Map<String, dynamic> live(String m, String u, Object? j) => u.contains('liveBroadcasts?') && m == 'GET'
+            ? {
+                'items': [
+                  for (final (id, stream) in [('wide1', 's1'), ('tall2', 's2')])
+                    if (!u.contains('&id=') || u.contains('&id=$id'))
+                      {
+                        'id': id,
+                        'status': {'privacyStatus': 'private', 'lifeCycleStatus': 'live'},
+                        'contentDetails': {'boundStreamId': stream, 'enableAutoStop': true},
+                      },
+                ],
+              }
+            : channel(m, u, j);
+        const mine = 'aaaa-bbbb-cccc-dddd';
+        PhoneLog.recent.clear();
+        final tall = FakeYoutube(live);
+        expect(await tall.youtubeHoldOpen(refresh: 'r', key: mine, known: 'tall2', stream: 's2'), (
+          id: 'tall2',
+          key: 'k2',
+        ));
+        expect(PhoneLog.recent.join('\n'), contains('the PC uses another key than this phone'));
+        expect(PhoneLog.recent.join('\n'), isNot(contains(mine)));
+        expect(PhoneLog.recent.join('\n'), isNot(contains('k2')));
+        final join = FakeYoutube(live);
+        expect(await join.youtubeReady(refresh: 'r', key: 'k2', join: 'tall2'), 'joined');
+        expect(join.asked.where((a) => a.startsWith('POST liveBroadcasts')), isEmpty);
+
+        // both shapes live: the one the PC names is taken, the other is left alone
+        final both = FakeYoutube(live);
+        expect(await both.youtubeHoldOpen(refresh: 'r', key: 'k2', known: 'wide1', stream: 's1'), (
+          id: 'wide1',
+          key: mine,
+        ));
+        expect(both.sent.whereType<Map>().where((s) => s['id'] == 'tall2'), isEmpty);
+
+        // the PC on another channel's key: this phone's key as before, and that broadcast isn't on it
+        final other = FakeYoutube(live);
+        expect(await other.youtubeHoldOpen(refresh: 'r', key: mine, known: 'zz', stream: 's9'), isNull);
+      },
+    );
+
+    testWidgets('a move sends to the PC\'s key that one time; the phone\'s own key and server stay', (tester) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      final places = <List<Object?>>[];
+      const ch = MethodChannel('sprigcast/phoneLive');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(ch, (call) async {
+        if (call.method == 'start') {
+          places.add((call.arguments as Map)['places'] as List);
+          throw PlatformException(code: 'x', message: 'only the keys are looked at');
+        }
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(ch, null));
+      final setup = GoSetup()
+        ..saveKey('youtube', 'mine-key', 'rtmps://my.own/live2')
+        ..setOn('youtube', true)
+        ..youtubeSignIn = 'r'
+        ..youtubeJoin = (id: 'tall2', key: 'k2');
+      final live = PhoneLive(signIn: () => FakeYoutube(channel));
+      for (var i = 0; i < 2; i++) {
+        await expectLater(live.start(setup, upright: true), throwsA(anything));
+      }
+      expect(places, [
+        [
+          {'name': 'YouTube', 'server': goPlace('youtube').server, 'key': 'k2'},
+        ],
+        [
+          {'name': 'YouTube', 'server': 'rtmps://my.own/live2', 'key': 'mine-key'},
+        ],
+      ]);
+      expect(setup.keys['youtube'], 'mine-key');
     });
 
     test('a stream already waiting on the key: nothing made', () async {

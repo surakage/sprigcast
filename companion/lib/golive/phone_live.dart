@@ -129,7 +129,7 @@ class GoSetup extends ChangeNotifier {
   String? ytPrivacy;
 
   /// Move to This Phone: the PC's live YouTube broadcast, kept open for this phone to carry on in (not saved).
-  String? youtubeJoin;
+  YoutubeJoin? youtubeJoin;
   String ytCategory = '';
   List<String> ytTags = [];
 
@@ -907,7 +907,11 @@ class PhoneLive extends ChangeNotifier {
         'places': [
           for (final p in setup.picked)
             if (!(ytOff && p.id == 'youtube'))
-              {'name': p.name, 'server': setup.serverFor(p.id), 'key': setup.keyToSend(p.id)},
+              if (p.id == 'youtube' && _ytKey != null && _ytKey != setup.keys['youtube'])
+                // a move on the PC's own key: YouTube's usual server, not one typed for this phone's key
+                {'name': p.name, 'server': goPlace(p.id).server, 'key': _ytKey}
+              else
+                {'name': p.name, 'server': setup.serverFor(p.id), 'key': setup.keyToSend(p.id)},
         ],
       });
       textureId = (r?['textureId'] as num?)?.toInt() ?? -1;
@@ -971,19 +975,26 @@ class PhoneLive extends ChangeNotifier {
 
   bool _ytHidden = false;
 
+  /// YouTube's key for this stream: this phone's, or the PC's own on a move. Never logged or kept.
+  String? _ytKey;
+
   /// YouTube on and signed in on the phone: a YouTube stream waits on the key before the video starts, so YouTube
   /// goes live without Studio open (user 2026-12-10). Never stops Go Live: answers a note for the live screen, or null.
   Future<String?> _youtubeReady(GoSetup setup) async {
     _ytHidden = false;
+    _ytKey = null;
     final signIn = setup.youtubeSignIn;
-    final key = setup.keys['youtube'];
-    if (signIn == null || key == null || !setup.picked.any((p) => p.id == 'youtube')) return null;
+    final own = setup.keys['youtube'];
+    if (signIn == null || own == null || !setup.picked.any((p) => p.id == 'youtube')) return null;
     final join = setup.youtubeJoin;
     setup.youtubeJoin = null;
+    // a move goes to the key the PC's broadcast is fed by, for this stream only; everything below is set up on it
+    final key = _ytKey = join?.key ?? own;
+    if (key != own) PhoneLog.add('go live: youtube sends to the PC\'s key for this move');
     try {
       final did = await _signIn()
           .youtubeReady(
-            join: join,
+            join: join?.id,
             refresh: signIn,
             key: key,
             title: setup.title,
@@ -1002,7 +1013,7 @@ class PhoneLive extends ChangeNotifier {
         unawaited(
           Future<void>.delayed(const Duration(seconds: 30), () async {
             try {
-              await _signIn().youtubeAutoStopOn(refresh: signIn, id: join);
+              await _signIn().youtubeAutoStopOn(refresh: signIn, id: join.id);
             } catch (e) {
               PhoneLog.add('go live: youtube auto-stop not turned back on: $e');
             }
