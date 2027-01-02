@@ -12,6 +12,12 @@ on:
     paths: ["native/vsthost/**", ".github/workflows/vst.yml", "src/sprigcast/core/vst.py", "tests/test_vst.py",
             "src/sprigcast/core/filters.py", "src/sprigcast/audio/preview.py"]
 
+# A newer push to the same pull request cancels its older run. Runs on main, by hand or for a release get a group of
+# their own (the run id), so nothing cancels them.
+concurrency:
+  group: vst-helper-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   helper:
     strategy:

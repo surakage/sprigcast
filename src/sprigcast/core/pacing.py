@@ -925,11 +925,32 @@ def settle() -> float:
     began = time.perf_counter()
     gc.unfreeze()
     freed = gc.collect()
+    more = _more_since(kinds_now())
     gc.freeze()
     ms = 1000 * (time.perf_counter() - began)
-    if freed >= SETTLE_SAY_AT:  # how much of what was kept aside was only cycles, and how much is really in use
-        log.info("python cleanup: %d objects were left in cycles and are freed, %d kept", freed, gc.get_freeze_count())
+    if freed >= SETTLE_SAY_AT or more:  # how much of what was kept aside was only cycles, and how much is really in use
+        log.info("python cleanup: %d objects were left in cycles and are freed, %d kept%s", freed,
+                 gc.get_freeze_count(), more)
     return ms
+
+
+_settled_kinds: dict = {}  # what the last settle() kept, by kind
+
+
+def _more_since(kinds: list[type]) -> str:
+    """Which kinds there are more of than after the last settle(), once that's KEPT_SAY_AT objects: what really stays
+    in use, as nothing in a cycle is left here. The owner's PC kept 250,000 more after an evening, and the log only
+    had the kinds that went aside, most of them freed again (2027-01-01)."""
+    from collections import Counter
+
+    now = Counter(kinds)  # (counted in C, as _note_kept)
+    before = dict(_settled_kinds)
+    _settled_kinds.clear()
+    _settled_kinds.update(now)
+    if not before or sum(now.values()) - sum(before.values()) < KEPT_SAY_AT:
+        return ""
+    top = sorted(((n - before.get(kind, 0), kind.__name__) for kind, n in now.items()), key=lambda one: -one[0])[:8]
+    return "; more than last time: " + ", ".join(f"{name} {n:,}" for n, name in top if n > 0)
 
 
 HIGHEST, ABOVE_NORMAL = 2, 1  # Windows' THREAD_PRIORITY_* values

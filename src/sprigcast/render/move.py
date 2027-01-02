@@ -134,6 +134,7 @@ def flatten(scene, collection, sizes: dict, part_size: Callable[[str, str], tupl
                 out.append(Piece(item.source, source.name.casefold(), item.source, layout.canvas, quad, alpha))
 
     walk(scene, 1.0, None, 0, frozenset())
+    walk = inside = None  # noqa: F811 (they call themselves: kept, they hold the garden until a cleanup, see native_snapshot.build)
     return out
 
 

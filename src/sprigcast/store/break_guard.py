@@ -92,10 +92,11 @@ log = logging.getLogger(__name__)
 # stops or starts TikTok, even where an older setting asked it to.
 TIKTOK_ACTIONS = False
 
-PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 77, "adds": "Source",
+PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 78, "adds": "Source",
           "works_with": "Any place you go live",
           "about": "Breaks while you're live (your Break bloom, then back), and a heads-up before your stream limit.",
-          "new": "A phone linked from anywhere buzzes when the stream is about to end by itself. Before: only the PC showed it."}
+          "new": "The Ads step has a row that opens Ad Break Countdown. "
+                 "Before: A phone linked from anywhere buzzes when the stream is about to end by itself. Before: only the PC showed it."}
 
 KIND = "break_guard"
 H = cards.H
@@ -515,6 +516,7 @@ class BreakGuardSource(Source):
                        "raid_pick_cost")),
              ("The Card", ("card_times", "text", "label")))
     step_platforms = {"Raid": "twitch", "Ads": "twitch"}  # greyed with Sign In until Twitch is signed in
+    see_also = {"Ads": ("Show a Countdown on Stream", "ad_break", "Ad Break Countdown")}  # this one starts the ads
     long_text = ("end_message", "raid_message")  # whole chat messages show (Petal)
     # (user 2026-12-10 "remove tiktok from the list") no TikTok tab; its settings keep what was saved
     unshown = ("start_bloom", "tiktok_after_starting", "tiktok_breaks", "tiktok_off_at_ending")

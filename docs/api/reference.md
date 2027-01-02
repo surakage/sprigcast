@@ -545,7 +545,7 @@ Lay a bloom (or sprig) out in one click, as Build's Quick Layout: its camera and
 
 #### `bloom.remove`
 
-Remove a bloom (in every shape). Its sources stay while other blooms use them.
+Remove a bloom (in every shape). A sprig no other bloom holds goes with it, unless it's filed in a folder, has Live states or is named elsewhere; sprigsRemoved names those that went. Sources stay while other blooms use them.
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
@@ -1752,7 +1752,7 @@ Move, size or turn something inside a bloom or sprig (only the fields you give c
 
 #### `item.remove`
 
-Take something out of a bloom or sprig. Its source stays (source.remove removes that); a sprig put there goes with its last place. *(can be in one_step)*
+Take something out of a bloom or sprig. Its source stays (source.remove removes that). A sprig taken out of its last bloom goes too, with what only it used, unless it's filed in a folder, has Live states or is named elsewhere; sprigsRemoved names those that went. *(can be in one_step)*
 
 | Field | Needed | Type | About |
 | --- | --- | --- | --- |
