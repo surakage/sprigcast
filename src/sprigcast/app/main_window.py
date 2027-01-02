@@ -16318,6 +16318,8 @@ class MainWindow(QMainWindow):
 
         One timer for all of them: stopping everything at once stops several outputs, and the soak ran
         the clean-up three times in 0.4 s, once for each."""
+        self._show_left = os.environ.get("SPRIGCAST_SHOW_CYCLES_STAY") != "1"  # its encoders sit in cycles (below)
+        self._show_left_at = time.monotonic()
         timer = getattr(self, "_rest_timer", None)
         if timer is None:
             timer = self._rest_timer = QTimer(self)
@@ -16335,7 +16337,8 @@ class MainWindow(QMainWindow):
         until SprigCast is minimized (see changeEvent)."""
         if self._busy_with_outputs():
             return
-        if getattr(self, "_garden_left", False) and self._in_use():
+        left = self._left_behind()
+        if left and self._in_use():
             # Someone is at it: the look through everything below holds the window up to 0.3 s (Dew, build 18: 288 ms
             # with a menu open), so _check_rest asks again until they leave it alone for a moment
             self._settle_due = True
@@ -16343,18 +16346,21 @@ class MainWindow(QMainWindow):
         from sprigcast.core import painted, pacing
 
         painted.forget_art()
-        if getattr(self, "_garden_left", False):
+        if left:
+            # A show that ended: each recording's, stream's and clips' encoders were read through PyAV, whose files
+            # and streams point at each other. tidy() had frozen them, so they stayed for good: 0.4 MB a start, half a
+            # MB a minute in a run that records over and over (Oak, 2027-01-02).
             # A garden switch: the old garden's leaves, plugin cards and pages sit in reference cycles that tidy()
             # had already frozen, so only a look through everything frees them, and until then the heaps can't
             # give them back (PC build 6: 354 MB before Test Garden, ~790 MB private / 849 MB committed back in
             # Main 3 minutes later, as SprigCast wasn't minimized). Once per switch, at rest, nothing going out.
-            self._garden_left = False
+            self._garden_left = self._show_left = False
             before = pacing.private_mb()
             ms = pacing.settle()
             # (Dew, build 16: said 16 min after the switch, it read as if the switch had just come) how long since
-            since = time.monotonic() - getattr(self, "_garden_left_at", time.monotonic())
-            log.info("at rest %.0f min after a garden switch: looked through everything in %.0f ms (private %.0f MB "
-                     "before)", since / 60, ms, before)
+            what, at = left
+            log.info("at rest %.0f min after %s: looked through everything in %.0f ms (private %.0f MB before)",
+                     (time.monotonic() - at) / 60, what, ms, before)
         else:
             pacing.tidy()
         self._sweep_due = True
@@ -16363,6 +16369,15 @@ class MainWindow(QMainWindow):
         pacing.trim_working_set_later(lambda trimmed: log.info(
             "at rest: let go of what the show held%s; memory: %s",
             " (and handed unused pages back to Windows)" if trimmed else "", pacing.memory_line()), compact=True)
+
+    def _left_behind(self) -> tuple[str, float] | None:
+        """What ended and left things only a look through everything frees, and when; None when nothing did."""
+        now = time.monotonic()
+        if getattr(self, "_garden_left", False):
+            return "a garden switch", getattr(self, "_garden_left_at", now)
+        if getattr(self, "_show_left", False):
+            return "a recording, the stream or clips stopped", getattr(self, "_show_left_at", now)
+        return None
 
     REST_AFTER_QUIET_S = 10.0
 
@@ -16405,7 +16420,7 @@ class MainWindow(QMainWindow):
         blooms = tuple(sorted(getattr(self.collection, "active_scenes", {}).items()))
         if blooms != getattr(self, "_settle_blooms", None):
             self._settle_blooms, self._settled_at, self._settle_due = blooms, now, True
-        if getattr(self, "_settle_due", False) and getattr(self, "_garden_left", False):
+        if getattr(self, "_settle_due", False) and self._left_behind():
             self._in_use(now)  # (sees whether the pointer moves)
         if (getattr(self, "_settle_due", False) and now - self._settled_at >= self.SETTLED_S
                 and now - self._quiet_since >= self.SETTLED_S):
