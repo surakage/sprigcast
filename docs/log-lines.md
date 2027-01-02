@@ -486,3 +486,8 @@ gets the taskbar's own overlay on the main window's button (ITaskbarList3.SetOve
 HRESULT>)`. The waits for a pop-up say they are by design: `preview: sprig sizes waited for a menu (open <s> s), read
 as it closed`, `blooms list: a bloom's rows waited for a pop-up (open <s> s), made as it closed`. The TikTok place's
 Stream Key and Bitrate boxes and the Web Page card's link, globe, width, height and FPS boxes have names for screen readers; a control in a leaf card's row (the webcam's Mirror switch) takes the row's name unless it has its own.
+
+**Lights past their own range; Filters' empty page (overnight 01-02, Dew F7 + Petal B4 16).** A light that reports a
+temperature outside its own warm-cool range (one said 8300 K) now shows the slider's number, inside the range, and
+says so once: `lights: <light> reported <K> K, outside its <warm>-<cool> K; shown as <K> K`. The Filters window's
+"No filters yet" has a green + Add under it that opens the same picker as the small + in its head.

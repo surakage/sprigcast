@@ -1653,7 +1653,24 @@ class FiltersDialog(CardWindow):
         self.canvas_switch.setContentsMargins(16, 8, 16, 8)  # (in the column's edge, gone with it when hidden)
         left.addWidget(self.canvas_switch)
         left.addWidget(self.list, 1)
-        left.addWidget(self.empty, 1)
+        # (Petal, build 18 B4) empty, the list had only the small + in its head: a green + Add under "No filters yet"
+        self.empty_add = QPushButton(tt("+ Add"))
+        self.empty_add.setStyleSheet(theme.button_style(15, "0px 16px") + theme.SAVE_COLORS
+                                     + "QPushButton { min-height: 30px; max-height: 30px; font-weight: 800; }")
+        self.empty_add.setFixedHeight(32)
+        self.empty_add.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.empty_add.setAutoDefault(False)
+        self.empty_add.clicked.connect(self._open_picker)
+        self.empty_box = QWidget()
+        self.empty_box.setStyleSheet("background: transparent;")
+        inside = QVBoxLayout(self.empty_box)
+        inside.setContentsMargins(0, 0, 0, 0)
+        inside.addStretch(1)
+        inside.addWidget(self.empty)
+        inside.addSpacing(10)
+        inside.addWidget(self.empty_add, 0, Qt.AlignmentFlag.AlignHCenter)
+        inside.addStretch(1)
+        left.addWidget(self.empty_box, 1)
         # true of this list: sound filters run top to bottom (drag them); picture ones in their own fixed places
         self.hint = QLabel(tr("Top runs first. Drag to reorder.") if self.media == "audio"
                            else tr("Switch one off to see without it."))
@@ -1926,6 +1943,7 @@ class FiltersDialog(CardWindow):
             item.setToolTip((tr("Drag to reorder") if self.media == "audio" else ""))
             self.list.addItem(item)
         self.list.blockSignals(False)
+        self.empty_box.setVisible(not shown)
         self.empty.setVisible(not shown)
         self.list.setVisible(bool(shown))
         self.count.setText(str(len(shown)) if shown else "")
