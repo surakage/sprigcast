@@ -90,6 +90,10 @@ def test_a_big_garden_is_walked_once():
                                 items=[SceneItem(source=f"ps{(i * 8 + j) % 60}") for j in range(8)]))
     shown = col.shown_all("h")
     assert all(col.view_region(p) == col.view_region(p, shown) for p in parts)
+    few = {"p3", "p7", "p40"}  # asked about some only: the same answers, and what doesn't lead to them isn't walked
+    some = col.shown_all("h", few)
+    assert {k: some[k] for k in few} == {k: shown[k] for k in few} and len(some) < 8
+    assert col.shown_all("h", set()) == {}
     start = time.perf_counter()
     col.fit_tickers()
     assert time.perf_counter() - start < 0.25  # 0.5 s before, 0.01 s now

@@ -241,8 +241,9 @@ class _CaptureSource(Source):
         step = 1.0 / limit
         if now < self._next_due - step * 0.25:  # a little slack, so 60 on a 60 Hz game doesn't drop to 30
             return False
-        # steady on the grid while frames keep up; a pause (or the first frame) starts the grid over from now
-        self._next_due = self._next_due + step if self._next_due > now - step else now + step
+        # steady on the grid while frames keep up; a frame looked at late is owed up to 0.7 of a step. Starting the
+        # grid over from it made the next one, looked at on time, "too soon" (native/core/src/capture_pace.h)
+        self._next_due = max(self._next_due, now - 0.7 * step) + step
         return True
 
     def video_frame(self) -> np.ndarray | None:
