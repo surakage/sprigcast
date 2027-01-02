@@ -44,6 +44,32 @@ String netWords(NetCheck net) {
   return t('{0} tested: {1} Mbps up', [kind, decimal(up, up >= 10 ? 0 : 1)]);
 }
 
+/// The tested upload, and a button to test it again.
+List<Widget> uploadRows(NetCheck net, GoSetup setup) {
+  final need = needsMbps(goQuality(setup.quality).kbps, setup.picked.length), up = net.mbps;
+  final ok = up != null && up >= need;
+  return [
+    KitRow(
+      key: const Key('uploadRow'),
+      title: t('Upload Speed'),
+      sub: netWords(net),
+      keepSub: true,
+      trailing: net.running || up == null
+          ? const SizedBox.shrink()
+          : Text(
+              ok ? t('Good|signal') : t('Slow|signal'),
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: ok ? Canopy.accent : Canopy.warn),
+            ),
+    ),
+    KitRow(
+      key: const Key('netAgain'),
+      title: net.running ? t('Testing…') : t('Test Again'),
+      sub: t('Takes a few seconds and sends 3 MB'),
+      onTap: net.running ? null : () => net.run(force: true),
+    ),
+  ];
+}
+
 /// Stream Mode: Performance, Optimized or Battery Saver, with the real data each uses for the places picked.
 Future<void> showPictureSheet(BuildContext context, {NetCheck? net, GoSetup? setup}) {
   final n = net ?? netCheck, s = setup ?? goSetup;
@@ -147,7 +173,7 @@ class MorePicturePage extends StatelessWidget {
   Widget build(BuildContext context) => KitPage(
     title: t('More Picture'),
     child: ListenableBuilder(
-      listenable: setup,
+      listenable: Listenable.merge([setup, netCheck]),
       builder: (context, _) {
         final q = goQuality(setup.quality);
         final can60 = goQualities.any((g) => g.label == q.label && g.fps == 60);
@@ -203,6 +229,8 @@ class MorePicturePage extends StatelessWidget {
                     value: '${decimal(q.kbps / 1000)} Mbps',
                   ),
                   KitRow(title: t('Upload Needed'), value: '$need Mbps'),
+                  // here as well as on Places: a tablet with no PC has no Places beside it
+                  ...uploadRows(netCheck, setup),
                   KitRow(title: t('Data An Hour'), value: gbWords(gbPerHour(q.kbps, setup.picked.length))),
                 ],
               ),

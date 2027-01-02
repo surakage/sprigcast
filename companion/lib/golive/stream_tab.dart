@@ -345,6 +345,7 @@ class StreamTabState extends State<StreamTab> with WidgetsBindingObserver {
     VoidCallback? onHold,
     Color? mark,
     bool dim = false,
+    bool badKey = false,
   }) {
     final tight = fit.tight;
     final size = fit.squeezed ? 36.0 : (tight ? 42.0 : (fit.slim ? 48.0 : 52.0 + 12 * fit.grow));
@@ -353,6 +354,8 @@ class StreamTabState extends State<StreamTab> with WidgetsBindingObserver {
       toggled: has ? on : null,
       label: dim
           ? '$name, ${t('Live On Your PC')}'
+          : badKey
+          ? '$name, ${t('New Key Needed')}'
           : has
           ? name
           : t('{0}, Sign In', [name]),
@@ -395,7 +398,7 @@ class StreamTabState extends State<StreamTab> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
-                  if (on || !has || dim)
+                  if (on || !has || dim || badKey)
                     Positioned(
                       right: 0,
                       top: 0,
@@ -403,7 +406,11 @@ class StreamTabState extends State<StreamTab> with WidgetsBindingObserver {
                         width: 20,
                         height: 20,
                         decoration: BoxDecoration(
-                          color: dim ? Canopy.details : (on ? Canopy.save.fill : Canopy.add),
+                          color: dim
+                              ? Canopy.details
+                              : badKey
+                              ? Canopy.warn
+                              : (on ? Canopy.save.fill : Canopy.add),
                           shape: BoxShape.circle,
                           border: Border.all(color: Canopy.panel, width: 2),
                         ),
@@ -411,11 +418,17 @@ class StreamTabState extends State<StreamTab> with WidgetsBindingObserver {
                           // dimmed: the PC is live on it
                           dim
                               ? Icons.desktop_windows_rounded
+                              : badKey
+                              ? Icons.key_rounded
                               : on
                               ? Icons.check_rounded
                               : Icons.add_rounded,
                           size: dim ? 11 : 13,
-                          color: on ? Canopy.save.ink : Colors.white,
+                          color: badKey
+                              ? Colors.black
+                              : on
+                              ? Canopy.save.ink
+                              : Colors.white,
                         ),
                       ),
                     ),
@@ -494,6 +507,7 @@ class StreamTabState extends State<StreamTab> with WidgetsBindingObserver {
                 key: Key('go-${p.id}'),
                 place: p.id,
                 mark: goSetup.refused.contains(p.id) ? Canopy.warn : null,
+                badKey: goSetup.refused.contains(p.id),
                 name: p.id == ownPlace.id && !goSetup.keys.containsKey(p.id) ? t('My Own') : p.name,
                 has: goSetup.keys.containsKey(p.id),
                 on: goSetup.keys.containsKey(p.id) && goSetup.on.contains(p.id),
@@ -645,23 +659,41 @@ class StreamTabState extends State<StreamTab> with WidgetsBindingObserver {
       final gap = fit.squeezed ? 6.0 : (tight ? 8.0 : 10.0);
       final phoneBusy = live.live || live.starting;
       final fromPc = pc;
+      // My PC / This Phone stays where it is, as big as it is, on both its sides: only what's under it changes (Petal)
+      final face = TabFit.of(context, pc: false);
+      final side = face.squeezed ? 14.0 : 18.0;
+      final top = face.squeezed
+          ? 7.0
+          : face.slim
+          ? 10.0
+          : 14.0;
+      final mic = !pc && GoSetup.iPhone && goSetup.source == 'screen';
+      final tablet = MediaQuery.sizeOf(context).height >= upright;
       final places = pcLive
           ? _liveTiles()
           : pc && pcPlaces.list.isEmpty
           ? null
           : _tiles();
-      return _Fit(
+      final switches = GoSetup.supported && !pcLive;
+      final page = _Fit(
         fit: fit,
         child: EvenPage(
+          fromTop: true,
           rows: fit.grow > 0 ? 56 + 14 * fit.grow : null,
           gap: fit.squeezed ? 6 : (tight || fit.slim ? 8 : 12),
-          padding: fit.squeezed
-              ? const EdgeInsets.fromLTRB(14, 7, 14, 7)
-              : fit.slim
-              ? const EdgeInsets.fromLTRB(18, 10, 18, 10)
-              : null,
+          padding: EdgeInsets.fromLTRB(
+            side,
+            switches ? (tablet ? 32 : gap) : top,
+            side,
+            fit.squeezed
+                ? 7
+                : fit.slim
+                ? 10
+                : 16,
+          ),
           // the groups share what's left evenly down to the button (Petal's board 8), so tall phones have no band
-          spread: tight ? MainAxisAlignment.spaceBetween : MainAxisAlignment.spaceEvenly,
+          // (My PC's side has two: between them alone it would all be one hole)
+          spread: tight && !(pc && switches) ? MainAxisAlignment.spaceBetween : MainAxisAlignment.spaceEvenly,
           bottom: KeyedSubtree(
             key: _tour('go'),
             child: Column(
@@ -706,31 +738,6 @@ class StreamTabState extends State<StreamTab> with WidgetsBindingObserver {
             ),
           ),
           children: [
-            // where from: My PC or This Phone (no PC paired: My PC pairs one)
-            if (GoSetup.supported && !pcLive)
-              KeyedSubtree(
-                key: _tour('change'),
-                child: Picks<String>(
-                  key: const Key('streamFrom'),
-                  dense: tight,
-                  least: fit.grow > 0 ? 44 + 10 * fit.grow : null,
-                  items: [('pc', t('My PC')), ('phone', thisDevice())],
-                  value: fromPc ? 'pc' : 'phone',
-                  onPick: phoneBusy
-                      ? null
-                      : (mode) {
-                          Buzz.selectionClick();
-                          if (mode == 'pc' && mm == null) return pairPc?.call(context);
-                          // the PC is live: This Phone moves its stream here instead of being locked
-                          if (mode == 'phone' && mm != null && mm.live && canHandOff(mm)) {
-                            showHandoff(context, mm);
-                            return;
-                          }
-                          if (mode == 'phone' && mm != null && mm.live) return;
-                          goSetup.setMode(mode);
-                        },
-                ),
-              ),
             if (!pc && !pcLive)
               KeyedSubtree(
                 key: _tour('source'),
@@ -781,7 +788,7 @@ class StreamTabState extends State<StreamTab> with WidgetsBindingObserver {
                     _row(places),
                   // the phone side keeps its title row with no place signed in, saying how (Petal, 3247 round 1)
                   if (where.isNotEmpty || pcLive || !pc) ...[
-                    SizedBox(height: gap),
+                    SizedBox(height: mic && gap < 8 ? 8 : gap),
                     OptionButton(
                       key: const Key('goTitle'),
                       icon: Icons.edit_rounded,
@@ -804,12 +811,12 @@ class StreamTabState extends State<StreamTab> with WidgetsBindingObserver {
               ),
             ),
             // iPhone: its broadcast sheet starts with the Microphone off, so a Screen stream would go out silent
-            if (!pc && GoSetup.iPhone && goSetup.source == 'screen')
+            if (mic)
               ListCard(
                 children: [
                   KitRow(
                     key: const Key('goMic'),
-                    leading: KitTile(Icons.mic_rounded, Canopy.save.edge, size: tight ? 28 : 34),
+                    leading: KitTile(Icons.mic_rounded, Canopy.save.edge, size: fit.squeezed ? 24 : (tight ? 28 : 34)),
                     title: t('Microphone'),
                     sub: t('Turn it on in the next pop-up'),
                     keepSub: true,
@@ -819,6 +826,46 @@ class StreamTabState extends State<StreamTab> with WidgetsBindingObserver {
             KeyedSubtree(key: _tour('check'), child: _grid(_options(pcLive), gap)),
           ],
         ),
+      );
+      if (!switches) return page;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // where from: My PC or This Phone (no PC paired: My PC pairs one)
+          Padding(
+            padding: EdgeInsets.fromLTRB(side, top, side, 0),
+            child: Center(
+              heightFactor: 1,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: widest),
+                child: KeyedSubtree(
+                  key: _tour('change'),
+                  child: Picks<String>(
+                    key: const Key('streamFrom'),
+                    dense: face.tight,
+                    least: face.grow > 0 ? 44 + 10 * face.grow : null,
+                    items: [('pc', t('My PC')), ('phone', thisDevice())],
+                    value: fromPc ? 'pc' : 'phone',
+                    onPick: phoneBusy
+                        ? null
+                        : (mode) {
+                            Buzz.selectionClick();
+                            if (mode == 'pc' && mm == null) return pairPc?.call(context);
+                            // the PC is live: This Phone moves its stream here instead of being locked
+                            if (mode == 'phone' && mm != null && mm.live && canHandOff(mm)) {
+                              showHandoff(context, mm);
+                              return;
+                            }
+                            if (mode == 'phone' && mm != null && mm.live) return;
+                            goSetup.setMode(mode);
+                          },
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Expanded(child: page),
+        ],
       );
     },
   );
@@ -848,7 +895,8 @@ class TabFit {
                             ? 700
                             : 900)) /
                     190)
-                .clamp(0, 2)
+                // an upright tablet: switches of 60, buttons of 88 (Petal, 3247 on the iPad)
+                .clamp(0, MediaQuery.sizeOf(context).height >= upright ? 1.6 : 2)
                 .toDouble(),
     );
   }

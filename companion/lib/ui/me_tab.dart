@@ -90,11 +90,18 @@ class _MeTabState extends State<MeTab> {
       builder: (context, _) {
         final (words, color) = linkWords(m);
         final tile = small(context) ? 30.0 : 36.0;
+        final screen = MediaQuery.sizeOf(context);
         // Petal's layout 1 (user 2027-01-01): eight rows, no pages inside pages. Streaming moved to the Stream tab,
         // the Chat Bot and Critter Catch to Chat's gear, Tip to Help And Logs.
         return EvenPage(
           // Me's two groups share the height evenly on tall phones too, no band under them (Petal, 3247 round 1)
-          spread: small(context) ? null : MainAxisAlignment.spaceEvenly,
+          // a tablet, upright or sideways: a list starts at the top (Petal, 3253)
+          spread: small(context)
+              ? null
+              : screen.width >= 480 && screen.height >= 720
+              ? MainAxisAlignment.start
+              : MainAxisAlignment.spaceEvenly,
+          fromTop: true,
           rows: small(context)
               ? 40
               : MediaQuery.sizeOf(context).height >= upright

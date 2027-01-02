@@ -148,6 +148,7 @@ class EvenPage extends StatelessWidget {
     this.bottom,
     this.rows,
     this.gap = 12,
+    this.fromTop = false,
   });
   final List<Widget> children;
 
@@ -167,10 +168,17 @@ class EvenPage extends StatelessWidget {
   /// The least space between the parts (small phones: 8).
   final double gap;
 
+  /// On an upright tablet: the parts start at the top, 32 apart, the button right after them, and what's left stays
+  /// at the bottom (Petal, 3247 on the iPad: the gaps had grown bigger than the parts).
+  final bool fromTop;
+
   @override
   Widget build(BuildContext context) {
     final tight = small(context);
     final screen = MediaQuery.sizeOf(context);
+    final top = fromTop && screen.height >= upright;
+    final bottom = top ? null : this.bottom;
+    final children = [...this.children, if (top && this.bottom != null) this.bottom!];
     final side = screen.height >= upright && screen.width < 600;
     final pad = padding ?? EdgeInsets.fromLTRB(tight ? 14 : 18, tight ? 10 : 14, tight ? 14 : 18, 16);
     final page = PaneSide(
@@ -194,7 +202,7 @@ class EvenPage extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisAlignment:
-                      spread ??
+                      (top ? MainAxisAlignment.start : spread) ??
                       (side
                           ? MainAxisAlignment.start
                           : tight
@@ -202,7 +210,14 @@ class EvenPage extends StatelessWidget {
                           : MainAxisAlignment.spaceEvenly),
                   children: [
                     for (final (i, c) in children.indexed) ...[
-                      if (i > 0) SizedBox(height: side ? 24 : (tight ? (gap < 8 ? gap : 8) : gap)),
+                      if (i > 0)
+                        SizedBox(
+                          height: top
+                              ? 32
+                              : side
+                              ? 24
+                              : (tight ? (gap < 8 ? gap : 8) : gap),
+                        ),
                       c,
                     ],
                   ],
