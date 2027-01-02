@@ -507,3 +507,8 @@ Order's moves (Dew, build 18, C9: Send to Back did nothing from the preview afte
 one-thing sprig, picked in its own editor, has nothing to move past there, so its sprig moves in the bloom it came
 from: `order: <id> went to the back of <bloom> (its one-thing sprig, picked in its own editor)`, or `moved up` /
 `moved down`.
+- **Pip's tour button in the top bar** (user 2027-01-02: "pip tour should have a button at the top for easier access
+  instead of just going to help to find it"): left of Search, hidden while live or recording, the first to give way
+  on a narrow window. `tour: started from the top bar's button` on each press; `tour button: hidden while live or
+  recording` / `back in the top bar` when going out starts and ends, so a button missing after a stream shows as no
+  "back" line.

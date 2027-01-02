@@ -4899,6 +4899,20 @@ class MainWindow(QMainWindow):
         self.pop_canvas_button.clicked.connect(
             lambda: self._dock_canvas() if self.canvas_window is not None else self._pop_out_canvas())
         over.addWidget(self.pop_canvas_button)
+        # (user 2027-01-02 "pip tour should have a button at the top for easier access instead of just going to help
+        # to find it") Petal: left of Search, teal disc, a compass; hidden while live or recording, first to give way
+        # on a narrow window (Help keeps its line)
+        self.tour_button = QToolButton()
+        self.tour_button.setIcon(icons.icon("compass", "#ffffff", 18))
+        self.tour_button.setIconSize(QSize(18, 18))
+        self.tour_button.setFixedSize(38, 38)
+        self.tour_button.setToolTip(tr("Take the Tour"))
+        self.tour_button.setAccessibleName(tr("Take the Tour with Pip"))
+        self.tour_button.setStyleSheet(theme.hue_disc_style(38, theme.HEADER_HUES["tour"]))
+        self.tour_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.tour_button.clicked.connect(lambda: QTimer.singleShot(0, self, self._tour_pressed))
+        self._tour_slot = bar.addWidget(self.tour_button)
+        self._tour_room = True  # the header has room for it (_fit_header)
         self.palette_button = QToolButton()
         self.palette_button.setIcon(icons.icon("search", "#ffffff", 18))
         self.palette_button.setIconSize(QSize(18, 18))
@@ -6182,6 +6196,7 @@ class MainWindow(QMainWindow):
         dot = task_dot()  # (user 2027-01-01) the taskbar icon's red dot while live or recording
         if dot is not None:
             dot.show(self.streaming is not None, self.recording is not None, self)
+        self._show_tour_button()
         from sprigcast.core import showing
 
         # Hide After cards stay up in Build so they can be placed and styled; never while anything goes out.
@@ -14793,6 +14808,9 @@ class MainWindow(QMainWindow):
         try:
             for level in range(11):
                 self._header_level = level
+                self._tour_room = level < 1  # (Petal) the first to give way: Help still has the tour
+                if hasattr(self, "_tour_slot"):
+                    self._show_tour_button()
                 self.live_side.set_header_bare(level >= 7)  # (0.8) a small window: Record and Go Live as their icons
                 small = getattr(self, "_small_state", (False, False))[0]
                 self.live_side.garden.set_compact(max(min(level, 6) - 1, 1 if small else -1))
@@ -14836,7 +14854,7 @@ class MainWindow(QMainWindow):
             return
         self._round_size = size
         checked = MENU_OPEN_STYLE
-        for button, hue in ((self.palette_button, "search"), (self.menu_button, "menu"),
+        for button, hue in ((self.tour_button, "tour"), (self.palette_button, "search"), (self.menu_button, "menu"),
                             (self.settings_button, "settings")):
             # (style first: a style sheet's min/max sizes, when it's set again, put back the sizes from before the
             # old sheet, which undid a fixed size set ahead of it: Screenshot was left 23 px in an 870 px window)
@@ -17662,6 +17680,28 @@ class MainWindow(QMainWindow):
         log.info("light reminder: this %s has %s and no light settings yet", systems.MACHINE, ", ".join(why))
         self._saved_note(tr("This {machine} runs smoother with lighter settings", machine=systems.MACHINE), detail="Optimize sets them in a minute",
                          link="Optimize", on_click=lambda: self.open_optimizer(), kind="warn", ms=30000)
+
+    def _show_tour_button(self) -> None:
+        """The top bar's tour button: while nothing goes out and the header has room."""
+        slot = getattr(self, "_tour_slot", None)
+        if slot is None:
+            return
+        out = self.streaming is not None or self.recording is not None
+        wanted = not out and getattr(self, "_tour_room", True)
+        if slot.isVisible() != wanted:
+            slot.setVisible(wanted)
+            if getattr(self, "_tour_out", None) != out:
+                self._tour_out = out
+                log.info("tour button: %s", "hidden while live or recording" if out else "back in the top bar")
+                if not getattr(self, "_fitting", False):
+                    self._tour_room = True  # room is measured again with it back
+                    slot.setVisible(not out)
+                    self._header_fitted = None
+                    QTimer.singleShot(0, self, self._fit_header)
+
+    def _tour_pressed(self) -> None:
+        log.info("tour: started from the top bar's button")
+        self.take_tour()
 
     def take_tour(self) -> None:
         """Help → Take the tour with Pip (app/tour.py)."""

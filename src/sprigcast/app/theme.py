@@ -686,9 +686,9 @@ PANE_TITLE = mix(PANEL, RAISED, 0.6) if luminance(PANEL) < 0.5 else mix(PANEL, P
 # The header's round buttons each in a soft colour of their own (user 2026-12-04: "its specific colors so that they
 # can be seen but nothing over the top"): a hint of it in the disc and its edge, the icon in it.
 # One colour, one job (user 2026-12-04, colour sheet): Find = indigo, Menus = violet, Settings = orange.
-HEADER_HUES = {"search": "#5560e8", "menu": "#8a55d6", "settings": "#e8702e"}
+HEADER_HUES = {"search": "#5560e8", "menu": "#8a55d6", "settings": "#e8702e", "tour": "#1593a5"}
 if colors_in_use == "default":  # (Petal's 3D buttons, 2026-12-29)
-    HEADER_HUES = {"search": "#5b69ff", "menu": "#9751e4", "settings": "#ff6e25"}
+    HEADER_HUES = {"search": "#5b69ff", "menu": "#9751e4", "settings": "#ff6e25", "tour": "#1593a5"}
 # "Where you are" (the picked side of Live | Build): silver in Dark, charcoal in Light, never a job colour.
 PICK_FILL = "#e3ebe6" if mode_in_use != "light" else "#3c4a44"
 
