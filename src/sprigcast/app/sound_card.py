@@ -464,7 +464,7 @@ class SoundCard(QWidget):
         self._empty.set_title(tt("Nothing on Air") if waiting else tt("No Sounds Yet"))
         self._empty.label.setText(
             tr("No sound on air. Your {count} sounds show here once a bloom they're in is on air.", count=waiting)
-            if waiting else tr("No mic or desktop audio yet. Add them in Build with + Add."))
+            if waiting else tr("No mic or desktop sound yet. Add them in Build with + Add."))
         self._empty.show()
 
     def set_levels(self, levels: dict[str, tuple[float, float]], now: float | None = None) -> None:
@@ -1037,7 +1037,6 @@ class TunePage(QWidget):
         self.delay.setObjectName("tuneDelay")
         self.delay.setRange(0, 2000)
         self.delay.setSingleStep(10)
-        self.delay.setSuffix(" ms")
         self.delay.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.delay.setAccessibleName(tr("Delay"))
         self.delay.setToolTip(tr("Hold this sound back to line it up with a camera that runs late"))
@@ -1050,6 +1049,9 @@ class TunePage(QWidget):
         self.delay.valueChanged.connect(lambda v: self._send({"delay_ms": v}))
         self.delay.setFixedWidth(84)
         pair.addWidget(self.delay)
+        from sprigcast.app.card import unit_after
+
+        pair.addWidget(unit_after("ms"))  # (Petal B5 21) beside the box, not in it
         box.addLayout(pair)
 
         _route, box = self._section(col, tt("Monitor"))

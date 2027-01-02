@@ -759,7 +759,6 @@ class StreamPage(QWidget):
         self.enhanced_kbps_auto, self.enhanced_kbps = QCheckBox(tt("Auto")), QSpinBox()
         self.enhanced_kbps.setRange(0, 100000)
         self.enhanced_kbps.setSingleStep(500)
-        self.enhanced_kbps.setSuffix(" kbps")
         self.enhanced_kbps.setGroupSeparatorShown(False)  # (user 2026-12-04) 8000, not "8,000"
         self.enhanced_tracks_auto, self.enhanced_tracks = QCheckBox(tt("Auto")), QSpinBox()
         self.enhanced_tracks.setRange(0, 5)
@@ -906,6 +905,10 @@ class StreamPage(QWidget):
         auto.setParent(row)
         auto.hide()
         layout.addWidget(spin, 1)
+        if spin is getattr(self, "enhanced_kbps", None):
+            from sprigcast.app.card import unit_after
+
+            layout.addWidget(unit_after("kbps"))  # (Petal B5 21) beside the box, not in it
         layout.addStretch(1)
         spin.setSpecialValueText(tr("Set by Twitch"))  # 0 is Auto: never "0 Kbps" in the box
         # (user 2026-12-03, PC) wide enough for "Set by Twitch" in bold, measured with this PC's own font, plus

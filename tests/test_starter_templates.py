@@ -94,7 +94,7 @@ def test_previews_follow_the_answers():
 
 def test_record_only_has_no_waiting_screens_and_an_outro():
     blooms, names = gs.plan_blooms(gs.Answers(content="gaming", live=False, record=True))
-    assert "Starting soon" not in blooms and "Be right back" not in blooms and names["Ending"] == "Outro"
+    assert "Starting Soon" not in blooms and "Be Right Back" not in blooms and names["Ending"] == "Outro"
 
 
 def test_both_records_whenever_you_go_live():

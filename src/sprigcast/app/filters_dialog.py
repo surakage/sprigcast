@@ -1939,7 +1939,9 @@ class FiltersDialog(CardWindow):
             item.setData(Qt.ItemDataRole.UserRole + 1, flt.kind)
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             item.setCheckState(Qt.CheckState.Checked if flt.enabled else Qt.CheckState.Unchecked)
-            item.setToolTip((tr("Drag to reorder") if self.media == "audio" else ""))
+            # (Dew C11, Petal) a picture effect can't be dragged: its tip says why, as the engine runs them (core/filters.py)
+            item.setToolTip(tr("Drag to reorder") if self.media == "audio"
+                            else tr("Effects run in a set order, whatever their place here."))
             self.list.addItem(item)
         self.list.blockSignals(False)
         self.empty_box.setVisible(not shown)

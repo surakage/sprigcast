@@ -90,8 +90,8 @@ def badge_icon(icon_name: str, hue: str, size: int = 24) -> QIcon:
     return _BADGES[key]
 
 # Which starter blooms each kind of show gets, and the name a bloom takes for it.
-NO_SCREEN = ("Starting soon", "Just Chatting", "Be right back", "Ending")
-ALL_BLOOMS = ("Starting soon", "Just Chatting", "Gaming", "Be right back", "Ending")
+NO_SCREEN = ("Starting Soon", "Just Chatting", "Be Right Back", "Ending")
+ALL_BLOOMS = ("Starting Soon", "Just Chatting", "Gaming", "Be Right Back", "Ending")
 # (user 2026-12-04 "make sure the choices are accurate so a podcast will get a podcast setup, music gets music
 # etc.. i want choices to mean something") each kind of show gets its own blooms, named for that show, and only
 # the PC sounds that kind of show uses. "Gaming" is the screen (or capture card) bloom with the camera in a
@@ -136,7 +136,7 @@ def content_label(key: str) -> str:
     return next((label for k, label, _ in CONTENT if k == key), "Other")
 
 
-LIVE_ONLY_BLOOMS = ("Starting soon", "Be right back")  # screens for viewers waiting: a recording skips them
+LIVE_ONLY_BLOOMS = ("Starting Soon", "Be Right Back")  # screens for viewers waiting: a recording skips them
 
 
 def plan_blooms(answers: Answers) -> tuple[list[str], dict[str, str]]:
@@ -555,7 +555,7 @@ class GettingStartedDialog(QDialog):
         top.setContentsMargins(20, 12, 20, 12)
         top.setSpacing(10)
         mark = QLabel()
-        mark.setPixmap(icons.tile_icon("bloom", size=30).pixmap(QSize(30, 30)))
+        mark.setPixmap(icons.icon("button:bloom", None, 24).pixmap(QSize(24, 24)))  # (Petal B5 22) line icon
         mark.setStyleSheet("background: transparent;")
         top.addWidget(mark)
         self.title = QLabel(tt("Get started"))

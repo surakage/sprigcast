@@ -613,10 +613,12 @@ class VoicesWindow(RailWindow):
         row.addWidget(_label(tr("Stays For"), "voiceQuiet"))
         low, high, _usual = (int(n) for n in voice_actions.SECONDS)
         self.viewers_seconds = number_box(self._viewers["seconds"], low, high, 5)
-        self.viewers_seconds.setSuffix(" s")
         self.viewers_seconds.setAccessibleName(tr("Stays For"))
         self.viewers_seconds.valueChanged.connect(self._keep_viewers)
         row.addWidget(self.viewers_seconds)
+        from sprigcast.app.card import unit_after
+
+        row.addWidget(unit_after("s"))  # (Petal B5 21) beside the box, not in it
         box.addWidget(bar)
         inside = QWidget()
         inner = QVBoxLayout(inside)

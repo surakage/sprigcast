@@ -1010,6 +1010,8 @@ class ChatBotWindow(CardDialog):
         self.stacked = bool(getattr(parent, "stacks_columns", lambda: False)())
         super().__init__("Chat Bot", parent, width=WIDTH - (LIST_W - self.list_w) - (EDIT_W - self.edit_w))
         self.add_close("pack:chat", theme.ACCENT)
+        if getattr(self, "_scroll", None) is not None and not self._scroll.hosted:
+            self._scroll.fills = True  # (Petal B5 24) one scroll bar: its pages fill the room, the lists scroll
         self.run = run or _Runner(self)
         self.data: dict[str, Any] = _bot().load()
         self.picked: str | None = None  # the command in the editor ("" = a new one)
@@ -1225,6 +1227,14 @@ class ChatBotWindow(CardDialog):
         if PAGES[index][0] == "timed" and getattr(self, "_timed_due", False):
             self.fill_timed()
         self.pages.setCurrentIndex(index)
+        # (Petal B5 24) the pages' stack as tall as the page showing: once Games was opened, every page, Quotes too,
+        # scrolled 285 px, since a stack asks for its tallest page's height
+        for at in range(self.pages.count()):
+            page = self.pages.widget(at)
+            tall = QSizePolicy.Policy.Preferred if at == index else QSizePolicy.Policy.Ignored
+            if page.sizePolicy().verticalPolicy() != tall:
+                page.setSizePolicy(page.sizePolicy().horizontalPolicy(), tall)
+        self.pages.updateGeometry()
         if PAGES[index][0] == "leaders":
             self.fill_leaders()
         elif PAGES[index][0] == "ignore":

@@ -377,7 +377,7 @@ def test_an_empty_card_says_when_its_sounds_wait_for_a_bloom_on_air(app):
     card.show_sound([], waiting=2)
     assert "once a bloom they're in is on air" in card._empty.label.text() and "2" in card._empty.label.text()
     card.show_sound([])
-    assert card._empty.label.text().startswith("No mic or desktop audio yet")
+    assert card._empty.label.text().startswith("No mic or desktop sound yet")
     card.show_sound([Sound("mic", "Mic", group="Voice")], waiting=1)
     assert card._empty.isHidden()
 

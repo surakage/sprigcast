@@ -289,7 +289,7 @@ def test_garden_rows_change_in_place_while_live(app):
     assert page.values["dropped"].property("tone") == "warn" and page.values["dropped"].styleSheet() == ""
     snaps.append(GardenSnapshot(rows=[]))
     page.refresh()
-    assert page.rows.count() == 1 and page.rows.itemAt(0).widget().text() == "No places to stream yet."
+    assert page.rows.count() == 1 and page.rows.itemAt(0).widget().text() == "No destinations yet."
 
 
 def test_the_live_banner_keeps_its_size_however_often_it_is_asked(app):

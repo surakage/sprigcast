@@ -687,7 +687,7 @@ class GardenCheckPage(QWidget):
             self._row_parts.append(row.parts)
             self.rows.addWidget(row)  # shown with the rest when the layout next runs: once, not once per row
         if not s.rows:
-            none = QLabel(tr("No places to stream yet."), self._health_card)
+            none = QLabel(tr("No destinations yet."), self._health_card)
             none.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; background: transparent; padding: 10px 20px;")
             self.rows.addWidget(none)
 

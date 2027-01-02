@@ -86,7 +86,7 @@ class CameraDialog(CardDialog):
         # (mockup 47) two columns, Picture and Device Mode left, Preview and Options right; one on a narrow screen
         self.wide = _roomy(parent)
         self.only = only if only in TITLES else None
-        super().__init__(TITLES.get(self.only, "Video Capture"), parent, width=640 if self.wide else 560)
+        super().__init__(TITLES.get(self.only, "Camera"), parent, width=640 if self.wide else 560)
         from sprigcast.app.leaf_shell import LeafShell, leaf_name
 
         # (0.8 flat, Petal set 11, user OK 2026-12-23) the one leaf shape: picture and Name left, rows right, More

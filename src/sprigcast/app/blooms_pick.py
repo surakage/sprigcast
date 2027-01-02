@@ -6,7 +6,7 @@ of the bloom the others link to."""
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from sprigcast.app import theme
 from sprigcast.app.card import CardDialog
@@ -36,33 +36,39 @@ def families(collection, part) -> list[tuple[str, str, bool]]:
 
 
 class BloomsPickDialog(CardDialog):
-    """Tick the blooms; picked() is the ids ticked that don't show the sprig yet."""
+    """Switch on the blooms; picked() is the ids switched on that don't show the sprig yet."""
 
     def __init__(self, name: str, rows: list[tuple[str, str, bool]], parent=None):
         super().__init__(tr("Add “{name}” to Blooms", name=name), parent, width=440)
-        self.boxes: list[tuple[str, QCheckBox]] = []
+        self.boxes: list[tuple[str, QWidget]] = []  # (bloom id, its switch)
         inner = QWidget()
         inner.setObjectName("bloomTicks")
         inner.setStyleSheet("#bloomTicks { background: transparent; }")
         lines = QVBoxLayout(inner)
         lines.setContentsMargins(0, 0, 0, 0)
         lines.setSpacing(10)
+        from sprigcast.app.live_stage import Switch
+
+        # (Petal B5 25) a switch for each bloom at the row's right, as every other on/off; not a tick box
         for bloom_id, bloom_name, already in rows:
             line = QHBoxLayout()
             line.setSpacing(10)
-            box = QCheckBox()
-            box.setText(bloom_name.replace("&", "&&"))
+            name = QLabel(bloom_name)
+            name.setTextFormat(Qt.TextFormat.PlainText)
+            name.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 600; background: transparent;")
+            line.addWidget(name)
+            box = Switch()
             box.setCursor(Qt.CursorShape.PointingHandCursor)
+            box.setAccessibleName(bloom_name)
             if already:
                 box.setChecked(True)
                 box.setEnabled(False)
                 box.setToolTip(tr("Already in it"))
-            line.addWidget(box)
-            if already:
                 note = QLabel(tr("already in it"))
                 note.setStyleSheet(f"color: {theme.MUTED}; background: transparent; font-size: 13px;")
                 line.addWidget(note)
             line.addStretch(1)
+            line.addWidget(box)
             lines.addLayout(line)
             if not already:
                 box.toggled.connect(self._count)

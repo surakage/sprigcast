@@ -523,3 +523,15 @@ opens`; one place says "Go Live". `critter window: Get Critter Catch pressed, so
 `video requests: + Add pressed, so its sprig is made in Plugins`.
 Empty Commands and Timed Messages get a green + Add where the rows go; Rewards signed out of Twitch gets a Sign In
 button (`rewards: Sign In pressed, so Settings opens on Destinations`).
+
+**Petal's B5 rows and Dew's C11/C14/C15 (overnight 01-02).** Words only, no log line: "Click" for "Tap" on the PC
+(Sap, Face Filters, the tour, the wizard); window heads say Camera, Microphone and Desktop Sound as + Add does;
+Destinations everywhere for where a stream goes (Stream Setup's first step, the Go Live sheet, Garden Check); units
+beside their boxes ("ms", "s", "kbps", a seed's own unit), never inside; a pop-up head's mark is its plain line icon;
+new gardens' starter blooms are "Starting Soon" and "Be Right Back"; Add to Blooms has a switch per bloom; a picture
+effect's tip says effects run in a set order. Chat Bot fills its screen and scrolls once: `pop-up: ChatBotWindow
+wants <px> px, its screen has <px>; its parts fill what there is`; its pages' stack is as tall as the page showing
+(Quotes no longer scrolls for Games' height). Not seen off the PC, so logged for next time: `blooms list: Group
+starts with <n> ticked, from <n> picked rows (<n> sprigs, <n> groups)` (C15: only one stays ticked) and, after Undo
+or Redo, `undo|redo: the open bloom is a <kind> with <n> sprigs (<n> groups); text sprigs at <x>,<y> x<scale> bounds
+<b>` (C14: the bloom became a group; C6/G19: a Text box at the centre, full canvas).
