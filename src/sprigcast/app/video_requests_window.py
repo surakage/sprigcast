@@ -692,7 +692,7 @@ class VideoRequestsWindow(CardDialog):
         self.no_leaf.setWordWrap(True)
         self.no_leaf.setStyleSheet(f"color: {theme.WARN}; font-size: 13px; font-weight: 800; background: transparent;")
         self.add_leaf = QPushButton(tt("+ Add"))
-        self.add_leaf.setStyleSheet(theme.button_style(14, "0px 14px") + theme.APPLY_COLORS
+        self.add_leaf.setStyleSheet(theme.button_style(14, "0px 14px") + theme.SAVE_COLORS
                                     + "QPushButton { min-height: 26px; max-height: 26px; font-weight: 800; }")
         self.add_leaf.setFixedHeight(28)
         self.add_leaf.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -701,7 +701,7 @@ class VideoRequestsWindow(CardDialog):
         self.no_leaf_row = QWidget()
         self.no_leaf_row.setStyleSheet("background: transparent;")
         line = QHBoxLayout(self.no_leaf_row)
-        line.setContentsMargins(EDGE, 8, EDGE, 0)
+        line.setContentsMargins(EDGE, 8, EDGE, 10)  # (Petal) 10 px off the foot
         line.setSpacing(12)
         line.addWidget(self.no_leaf, 1)
         line.addWidget(self.add_leaf)

@@ -852,7 +852,7 @@ class RewardsWindow(CardDialog):
         box.addWidget(words)
         # (Petal, build 18 B4) it named Settings › Going Live › Destinations: a Sign In button goes there
         self.sign_in = QPushButton(tt("Sign In"))
-        self.sign_in.setStyleSheet(theme.button_style(15, "0px 16px") + theme.APPLY_COLORS
+        self.sign_in.setStyleSheet(theme.button_style(15, "0px 16px") + theme.SAVE_COLORS
                                    + "QPushButton { min-height: 30px; max-height: 30px; font-weight: 800; }")
         self.sign_in.setFixedHeight(32)
         self.sign_in.setCursor(Qt.CursorShape.PointingHandCursor)

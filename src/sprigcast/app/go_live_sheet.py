@@ -167,7 +167,7 @@ class GoLiveSheet(CardDialog):
         box.addWidget(self.told)
         # (Petal, build 18 B4) "Sign in under Destinations, or use a place's pencil" named a way and gave none
         self.sign_in = QPushButton(tt("Sign In"))
-        self.sign_in.setStyleSheet(theme.button_style(14, "0px 14px") + theme.APPLY_COLORS
+        self.sign_in.setStyleSheet(theme.button_style(14, "0px 14px") + theme.SAVE_COLORS
                                    + "QPushButton { min-height: 26px; max-height: 26px; font-weight: 800; }")
         self.sign_in.setFixedHeight(28)
         self.sign_in.setCursor(Qt.CursorShape.PointingHandCursor)
