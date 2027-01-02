@@ -31,6 +31,7 @@ A SprigCast store plugin: add it from Tools → Plugin store.
 from __future__ import annotations
 
 import base64
+import itertools
 import logging
 import re
 import threading
@@ -46,14 +47,15 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "doodle_patch", "name": "Doodle Patch", "version": 7, "adds": "Source",
+PLUGIN = {"id": "doodle_patch", "name": "Doodle Patch", "version": 8, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension (Play › Draw)",
           "needs": ("The SprigCast Twitch extension, for viewers to draw",
                     "The Chat Bot with Points on, for Small Corner (optional)",
                     "Bits turned on for your channel, for Big Card and Spotlight (optional)"),
           "about": "Viewers draw a picture in the Twitch extension; you say yes, it shows on stream with their name.",
-          "new": "Each drawing size is one card with its switch and its price. "
+          "new": "A long line of waiting drawings takes far less memory. "
+                 "Before: Each drawing size is one card with its switch and its price. "
                  "Before: they were six lines."}
 
 KIND = "doodle_patch"
@@ -75,6 +77,7 @@ MOST_BYTES = 32 * 1024  # the helper's limit for one drawing (as a data URL)
 DATA_URL = re.compile(r"^data:image/(webp|png);base64,([A-Za-z0-9+/]+={0,2})$")
 PICS_MOST = 40  # drawings kept waiting for a yes at most (in memory only)
 QUEUE_MOST = 20
+READY_MOST = 2  # cards made ahead of their turn
 POP_S = 0.35
 SAVED = "draw:"  # a saved Big Card or Spotlight turn in the viewer's Pouch: draw:card, draw:spotlight
 
@@ -270,11 +273,22 @@ def show(row: dict) -> bool:
              "image": image, "card": None, "made_up": previews.on()}
     with _LOCK:
         QUEUE.append(shown)
-    from sprigcast.core import workers
-
-    workers.picture(_make_for, shown, name="doodle patch")  # ready before its turn, never on the render thread
+    _make_next()
     log.info("doodle patch: a drawing is in line to show")
     return True
+
+
+def _make_next() -> None:
+    """The cards of the next few drawings in line: ready before their turn, never made on the render thread. The rest
+    wait as the small drawings they came as: a made card takes about 2 MB, and a whole line of them was kept."""
+    from sprigcast.core import workers
+
+    with _LOCK:
+        due = [row for row in list(QUEUE)[:READY_MOST] if not row.get("making")]
+        for row in due:
+            row["making"] = True
+    for row in due:
+        workers.picture(_make_for, row, name="doodle patch")
 
 
 def _make_for(row: dict) -> None:
@@ -671,6 +685,9 @@ class DoodlePatchSource(Source):
                     _CHIMES[0] = now
                 self._started(row)
             showing_now = dict(_NOW)
+            more = any(not row.get("making") for row in itertools.islice(QUEUE, READY_MOST))
+        if more:
+            _make_next()
         if not showing_now:
             self.status = "waiting for a drawing"
             if self._empty_sent:

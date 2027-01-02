@@ -203,3 +203,22 @@ def test_the_settings_test_plays_the_card_picked(doodles):
     assert widths[0] < widths[1] < widths[2]
     assert cls.film({}, "twitch:nothing") is None
     assert not d.QUEUE and not d.showing()
+
+
+def test_a_long_line_waits_as_small_drawings_not_made_cards(doodles):
+    """Each made card takes about 2 MB; a whole line of them was kept (long run of builds 17 and 18, 2027-01-02)."""
+    d, _vr, _wallet, _said, _pouch = doodles
+    source = d.DoodlePatchSource("doodles-3", {})
+    try:
+        for _ in range(8):
+            assert source.simulate("twitch:corner")
+        for row in list(d.QUEUE)[:d.READY_MOST]:
+            assert _settle(row)
+        assert [row["card"] is not None for row in d.QUEUE] == [True] * d.READY_MOST + [False] * (8 - d.READY_MOST)
+        for left in range(7, -1, -1):  # each still comes in turn
+            _settle(d.QUEUE[0])
+            source.video_frame()
+            assert d.showing() and len(d.QUEUE) == left
+            d._NOW.clear()
+    finally:
+        source.stop()
