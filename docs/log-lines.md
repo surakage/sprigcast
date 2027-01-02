@@ -463,3 +463,9 @@ Phone restarts (Briar, 2027-01-02, from the S26's log: trial 2666 started again 
 each start the phone logs `LastExit: the app last closed at HH:MM:SS: crash | freeze | Android needed the memory | closed
 by hand | closed itself | a permission changed | Android said it used too much | Android's reason N (<Android's words>)`,
 once per closing. Android 11 and up.
+
+- **Pip's tour button in the top bar** (user 2027-01-02: "pip tour should have a button at the top for easier access
+  instead of just going to help to find it"): left of Search, hidden while live or recording, the first to give way
+  on a narrow window. `tour: started from the top bar's button` on each press; `tour button: hidden while live or
+  recording` / `back in the top bar` when going out starts and ends, so a button missing after a stream shows as no
+  "back" line.
