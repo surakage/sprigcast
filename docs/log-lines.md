@@ -594,3 +594,5 @@ says so once: `lights: <light> reported <K> K, outside its <warm>-<cool> K; show
 The Filters window's two head bands are one height (44 px with no picture), and "Changes show here first." is gone;
 the foot's "Nothing changes on stream until you press Save." says it once. "Copied 3 sprigs." goes through tr (was
 "Copied 3 leaves.", English only).
+Critter Catch says why a typed `!catch` stays quiet, once a stream for each site: `critter catch: a typed catch on <site> gets no Basket:
+its switch is off, rewards throw them there|no reward and no points there`.
