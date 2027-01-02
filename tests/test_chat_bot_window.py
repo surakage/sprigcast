@@ -519,3 +519,13 @@ def test_points_can_be_given_in_tiktok_chat_through_tikfinity(window, monkeypatc
     assert switch.isEnabled() is tikfinity_on
     assert (getattr(window, "tiktok_points_note", None) is not None) is not tikfinity_on
     assert [p for p in window.point_places] == ["twitch", "kick", "youtube", "tiktok"]
+
+
+def test_a_long_timed_message_is_whole_in_its_tip(window):
+    """(Dew, build 18, F4; Petal) each was cut at the row's end, with no way to read it all."""
+    long = "Follow for more sloth streams, and say hi in chat, every one of you is welcome here at any hour " * 2
+    window.data["timed"]["items"] = [{"id": "t1", "text": long.strip(), "places": ["twitch"], "enabled": True,
+                                       "send_as": "bot", "group": ""}]
+    window.fill_timed()
+    tip = window.timed_by_id["t1"].text_box.toolTip()
+    assert " ".join(tip.split()).startswith(" ".join(long.split()))

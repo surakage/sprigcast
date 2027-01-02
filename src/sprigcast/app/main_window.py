@@ -5620,10 +5620,12 @@ class MainWindow(QMainWindow):
         one(("phone", "teal"), tt("Phone & Guests"), self.open_phone_guests)
 
         tools.heading(words(tt("Look & Sound")))
-        several(("palette", None), tt("Brand Kit"), tt("Seeds · Lights"), [
+        several(("palette", None), tt("Brand Kit"), tt("Seeds"), [
             (("palette", None), tt("Brand Kit…"), self.open_brand_kit),
-            (("leaf", "green"), tt("Seeds…"), self.open_seeds),
-            (("bulb", None), tt("Lights…"), self.open_lights)])
+            (("leaf", "green"), tt("Seeds…"), self.open_seeds)])
+        # (Dew, build 18, F7; Petal) Lights were only found inside Brand Kit: Tools has its own line for them now
+        # (the Brand Kit window keeps its Lights tab)
+        one(("bulb", None), tt("Lights"), self._lights_from_tools)
         # (0.7) one Sound window holds devices, App Split and the loudness meter (#2234): one entry, no list
         one(("mixer", None), tt("Sound"), self.open_sound)
         one(("mic", "teal"), tt("Voices"), self.open_voices)  # (0.8) the voice changer
@@ -16172,6 +16174,10 @@ class MainWindow(QMainWindow):
             tikfinity_send.sync()
         except Exception:  # noqa: BLE001 (writing in TikTok chat is optional; reading carries on)
             log.exception("tiktok send: couldn't start")
+
+    def _lights_from_tools(self):
+        log.info("lights: opened from Tools > Lights")
+        return self.open_lights()
 
     def open_lights(self):
         """Tools → Brand Kit → Lights (0.7): Wi-Fi lights on/off, brightness and temperature."""

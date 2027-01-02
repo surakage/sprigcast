@@ -120,7 +120,7 @@ def test_sound_filters_stay_apart_from_effects_and_are_a_to_z(app):
     sound._fill_add_menu()
     labels = list(sound.picker.tiles)
     assert labels == sorted(labels, key=str.lower) and "Greenscreen" not in labels
-    assert {"Ducking", "De-esser", "Equalizer", "Low Cut"} <= set(labels)
+    assert {"Lower This Sound", "De-esser", "Equalizer", "Low Cut"} <= set(labels)
     sound.list.setCurrentRow(1)
     sound._move(-1)  # swaps with the sound filter above, the effects keep their places
     assert [f.id for f in sound.source.filters] == ["a", "d", "c", "b"]

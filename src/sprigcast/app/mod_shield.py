@@ -205,6 +205,9 @@ class ShieldCard(mp.HomePage):
             grid.addWidget(b, i // 3, i % 3)
             self.mode_buttons[key] = b
         modes_box.addLayout(grid)
+        said = self._mode_said_row()
+        said.layout().setContentsMargins(18, 0, 18, 12)
+        modes_box.addWidget(said)
 
         foot = QFrame()
         foot.setObjectName("shieldFoot")
@@ -228,6 +231,7 @@ class ShieldCard(mp.HomePage):
         self.well.addWidget(foot)
 
         self._modes_read.connect(self._show_modes)
+        self._mode_answer.connect(self._mode_answered)
         self._done.connect(self._said)
         self._needs_moved.connect(self.refresh)
         self._listening = False

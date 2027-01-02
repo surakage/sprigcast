@@ -128,7 +128,7 @@ def test_hotkeys_open_in_settings_and_plugins_in_their_own_window(window, monkey
     assert groups == ["Set Up", "Chat & Viewers", "Look & Sound"]  # (Petal, build 16 row 28) Phone & Guests in Chat
     rows = [plain_words(a.text()) for a in tools.actions() if not a.property(GROUP)]
     assert rows == ["Get Started", "Garden Check", "Chat", "Sprouts", "Twitch Extension", "Phone & Guests", "Brand Kit",
-                    "Sound", "Voices", "Plugins"]  # (0.8) Sprouts beside Chat, Voices after Sound
+                    "Lights", "Sound", "Voices", "Plugins"]  # (0.8) Sprouts beside Chat, Voices after Sound
     assert window._plugins_entry.menu() is None  # (user 12-27 "the cards") one row that opens the window
 
 

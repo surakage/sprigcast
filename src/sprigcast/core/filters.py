@@ -1074,7 +1074,8 @@ class InvertPolarity(AudioFilter):
 SOUND_LEVELS: dict[str, float] = {}
 
 
-@_audio("ducking", "Ducking", [
+# (Dew, build 18, D6; Petal) it lowers THIS sound while another plays: named so, apart from the Ducking page
+@_audio("ducking", "Lower This Sound", [
     Field("sound_id", "When this plays", ""),
     Field("amount_db", "Lower by", -15.0, -60.0, 0.0, 0.5, " dB"),
     Field("threshold_db", "Starts at", -35.0, -60.0, 0.0, 0.5, " dB"),

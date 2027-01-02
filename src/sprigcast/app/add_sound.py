@@ -522,7 +522,12 @@ class AddSoundSheet(CardDialog):
         words.setStyleSheet(f"color: {theme.TEXT_BRIGHT}; font-weight: 700; background: transparent;")
         plays.addWidget(words)
         name = self.bloom.name if self.bloom is not None else ""
-        self.where = Segmented([(EVERY, "Every Bloom"), (ONLY, f"{tt('Only')} {_cut(name, 22)}")], EVERY)
+        # (Dew, build 18, D7; Petal) it starts where the Sound strip looks: This Bloom there, only this bloom here
+        strips = getattr(window, "sound_strips", None)
+        start = ONLY if self.bloom is not None and getattr(strips, "showing", "") == "here" else EVERY
+        self.where = Segmented([(EVERY, "Every Bloom"), (ONLY, f"{tt('Only')} {_cut(name, 22)}")], start)
+        if start == ONLY:
+            log.info("add sound: Plays In starts on Only %s, as the Sound strip shows This Bloom", self.bloom.id)
         if self.bloom is not None:
             self.where.buttons[ONLY].setToolTip(tr("Plays only while {name} is on air", name=self.bloom.name))
         plays.addWidget(self.where)
@@ -608,9 +613,10 @@ class AddSoundSheet(CardDialog):
             row.added.connect(lambda d=device.device, k=kind: self._add_device(k, d))
         n = len(self._found[kind]) - 1
         self.count.setText(tt("{n} found", n=n))
-        # (Petal 2026-12-23) Desktop says nothing here: Plays In below already says where it plays
-        self.note.setText(tr("Meters move so you can tell which mic is which.") if kind == MIC else "")
-        self.note.setVisible(kind == MIC)
+        # (Petal 2026-12-23) Desktop says nothing here: Plays In below already says where it plays. (Dew D7, Petal)
+        # the mic's "Meters move so you can tell..." went too: it spoke of meters that sat flat until you talked
+        self.note.setText("")
+        self.note.setVisible(False)
         self._fill(list(self.rows.values()))
         self._show_used()
 
