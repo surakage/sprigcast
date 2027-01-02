@@ -5420,7 +5420,6 @@
  "Mostly smooth: auto-pilot lowered {name} to {low} of {target} kbps for a while.": "Casi fluido: el piloto automático bajó {name} a {low} de {target} kbps durante un rato.",
  "Mostly smooth: places reconnected by themselves {count} times.": "Casi fluido: los sitios se reconectaron solos {count} veces.",
  "Mostly smooth: the picture stuttered in {count} seconds.": "Casi fluido: la imagen dio tirones en {count} segundos.",
- "Mostly smooth: {count} frames didn't reach a place ({share}).": "Casi fluido: {count} fotogramas no llegaron a un sitio ({share}).",
  "Mostly smooth: {name} reconnected by itself in moments.": "Casi fluido: {name} se reconectó solo en un momento.",
  "Mouse Pointer": "Puntero del ratón",
  "My Messages": "Mis mensajes",
@@ -12039,5 +12038,7 @@
  "Press Save & Go LIVE on TikTok's page, then copy the Server URL and Stream Key.": "Pulsa Save & Go LIVE en la página de TikTok y luego copia la URL del servidor y la clave de directo.",
  "This TikTok Stream Key was already used for a live. Get a new one if TikTok doesn't connect.": "Esta clave de directo de TikTok ya se usó en un directo. Consigue una nueva si TikTok no conecta.",
  "This TikTok Stream Key was already used for a live. If TikTok doesn't connect, get a new one with Get Key in Settings › Going Live › Destinations.": "Esta clave de directo de TikTok ya se usó en un directo. Si TikTok no conecta, consigue una nueva con Obtener clave en Ajustes › Salir en directo › Destinos.",
- "Press Paste to use what you copied.": "Pulsa Pegar para usar lo que copiaste."
+ "Press Paste to use what you copied.": "Pulsa Pegar para usar lo que copiaste.",
+ "Mostly smooth: {name} dropped {count} frames ({share}).": "Casi fluido: {name} perdió {count} fotogramas ({share}).",
+ "Mostly smooth: places dropped {count} frames, {name} the most ({share}).": "Casi fluido: los sitios perdieron {count} fotogramas, {name} el que más ({share})."
 }

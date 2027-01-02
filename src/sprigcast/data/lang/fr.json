@@ -5406,7 +5406,6 @@
  "Mostly smooth: auto-pilot lowered {name} to {low} of {target} kbps for a while.": "Plutôt fluide : le pilote automatique a baissé {name} à {low} sur {target} kbps un moment.",
  "Mostly smooth: places reconnected by themselves {count} times.": "Plutôt fluide : les plateformes se sont reconnectées seules {count} fois.",
  "Mostly smooth: the picture stuttered in {count} seconds.": "Plutôt fluide : l'image a saccadé pendant {count} secondes.",
- "Mostly smooth: {count} frames didn't reach a place ({share}).": "Plutôt fluide : {count} images ne sont pas arrivées à une plateforme ({share}).",
  "Mostly smooth: {name} reconnected by itself in moments.": "Plutôt fluide : {name} s'est reconnecté seul en quelques instants.",
  "Mouse Pointer": "Pointeur de la souris",
  "My Messages": "Mes messages",
@@ -12023,5 +12022,7 @@
  "Press Save & Go LIVE on TikTok's page, then copy the Server URL and Stream Key.": "Appuyez sur Save & Go LIVE sur la page TikTok, puis copiez l'URL du serveur et la clé de stream.",
  "This TikTok Stream Key was already used for a live. Get a new one if TikTok doesn't connect.": "Cette clé de stream TikTok a déjà servi pour un direct. Obtenez-en une nouvelle si TikTok ne se connecte pas.",
  "This TikTok Stream Key was already used for a live. If TikTok doesn't connect, get a new one with Get Key in Settings › Going Live › Destinations.": "Cette clé de stream TikTok a déjà servi pour un direct. Si TikTok ne se connecte pas, obtenez-en une nouvelle avec Obtenir la clé dans Réglages › Passer en direct › Destinations.",
- "Press Paste to use what you copied.": "Appuyez sur Coller pour utiliser ce que vous avez copié."
+ "Press Paste to use what you copied.": "Appuyez sur Coller pour utiliser ce que vous avez copié.",
+ "Mostly smooth: {name} dropped {count} frames ({share}).": "Plutôt fluide : {name} a perdu {count} images ({share}).",
+ "Mostly smooth: places dropped {count} frames, {name} the most ({share}).": "Plutôt fluide : les plateformes ont perdu {count} images, {name} le plus ({share})."
 }

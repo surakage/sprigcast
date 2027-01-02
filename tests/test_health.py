@@ -651,3 +651,25 @@ def test_the_pill_bars_stay_still_where_the_cpu_draws(monkeypatch):
     monkeypatch.setattr(card, "RENDERER", "NVIDIA GeForce RTX 3060")
     pill.set_numbers("CPU 5%", "good", 5.0)
     assert pill.bars.values == [4.0, 5.0]
+
+def test_mostly_smooth_names_the_place_and_its_own_share():
+    """TikTok lost 354 of its 211,472 frames (0.17%) while Twitch lost none: the verdict said "under 0.1%" by
+    counting Twitch's frames too (user's PC, build 18). It names the place and its own share now."""
+    from sprigcast.app.health import HealthRecord, PlaceHealth
+
+    twitch = PlaceHealth(name="Twitch (horizontal)", frames=211470)
+    tiktok = PlaceHealth(name="TikTok (vertical)", frames=211118, dropped=354)
+    assert HealthRecord(started="x", seconds=3525, places=[twitch, tiktok]).verdict() == (
+        "warning", "Mostly smooth: TikTok dropped 354 frames (0.2%).")
+    twitch.dropped = 20
+    assert HealthRecord(started="x", seconds=3525, places=[twitch, tiktok]).verdict() == (
+        "warning", "Mostly smooth: places dropped 374 frames, TikTok the most (0.2%).")
+
+
+def test_stream_summary_late_frames_say_the_share_without_blaming_the_pc():
+    from sprigcast.app.main_window import late_line
+
+    assert late_line(41, 41 / 211500) == "41 frames drawn late (0.02%): each time the picture before stayed a moment longer"
+    assert late_line(2432, 0.012).startswith("2,432 frames drawn late (1.2%)")
+    assert late_line(1, 1e-6).startswith("1 frame drawn late (under 0.01%)")
+    assert "couldn't" not in late_line(41, 0.0002)
