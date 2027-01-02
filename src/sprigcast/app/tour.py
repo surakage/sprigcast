@@ -154,6 +154,15 @@ def _menu(title: str):
     return find
 
 
+def _tour_button(tour: Tour):
+    """The top bar's compass disc left of Search (PR 3280). It gives way on a narrow window and while live or
+    recording: then Help, where Take the tour with Pip is too."""
+    if (slot := getattr(tour.window, "_tour_slot", None)) is not None and slot.isVisible():
+        if found := _attr("tour_button")(tour):
+            return found
+    return _menu(tr("Help"))(tour)
+
+
 def _chip_or_menu(title: str):
     """The header's garden and path chip (Version 1); the menu bar's menu where there is no chip."""
     def find(tour: Tour):
@@ -1067,9 +1076,11 @@ def _stops() -> list[Stop]:
              + " " + tr("Search Help (F1) finds any help page as you type, even offline, and Go There opens what it talks about."),
              _menu(tr("Help")),
              opens=_menu_button_list, path=("Help",), ring=("Take the tour with Pip",)),
-        Stop(tr("Done"), tr("You're all set!"), tr("That's the tour. Press Go live when you're ready. Help › Take the tour "
-             "with Pip shows it again. No mouse? Tab moves between buttons and rows, and Enter or Space presses them."),
-             pip="pip-live"),
+        # (PR 3280, Petal) the last step lights the top bar's tour button, or Help where it's hidden
+        Stop(tr("Done"), tr("You're all set!"), tr("That's the tour. Press Go live when you're ready. Come back any time "
+             "here, or from Help › Take the tour with Pip. No mouse? Tab moves between buttons and rows, and Enter or "
+             "Space presses them."),
+             _tour_button, pip="pip-live"),
     ]
 
 
