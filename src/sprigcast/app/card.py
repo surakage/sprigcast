@@ -891,12 +891,16 @@ class CardDialog(QDialog):
         if tile is not None:
             # (Petal B5 22, user 12-27 "simple line icons") the head's mark is the plain line drawing in the words' ink,
             # not a coloured tile; the tile's colour is kept by callers for older looks only
+            # (Petal, 01-02) as Chat's head: the drawing about 20 px tall, its left edge in line with the words
+            # under it, 12 px before the title (it was 14 px in the middle of a 30 px box, 10 px right of the body)
             mark = QLabel()
-            mark.setPixmap(icons.icon("button:" + tile[0], None, 24).pixmap(24, 24))
+            ratio = self.devicePixelRatioF() if self.devicePixelRatioF() >= 1 else 1.0
+            pix = icons.head_mark(tile[0], None, 20, max(2.0, ratio))
+            mark.setPixmap(pix)
+            mark.setObjectName("popHeadMark")
             mark.setStyleSheet("background: transparent;")
-            mark.setFixedSize(30, 30)
-            mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            line.addWidget(mark)
+            mark.setFixedSize(pix.deviceIndependentSize().toSize())
+            line.addWidget(mark, 0, Qt.AlignmentFlag.AlignVCenter)
         self.body.removeWidget(self.heading)
         self.heading.setWordWrap(False)
         line.addWidget(self.heading, 1)

@@ -163,7 +163,9 @@ class StartTile(QAbstractButton):
         font.setPixelSize(13)
         font.setWeight(font.Weight.ExtraBold)
         self.setFont(font)
-        self._bulb = line_icon("bulb", 26) if start.key == "plugin" else None
+        # (Petal 01-02) in Light the picture's frame is dark green: the bulb in the light ink there, not the words'
+        light = theme.mode_in_use == "light"
+        self._bulb = line_icon("bulb", 26, theme.RAISED if light else None) if start.key == "plugin" else None
 
     def sizeHint(self) -> QSize:  # noqa: N802
         return QSize(140, 118)
@@ -229,7 +231,8 @@ class BloomRow(QFrame):
         row.setContentsMargins(16, 0, 16, 0)
         row.setSpacing(10)
         mark = QLabel()
-        mark.setPixmap(icons.tile_icon("bloom", "green", 22).pixmap(22, 22))
+        # (Petal 01-02, user 12-27) a plain line icon, not a green tile
+        mark.setPixmap(icons.icon("button:bloom", theme.TEXT, 22).pixmap(22, 22))
         mark.setStyleSheet("background: transparent;")
         row.addWidget(mark)
         self.label = QLabel(name)

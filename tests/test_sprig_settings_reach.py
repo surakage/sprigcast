@@ -41,7 +41,10 @@ def test_settings_from_everywhere(tmp_path, monkeypatch):
         QApplication.processEvents()
         assert len(opened) == 2
         menu = w._source_menu(True)
-        first = next(a for a in menu.actions() if not a.isSeparator())
+        from sprigcast.app.menu_look import GROUP
+
+        # (Petal, C10) the Set Up heading sits on top; Settings… is the first line under it
+        first = next(a for a in menu.actions() if not a.isSeparator() and not a.property(GROUP))
         assert first is w.item_actions["settings"]
         menu.deleteLater()
         w._small_side(True)

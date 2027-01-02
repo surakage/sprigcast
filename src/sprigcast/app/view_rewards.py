@@ -313,9 +313,11 @@ class PlatformTab(QWidget):
     """One platform's rewards: your folders A-Z, then your rewards in no folder, then Other Apps (locked)."""
 
     say = Signal(str, bool)
+    out_changed = Signal(bool)  # (Petal, 01-02) signed out or back: the page's + Add, New Folder, Refresh follow
 
     def __init__(self, place: str, run: Callable, collection: Callable):
         super().__init__()
+        self._was_out: bool | None = None
         self.place = place
         self.run = run
         self.collection = collection
@@ -380,6 +382,11 @@ class PlatformTab(QWidget):
 
         clear(self.box)
         out = self.signed_out()
+        if bool(out) != self._was_out:
+            self._was_out = bool(out)
+            log.info("rewards page: %s %s, so + Add, New Folder and Refresh %s", self.place,
+                     "signed out" if out else "ready", "hide" if out else "show")
+            self.out_changed.emit(bool(out))
         if out:
             self._signed_out(out)
             return
@@ -1146,6 +1153,7 @@ class RewardsPage(QWidget):
         self.places = {p: PlatformTab(p, run, collection) for p in ("twitch", "kick")}
         for tab in self.places.values():
             tab.say.connect(self.said)
+            tab.out_changed.connect(lambda _out: self._picked(self.tabs.value()))
             self.stack.addWidget(tab)
         self.shop = ShopTab()
         self.shop.waiting_changed.connect(self.waiting)
@@ -1176,6 +1184,9 @@ class RewardsPage(QWidget):
         QSettings().setValue(SUB, tab)
         place = tab in self.places
         self.stack.setCurrentWidget(self.places[tab] if place else self.shop if tab == "shop" else self.queues)
+        # (Petal, 01-02; row 17 in Chat as in Tools > Rewards) signed out of Twitch, or Kick rewards off: no list,
+        # so no tools for one either, only the Sign In line
+        place = place and not self.places[tab].signed_out()
         self.find_text.setVisible(place)
         self.add.setVisible(place)
         self.shop_words.setVisible(tab == "shop")

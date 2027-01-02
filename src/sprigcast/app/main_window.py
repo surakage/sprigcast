@@ -2439,29 +2439,12 @@ class MainWindow(QMainWindow):
         picks = [self._tree_row_key(r) for r in self.scene_tree.selectedItems() if r.data(0, ROLE_ROW) == kind]
         if key not in picks:
             picks = [key]
-        group = bool(under.data(0, ROLE_GROUP))
         if self._focus_tree_row(key, picks) is None:
             return
-        menu = self._source_menu(True)
-        first = menu.actions()[0] if menu.actions() else None
-        extra = []
-        if len(picks) > 1:
-            act = QAction(row_icon("layers"), tt("Group||verb"), menu)
-            act.triggered.connect(lambda: QTimer.singleShot(0, self, self._group_picked))
-            extra.append(act)
-        if group and len(picks) == 1:
-            act = QAction(row_icon("layers"), tt("Ungroup"), menu)
-            act.triggered.connect(lambda: QTimer.singleShot(0, self, self._ungroup_picked))
-            extra.append(act)
-        if extra:
-            menu.insertActions(first, extra)
-            from sprigcast.app import menu_look
-
-            if first is not None and not first.property(menu_look.GROUP):  # (a headed group brings its own line)
-                menu.insertSeparator(first)
+        menu = self._source_menu(True)  # (Dew C10, Petal) the same menu as the preview's, Group and Ungroup in it
         theme.ui_burst()
         menu.filling_since = began
-        menu.exec(where)
+        menu.exec(self._menu_inside(menu, where))
         menu.deleteLater()
 
     def _source_context_menu(self, pos) -> None:
@@ -2476,8 +2459,22 @@ class MainWindow(QMainWindow):
         menu = self._preview_menu(canvas_id, index)
         menu.filling_since = began
         theme.ui_burst()  # (as modal() does: a menu coming up builds its window)
-        menu.exec(where)
+        menu.exec(self._menu_inside(menu, where))
         menu.deleteLater()
+
+    def _menu_inside(self, menu: QMenu, where: QPoint) -> QPoint:
+        """(Dew C10) a menu opened low in the preview flipped up past the window's top: it starts where it fits inside
+        the window (and its screen), never above the window's top edge."""
+        size = menu.sizeHint()
+        frame = self.frameGeometry()
+        screen = QGuiApplication.screenAt(where) or self.screen()
+        room = screen.availableGeometry().intersected(frame) if screen is not None else frame
+        y = where.y()
+        if y + size.height() > room.bottom():
+            y = max(room.top(), room.bottom() - size.height())
+        if y != where.y():
+            log.info("preview menu: %d px tall, moved up %d px to stay inside the window", size.height(), where.y() - y)
+        return QPoint(where.x(), y)
 
     def _preview_menu(self, canvas_id: str, index: int) -> QMenu:
         """Right-click in a preview: the same menu as the Sources list for what's under the mouse.
@@ -2661,13 +2658,28 @@ class MainWindow(QMainWindow):
     def _live_bloom_menu(self, menu: QMenu, scene_id: str) -> None:
         """Live's bloom tile menu (clicking the tile puts it on air): how it comes in, a screenshot, pop out,
         its name and key."""
-        from sprigcast.app.transitions_panel import KINDS
-        from sprigcast.core.scene import ANY
-
         scene = next((sc for sc in self.collection.scenes if sc.id == scene_id), None)
         if scene is None:
             return
-        into = menu.addMenu(icons.icon("leaf", theme.MUTED), tt("Comes in with"))
+        self._fill_comes_in(menu.addMenu(icons.icon("leaf", theme.MUTED), tt("Comes in with")), scene_id)
+        shot = menu.addAction(icons.icon("camera", theme.MUTED), tt("Save screenshot"))
+        shot.setToolTip(tr("A PNG of this bloom, on air or not, in your Screenshots folder"))
+        shot.triggered.connect(lambda: self._bloom_screenshot(scene_id))
+        self._projector_menu(menu, "bloom", scene_id)
+        if scene.kind == "show" and sum(c.enabled for c in self.collection.canvases) > 1:
+            link = menu.addMenu(icons.icon("link"), tr("Link With"))  # (user 2026-12-03, Dew's V1 check)
+            self._fill_link_menu(link, scene)
+        menu.addSeparator()
+        menu.addAction(tt("Rename…")).triggered.connect(lambda: self._rename_bloom(scene_id))
+        menu.addAction(icons.icon("key", theme.MUTED), tt("Set a key…")).triggered.connect(
+            lambda: self._open_settings(f"Hotkeys/{scene.name}"))  # (Dew, build 18, G4) at its own row
+
+    def _fill_comes_in(self, into: QMenu, scene_id: str) -> None:
+        """How a bloom comes in: the usual transition or one of its own (Live's tile menu and, Dew C22, Build's
+        bloom menu)."""
+        from sprigcast.app.transitions_panel import KINDS
+        from sprigcast.core.scene import ANY
+
         into.setToolTipsVisible(True)
         into.setProperty(PLAIN, True)  # (Petal, build 16 row 26) a list of transitions: no icons on any row
         rule = next((r for r in self.collection.transition_rules
@@ -2689,17 +2701,6 @@ class MainWindow(QMainWindow):
         more = getattr(self, "live_transitions", None)
         if more is not None:
             into.addAction(tt("More, like a stinger…")).triggered.connect(more.open_rules)
-        shot = menu.addAction(icons.icon("camera", theme.MUTED), tt("Save screenshot"))
-        shot.setToolTip(tr("A PNG of this bloom, on air or not, in your Screenshots folder"))
-        shot.triggered.connect(lambda: self._bloom_screenshot(scene_id))
-        self._projector_menu(menu, "bloom", scene_id)
-        if scene.kind == "show" and sum(c.enabled for c in self.collection.canvases) > 1:
-            link = menu.addMenu(icons.icon("link"), tr("Link With"))  # (user 2026-12-03, Dew's V1 check)
-            self._fill_link_menu(link, scene)
-        menu.addSeparator()
-        menu.addAction(tt("Rename…")).triggered.connect(lambda: self._rename_bloom(scene_id))
-        menu.addAction(icons.icon("key", theme.MUTED), tt("Set a key…")).triggered.connect(
-            lambda: self._open_settings(f"Hotkeys/{scene.name}"))  # (Dew, build 18, G4) at its own row
 
     def _bloom_transition(self, scene_id: str, kind: str | None) -> None:
         """Going to this bloom uses `kind` (None: the usual transition), from any bloom."""
@@ -2964,7 +2965,7 @@ class MainWindow(QMainWindow):
         if on_item:
             menu.addAction(tt(acts["copy"]))
         acts["paste"].setEnabled(bool(self._leaf_clipboard))
-        if self._leaf_clipboard:  # nothing copied yet: no Paste row making the menu longer
+        if self._leaf_clipboard or on_item:  # (Dew C10) beside Copy always, greyed until something is copied
             menu.addAction(tt(acts["paste"]))
         if on_item:
             menu.addAction(tt(acts["duplicate"]))  # one step, no Copy first (Ctrl+Shift+V pastes copies as their own)
@@ -3088,6 +3089,8 @@ class MainWindow(QMainWindow):
                 from sprigcast.app.transition_card import menu as transition_menu
 
                 transition_menu(menu, [item], self._changed)
+            menu.addSeparator()
+            self._add_group_rows(menu, item)
             acts["hide"].setText((tr("Show") if item is not None and not item.visible else tr("Hide")))
             acts["lock"].setCheckable(True)
             acts["lock"].setChecked(bool(item and item.locked))
@@ -3117,21 +3120,61 @@ class MainWindow(QMainWindow):
             menu.addAction(danger(tt(acts["remove"])))  # (Petal README 12: Remove in red, last)
             from sprigcast.app.menu_look import group_rows
 
-            # (user 2027-01-02 "an easier way to access the settings other than right clicking"; Petal B1) Settings…
-            # first in the menu, over everything, not under Set Up; double-click still opens it too
-            menu.removeAction(acts["settings"])
-            group_rows(menu, ((tr("Set Up"), (tr("Preview"), acts["filters"].text(), acts["rename"].text())),
+            self._settings_first(menu)
+            group_rows(menu, ((tr("Set Up"), (tr("Preview"), acts["settings"].text(), acts["filters"].text(),
+                                             acts["rename"].text())),
                               (tr("Copy"), (tr("Copy"), tr("Duplicate"), tr("Paste"))),
                               (tr("Place"), (tr("Transform"),)),
                               (tr("More"), (tr("Group"), tr("Projector")))))
-            first = menu.actions()[0] if menu.actions() else None
-            menu.insertAction(first, acts["settings"])
-            if first is not None and not first.isSeparator():
-                from sprigcast.app import menu_look
-
-                if not first.property(menu_look.GROUP):
-                    menu.insertSeparator(first)
         return menu
+
+    def _add_group_rows(self, menu: QMenu, item) -> None:
+        """(Dew C10: only the list had Group) several sprigs picked in the open bloom: Group; one group: Ungroup,
+        in the preview's menu as in the list's."""
+        rows = [r for r in self.scene_tree.selectedItems() if r.data(0, ROLE_ROW) in ("item", "inner")]
+        if len(rows) > 1 and item is not None and any(r.data(0, ROLE_ID) == item.source for r in rows):
+            menu.addAction(row_icon("layers"), tt("Group||verb")).triggered.connect(
+                lambda: QTimer.singleShot(0, self, self._group_picked))
+        elif item is not None and any(r.data(0, ROLE_ID) == item.source and r.data(0, ROLE_GROUP) for r in rows):
+            menu.addAction(row_icon("layers"), tt("Ungroup")).triggered.connect(
+                lambda: QTimer.singleShot(0, self, self._ungroup_picked))
+
+    def _settings_first(self, menu: QMenu) -> None:
+        """(Dew C10, Petal) one order in the preview and the list: Settings, Filters, Rename on top, the sprig's own
+        lines (Open Group, Sound, Refresh page...) after them, and Swap With beside Order."""
+        from sprigcast.app.menu_look import plain_words
+
+        acts = self.item_actions
+        top = [acts[k] for k in ("settings", "filters", "rename") if acts[k] in menu.actions()]
+        rows = menu.actions()
+        if top and rows and rows[0] is not top[0]:
+            lead = [a for a in rows[:rows.index(top[0])] if not a.isSeparator()]
+            for action in [*top, *lead]:
+                menu.removeAction(action)
+            head = menu.actions()[0] if menu.actions() else None
+            for action in top:
+                menu.insertAction(head, action)
+            if lead:
+                menu.insertSeparator(head)
+                for action in lead:
+                    menu.insertAction(head, action)
+            while menu.actions() and menu.actions()[-1].isSeparator():
+                menu.removeAction(menu.actions()[-1])
+        swap = next((a for a in menu.actions() if a.menu() is not None and plain_words(a.text()) == tt("Swap With")),
+                    None)
+        order = next((a for a in menu.actions() if a.menu() is not None and plain_words(a.text()) == tt("Order")), None)
+        if swap is not None and order is not None:
+            menu.removeAction(swap)
+            after = menu.actions()[menu.actions().index(order) + 1:]
+            menu.insertAction(after[0] if after else None, swap)
+        # (no two lines in a row, none on top)
+        last = None
+        for action in list(menu.actions()):
+            if action.isSeparator() and (last is None or last.isSeparator()):
+                menu.removeAction(action)
+                continue
+            last = action
+        log.debug("sprig menu: %s", " / ".join(plain_words(a.text()) for a in menu.actions() if not a.isSeparator()))
 
     def _scene_context_menu(self, pos) -> None:
         under = self.scene_tree.itemAt(pos)
@@ -3164,12 +3207,18 @@ class MainWindow(QMainWindow):
             under = None
         if under is not None and self._scene() is not None:
             scene = self._scene()
+            if scene.kind == "show":
+                # (Dew C22, Petal) New Bloom first, apart from red Delete, which stands alone at the foot
+                menu.addAction(tt("New {SHOW}…", SHOW=SHOW)).triggered.connect(lambda: self._add_scene())
+                menu.addSeparator()
             if scene.kind == "show":  # (Dew, build 7) the bloom's own menu adds to it too, not only New > Sprig
                 add = menu.addAction(row_icon("add"), tt("Add a Sprig…"))
                 add.triggered.connect(lambda _=False, sid=scene.id: self._tree_row_picked(("add", sid), []))
                 menu.addSeparator()
             menu.addAction(tt("Rename…")).triggered.connect(self._rename_scene)  # (Petal README 13: near the top)
             if scene.kind == "show":
+                # (Dew C22) how it comes in, as Live's tile menu has it
+                self._fill_comes_in(menu.addMenu(tt("Comes in with")), scene.id)
                 menu.addAction(tt("Duplicate")).triggered.connect(lambda _=False, sid=scene.id: self._copy_bloom(sid))
                 # (Petal ONE-PANEL-SPEC: no bloom folders) a folder's Live switch said which blooms Live lists: now each
                 # bloom says it for itself
@@ -3236,17 +3285,26 @@ class MainWindow(QMainWindow):
                     gone.setProperty(NOTE, tt("In {count} {value}", count=uses, value=cap(SHOW if uses == 1 else SHOWS)))
                     gone.setToolTip(tr("It leaves the {count} {SHOWS} it's in", count=uses, SHOWS=SHOWS))
             gone.triggered.connect(self._remove_scene)
-            menu.addSeparator()
-        new = menu.addMenu(tt("New"))
-        new.addAction(cap(SHOW)).triggered.connect(lambda: self._add_scene())
-        new.addSeparator()
-        new.addAction(cap(PART)).triggered.connect(lambda: self._add_part())
-        new.addAction(tt("{value} folder", value=cap(PART))).triggered.connect(lambda: self._add_folder(holds="part"))
+            bloom_row = scene.kind == "show"
+        else:
+            bloom_row = False
+        if not bloom_row:  # (a bloom's menu has New Bloom on top, so Delete is its last row)
+            if under is not None and self._scene() is not None:
+                menu.addSeparator()
+            new = menu.addMenu(tt("New"))
+            new.addAction(cap(SHOW)).triggered.connect(lambda: self._add_scene())
+            new.addSeparator()
+            new.addAction(cap(PART)).triggered.connect(lambda: self._add_part())
+            new.addAction(tt("{value} folder", value=cap(PART))).triggered.connect(
+                lambda: self._add_folder(holds="part"))
+        else:
+            log.info("bloom menu: New Bloom first, Delete alone at the foot (%d rows)",
+                     sum(1 for a in menu.actions() if not a.isSeparator()))
         from sprigcast.app.menu_look import group_rows
 
         group_rows(menu, ((tr("Set Up"), (tr("Rename"), tr("Preview"))),
                           (tr("Where It's Used"), ("Add “", tr("Used In"))),
-                          (tr("Looks"), (tr("Live states"), tr("Overlay"), tr("Link With"), tr("Lights"))),
+                          (tr("Looks"), (tr("Comes in with"), tr("Live states"), tr("Overlay"), tr("Link With"), tr("Lights"))),
                           (tr("Organize"), (tr("Move to Folder"), tr("Split"))),
                           (tr("More"), (tr("Projector"),))))
         theme.ui_burst()  # (as modal() does: a menu coming up builds its window)
@@ -8327,8 +8385,15 @@ class MainWindow(QMainWindow):
                                   else tr("Link this to a {shape} one first (Link, over the canvas)", shape=name))
 
     def _only_here(self) -> str:
+        # (Dew C7, Petal: one name everywhere) it said "Only Here" right after adding and "Only This Bloom" once the
+        # sprig was clicked: a sprig's own inside says Only This Sprig, anything else Only This Bloom
         scene = self._scene()
-        return tt("Only This {SHOW}", SHOW=SHOW) if scene is not None and scene.kind == "show" else tt("Only Here")
+        words = tt("Only This {SHOW}", SHOW=PART) if scene is not None and scene.kind == "part" else \
+            tt("Only This {SHOW}", SHOW=SHOW)
+        if words != getattr(self, "_only_said", None):
+            self._only_said = words
+            log.info("inspector: the shape pick says %r (open %s)", words, scene.kind if scene is not None else "nothing")
+        return words
 
     def _fill_also_menu(self) -> None:
         menu = self.prop_also_menu

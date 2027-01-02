@@ -716,3 +716,19 @@ API's bloom.remove is Root's.)
 G22: Add a Sprig's Not in a Bloom chips are picked first (ringed; Add says the sprig's name, cut at 22 letters with the whole name in its tip, Enter or Add puts it in;
 a kind tile picked after lets it go), no longer added on one click: `add a sprig: <name> picked from Not in a Bloom;
 Add puts it in`.
+
+Petal's follow-up to B5 (overnight 01-02): a pop-up head's line icon is about 20 px tall, cropped to its drawing, its
+left edge in line with the words under it and 12 px before the title (`icons.head_mark`; it showed at 14 px in the
+middle of a 30 px box, 10 px right of the body). Rewards inside Chat hides + Add, Find, New Folder and Refresh while
+signed out of Twitch or with Kick rewards off, and logs the change once: `rewards page: twitch signed out, so + Add,
+New Folder and Refresh hide` (or `ready ... show`). New Bloom's What Goes in It and New Sprig's Put It In use plain
+line icons, not coloured tiles; in Light, New Sprig's Plugin picture draws its bulb in the light ink on the dark
+frame. C7: the inspector's shape pick says "Only This Bloom" (a sprig's own inside: "Only This Sprig"), never "Only
+Here", and logs when the words change: `inspector: the shape pick says 'Only This Bloom' (open show)`. C22: a bloom's
+right-click menu in Build leads with New Bloom…, has Comes in With (as Live's tile menu), and Delete stands alone at
+its foot: `bloom menu: New Bloom first, Delete alone at the foot (<n> rows)`.
+C10: a sprig's right-click menu is one menu in the preview and in the list: Settings, Filters, Rename first, the
+sprig's own lines (Open Group, Sound, Refresh page...) after them, Paste beside Copy (greyed until something is
+copied), Swap With beside Order, Group for several picked and Ungroup on a group in both places, and red Remove last.
+Opened low, it moves up to stay inside the window and logs `preview menu: <px> px tall, moved up <px> px to stay
+inside the window`; at debug, `sprig menu: <its rows>` lists what it showed.

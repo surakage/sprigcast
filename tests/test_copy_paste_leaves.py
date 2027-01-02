@@ -123,8 +123,9 @@ def test_the_leaves_menu_offers_copy_and_paste(tmp_path, monkeypatch):
     try:
         _select(w, "p1", "text-1")
         texts = [a.text() for a in w._source_menu(True).actions()]
-        assert "Copy" in texts and "Paste" not in texts and "Duplicate" in texts  # Duplicate needs no Copy first
-        assert not w.item_actions["paste"].isEnabled()
+        assert "Copy" in texts and "Duplicate" in texts  # Duplicate needs no Copy first
+        # (Dew C10) Paste sits beside Copy, greyed until something is copied
+        assert texts[texts.index("Paste") - 1] == "Copy" and not w.item_actions["paste"].isEnabled()
         w.item_actions["copy"].trigger()
         texts = [a.text() for a in w._source_menu(False).actions()]
         assert "Paste" in texts and "Duplicate" not in texts  # empty space: nothing to duplicate
