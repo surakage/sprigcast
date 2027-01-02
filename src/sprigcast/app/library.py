@@ -204,7 +204,7 @@ class LibraryDelegate(QStyledItemDelegate):
     """Draws headings, folders, blooms and sprigs. Indentation is drawn here, not by the tree."""
 
     plus_clicked = Signal(str)  # the heading's ROLE_FOLDER: "" for blooms, PART_ROOT for sprigs
-    icon_clicked = Signal(str, QModelIndex)  # "arrow", "eye", "lock", "trash" or "menu" on a tree row
+    icon_clicked = Signal(str, QModelIndex)  # "arrow", "eye", "gear", "lock", "trash" or "menu" on a tree row
 
     def sizeHint(self, option, index) -> QSize:  # noqa: N802
         row = index.data(ROLE_ROW)
@@ -363,6 +363,16 @@ class LibraryDelegate(QStyledItemDelegate):
                 from PySide6.QtWidgets import QToolTip
 
                 QToolTip.showText(event.globalPos(), tr("This is the bloom viewers see when you go live"), view)
+                return True
+        if event is not None and index.isValid():
+            under = QStyleOptionViewItem(option)  # (as a click: Qt's option doesn't say the row is picked)
+            if view is not None and view.selectionModel() is not None and view.selectionModel().isSelected(index):
+                under.state |= QStyle.StateFlag.State_Selected
+            spot = self.geometry(under, index).get("gear")
+            if spot is not None and spot.adjusted(-2, -6, 2, 6).contains(QPointF(event.pos())):
+                from PySide6.QtWidgets import QToolTip
+
+                QToolTip.showText(event.globalPos(), tr("Settings"), view)
                 return True
         if event is not None and index.isValid() and not index.data(Qt.ItemDataRole.ToolTipRole):
             # (Dew, build 17 trial 2: "Sound check (label) (Vert..." in the vertical list) a name cut with … shows whole
@@ -622,6 +632,12 @@ class LibraryDelegate(QStyledItemDelegate):
             if "lock" not in out and right - name_x - 24 >= NAME_ROOM:
                 out["lock"] = QRectF(right - 20, mid - 10, 20, 20)
                 right -= 24
+        # (user 2027-01-02 "an easier way to access the settings other than right clicking"; Petal B1 + row 37) a
+        # picked sprig's gear, left of its lock and bin, and at 1024 too, where the bin waits on right-click
+        if (picked and index.data(ROLE_ROW) == "item" and index.data(ROLE_TICK) is None
+                and right - name_x - 24 >= NAME_ROOM - (24 if narrow else 0)):
+            out["gear"] = QRectF(right - 20, mid - 10, 20, 20)
+            right -= 24
         if narrow and index.data(ROLE_TICK) is None and (picked or hidden or state & QStyle.StateFlag.State_MouseOver):
             out["eye"] = QRectF(right - 20, mid - 10, 20, 20)
             right -= 24
@@ -716,6 +732,9 @@ class LibraryDelegate(QStyledItemDelegate):
                 locked = bool(index.data(ROLE_LOCK))
                 lock = icons.pixmap("lock" if locked else "unlock", theme.PICK_TEXT if lit else lock_ink() if locked else theme.MUTED, 15)
                 p.drawPixmap(QRectF(g["lock"].center().x() - 7.5, g["lock"].center().y() - 7.5, 15, 15).toRect(), lock)
+            if "gear" in g:
+                gear = icons.pixmap("gear", theme.PICK_TEXT if lit else theme.TEXT, 15)
+                p.drawPixmap(QRectF(g["gear"].center().x() - 7.5, g["gear"].center().y() - 7.5, 15, 15).toRect(), gear)
             if "trash" in g:
                 bin_ = icons.pixmap("trash", theme.PICK_TEXT if lit else theme.BAD, 15)  # (on the bright row: its ink)
                 p.drawPixmap(QRectF(g["trash"].center().x() - 7.5, g["trash"].center().y() - 7.5, 15, 15).toRect(), bin_)
@@ -857,8 +876,13 @@ class LibraryDelegate(QStyledItemDelegate):
             if tree is not None and tree.selectionModel() is not None and tree.selectionModel().isSelected(index):
                 under.state |= QStyle.StateFlag.State_Selected
             g = self.geometry(under, index)
-            for part in ("arrow", "eye", "lock", "trash", "menu"):
-                if part in g and g[part].adjusted(-3, -3, 3, 3).contains(event.position()):
+            for part in ("arrow", "eye", "gear", "lock", "trash", "menu"):
+                # (Petal B1) the gear 24 px wide (its row's icons sit 24 px apart, so a press between two never
+                # lands on the lock or bin) and taller than the rest
+                if part not in g:
+                    continue
+                hit = g[part].adjusted(-2, -6, 2, 6) if part == "gear" else g[part].adjusted(-3, -3, 3, 3)
+                if hit.contains(event.position()):
                     self.icon_clicked.emit(part, QModelIndex(index))
                     return True
         if (event.type() == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton

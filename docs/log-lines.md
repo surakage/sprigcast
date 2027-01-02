@@ -475,3 +475,14 @@ gets the taskbar's own overlay on the main window's button (ITaskbarList3.SetOve
 HRESULT>)`. The waits for a pop-up say they are by design: `preview: sprig sizes waited for a menu (open <s> s), read
 as it closed`, `blooms list: a bloom's rows waited for a pop-up (open <s> s), made as it closed`. The TikTok place's
 Stream Key and Bitrate boxes and the Web Page card's link, globe, width, height and FPS boxes have names for screen readers; a control in a leaf card's row (the webcam's Mirror switch) takes the row's name unless it has its own.
+
+A sprig's settings one click away (user 2027-01-02 "an easier way to access the settings other than right
+clicking"; Petal B1): the picked row's gear in the Blooms list (at 1024 too), Settings first on the canvas toolbar,
+a raised orange Settings button at the top of the right side (the gear alone at 1024; the "Text Settings >" row
+went), and Settings… first in the right-click menu. Each says where it was opened from: `settings: opened from the
+gear on <id>'s row`, `settings: opened from the canvas toolbar for <id>`, `settings: opened from the side's
+Settings button for <id>`, so a report of "Settings didn't open" shows which way was tried.
+Order's moves (Dew, build 18, C9: Send to Back did nothing from the preview after + Add): the one thing of a
+one-thing sprig, picked in its own editor, has nothing to move past there, so its sprig moves in the bloom it came
+from: `order: <id> went to the back of <bloom> (its one-thing sprig, picked in its own editor)`, or `moved up` /
+`moved down`.

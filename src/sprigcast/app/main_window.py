@@ -3097,11 +3097,20 @@ class MainWindow(QMainWindow):
             menu.addAction(danger(tt(acts["remove"])))  # (Petal README 12: Remove in red, last)
             from sprigcast.app.menu_look import group_rows
 
-            group_rows(menu, ((tr("Set Up"), (tr("Preview"), acts["settings"].text(), acts["filters"].text(),
-                                             acts["rename"].text())),
+            # (user 2027-01-02 "an easier way to access the settings other than right clicking"; Petal B1) Settings…
+            # first in the menu, over everything, not under Set Up; double-click still opens it too
+            menu.removeAction(acts["settings"])
+            group_rows(menu, ((tr("Set Up"), (tr("Preview"), acts["filters"].text(), acts["rename"].text())),
                               (tr("Copy"), (tr("Copy"), tr("Duplicate"), tr("Paste"))),
                               (tr("Place"), (tr("Transform"),)),
                               (tr("More"), (tr("Group"), tr("Projector")))))
+            first = menu.actions()[0] if menu.actions() else None
+            menu.insertAction(first, acts["settings"])
+            if first is not None and not first.isSeparator():
+                from sprigcast.app import menu_look
+
+                if not first.property(menu_look.GROUP):
+                    menu.insertSeparator(first)
         return menu
 
     def _scene_context_menu(self, pos) -> None:
@@ -3853,6 +3862,7 @@ class MainWindow(QMainWindow):
 
         self.prop_status = Elided("")  # how it's doing, after its kind ("Camera · 1080p120 → 720p30")
         self.prop_head = PropHead(self.prop_name, self.prop_status)
+        self.prop_head.settings.clicked.connect(self._head_settings)
         self.prop_head.hide()
         self._prop_head_h = HEAD_H
         right.addWidget(self.prop_head)
@@ -4082,6 +4092,7 @@ class MainWindow(QMainWindow):
         self._side_small = small
         for card in (self.leaf_card, self.place_card, self.crop_card, self.bloom_card):
             card.set_small(small)
+        self.prop_head.set_small(small)
         for row, words, short in zip(self._crop_rows, ("Left, Right", "Top, Bottom"), ("Sides", "Ends||top and bottom")):
             row.label.setText(tr(short if small else words))
             hold_label(row.label, row.label.minimumWidth())
@@ -4163,7 +4174,11 @@ class MainWindow(QMainWindow):
             # (Lichen, Linux build 17: "Group · 2 sprigs") a plugin's own sprig and its frame: the plugin's sprig
             self.prop_head.show_icon(self._tree_icon(own[0], scene.canvas))
             self.prop_head.show_kind(tt("Plugin Sprig"), True)
+            self._head_plugin = own[0].id  # (Petal B1) its Settings button opens the plugin's own
+            self.prop_head.settings.show()
         else:
+            self._head_plugin = None
+            self.prop_head.settings.hide()
             self.prop_head.show_icon("bloom" if bloom else "layers")
             self.prop_head.show_kind(f"{tt('Bloom') if bloom else tt('Group')} · {count}", True)
         card = self.bloom_card
@@ -8484,8 +8499,10 @@ class MainWindow(QMainWindow):
             card.set_title(tt("Group"))
         on = sum(1 for f in filters_of.filters if f.enabled)
         self.prop_filters.setText(tr("{n} on", n=on) if on else tr("None"))
-        # a sprig has no Settings of its own; a plugin's Settings row names the plugin and comes first
-        card.show_row(self.prop_extra_row, not sprig)
+        # a sprig has no Settings of its own. (Petal B1) The "Text Settings >" row went: the raised Settings button
+        # at the card's top opens them, for every thing and plugin; a group opens in place by its Inside row
+        card.show_row(self.prop_extra_row, False)
+        self.prop_head.settings.setVisible(not sprig)
         # (Petal) "Camera Settings >" as the row's label, nothing repeated on the right; a plugin: Settings, its name
         # (Petal) a plugin's too: one row, "Goal Tracker Settings >", as "Text Settings >"
         own = (getattr(source_class(kind), "label", "") or config.name) if plugin else title
@@ -8519,6 +8536,22 @@ class MainWindow(QMainWindow):
         if config is not None and config.kind != "browser":
             config = self._only_thing(config)
         return config if config is not None and config.kind == "browser" else None
+
+    def _head_settings(self) -> None:
+        """(Petal B1) the Settings button at the top of the right side: the picked thing's settings, a plugin's too."""
+        item, scene = self._item(), self._scene()
+        config = self.collection.source(item.source) if item is not None else None
+        if config is None and getattr(self, "_head_plugin", None):  # a plugin's own sprig, open, nothing picked
+            config = next((c for c in self.collection.sources if c.id == self._head_plugin), None)
+            if config is not None:
+                log.info("settings: opened from the side's Settings button for %s", config.id)
+                self._edit_source_settings(config)
+            return
+        if config is None:
+            return
+        log.info("settings: opened from the side's Settings button for %s", config.id)
+        inner = self._plugin_inside(config, scene.canvas) if scene is not None else None
+        self._edit_source_settings(inner or self._only_thing(config))
 
     def _open_item_settings(self) -> None:
         """The card's Settings row: a one-thing sprig opens its thing's own settings."""
@@ -8599,6 +8632,7 @@ class MainWindow(QMainWindow):
             self.prop_vcam.hide()
             self.prop_name.clear()
             self.prop_extra.setText("")
+            self.prop_head.settings.hide()
             self.prop_also.hide()
             self.prop_link.hide()
             self.prop_status.setText("")
@@ -9594,6 +9628,9 @@ class MainWindow(QMainWindow):
             self._kids_soon.start()
         elif part == "trash":
             self._row_action(row, "remove")
+        elif part == "gear":  # (Petal B1) a picked sprig's settings from its row, plugin sprigs too
+            log.info("settings: opened from the gear on %s's row", source_id)
+            self._row_action(row, "settings")
 
     def _kids_wait_for_popup(self) -> bool:
         """(Dew, build 17 New Year log: "Remove 'Window Capture'?" held the window 357 ms) a pick queued the open
@@ -12336,6 +12373,13 @@ class MainWindow(QMainWindow):
         item = self._item()
         if item is None:
             return
+        if action == "settings":  # (Petal B1) the quick bar's Settings, first: as a double-click, plugin sprigs too
+            log.info("settings: opened from the canvas toolbar for %s", item.source)
+            config = self.collection.source(item.source)
+            scene = self._scene()
+            inner = self._plugin_inside(config, scene.canvas) if scene is not None and config is not None else None
+            QTimer.singleShot(0, self, lambda: self._edit_source_settings(inner))
+            return
         if action == "lock":
             scene, index = self._scene(), self._item_index()
             if scene is None or index is None:
@@ -12579,8 +12623,25 @@ class MainWindow(QMainWindow):
                 item.crop = (0, 0, 0, 0)
         self._edit_item(change)
 
-    def _to_edge(self, front: bool) -> None:
+    def _order_target(self) -> tuple[Scene | None, int | None, bool]:
+        """Where Order's moves act: the picked row, or (Dew, build 18, C9) the one thing of a one-thing sprig picked in
+        its own editor, as after + Add: it has nothing to move past there, so its sprig moves in the bloom it came
+        from. (scene, index, whether it's that bloom)."""
         scene, index = self._scene(), self._item_index()
+        if scene is None or index is None or scene.kind == "show" or len(scene.items) != 1:
+            return scene, index, False
+        bloom = next((b for b in self.collection.scenes if b.id == self.last_bloom_id and b.kind == "show"), None)
+        if bloom is None:
+            return scene, index, False
+        main = self.collection.main_part(scene)
+        at = next((i for i, it in enumerate(bloom.items) if (c := self.collection.source(it.source)) is not None
+                   and c.kind == PART_KIND and c.settings.get("scene") in (scene.id, main.id)), None)
+        if at is None:
+            return scene, index, False
+        return bloom, at, True
+
+    def _to_edge(self, front: bool) -> None:
+        scene, index, bloom = self._order_target()
         if scene is None or index is None:
             return
         item = scene.items.pop(index)
@@ -12589,6 +12650,11 @@ class MainWindow(QMainWindow):
         else:
             scene.items.insert(0, item)
         self._changed()
+        if bloom:
+            log.info("order: %s went to the %s of %s (its one-thing sprig, picked in its own editor)", item.source,
+                     "front" if front else "back", scene.id)
+            self._refresh_previews()
+            return
         self._refresh_sources(keep_row=0 if front else len(scene.items) - 1)
 
     def _twin_items(self, item: SceneItem) -> list[SceneItem]:
@@ -12949,7 +13015,7 @@ class MainWindow(QMainWindow):
 
     def _move_item(self, direction: int) -> None:
         """direction +1 moves the item up the list (drawn later, so on top)."""
-        scene, index = self._scene(), self._item_index()
+        scene, index, bloom = self._order_target()
         if scene is None or index is None:
             return
         target = index + direction
@@ -12957,6 +13023,11 @@ class MainWindow(QMainWindow):
             return
         scene.items[index], scene.items[target] = scene.items[target], scene.items[index]
         self._changed()
+        if bloom:
+            log.info("order: %s moved %s in %s (its one-thing sprig, picked in its own editor)",
+                     scene.items[target].source, "up" if direction > 0 else "down", scene.id)
+            self._refresh_previews()
+            return
         self._refresh_sources(keep_row=len(scene.items) - 1 - target)
 
     def _on_source_toggled(self, row: QListWidgetItem) -> None:
