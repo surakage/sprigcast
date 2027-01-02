@@ -20,6 +20,13 @@ issues in the future so that it can be as accurate as possible".
    keys. `core/privacy.py` scrubs the rest, but don't lean on it.
 6. Add a test that reads the line (`caplog`), and add the fault to the list below.
 
+Stream summary words (2027-01-02, user: "dont need misleading information"): Stream health's "Mostly smooth" line
+spread one place's dropped frames over every place (TikTok's 354 of 211,472, 0.17%, read "under 0.1%"); it names
+the place and its own share now. The stream report's `stream summary: N frames drawn late (X%): ...` no longer says
+"this PC couldn't draw them on time" (said with the graphics card 26% used) and gives small shares as 0.02%, not
+0.0%. The cause of each stretch of late frames is already in `status word: Busy (N frames drawn late ... (the
+graphics card only N% used, the CPU N% busy))`.
+
 ## Faults from builds 15 and 16
 
 | PR | The fault | The line that shows it |
