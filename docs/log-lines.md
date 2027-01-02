@@ -497,3 +497,13 @@ Device row says "Choose a Camera" (or "Choose a Device" for a capture card) whil
 The Add window opens with nothing picked (Dew G3: Camera came picked, so Enter added one and opened a camera); it
 says "Pick what to add." until a tile is picked, and a search still picks its first match. What's added still logs
 `add: <id> is in; its settings open`.
+A sprig's settings one click away (user 2027-01-02 "an easier way to access the settings other than right
+clicking"; Petal B1): the picked row's gear in the Blooms list (at 1024 too), Settings first on the canvas toolbar,
+a raised orange Settings button at the top of the right side (the gear alone at 1024; the "Text Settings >" row
+went), and Settings… first in the right-click menu. Each says where it was opened from: `settings: opened from the
+gear on <id>'s row`, `settings: opened from the canvas toolbar for <id>`, `settings: opened from the side's
+Settings button for <id>`, so a report of "Settings didn't open" shows which way was tried.
+Order's moves (Dew, build 18, C9: Send to Back did nothing from the preview after + Add): the one thing of a
+one-thing sprig, picked in its own editor, has nothing to move past there, so its sprig moves in the bloom it came
+from: `order: <id> went to the back of <bloom> (its one-thing sprig, picked in its own editor)`, or `moved up` /
+`moved down`.
