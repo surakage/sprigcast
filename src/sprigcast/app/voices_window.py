@@ -553,7 +553,8 @@ class VoicesWindow(RailWindow):
             if on is not None and on.id == voice.id:
                 row.addWidget(_label(tr("On"), "voiceAdded"), 0, Qt.AlignmentFlag.AlignVCenter)
             else:
-                use = _button(tt("Turn On"), theme.SAVE_COLORS, tr("Your mic sounds like this until you turn it off."))
+                # (Dew, build 18, G16; Petal) "Turn On" didn't say on what: it's your mic
+                use = _button(tt("Use on My Mic"), theme.SAVE_COLORS, tr("Your mic sounds like this until you turn it off."))
                 use.clicked.connect(lambda _c=False, v=voice: self.use(v))
                 row.addWidget(use)
             if self._try is not None:
@@ -793,7 +794,7 @@ class VoicesWindow(RailWindow):
         self.make_try.clicked.connect(lambda: self.try_out(self._mine))
         if self._try is None:
             self.make_try.hide()
-        self.make_use = _button(tt("Turn On"), theme.SAVE_COLORS)
+        self.make_use = _button(tt("Use on My Mic"), theme.SAVE_COLORS, tr("Your mic sounds like this until you turn it off."))
         self.make_use.clicked.connect(lambda: self.use(self._mine))
         self.copy = _button(tt("Copy Recipe"), "", tr("Copies your voice as text, to share or keep."))
         self.copy.clicked.connect(self._copy)
