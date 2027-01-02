@@ -76,6 +76,32 @@ def test_game_capture_source_options():
     assert all(src._due() for _ in range(5))
 
 
+def test_a_60_a_second_window_isnt_thinned_by_a_late_look(monkeypatch):
+    """Looked at every 15.6 ms with a limit just over 60, a 60 a second window gave 56 (the user's stream gave 51 to
+    55, 0.7 build 18 trial): a picture looked at late made the next one "too soon"."""
+    from sprigcast.sources import capture
+
+    now = [0.0]
+    monkeypatch.setattr(capture.time, "monotonic", lambda: now[0])
+    src = capture.GameCaptureSource("g", {"mode": "any", "fps_limit": 62.5})
+    src._next_due = -1e9
+
+    def taken(per_second):
+        seen = count = 0
+        start = now[0] + 1.0
+        for look in range(64 * 20):
+            now[0] = start + look / 64
+            drawn = int(look / 64 * per_second)
+            if drawn > seen:
+                count += bool(src._due())
+            seen = drawn
+        return count / 20
+
+    assert taken(60) > 59
+    src.settings["fps_limit"] = 30
+    assert taken(144) < 31.5  # a faster one is still held to the limit
+
+
 def test_hotkey_lists_hotkey_game_captures():
     from sprigcast.app.hotkeys import GAME_PREFIX, actions
     from sprigcast.core.scene import Canvas, SceneCollection, SourceConfig
