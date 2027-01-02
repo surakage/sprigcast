@@ -448,3 +448,10 @@ Phone restarts (Briar, 2027-01-02, from the S26's log: trial 2666 started again 
 each start the phone logs `LastExit: the app last closed at HH:MM:SS: crash | freeze | Android needed the memory | closed
 by hand | closed itself | a permission changed | Android said it used too much | Android's reason N (<Android's words>)`,
 once per closing. Android 11 and up.
+
+Stream summary words (2027-01-02, user: "dont need misleading information"): Stream health's "Mostly smooth" line
+spread one place's dropped frames over every place (TikTok's 354 of 211,472, 0.17%, read "under 0.1%"); it names
+the place and its own share now. The stream report's `stream summary: N frames drawn late (X%): ...` no longer says
+"this PC couldn't draw them on time" (said with the graphics card 26% used) and gives small shares as 0.02%, not
+0.0%. The cause of each stretch of late frames is already in `status word: Busy (N frames drawn late ... (the
+graphics card only N% used, the CPU N% busy))`.

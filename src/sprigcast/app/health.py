@@ -104,9 +104,18 @@ class HealthRecord:
         # Each "Mostly smooth" says what the bump was (user 2026-12-17: "make sure it is accurate, cause it is
         # misleading"): a vague "a few bumps" didn't say whether to look at the PC, the connection or nothing.
         if self.dropped:
-            share = 100 * self.dropped / max(1, sum(p.frames + p.dropped for p in self.places))
-            return "warning", tr("Mostly smooth: {count} frames didn't reach a place ({share}).",
-                                 count=self.dropped, share="under 0.1%" if share < 0.1 else f"{share:.1f}%")
+            # The place's own share, not one spread over every place: TikTok lost 354 of its 211,472 (0.17%) and the
+            # line said "under 0.1%" by counting Twitch's clean frames too (user's PC, build 18; user 2027-01-02:
+            # "dont need misleading information"). Its row below says the same share.
+            losing = [p for p in self.places if p.dropped]
+            worst = max(losing, key=lambda p: p.dropped_pct)
+            share = "under 0.1%" if worst.dropped_pct < 0.1 else f"{worst.dropped_pct:.1f}%"
+            name = worst.name.split(" (")[0]
+            if len(losing) == 1:
+                return "warning", tr("Mostly smooth: {name} dropped {count} frames ({share}).", name=name,
+                                     count=worst.dropped, share=share)
+            return "warning", tr("Mostly smooth: places dropped {count} frames, {name} the most ({share}).",
+                                 count=self.dropped, name=name, share=share)
         if self.stuttered:
             return "warning", tr("Mostly smooth: the picture stuttered in {count} seconds.", count=self.hitches)
         deep = [p for p in self.places if p.deep_dip]

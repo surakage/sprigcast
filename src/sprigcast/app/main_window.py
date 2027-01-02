@@ -15469,8 +15469,7 @@ class MainWindow(QMainWindow):
             from sprigcast.core.scene import drawing_fps
 
             share = late / max(1.0, seconds * max(1, drawing_fps(self.collection.canvases)))
-            lines.append(f"{late:,} frames drawn late ({share:.1%}): this {systems.MACHINE} couldn't draw"
-                         " them on time, so the picture before stayed a moment longer")
+            lines.append(late_line(late, share))
         doctor.save_last_streams(QSettings(), session.streamers)
         from sprigcast.app import optimize
 
@@ -18050,3 +18049,14 @@ class _RowsNeed(QObject):
     def _tell(self) -> None:
         self._queued = False
         self._changed()
+
+
+def late_line(late: int, share: float) -> str:
+    """The stream summary's late frames: how many and their real share, with no guess at why. "41 frames drawn late
+    (0.0%): this PC couldn't draw them on time" read as a weak PC on a Ryzen 7 with the graphics card 26% used and
+    the CPU 29% busy, and 0.0% read as none (user's PC, build 18, 2027-01-01; user 2027-01-02: "dont need
+    misleading information"). The status word's line in the log says each time's cause."""
+    pct = f"{share:.1%}" if share >= 0.001 else f"{share:.2%}" if share >= 0.0001 else "under 0.01%"
+    return (f"{late:,} frame{'' if late == 1 else 's'} drawn late ({pct}): each time the picture before stayed a "
+            "moment longer")
+
