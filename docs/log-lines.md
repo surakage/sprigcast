@@ -630,3 +630,6 @@ bloom held that no other bloom holds go with it, the question names them first (
 Sprig and Remove several say the same, and one Undo brings all of it back. Logged: `remove: the question names <n>
 sprig(s) that go with it: <names>` and, after, `remove: <n> sprig(s) in no bloom any more went with it`. (The Control
 API's bloom.remove is Root's.)
+G22: Add a Sprig's Not in a Bloom chips are picked first (ringed; Add says the sprig's name, Enter or Add puts it in;
+a kind tile picked after lets it go), no longer added on one click: `add a sprig: <name> picked from Not in a Bloom;
+Add puts it in`.

@@ -13,6 +13,7 @@ the Plugin Sprig list from + beside Sprigs."""
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -37,6 +38,8 @@ from sprigcast.app.card import (BAR_BUTTON, FIELD_STYLE, PRIMARY_PILL, CardDialo
 from sprigcast.app.segmented import Segmented
 from sprigcast.app.menu_look import line_icon
 from sprigcast.core.lang import tr, tt
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -201,7 +204,8 @@ class ChipLine(QWidget):
     empty patch under the shorter one and nothing scrolling on a short screen)."""
 
     def __init__(self, chips: list[Chip], none: str, take: Callable[[Chip], None],
-                 manage: Callable[[Chip, str], object] | None = None):
+                 manage: Callable[[Chip, str], object] | None = None,
+                 pick: Callable[[Chip, QPushButton], None] | None = None):
         super().__init__()
         self.manage = manage  # right-click Rename / Delete (Not in a Bloom): manage(chip, "rename" | "delete")
         self.setObjectName("leafChips")
@@ -215,11 +219,19 @@ class ChipLine(QWidget):
         self.buttons: list[tuple[QPushButton, Chip]] = []
         for chip in chips:
             button = chip_button(chip)
-            button.clicked.connect(lambda _=False, b=button: take(self._chip_of(b)))
+            if manage is not None and pick is not None:
+                # (Dew G22: a near miss put the wrong one in at once) a sprig in no bloom is picked first, ringed, and
+                # Add (or Enter) puts it in
+                button.setCheckable(True)
+                button.clicked.connect(lambda _=False, b=button: pick(self._chip_of(b), b))
+            else:
+                button.clicked.connect(lambda _=False, b=button: take(self._chip_of(b)))
             if manage is not None:  # (Petal) a bin on the chip; Rename on right-click
                 button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
                 button.customContextMenuRequested.connect(lambda _pos, b=button: self._chip_menu(b))
-                button.setStyleSheet(CHIP_STYLE.replace("padding: 0px 14px 0px 8px", "padding: 0px 34px 0px 8px"))
+                button.setStyleSheet(CHIP_STYLE.replace("padding: 0px 14px 0px 8px", "padding: 0px 34px 0px 8px")
+                                     + f"QPushButton:checked {{ border: 2px solid {theme.TEXT_BRIGHT};"
+                                       f" background: {theme.RAISED}; }}")
                 inside = QHBoxLayout(button)
                 inside.setContentsMargins(0, 0, 8, 0)
                 inside.addStretch(1)
@@ -478,7 +490,7 @@ class AddLeafSheet(CardDialog):
         head.addStretch(1)
         if extra is not None:
             head.addWidget(extra)
-        line = ChipLine(chips, none, self._take, manage)
+        line = ChipLine(chips, none, self._take, manage, self._pick_chip if manage is not None else None)
         self.lines.append(line)
         self.chips.extend((button, chip) for button, chip in line.buttons)
         col.addWidget(line)
@@ -489,8 +501,37 @@ class AddLeafSheet(CardDialog):
     def current(self) -> LeafTile | None:
         return next((t for t in self.tiles.values() if t.isChecked() and t.isEnabled()), None)
 
+    _chip_picked: Chip | None = None
+
+    def _pick_chip(self, chip: Chip, button: QPushButton) -> None:
+        """(Dew G22) a sprig in no bloom, picked: ringed, the tiles let go, Add says its name."""
+        for other, _c in self.chips:
+            if other is not button and other.isCheckable():
+                other.setChecked(False)
+        if not button.isChecked():  # clicked again: let go
+            self._chip_picked = None
+            self._say()
+            return
+        self.tile_group.setExclusive(False)
+        for tile in self.tiles.values():
+            tile.setChecked(False)
+        self.tile_group.setExclusive(True)
+        self._chip_picked = chip
+        log.info("add a sprig: %s picked from Not in a Bloom; Add puts it in", chip.name)
+        self._say()
+
     def _say(self) -> None:
         tile = self.current()
+        if tile is not None and self._chip_picked is not None:  # a tile picked since: the chip lets go
+            self._chip_picked = None
+            for button, _c in self.chips:
+                if button.isCheckable():
+                    button.setChecked(False)
+        if tile is None and self._chip_picked is not None:
+            self.add.setEnabled(True)
+            self.add.setText(f"{tt('Add')} {self._chip_picked.name}")
+            self.sum.setText(tr("Puts the sprig {name} in here", name=self._chip_picked.name) + ".")
+            return
         phone = tile is not None and tile.kind.key == "browser:phone"
         if self.phone_row.isHidden() == phone:
             self.phone_row.setVisible(phone)
@@ -529,6 +570,9 @@ class AddLeafSheet(CardDialog):
 
     def add_picked(self) -> None:
         tile = self.current()
+        if tile is None and self._chip_picked is not None:
+            self._take(self._chip_picked)
+            return
         if tile is None:
             shown = [c for line in self.lines for c in line.matching]
             if len(shown) == 1:  # Enter on a search that found one chip only
