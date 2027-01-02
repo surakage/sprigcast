@@ -208,3 +208,13 @@ def test_a_plugins_settings_are_named_as_its_card():
     tall = Made(id="t", kind="ad_break", name="T Ad", settings={"follows": "Ad Break"})
     assert _plugin_title(cls, one, Made(sources=[one, tall])) == "Ad Break Countdown"
     assert _plugin_title(cls, two, Made(sources=[one, two])) == "Ad Break Countdown · Ads 2"
+
+
+def test_goal_trackers_test_has_tiktok_for_goals_from_all_places():
+    """(Dew, build 18) TikTok follows and subs count through TikFinity, but Test left them out."""
+    gt = _plugin("goal_tracker")
+    ids = [sid for sid, _l, _p in gt.GoalTrackerSource.simulations({"goal_1": "follows", "goal_1_from": "all"})]
+    assert "tiktok:follow" in ids
+    row = gt.simulated_rows({**gt.GoalTrackerSource.defaults, "goal_1": "follows", "goal_1_from": "all",
+                             "goal_1_count": 4}, "tiktok:follow")[0]
+    assert row["count"] == 5
