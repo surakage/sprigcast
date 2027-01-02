@@ -363,8 +363,12 @@ class TableEditor(QWidget):
     textChanged = Signal(str)  # noqa: N815 (Qt's name, so the form treats it like a text box)
 
     def __init__(self, text: str, columns: tuple, collection: Any = None, field_style: str = "",
-                 add_tip: str = "Add a row", parent: QWidget | None = None, gone=()):
+                 add_tip: str = "Add a row", parent: QWidget | None = None, gone=(), ready_row: bool = True):
+        """ready_row: an empty table opens with one row to fill in. False when that row would read as if something
+        were set (Acorn Toss's gifts: "None, Acorn")."""
         super().__init__(parent)
+        self.ready_row = ready_row
+        self.head_names: list[QLabel] = []  # the columns' names, hidden while there's no row under them
         columns = [(i, tuple(c)) for i, c in enumerate(columns)]
         columns = [(c[3] if len(c) > 3 else i, c) for i, c in columns]
         columns = [(at, c) for at, c in columns if _place_of(c) not in gone]
@@ -390,6 +394,7 @@ class TableEditor(QWidget):
                 name.setFixedWidth(width)
                 name.setAlignment(Qt.AlignmentFlag.AlignCenter)
             head.addWidget(name, 0 if width else 1)
+            self.head_names.append(name)
         head.addSpacing(TRASH)
         if not self.stacked:  # a stacked row names each part over its own box
             box.addLayout(head)
@@ -398,6 +403,7 @@ class TableEditor(QWidget):
                 widget = head.itemAt(i).widget()
                 if widget is not None:
                     widget.deleteLater()
+            self.head_names = []
         self.rows: list[_Row] = []
         self._later: list[list[str]] = []  # rows still to make (their parts), after the ones made
         holder = QWidget()
@@ -446,6 +452,10 @@ class TableEditor(QWidget):
         self._fit()
 
     def _fit(self) -> None:
+        if not self.ready_row:
+            for name in self.head_names:
+                name.setVisible(bool(self.rows))
+            self.rows_scroll.setVisible(bool(self.rows))
         self.rows_scroll.updateGeometry()
         top = self.window()
         if top is not None and top is not self and top.isVisible():
@@ -486,4 +496,7 @@ class TableEditor(QWidget):
         if self._later:
             QTimer.singleShot(0, self, self._more_rows)
         if not self.rows:
-            self._add_row([])
+            if self.ready_row:
+                self._add_row([])
+            else:
+                self._fit()

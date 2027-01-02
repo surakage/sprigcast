@@ -11821,5 +11821,8 @@
  "Press Save & Go LIVE on TikTok's page, then copy the Server URL and Stream Key.": "Appuyez sur Save & Go LIVE sur la page TikTok, puis copiez l'URL du serveur et la clé de stream.",
  "This TikTok Stream Key was already used for a live. Get a new one if TikTok doesn't connect.": "Cette clé de stream TikTok a déjà servi pour un direct. Obtenez-en une nouvelle si TikTok ne se connecte pas.",
  "This TikTok Stream Key was already used for a live. If TikTok doesn't connect, get a new one with Get Key in Settings › Going Live › Destinations.": "Cette clé de stream TikTok a déjà servi pour un direct. Si TikTok ne se connecte pas, obtenez-en une nouvelle avec Obtenir la clé dans Réglages › Passer en direct › Destinations.",
- "Press Paste to use what you copied.": "Appuyez sur Coller pour utiliser ce que vous avez copié."
+ "Press Paste to use what you copied.": "Appuyez sur Coller pour utiliser ce que vous avez copié.",
+ "Set {what} to {price}? This replaces how each one is paid for now.": "Mettre {what} à {price} ? Cela remplace la façon dont chacun se paie maintenant.",
+ "Clear every viewer's stamps, medals and Golden Acorns, and your earnings? What's in their Pouches stays. It's backed up first, so Restore can undo it.": "Effacer les tampons, les médailles et les Glands dorés de tous les spectateurs, et tes gains ? Ce qu'il y a dans leurs bourses reste. Une sauvegarde est faite d'abord, donc Restaurer peut l'annuler.",
+ "Set Them All asks before it changes many prices, and Back Up, Restore and Clear Data keep viewers' stamps and medals safe.": "Tous les régler demande avant de changer beaucoup de prix, et Sauvegarder, Restaurer et Effacer les données protègent les tampons et médailles des spectateurs."
 }
