@@ -226,6 +226,9 @@ class FaceFx {
         spare.clear()
     }
 
+    /** The next picture starts afresh: none taken before it is shown (coming back from Stand By or a locked phone). */
+    fun forgetHeld() = drop()
+
     /** Nothing is on: what only a look needs is let go (LiveGl calls it for each picture without one). */
     fun off() {
         if (kept.isEmpty() && spare.isEmpty() && outTex == 0) return
@@ -279,6 +282,7 @@ class FaceFx {
             val gap = (ns - last.ns) / 1e9
             if (source != from || gap > 0.3 || gap <= 0) drop() else gapS += (gap - gapS) * 0.05
         }
+        if (source != from) nativeStartAgain(handle, ns / 1e9) // the face was somewhere else in the other view
         from = source
         howFarBack(ns)
         // the camera, upright, in place of the oldest picture once enough are held
@@ -514,6 +518,7 @@ class FaceFx {
         @JvmStatic private external fun nativeFruit(fx: Long, textures: IntArray, meta: FloatArray?, pictures: FloatArray?)
         @JvmStatic private external fun nativeSkin(fx: Long): Float
         @JvmStatic private external fun nativeLookMs(fx: Long): Double
+        @JvmStatic private external fun nativeStartAgain(fx: Long, time: Double)
         @JvmStatic private external fun nativeHeld(fx: Long, gap: Double): Int
         @JvmStatic private external fun nativeSeen(fx: Long, time: Double): Boolean
         @JvmStatic private external fun nativeReleaseGl(fx: Long)

@@ -126,6 +126,8 @@ JNIEXPORT jdouble JNICALL FX(nativeLookMs)(JNIEnv *, jclass, jlong fx) {
     return of(fx).fx.look_ms();
 }
 
+JNIEXPORT void JNICALL FX(nativeStartAgain)(JNIEnv *, jclass, jlong fx, jdouble time) { of(fx).fx.start_again(time); }
+
 JNIEXPORT jint JNICALL FX(nativeHeld)(JNIEnv *, jclass, jlong fx, jdouble gap) { return of(fx).fx.held(gap); }
 
 JNIEXPORT jboolean JNICALL FX(nativeSeen)(JNIEnv *, jclass, jlong fx, jdouble time) {
