@@ -107,6 +107,19 @@ SC_API int sc_engine_source_media_size(sc_engine *engine, uint64_t id, int width
     });
 }
 
+SC_API int sc_engine_source_behind(sc_engine *engine, uint64_t id, double seconds) {
+    return engine_call(engine, "sc_engine_source_behind", [&]() -> int {
+        if (!id) return fail(SC_ERR_ARGUMENT, "sc_engine_source_behind: no id");
+        if (!sc::face::behind_allowed()) return SC_OK;
+        std::lock_guard<std::mutex> lock(engine->state);
+        if (seconds > 0)
+            engine->behind_asks[id] = {std::min(seconds, sc::face::BEHIND_MOST_S),
+                                       sc::face::now_seconds() + sc::face::BEHIND_ASK_S};
+        else engine->behind_asks.erase(id);
+        return SC_OK;
+    });
+}
+
 SC_API int sc_face_draw_kinds(void) { return SC_FACE_WARP; }
 
 SC_API int sc_engine_source_draws(sc_engine *engine, uint64_t id, int width, int height, const sc_item *items,

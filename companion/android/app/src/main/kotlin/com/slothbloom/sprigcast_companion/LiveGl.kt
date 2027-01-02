@@ -115,8 +115,14 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
 
     /** The camera's picture with the face drawn on it, upright (0: none; the camera itself is drawn). */
     private var faceTex = 0
+    /** A face filter is being drawn on the camera right now (the live minute's log line counts its seconds). */
+    val faceRunning: Boolean get() = faceTex != 0
     private var faceTexW = 0
     private var faceTexH = 0
+    private var behindNs = 0L // how far back the shown picture is while a face look holds pictures (FaceFx)
+    private var sentNs = 0L // the last picture's time: the encoders only take times that go up
+    private var keptNs = 0L
+    private var wasHidden = false // the stream had the plain picture at the last one drawn
 
     /** The Stand By card (a still 2D texture, drawn into the stream while paused; 0 = none yet). */
     private var card = 0
@@ -329,11 +335,18 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
             if (now < nextDrawNs - gap / 4) return // at most drawFps pictures a second
             nextDrawNs = if (now - nextDrawNs > gap) now + gap else nextDrawNs + gap // late: start the clock again
             lastDrawNs = now
-            faceFrame(i)
-            toEncoder(now)
-            if (keep != EGL14.EGL_NO_SURFACE) {
+            val hidden = paused || (keep != EGL14.EGL_NO_SURFACE && keepPrivate)
+            if (wasHidden && !hidden) { // nothing taken before the camera was shown again goes out after it
+                faces.forgetHeld()
+                faceTex = 0
+            }
+            wasHidden = hidden
+            faceFrame(i, now)
+            toEncoder(now - behindNs)
+            if (keep != EGL14.EGL_NO_SURFACE && now - behindNs > keptNs) {
+                keptNs = now - behindNs
                 drawAll(keep, keepWidth, keepHeight, stream = keepPrivate)
-                EGLExt.eglPresentationTimeANDROID(display, keep, now)
+                EGLExt.eglPresentationTimeANDROID(display, keep, keptNs)
                 if (!EGL14.eglSwapBuffers(display, keep)) {
                     EGL14.eglMakeCurrent(display, still, still, context)
                     EGL14.eglDestroySurface(display, keep)
@@ -368,21 +381,25 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
     }
 
     /** The face on the camera's new picture (Camera only: the Screen's bubble keeps the camera as it is). */
-    private fun faceFrame(i: Input) {
+    private fun faceFrame(i: Input, now: Long) {
         val c = camera
         if (c == null || !c.fresh || screen != null || !faces.wanted) {
             faceTex = 0
+            behindNs = 0L
+            faces.off()
             return
         }
         if (i !== c && faceTex != 0) return // (a picture from the other camera: the face drawn last still stands)
         val sideways = (cameraTurn % 180 != 0) != cameraSensorSideways
         val (fw, fh) = faces.sizeFor(if (sideways) c.h else c.w, if (sideways) c.w else c.h, max(width, height))
         EGL14.eglMakeCurrent(display, still, still, context)
-        faceTex = faces.frame(fw, fh) {
+        val source = System.identityHashCode(c) * 8 + cameraTurn / 90 * 2 + (if (cameraMirror) 1 else 0)
+        faceTex = faces.frame(fw, fh, source, now) {
             GLES20.glClearColor(0f, 0f, 0f, 1f)
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
             draw(c, 0f, 0f, 1f, 1f, fw, fh, cameraTurn, cameraMirror, circle = false, natural = cameraSensorSideways, topFirst = true)
         }
+        behindNs = if (faceTex != 0) now - faces.shownNs else 0L
         faceTexW = fw
         faceTexH = fh
     }
@@ -403,11 +420,17 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
     }
 
-    private fun toEncoder(now: Long) {
-        if (encoder == EGL14.EGL_NO_SURFACE) return
+    /**
+     * The picture to the encoder with its own time, [at]: a face look shows one from a moment before (FaceFx), and its
+     * time goes with it, so the sound stays in step. Not sent if that time was sent already (the first pictures after a
+     * look goes on, while they're being held).
+     */
+    private fun toEncoder(at: Long) {
+        if (encoder == EGL14.EGL_NO_SURFACE || at <= sentNs) return
+        sentNs = at
         val scale = streamScale
         if (scale < 0.99f) drawSmall(scale) else drawAll(encoder, width, height)
-        EGLExt.eglPresentationTimeANDROID(display, encoder, now)
+        EGLExt.eglPresentationTimeANDROID(display, encoder, at)
         EGL14.eglSwapBuffers(display, encoder)
         frames++
     }
@@ -423,14 +446,15 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
             val now = System.nanoTime()
             val gap = 1_000_000_000L / drawFps
             // sent even before the first screen frame (a dark picture), so the place never sees a silent link.
+            // (A face look holds pictures: they come first, so a repeat waits that much longer, or those would be late.)
             // On the same clock as new pictures, three quarters of a frame time late (log 2026-12-17: a paused camera that
             // Android took away sent 9-10 fps, as each repeat waited two frame times; now it keeps the aim)
-            if (encoder != EGL14.EGL_NO_SURFACE && now >= nextDrawNs + gap * 3 / 4) {
+            if (encoder != EGL14.EGL_NO_SURFACE && now >= nextDrawNs + gap * 3 / 4 + behindNs) {
                 try {
                     EGL14.eglMakeCurrent(display, still, still, context)
                     lastDrawNs = now
-                    nextDrawNs = if (now - nextDrawNs > gap * 3) now + gap else nextDrawNs + gap
-                    toEncoder(now)
+                    nextDrawNs = if (now - nextDrawNs > gap * 3 + behindNs) now + gap else nextDrawNs + gap
+                    toEncoder(now - behindNs)
                 } catch (e: Exception) {
                     AppLog.w(TAG, "still picture not sent: $e")
                 }
@@ -439,7 +463,7 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
             // 2026-12-12: 0 fps for 17 min once another app took the camera, Stand By card included)
             // The next look is when a repeat would be due, not every quarter frame: while pictures come by themselves
             // that is about one wake a frame instead of four, for as long as the stream runs
-            val due = if (encoder == EGL14.EGL_NO_SURFACE) gap else nextDrawNs + gap * 3 / 4 - System.nanoTime()
+            val due = if (encoder == EGL14.EGL_NO_SURFACE) gap else nextDrawNs + gap * 3 / 4 + behindNs - System.nanoTime()
             handler.postDelayed(this, (due / 1_000_000L + 1).coerceIn(1L, max(1L, gap / 1_000_000L)))
         }
     }
