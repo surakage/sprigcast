@@ -5581,6 +5581,8 @@ class MainWindow(QMainWindow):
         help_entry.setShortcut("F1")
         help_entry.triggered.connect(lambda: self.open_help())
         entry(help_menu, "eye", tt("Take the tour with Pip")).triggered.connect(lambda: self.take_tour())
+        # (Petal's picks 2027-01-02) the short tour above, the whole one here
+        entry(help_menu, "eye", tt("Full Tour")).triggered.connect(lambda: self.take_tour(full=True))
         keys_action = entry(help_menu, "hotkey", tt("Keyboard shortcuts"))
         keys_action.setShortcut(QKeySequence("Ctrl+/"))  # (Lichen, build 19: Ctrl+/ did nothing) ⌘/ on a Mac
         keys_action.setShortcutContext(Qt.ShortcutContext.ApplicationShortcut)
@@ -18114,11 +18116,12 @@ class MainWindow(QMainWindow):
         log.info("tour: started from the top bar's button")
         self.take_tour()
 
-    def take_tour(self) -> None:
-        """Help → Take the tour with Pip (app/tour.py)."""
+    def take_tour(self, full: bool = False) -> None:
+        """Help → Take the tour with Pip, or the top bar's Tour button: the short tour; Help → Full Tour: the whole
+        one (app/tour.py)."""
         from sprigcast.app import tour
 
-        tour.start(self)
+        tour.start(self, full=full)
 
     def first_run_optimizer(self) -> None:
         """Once on a fresh install: Get started (which makes the blooms too), then Optimize for this PC

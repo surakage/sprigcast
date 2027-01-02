@@ -777,6 +777,28 @@ def stops() -> list[Stop]:
     return every
 
 
+# (Petal's picks 2027-01-02 part 5, user "Yes to all") the Tour button's short tour: these full-tour stops, in this
+# order, then its own last card. One text to keep current: the same Stop objects as the full tour.
+SHORT = (("Live", "Live and Build"), ("Build", "Make a bloom"), ("Build", "Add your camera"),
+         ("Build", "Add your screen"), ("Live", "Sound"), ("Live", "Destinations"), ("Live", "Go live"))
+
+
+def short_stops() -> list[Stop]:
+    """The short tour: SHORT's stops from stops() (a stop this PC doesn't have, like Add your screen, is left out),
+    then You're all set! with Done and Full Tour."""
+    every = stops()
+    short = []
+    for area, title in SHORT:  # the first match: Live's Sound, never Build's
+        found = next((stop for stop in every[:-1] if stop.area == tr(area) and stop.title == tr(title)), None)
+        if found is not None:
+            short.append(found)
+    end = every[-1]
+    from dataclasses import replace
+
+    return short + [replace(end, text=tr("That's the short tour. Press Go live when you're ready, or Full Tour for "
+                                        "everything else. Come back any time here, or from Help."))]
+
+
 def _stops() -> list[Stop]:
     from sprigcast.core import systems
 
@@ -1277,10 +1299,13 @@ class _Card(QFrame):
         self.skip = QPushButton(tt("Skip"))
         for quiet in (self.back, self.skip):
             quiet.setStyleSheet(pop_look.PLAIN_PILL)
+        self.full = QPushButton(tt("Full Tour"))  # the short tour's last card: quiet, beside the green Done
+        self.full.setStyleSheet(pop_look.PLAIN_PILL)
+        self.full.hide()
         self.next = QPushButton(tt("Next"))
         self.next.setStyleSheet(pop_look.GO_PILL + f"QPushButton:disabled {{ background: transparent; color: {theme.LABEL};"
                                 f" border: 1px solid {theme.EDGE_STRONG}; }}")
-        for button in (self.end, self.back, self.skip, self.next):
+        for button in (self.end, self.back, self.skip, self.full, self.next):
             # their own width, never squeezed: try-it stops show all four and "End Tour" came out "d To" (2026-12-08)
             button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1289,12 +1314,15 @@ class _Card(QFrame):
         row.addStretch(1)
         row.addWidget(self.back)
         row.addWidget(self.skip)
+        row.addWidget(self.full)
         row.addWidget(self.next)
         root.addLayout(row)
         self.end.clicked.connect(tour.end)
         self.back.clicked.connect(tour.back)
         self.skip.clicked.connect(tour.forward)
         self.next.clicked.connect(tour.forward)
+        self.full.clicked.connect(tour.full_tour)
+        self._short = tour.short
         self.dragged = False  # moved by hand on this stop: left where it was put
         self._grab: QPoint | None = None
         self.setCursor(Qt.CursorShape.OpenHandCursor)
@@ -1369,6 +1397,7 @@ class _Card(QFrame):
         self.back.setVisible(number > 1 and not last)
         self.skip.setVisible(stop.done is not None and not ready)
         self.end.setVisible(not last)
+        self.full.setVisible(last and self._short)
         self.next.setText((tr("Done") if last else tr("Next")))
         self.next.setEnabled(ready)
         if stop is not getattr(self, "_shown_stop", None):  # a new stop: placed afresh
@@ -1388,7 +1417,7 @@ class _Card(QFrame):
         Settings field never presses them."""
         key = event.key()
         focused = self.focusWidget()
-        buttons = (self.end, self.back, self.skip, self.next)
+        buttons = (self.end, self.back, self.skip, self.full, self.next)
         if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and focused in buttons and focused.isEnabled():
             focused.click()
         elif key == Qt.Key.Key_Right and self.next.isVisible() and self.next.isEnabled():
@@ -1428,10 +1457,11 @@ class _Card(QFrame):
 class Tour(QObject):
     """One run of the tour over `window` (the main window). start() shows the first stop; it ends itself."""
 
-    def __init__(self, window, stop_list: list[Stop] | None = None):
+    def __init__(self, window, stop_list: list[Stop] | None = None, short: bool = False):
         super().__init__(window)
         self.window = window
-        self.stops = stop_list if stop_list is not None else stops()
+        self.short = short
+        self.stops = stop_list if stop_list is not None else (short_stops() if short else stops())
         self._asked = list(self.stops)  # each stop as written: a try stop said plainly (can) comes back from here
         self.at = -1
         self.at_start: dict[str, int] = {}
@@ -1456,7 +1486,7 @@ class Tour(QObject):
 
     def start(self) -> None:
         # (Dew, 0.7 build 6: "of 47" on the cards, 48 in the log) the end card has no number
-        log.info("tour: started (%d stops and the end card)", len(self.stops) - 1)
+        log.info("tour: %s tour started (%d stops and the end card)", self._which(), len(self.stops) - 1)
         self.at = -1
         # (Dew, build 18) started in Build, End Tour puts you back there; the last card leaves you on Live to go live
         self._start_mode = getattr(self.window, "mode", None)
@@ -1466,6 +1496,16 @@ class Tour(QObject):
         if app is not None:
             app.installEventFilter(self._keys)
         self.forward()
+
+    def _which(self) -> str:
+        return "short" if self.short else "full"
+
+    def full_tour(self) -> None:
+        """The short tour's last card: Full Tour starts the whole one."""
+        window = self.window
+        log.info("tour: Full Tour pressed at the end of the short tour")
+        self.end(finished=True)
+        QTimer.singleShot(0, window, lambda: start(window, full=True))
 
     def forward(self) -> None:
         if self.at + 1 >= len(self.stops):
@@ -1480,7 +1520,8 @@ class Tour(QObject):
     def end(self, finished: bool = False) -> None:
         if self.at < 0 and self.card is None:
             return
-        log.info("tour: %s at stop %d of %d", "finished" if finished else "ended", self.at + 1, len(self.stops))
+        log.info("tour: %s tour %s at stop %d of %d (%s)", self._which(), "finished" if finished else "ended",
+                 self.at + 1, len(self.stops), self.stops[self.at].title if 0 <= self.at < len(self.stops) else "-")
         self._check.stop()
         self._leave_settings()
         self._leave_tool()
@@ -2148,8 +2189,9 @@ def ask(window) -> bool:
     return modal(dialog) == QDialog.DialogCode.Accepted
 
 
-def start(window) -> Tour | None:
-    """Start the tour (Help → Take the tour with Pip, or the first start's offer). One at a time."""
+def start(window, full: bool = False) -> Tour | None:
+    """Start the tour: the short one (the top bar's Tour button, Help → Take the tour with Pip, the first start's
+    offer) or the full one (Help → Full Tour, or Full Tour on the short one's last card). One at a time."""
     running = getattr(window, "_tour", None)
     if running is not None and running.at >= 0:
         return running
@@ -2158,7 +2200,7 @@ def start(window) -> Tour | None:
 
         msgbox.information(window, tr("Take the tour"), tr("Stop streaming and recording first."))
         return None
-    tour = Tour(window)
+    tour = Tour(window, short=not full)
     window._tour = tour
     tour.start()
     return tour
