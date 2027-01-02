@@ -256,6 +256,7 @@ def test_the_look_after_a_garden_switch_says_how_long_ago_it_was(window, monkeyp
     monkeypatch.setattr(pacing, "trim_working_set_later", lambda done=None, compact=False: None)
     monkeypatch.setattr(pacing, "settle", lambda: 12.0)
     monkeypatch.setattr(pacing, "private_mb", lambda: 300.0)
+    monkeypatch.setattr(w, "_in_use", lambda now=None: False)
     w._garden_left, w._garden_left_at = True, time.monotonic() - 16 * 60
     with caplog.at_level(logging.INFO, logger="sprigcast.app.main_window"):
         w._rest_if_idle()

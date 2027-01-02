@@ -521,8 +521,12 @@ def test_the_card_shows_at_once_then_fills_and_saves(monkeypatch):
     loaded = sd.Details(title="Hi", category="Art", category_id="15")
     calls = []
 
+    import threading
+
+    answered = threading.Event()  # the platform answers only once the card is open (no race with a busy CI runner)
+
     def slow_load(service):
-        time.sleep(0.2)
+        answered.wait(5)
         return loaded
 
     monkeypatch.setattr(sd, "account", lambda service: "sloth" if service == "kick" else "")
@@ -530,7 +534,8 @@ def test_the_card_shows_at_once_then_fills_and_saves(monkeypatch):
     monkeypatch.setattr(sd, "save", lambda service, details, thumb, key: calls.append((service, details)) or details)
     started = time.time()
     dialog = sdd.StreamDetailsDialog(None, ["kick", "twitch"])
-    assert time.time() - started < 0.15  # it doesn't wait on the web
+    assert time.time() - started < 2  # it doesn't wait on the web (which hasn't answered yet)
+    answered.set()
     pane = dialog.panes["kick"]
     assert list(dialog.chips) == ["kick", "twitch"]  # only where you stream
     assert len({chip.width() for chip in dialog.chips.values()}) == 1

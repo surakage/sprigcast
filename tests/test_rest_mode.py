@@ -154,12 +154,55 @@ def test_the_rest_after_a_garden_switch_looks_through_everything_once(monkeypatc
         _rest_if_idle, _busy_with_outputs = MainWindow._rest_if_idle, MainWindow._busy_with_outputs
         recording = streaming = replay = None
         _garden_left = True
+        at_it = True
+
+        def _in_use(self):
+            return self.at_it
 
         def isMinimized(self):
             return False
 
     w = Window()
+    w._rest_if_idle()  # (Dew, build 18: 288 ms with a menu open) someone at it: not now, asked again later
+    assert seen == [] and w._garden_left and w._settle_due
+    w.at_it = False
     w._rest_if_idle()
     assert seen == ["settle", "trim"] and w._garden_left is False
     w._rest_if_idle()
     assert seen[2:] == ["tidy", "trim"]
+
+
+def test_the_window_is_in_use_with_a_menu_open_or_the_pointer_moving_over_it(monkeypatch):
+    from PySide6.QtCore import QPoint, QRect
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app import main_window, modal
+    from sprigcast.app.main_window import MainWindow
+
+    QApplication.instance() or QApplication([])
+    at = [QPoint(50, 50)]
+    monkeypatch.setattr(main_window, "QCursor", SimpleNamespace(pos=lambda: at[0]))
+
+    class Window:
+        _in_use, ALONE_S = MainWindow._in_use, MainWindow.ALONE_S
+        minimized = False
+
+        def isMinimized(self):
+            return self.minimized
+
+        def isVisible(self):
+            return True
+
+        def frameGeometry(self):
+            return QRect(0, 0, 100, 100)
+
+    w = Window()
+    assert w._in_use(0.0) and w._in_use(9.0) and not w._in_use(11.0)  # left alone for ALONE_S
+    at[0] = QPoint(60, 50)
+    assert w._in_use(12.0) and not w._in_use(30.0)
+    at[0] = QPoint(500, 500)
+    assert not w._in_use(31.0)  # moving over something else
+    monkeypatch.setattr(modal, "is_open", lambda: True)
+    assert w._in_use(60.0)
+    w.minimized = True
+    assert not w._in_use(61.0)

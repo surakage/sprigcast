@@ -259,3 +259,28 @@ def test_the_last_account_seen_shows_at_once_but_locked(app, signed_in, monkeypa
     pressable = [w for c in cards[:4] for w in c.findChildren(QAbstractButton) + c.findChildren(QLineEdit)]
     assert pressable and not any(w.isEnabled() for w in pressable)
     host.deleteLater()
+
+
+def test_opening_the_account_page_with_two_step_on_shows_no_stray_window(app, signed_in, monkeypatch):
+    """(Dew, build 18 overnight) the Recovery Codes row was shown before it had a parent: a window flashed."""
+    from PySide6.QtWidgets import QApplication, QWidget
+
+    from sprigcast.app import account_ui
+
+    account.fake({**SIGNED_IN, "two_step": True, "recovery_codes_left": 8})
+    shown = []
+    real_show = QWidget.setVisible
+
+    def watch(widget, on):
+        if on and widget.parent() is None and type(widget).__name__ == "CardRow":
+            shown.append(widget)
+        real_show(widget, on)
+
+    monkeypatch.setattr(QWidget, "setVisible", watch)
+    host = QWidget()
+    page = account_ui.account_page(host)
+    app.processEvents()
+    assert shown == []
+    assert not [w for w in QApplication.topLevelWidgets() if type(w).__name__ == "CardRow" and w.isVisible()]
+    assert page is not None
+    host.deleteLater()
