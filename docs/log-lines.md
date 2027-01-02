@@ -487,3 +487,5 @@ stands (`keys: couldn't ask the store about <place> (<error type>)`). The pill r
 `go live sheet: Sign In pressed, so Settings opens on Destinations`, `go live sheet: Fix pressed for place <id>, so it
 opens`; one place says "Go Live". `critter window: Get Critter Catch pressed, so the Plugin Store opens on it`;
 `video requests: + Add pressed, so its sprig is made in Plugins`.
+Empty Commands and Timed Messages get a green + Add where the rows go; Rewards signed out of Twitch gets a Sign In
+button (`rewards: Sign In pressed, so Settings opens on Destinations`).

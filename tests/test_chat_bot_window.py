@@ -519,3 +519,12 @@ def test_points_can_be_given_in_tiktok_chat_through_tikfinity(window, monkeypatc
     assert switch.isEnabled() is tikfinity_on
     assert (getattr(window, "tiktok_points_note", None) is not None) is not tikfinity_on
     assert [p for p in window.point_places] == ["twitch", "kick", "youtube", "tiktok"]
+
+
+def test_empty_commands_and_timed_have_a_green_add(window):
+    """(Petal, build 18 B4) an empty page had only the small + at the top."""
+    window.data["timed"]["items"] = []
+    window.fill_timed()
+    assert not window.no_timed_add.isHidden()
+    window.no_timed_add.click()
+    assert window.no_timed_add.isHidden() and len(window.data["timed"]["items"]) == 1
