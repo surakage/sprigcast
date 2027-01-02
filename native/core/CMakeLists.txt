@@ -50,7 +50,7 @@ if(NOT WIN32)
   # Step 2: the compositor in OpenGL (gl.cpp, gl_compositor.cpp), the system's OpenGL loaded at run time.
   add_library(sprigcore SHARED src/base.cpp src/ffmpeg.cpp src/media.cpp src/writer.cpp src/mixer.cpp
               src/capture.cpp src/playback.cpp src/visual.cpp src/gl.cpp src/gl_compositor.cpp src/gl_transition.cpp src/gl_engine.cpp src/move.cpp src/speed_test.cpp src/power.cpp src/memory_cap.cpp src/preview_rows.cpp
-              src/camera_reader_v4l2.cpp src/asio_host.cpp src/face_finder.cpp src/gl_face_snap.cpp
+              src/camera_reader_v4l2.cpp src/asio_host.cpp src/face_finder.cpp src/face_behind.cpp src/gl_face_snap.cpp
               src/person_finder.cpp src/gl_person.cpp src/gl_face_draw.cpp src/freeze_note.cpp src/stall_look.cpp)
   target_include_directories(sprigcore PUBLIC include)
   target_include_directories(sprigcore PRIVATE ${CMAKE_BINARY_DIR}/generated)
@@ -76,7 +76,7 @@ endif()
 add_library(sprigcore SHARED src/base.cpp src/sprigcore.cpp src/compositor.cpp src/engine.cpp src/speed_test.cpp src/power.cpp src/memory_cap.cpp src/preview_rows.cpp src/transition.cpp
             src/nv12.cpp src/nv12_source.cpp src/ffmpeg.cpp src/media.cpp src/writer.cpp src/page_texture.cpp
             src/mixer.cpp src/capture.cpp src/playback.cpp src/visual.cpp src/capture_wgc.cpp src/move.cpp
-            src/capture_feed.cpp src/segmenter.cpp src/camera_reader.cpp src/asio_host.cpp src/face_finder.cpp src/face_snap.cpp src/face_art.cpp src/stall_look.cpp)
+            src/capture_feed.cpp src/segmenter.cpp src/camera_reader.cpp src/asio_host.cpp src/face_finder.cpp src/face_behind.cpp src/face_snap.cpp src/face_art.cpp src/stall_look.cpp)
 target_include_directories(sprigcore PUBLIC include)
 
 # ASIO (an audio interface's own low-delay driver): Steinberg's official ASIO SDK headers, used under its GPLv3
