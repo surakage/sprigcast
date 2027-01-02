@@ -27,9 +27,9 @@ const es = <String, String>{
   '<!doctype html><meta name=viewport content="width=device-width"><body style="font-family:sans-serif;background:#0A0E0C;color:#E3EBE6;text-align:center;padding:48px 20px"><h2>{0}</h2><p>Go back to SprigCast Companion.</p></body>': '<!doctype html><meta name=viewport content="width=device-width"><body style="font-family:sans-serif;background:#0A0E0C;color:#E3EBE6;text-align:center;padding:48px 20px"><h2>{0}</h2><p>Vuelve a SprigCast Companion.</p></body>',
   '@handle (Sign In fills it in)': '@usuario (Iniciar sesión lo rellena)',
   'A New Look': 'Un aspecto nuevo',
-  'A Quick Check': 'Una revisión rápida',
   'A chat line': 'Un mensaje del chat',
   'A demo with pretend critters': 'Una demo con critters de prueba',
+  'A line above it warns you about your upload, battery or heat. While live, Mute, Stand By, Privacy and Effects, with face looks, voices and sounds, are one tap away.': 'Una línea encima te avisa sobre la subida, la batería o el calor. En directo, Silenciar, En Espera, Privacidad y Efectos, con filtros de cara, voces y sonidos, están a un toque.',
   'A lost phone? Sign it out here. Its channel sign-ins and PC link are cleared the next time it goes online.': '¿Has perdido un teléfono? Cierra su sesión aquí. Sus sesiones de canales y su conexión con el PC se borran la próxima vez que se conecte.',
   'A plain woven Basket.': 'Una Cesta sencilla de mimbre.',
   'A simpler app: one thing per screen, big buttons, and your settings all in Me.':
@@ -529,9 +529,9 @@ const es = <String, String>{
   'Go Live From This Tablet': 'Transmitir desde esta tableta',
   'Go Live From This iPad': 'Transmitir desde este iPad',
   'Go Live Here': 'Emitir aquí',
-  'Go Live Or Share': 'Emitir o enviar',
   'Go Live On': 'Emitir en',
   'Go Live On {0}?': '¿Emitir en {0}?',
+  'Go Live Or Share': 'Emitir o enviar',
   'Go Live?': '¿Iniciar directo?',
   'Go live first. Then this starts or stops {0} on its own.':
       'Primero sal en directo. Luego esto inicia o para {0} por separado.',
@@ -821,6 +821,8 @@ const es = <String, String>{
   'Mobile Data': 'Datos móviles',
   'Mod': 'Mod',
   'Mode': 'Modo',
+  'Mode, Cards and While Live each show what they\'re set to. Tap one to change it.':
+      'Modo, Tarjetas y Durante el directo muestran cómo están. Toca uno para cambiarlo.',
   'Moderate': 'Moderar',
   'Modes': 'Modos',
   'Mods': 'Mods',
@@ -1070,7 +1072,6 @@ const es = <String, String>{
   'Optimized': 'Optimizado',
   'Optional': 'Opcional',
   'Optional. Everything works without it.': 'Opcional. Todo funciona sin ella.',
-  'Options': 'Opciones',
   'Or open the {0} key page and copy it': 'O abre la página de la clave de {0} y cópiala',
   'Or type it': 'O escríbelo',
   'Orange': 'Naranja',
@@ -1157,6 +1158,8 @@ const es = <String, String>{
   'Pick a streamer first.': 'Elige antes un streamer.',
   'Pick one. You can change it any time.': 'Elige una opción. Puedes cambiarla cuando quieras.',
   'Pick one. You can switch any time.': 'Elige una opción. Puedes cambiar cuando quieras.',
+  'Pick your places and go live, Record, or send your camera to your PC with Share To My PC.':
+      'Elige tus sitios y sal en directo, graba o envía tu cámara a tu PC con Enviar a mi PC.',
   'Pick your places first. Mute and Clip also wait on your lock screen.':
       'Elige antes tus sitios. Silenciar y Clip también están en la pantalla bloqueada.',
   'Picked': 'Elegido',
@@ -1351,8 +1354,6 @@ const es = <String, String>{
   'Send this phone\'s camera to SprigCast': 'Envía la cámara de este teléfono a SprigCast',
   'Send this tablet\'s camera to SprigCast': 'Envía la cámara de esta tableta a SprigCast',
   'Send to {0}': 'Enviar a {0}',
-  'Pick your places and go live, Record, or send your camera to your PC with Share To My PC.':
-      'Elige tus sitios y sal en directo, graba o envía tu cámara a tu PC con Enviar a mi PC.',
   'Send {0}': 'Enviar {0}',
   'Send {0} In': 'Enviar a {0}',
   'Sending': 'Enviando',
@@ -1370,7 +1371,6 @@ const es = <String, String>{
   'Share': 'Compartir',
   'Share Settings': 'Ajustes de compartir',
   'Share To My PC': 'Enviar a mi PC',
-  'Share Your Camera': 'Comparte tu cámara',
   'Share works like a camera app, and Goes To picks the bloom.':
       'Compartir funciona como una app de cámara, y Va a elige el bloom.',
   'Sharing Your Screen': 'Compartiendo tu pantalla',
@@ -1647,9 +1647,9 @@ const es = <String, String>{
   'Tap Lock (or Privacy Lock in the notification) to hide it all at once':
       'Toca Bloquear (o Bloqueo de privacidad en la notificación) para ocultarlo todo de golpe',
   'Tap Lock to hide it all at once': 'Toca Bloquear para ocultarlo todo de golpe',
-  'Tap Start Broadcast when your iPhone asks.': 'Toca Iniciar emisión cuando tu iPhone pregunte.',
   'Tap My PC to link SprigCast. This phone becomes its remote.':
       'Toca Mi PC para conectar SprigCast. Este teléfono será su control remoto.',
+  'Tap Start Broadcast when your iPhone asks.': 'Toca Iniciar emisión cuando tu iPhone pregunte.',
   'Tap To Send To Your PC': 'Toca para enviar a tu PC',
   'Tap a place for its own key or to sign out.': 'Toca un sitio para su propia clave o cerrar sesión.',
   'Tap any you caught to make it your partner.': 'Toca cualquiera que hayas atrapado para hacerlo tu compañero.',
@@ -1733,6 +1733,11 @@ const es = <String, String>{
       'El garden abierto en SprigCast no tiene un sprig Cámara del teléfono.',
   'The garden open in SprigCast has no Phone Screen sprig.':
       'El garden abierto en SprigCast no tiene un sprig Pantalla del teléfono.',
+  'The gear has Chat Look and Critter Catch.': 'El engranaje tiene Aspecto del chat y Critter Catch.',
+  'The gear has Chat Look and Read Chat Aloud.': 'El engranaje tiene Aspecto del chat y Leer el chat en voz alta.',
+  'The gear has Chat Look, Read Chat Aloud and Critter Catch.':
+      'El engranaje tiene Aspecto del chat, Leer el chat en voz alta y Critter Catch.',
+  'The gear has Chat Look.': 'El engranaje tiene Aspecto del chat.',
   'The hamster that powers the camera is on break.': 'El hámster que mueve la cámara está en su descanso.',
   'The internet is catching its breath.': 'Internet está recuperando el aliento.',
   'The list empties. Tracking stays on.': 'La lista se vacía. El seguimiento sigue activo.',
@@ -2042,8 +2047,6 @@ const es = <String, String>{
       'Te faltan {0} puntos para {1}. Chatea para ganar más o compra menos.',
   'You need {0} more points. Chat to earn more.': 'Te faltan {0} puntos. Chatea para ganar más.',
   'You saw nothing. Good job.': 'No viste nada. Buen trabajo.',
-  'A line above it warns you about your upload, battery or heat. While live, Mute, Stand By, Privacy and Effects, with face looks, voices and sounds, are one tap away.':
-      'Una línea encima te avisa sobre la subida, la batería o el calor. En directo, Silenciar, En Espera, Privacidad y Efectos, con filtros de cara, voces y sonidos, están a un toque.',
   'You were live.': 'Estabas en directo.',
   'You will need its code to pair again. Your places and cards stay on this phone.':
       'Necesitarás su código para emparejar otra vez. Tus sitios y tarjetas se quedan en este teléfono.',
@@ -2109,6 +2112,8 @@ const es = <String, String>{
       'Tu PC no está conectado. Toca Esta tableta para emitir desde aquí.',
   'Your PC isn\'t connected. Tap This iPad to stream from it instead.':
       'Tu PC no está conectado. Toca Este iPad para emitir desde aquí.',
+  'Your PC link, Look, Language, Updates, and Help And Logs to replay this tour.':
+      'Tu conexión con el PC, Aspecto, Idioma, Actualizar, y Ayuda y registros para repetir esta visita.',
   'Your PC stayed live, and its bloom is back.': 'Tu PC siguió en directo y su bloom ha vuelto.',
   'Your PC stays live and nothing starts here': 'Tu PC sigue en directo y aquí no se inicia nada',
   'Your Partner': 'Tu compañero',
@@ -2166,23 +2171,13 @@ const es = <String, String>{
   'Your phone screen': 'La pantalla de tu teléfono',
   'Your phone setup is back.': 'Tu configuración del teléfono ha vuelto.',
   'Your phone shows up as a sprig in this bloom.': 'Tu teléfono aparece como un sprig en este bloom.',
-  'The gear has Chat Look.':
-      'El engranaje tiene Aspecto del chat.',
   'Your places show here when SprigCast is open.': 'Tus sitios aparecen aquí cuando SprigCast está abierto.',
-  'The gear has Chat Look and Critter Catch.':
-      'El engranaje tiene Aspecto del chat y Critter Catch.',
   'Your places, channel sign-ins and PC stay on this iPad.':
       'Tus sitios, las sesiones de canales y tu PC se quedan en este iPad.',
   'Your places, channel sign-ins and PC stay on this phone.':
       'Tus sitios, las sesiones de canales y tu PC se quedan en este teléfono.',
   'Your places, channel sign-ins and PC stay on this tablet.':
       'Tus sitios, las sesiones de canales y tu PC se quedan en esta tableta.',
-  'The gear has Chat Look, Read Chat Aloud and Critter Catch.':
-      'El engranaje tiene Aspecto del chat, Leer el chat en voz alta y Critter Catch.',
-  'The gear has Chat Look and Read Chat Aloud.':
-      'El engranaje tiene Aspecto del chat y Leer el chat en voz alta.',
-  'Your PC link, Look, Language, Updates, and Help And Logs to replay this tour.':
-      'Tu conexión con el PC, Aspecto, Idioma, Actualizar, y Ayuda y registros para repetir esta visita.',
   'Your recording is losing frames.': 'Tu grabación pierde fotogramas.',
   'Your screen is going to SprigCast': 'Tu pantalla va a SprigCast',
   'Your screen share sends at the size you pick (720p or 1080p).':
@@ -2190,8 +2185,6 @@ const es = <String, String>{
   'Your screen with your face in a bubble': 'Tu pantalla con tu cara en una burbuja',
   'Your sign-in ran out. Sign in again.': 'Tu sesión caducó. Vuelve a iniciarla.',
   'Your stream keeps the same shape the whole time.': 'Tu directo mantiene el mismo formato todo el tiempo.',
-  "Mode, Cards and While Live each show what they're set to. Tap one to change it.":
-      'Modo, Tarjetas y Durante el directo muestran cómo están. Toca uno para cambiarlo.',
   'Your {0} name': 'Tu nombre en {0}',
   'Zest Bloom': 'Flor vital',
   'Zest Seed': 'Semilla vital',
