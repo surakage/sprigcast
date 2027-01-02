@@ -1573,6 +1573,7 @@ Future<void> banWithUndo(
           content: Text(words, style: TextStyle(color: Canopy.bright)),
           backgroundColor: Canopy.panel,
           duration: action == null ? const Duration(seconds: 4) : const Duration(seconds: 8),
+          persist: false, // (Flutter keeps one with a button up until it's tapped)
           action: action,
         ),
       );

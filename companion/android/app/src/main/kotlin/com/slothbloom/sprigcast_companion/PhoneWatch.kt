@@ -260,6 +260,7 @@ object PhoneWatch {
  */
 object LastExit {
     private const val PREFS = "last_exit"
+    private const val IMPORTANCE_SERVICE = android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_SERVICE
 
     fun read(context: Context): Map<String, Any>? {
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) return null
@@ -271,18 +272,27 @@ object LastExit {
             prefs.edit().putLong("seen", exit.timestamp).apply()
             // every way of closing goes in the log (Dew, trial 2666: started again at 12:50:47 with no reason written)
             val at = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date(exit.timestamp))
-            AppLog.i("LastExit", "the app last closed at $at: ${said(exit.reason)}${exit.description?.let { " (${it.take(80)})" } ?: ""}")
+            AppLog.i("LastExit", "the app last closed at $at: ${said(exit.reason)}${exit.description?.let { " (${it.take(80)})" } ?: ""}, ${where(exit.importance)}, using ${exit.rss / 1024} MB")
             val kind = when (exit.reason) {
                 android.app.ApplicationExitInfo.REASON_CRASH -> "crash"
                 android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> "crash"
                 android.app.ApplicationExitInfo.REASON_ANR -> "freeze"
-                android.app.ApplicationExitInfo.REASON_LOW_MEMORY -> "memory"
+                android.app.ApplicationExitInfo.REASON_LOW_MEMORY ->
+                    // out of sight, Android tidies any app away: no fault, and nothing was cut short (user's S26, 2027-01-02)
+                    if (exit.importance >= IMPORTANCE_SERVICE) return null else "memory"
                 else -> return null // closed by the streamer, updated, or Android tidying up: nothing to say
             }
             mapOf("kind" to kind, "time" to exit.timestamp, "detail" to (exit.description ?: ""))
         } catch (e: Exception) {
             null
         }
+    }
+
+    private fun where(importance: Int): String = when {
+        importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND -> "on screen"
+        importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE -> "streaming or sharing out of sight"
+        importance < IMPORTANCE_SERVICE -> "partly in use"
+        else -> "in the background"
     }
 
     private fun said(reason: Int): String = when (reason) {

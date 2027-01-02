@@ -30,7 +30,7 @@ import 'tab_bar.dart';
 import 'tour.dart';
 import 'updates_page.dart' show showWhatsNew;
 import '../whats_new.dart';
-import '../golive/phone_live.dart' show GoSetup, goSetup;
+import '../golive/phone_live.dart' show GoSetup, goSetup, phoneLive;
 import '../golive/places_page.dart' show pcRuns;
 import '../golive/stream_tab.dart';
 import 'share_page.dart';
@@ -109,10 +109,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       'memory' => t('Android closed the app last time to free memory.'),
       _ => t('The app closed unexpectedly last time.'),
     };
+    // never over a live: its controls sit where the note shows (user's S26, 2027-01-02: it covered Smooth Skin)
+    if (phoneLive.live || phoneLive.starting) return;
     final model = widget.model;
-    ScaffoldMessenger.of(context).showSnackBar(
+    final note = ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         duration: const Duration(seconds: 10),
+        persist: false, // (Flutter keeps one with a button up until it's tapped)
         content: Text(words),
         action: model.features.contains('phone.log')
             ? SnackBarAction(
@@ -125,6 +128,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             : null,
       ),
     );
+    void live() {
+      if (!mounted) return phoneLive.removeListener(live);
+      if (phoneLive.live || phoneLive.starting) note.close();
+    }
+
+    phoneLive.addListener(live);
+    await note.closed;
+    phoneLive.removeListener(live);
   }
 
   /// The Bot tab comes and goes with the PC's Chat Bot (chatbot.phone), so the tab bar is built again then.

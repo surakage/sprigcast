@@ -258,6 +258,7 @@ class Canopy {
       snackBarTheme: SnackBarThemeData(
         backgroundColor: card,
         contentTextStyle: TextStyle(color: text, fontFamily: 'Nunito', fontWeight: FontWeight.w700, fontSize: 15),
+        actionTextColor: dark ? accent : bright, // (Flutter's own was black on the dark card: user's S26, 2027-01-02)
         elevation: 0,
         // short messages float above a page's main button, the chat box and the Deck's bottom row, never over them
         // (Petal's review 7)
