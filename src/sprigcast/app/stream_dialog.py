@@ -534,8 +534,11 @@ class StreamPage(QWidget):
         key_row.addWidget(self.key)
         # (user 2027-01-02) TikTok gives its Server URL and Stream Key to copy for each stream: one Paste puts what
         # was copied in the right box, so a second press after copying the other fills that one too
-        self.paste_button = QPushButton(tt("Paste"))
-        self.paste_button.setToolTip(tr("Paste the Server URL or Stream Key you copied"))
+        from sprigcast.app.settings_pages import _pill
+
+        self.paste_button = _pill("Paste")  # (Petal) the small raised neutral button, as Away Mode's Settings
+        self.paste_button.setToolTip(tr("Paste the Server URL or Stream Key"))
+        self.paste_button.setAccessibleName(tr("Paste the Server URL or Stream Key"))
         self.paste_button.clicked.connect(self._paste_clicked)
         self.paste_button.hide()
         key_row.addWidget(self.paste_button)
@@ -1505,7 +1508,7 @@ class StreamPage(QWidget):
             log.info("place %s: Paste found no server or key to put in", output.id)
             if self.help.property("tip") is None:
                 self.help.setProperty("tip", self.help.text())
-            self.help.setText(tr("Copy the Server URL or Stream Key first, then press Paste."))
+            self.help.setText(tr("Copy the Server URL or Stream Key first."))
             return
         if server and not self.server.isReadOnly():
             self.server.setText(server)
