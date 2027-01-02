@@ -138,6 +138,7 @@ object PhoneLive {
     private var minuteFrames = 0L
     private var minuteNs = 0L
     private val minuteDropped = HashMap<String, Long>()
+    private val minuteUse = MinuteUse()
 
     /**
      * Starts streaming. [places]: maps with name, server, key. [source]: camera, screen or both (screen and both
@@ -209,6 +210,7 @@ object PhoneLive {
         minuteFrames = 0
         minuteNs = 0
         minuteDropped.clear()
+        minuteUse.clear()
         userPaused = false
         deadZone = false
         calmTicks = 0
@@ -1664,6 +1666,7 @@ object PhoneLive {
                     mostKbps = max(mostKbps, placeKbps)
                 }
                 val heat = batteryTemp()
+                minuteUse.second(appContext, gl?.faceRunning == true)
                 if (heat > hottest) hottest = heat
                 val secs = ((System.currentTimeMillis() - startedAt) / 1000).toInt()
                 if (secs > 0 && secs % 60 == 0 && secs != lastMinuteLog) {
@@ -1683,7 +1686,7 @@ object PhoneLive {
                         if (d > 0) "${o.name} $d" else null
                     }
                     val dropNote = if (fresh.isEmpty()) "none dropped this minute" else "dropped this minute: ${fresh.joinToString(", ")}"
-                    AppLog.i(TAG, "live: minute ${secs / 60}, battery $heat C, $avgFps fps (aim ${gl?.drawFps ?: fps}), sending $avgKbps kbps a place (picture $kbps + sound $soundKbps), $dropNote (stream total $dropped)${if (deadZone) ", dead zone card" else if (gl?.paused == true) ", camera paused" else ""}")
+                    AppLog.i(TAG, "live: minute ${secs / 60}, battery $heat C, $avgFps fps (aim ${gl?.drawFps ?: fps}), sending $avgKbps kbps a place (picture $kbps + sound $soundKbps), $dropNote (stream total $dropped)${if (deadZone) ", dead zone card" else if (gl?.paused == true) ", camera paused" else ""}, ${minuteUse.take()}")
                 }
                 onEvent?.invoke("stats", mapOf(
                     "seconds" to ((System.currentTimeMillis() - startedAt) / 1000).toInt(),
