@@ -7946,6 +7946,9 @@
  "Send Best Rounds to the Global Board": "Enviar las mejores rondas a la tabla global",
  "Set Prices For": "Poner precios para",
  "Set Them All": "Ponerlos todos",
+ "Set {what} to {price}? This replaces how each one is paid for now.": "¿Poner {what} a {price}? Esto sustituye cómo se paga ahora cada uno.",
+ "Clear every viewer's stamps, medals and Golden Acorns, and your earnings? What's in their Pouches stays. It's backed up first, so Restore can undo it.": "¿Borrar los sellos, las medallas y las Bellotas doradas de todos los espectadores, y tus ganancias? Lo que hay en sus bolsas se queda. Primero se hace una copia, así que Restaurar puede deshacerlo.",
+ "Set Them All asks before it changes many prices, and Back Up, Restore and Clear Data keep viewers' stamps and medals safe.": "Ponerlos todos pregunta antes de cambiar muchos precios, y Hacer copia, Restaurar y Borrar datos protegen los sellos y medallas de los espectadores.",
  "Setup Guide": "Guía de configuración",
  "Shadow Color": "Color de la sombra",
  "Shadow Distance": "Distancia de la sombra",
@@ -11837,8 +11840,5 @@
  "Press Save & Go LIVE on TikTok's page, then copy the Server URL and Stream Key.": "Pulsa Save & Go LIVE en la página de TikTok y luego copia la URL del servidor y la clave de directo.",
  "This TikTok Stream Key was already used for a live. Get a new one if TikTok doesn't connect.": "Esta clave de directo de TikTok ya se usó en un directo. Consigue una nueva si TikTok no conecta.",
  "This TikTok Stream Key was already used for a live. If TikTok doesn't connect, get a new one with Get Key in Settings › Going Live › Destinations.": "Esta clave de directo de TikTok ya se usó en un directo. Si TikTok no conecta, consigue una nueva con Obtener clave en Ajustes › Salir en directo › Destinos.",
- "Press Paste to use what you copied.": "Pulsa Pegar para usar lo que copiaste.",
- "Set {what} to {price}? This replaces how each one is paid for now.": "¿Poner {what} a {price}? Esto sustituye cómo se paga ahora cada uno.",
- "Clear every viewer's stamps, medals and Golden Acorns, and your earnings? What's in their Pouches stays. It's backed up first, so Restore can undo it.": "¿Borrar los sellos, las medallas y las Bellotas doradas de todos los espectadores, y tus ganancias? Lo que hay en sus bolsas se queda. Primero se hace una copia, así que Restaurar puede deshacerlo.",
- "Set Them All asks before it changes many prices, and Back Up, Restore and Clear Data keep viewers' stamps and medals safe.": "Ponerlos todos pregunta antes de cambiar muchos precios, y Hacer copia, Restaurar y Borrar datos protegen los sellos y medallas de los espectadores."
+ "Press Paste to use what you copied.": "Pulsa Pegar para usar lo que copiaste."
 }
