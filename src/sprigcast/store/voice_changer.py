@@ -27,8 +27,9 @@ from sprigcast.control.native import ApiError, register_action
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "voice_changer", "name": "Voice Changer", "version": 1, "adds": "Tool",
+PLUGIN = {"id": "voice_changer", "name": "Voice Changer", "version": 2, "adds": "Tool",
           "works_with": "Works on its own",
+          "new": "Voices opens from the mic it changes: right-click it in Sound.",
           "about": "Change your voice on stream: pick the mic, flip one switch, and choose from 67 voices."}
 
 
@@ -99,6 +100,13 @@ class VoiceChanger:
             return
         if set_state(window.collection, bool(values.get("on")), str(values.get("mic") or "")):
             window._changed()
+
+    @classmethod
+    def linked_to(cls, collection) -> list[str]:
+        """The mics it changes (app/plugin_links.py: their right-click opens Voices)."""
+        from sprigcast import voice_actions
+
+        return [s.id for s in voice_actions.mic_targets(collection)]
 
     @classmethod
     def open_voices(cls, window) -> None:

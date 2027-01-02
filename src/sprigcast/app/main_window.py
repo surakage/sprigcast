@@ -3262,6 +3262,7 @@ class MainWindow(QMainWindow):
             lambda _=False: later(lambda: self._open_filters(source_id, "audio")))
         menu.addAction(line_icon("pencil"), tt("Rename…")).triggered.connect(
             lambda _=False: later(lambda: self._rename_sound(source_id)))
+        self._add_link_lines(menu, self.collection.source(source_id), "sound menu")  # Voice Changer on a mic
         kinds = V1Menu(f"{tt('Type')}: {tt(sound.group)}".replace("&", "&&"), menu)
         kinds.setIcon(_dot(group_colour(sound.group), 12))
         menu.addMenu(kinds)
@@ -4085,6 +4086,9 @@ class MainWindow(QMainWindow):
         self.prop_extra_row.label.setMaximumWidth(16777215)
         self.prop_extra_row.line.setStretch(0, 1)
         self.prop_extra_row.line.setStretch(1, 0)
+        # (user 01-02) plugins linked to this thing (Critter Faces on a camera, Voice Changer on a mic): a row each,
+        # under its Settings, made as they're needed (app/plugin_links.py)
+        self.prop_links: dict[str, QWidget] = {}
 
         self._build_bloom_card()
         col.addStretch(1)
@@ -8551,8 +8555,51 @@ class MainWindow(QMainWindow):
         elif rows.indexOf(self.prop_extra_row) != rows.count() - 1:
             rows.removeWidget(self.prop_extra_row)
             rows.addWidget(self.prop_extra_row)
+        self._fill_link_rows(card, config, rows)
         card.rows.sort(key=rows.indexOf)
         card.relines()
+
+    def _linked_plugins(self, config) -> list:
+        """The added plugins linked to this thing (or the one thing in a sprig): app/plugin_links.py."""
+        from sprigcast.app.plugin_links import linked_tools
+
+        only = self._only_thing(config)
+        config = only if only is not None else config
+        return linked_tools(self.collection, config.id) if config is not None else []
+
+    def _fill_link_rows(self, card, config, rows) -> None:
+        """A row per linked plugin, right under the card's Settings row; the others hidden."""
+        from sprigcast.app.inspector_fields import go_button
+        from sprigcast.app.plugin_links import label, linked_tools, open_tool
+
+        tools = linked_tools(self.collection, config.id)
+        wanted = {str(getattr(t, "kind", "")): t for t in tools}
+        for kind, row in self.prop_links.items():
+            card.show_row(row, kind in wanted)
+        at = rows.indexOf(self.prop_extra_row)
+        for kind, tool in wanted.items():
+            row = self.prop_links.get(kind)
+            if row is None:
+                button = go_button(lambda _=False, t=tool: open_tool(t, self, "card"))
+                row = self.prop_links[kind] = self.leaf_card.add_row(label(tool), button)
+                row.go = button
+                row.label.setMinimumWidth(84)
+                row.label.setMaximumWidth(16777215)
+                row.line.setStretch(0, 1)
+                row.line.setStretch(1, 0)
+            card.show_row(row, True)
+            row.go.setText("")
+            rows.removeWidget(row)
+            at += 1
+            rows.insertWidget(at, row)
+
+    def _add_link_lines(self, menu, config, where: str) -> None:
+        """A right-click menu's line per linked plugin."""
+        from sprigcast.app.plugin_links import label, open_tool
+
+        for tool in self._linked_plugins(config):
+            menu.addAction(line_icon("plug"), tt(label(tool))).triggered.connect(
+                lambda _=False, t=tool: open_tool(t, self, where))
 
     def _only_thing(self, config):
         """The one thing a sprig holds (it shows as that thing), else None."""
@@ -9319,6 +9366,7 @@ class MainWindow(QMainWindow):
                        ).triggered.connect(lambda: self._row_action(row, "lock"))
         menu.addAction(line_icon("sprig" if opens else "gear"), tt("Open Sprig") if opens else tt("Settings")
                        ).triggered.connect(lambda: self._row_action(row, "settings"))
+        self._add_link_lines(menu, self.collection.source(item.source), "menu")
         menu.addSeparator()
         menu.addAction(line_icon("trash"), tt("Remove")).triggered.connect(lambda: self._row_action(row, "remove"))
         rect = self.source_list.visualItemRect(listed) if listed is not None else self.source_list.rect()

@@ -525,3 +525,10 @@ A sound left in a sprig no bloom shows (Dew, build 18, G1: a Video sprig's "Vide
 remove it there" with that sprig gone from every bloom; likely the user's "rogue" capture): Remove now takes it
 out of those sprigs too, and they go if nothing else keeps them: `sound: <id> was left in <sprigs>, which no bloom
 shows; removed from there too (<names> went)`. A new Remove of a sprig already takes its sounds with it (above).
+- **Plugins from the thing they link to** (user 2027-01-02: "need a way when i set it to a sprig that i can access
+  easily", "plugins that does not show up as a sprig like face critter make a simple way to access it from the sprig it
+  links to"): app/plugin_links.py. A Tool plugin's `linked_to(collection)` (or its `camera_keys`: picked cameras,
+  none = every camera) names the leaves it links to. Each gets a row named after the plugin under its card's Settings
+  row (Critter Faces on a camera) and a right-click line (Voice Changer on a mic, in Sound), whether the plugin is on
+  or off. Each opening logs `plugin links: <kind> opened from the <card|menu|sound menu> of the thing it links to`;
+  a plugin that can't say what it links to logs at debug only and shows no row.
