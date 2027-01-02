@@ -1410,8 +1410,8 @@ typedef struct sc_faces_status {
 /* Keep looking at camera `source` for `seconds` more, at most `rate` looks a second (1 to 30), up to `most` faces
  * (1 to 8); `detail` also runs the face mesh. Each call only adds to what others asked. */
 SC_API int sc_faces_want(uint64_t source, double seconds, int rate, int most, int detail);
-/* The blooms going out now (each canvas's): a wanted camera is only looked at where one of these draws it, never
- * on an off-air bloom or the Build screen's. Replaces the last list; 0 of them stops every look. */
+/* The blooms looked in (each canvas's on air, and a bloom being edited while a camera with something on it is only
+ * there): a wanted camera is only looked at where one of these draws it. Replaces the last list; 0 of them stops every look. */
 SC_API int sc_faces_live(const uint64_t *scenes, int count);
 /* Looks at a picture now on the calling thread (checks, and pictures Python already has): rgba is width x height,
  * `stride` bytes a row. Writes up to `max` faces, best first, and returns how many. */
@@ -1433,6 +1433,9 @@ SC_API int sc_faces_mesh(uint64_t source, uint64_t scene, int index, float *out,
 SC_API int sc_faces_info(sc_faces_status *out);
 /* The finder's clock now, seconds (sc_face.time is on it): Python's clocks may run apart from it. */
 SC_API double sc_faces_clock(void);
+/* How light camera `source`'s whole picture is, 0 to 1, over its last looks, so what is drawn on a face can be as dim as
+ * the room; -1 before the first. */
+SC_API float sc_faces_room(uint64_t source);
 /* When the picture of camera `source` that the engine's next frame shows came in, on sc_faces_clock: a look at that
  * very picture has this sc_face.time. Returns 1, or 0 when it isn't known (no faces wanted, not a player's picture).
  * Looked up by name: older libraries lack it, and their sc_face.time is when the look was drawn. */

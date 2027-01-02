@@ -1221,3 +1221,76 @@ def test_a_typed_pick_is_answered_in_the_viewers_own_chat(cf, monkeypatch):
     monkeypatch.setitem(cf._CHAT, "seen", 40.0)
     cf.read_chat(None, 100.0)
     assert [place for place, _text in said] == ["kick"] and "nothing_like_it" in said[0][1]
+
+
+def test_bunny_ears_are_set_into_the_head_however_it_tilts(cf):
+    """The user's Bunny, 2027-01-02: on a tilted head one ear stood on the head's edge with a gap under it."""
+    a, size, at = math.radians(35), 12.0, np.array([900.0, 500.0, 0.0])
+    turn = np.array([[math.cos(a), -math.sin(a), 0], [math.sin(a), math.cos(a), 0], [0, 0, 1]])
+    mesh = np.zeros((468, 3))
+    mesh[list(cf.HEAD_AT)] = np.array(cf.HEAD_IS) @ turn.T * size + at
+    place = cf.head_pose(mesh)
+    for spot in ((3.9, -9.5, 1.5), (-3.9, -9.5, 1.5)):  # a spot on the skull goes with the head
+        assert place(spot) == pytest.approx((turn @ np.array(spot) * size + at)[:2], abs=0.01)
+    mirrored = cf.head_pose(mesh * (-1, 1, 1))  # a mirrored camera: right in the picture is still right
+    assert mirrored((3.9, -9.5, 1.5)) == pytest.approx(place((-3.9, -9.5, 1.5)) * (-1, 1), abs=0.01)
+    bunny = {"side": 1, "size": 1.338, "spread": 0.326, "lift": 0.105, "box": [402, 37, 134, 320]}
+    x, y, _ = cf.ear_spot(bunny)
+    assert -10.5 < y < -7.5 and 3 < x < 4.5  # above the forehead, and inside the head's outline
+    assert cf.ear_spot({**bunny, "side": -1})[0] == -x
+    bear = cf.ARTWORK.info()["ears"]["bear"][1]
+    assert cf.ear_spot(bear)[0] > x + 2  # a round ear: out at the side
+
+
+def test_whiskers_dont_change_colour_by_turns(cf, monkeypatch):
+    monkeypatch.setattr(cf, "engine_can", lambda: True)
+    look, took = cf.Look(), []
+    d = type("D", (), {"face_paint": lambda self, key, *a: took.append("deep" in key)})()
+    look.mesh, look.live = [], None
+    for skin in (0.52, 0.49, 0.51, 0.49, 0.53, 0.6, 0.52):  # the user's own cheeks, on the line between the two
+        look.v = {"skin": skin}
+        cf._paint(d, "bunny", look)
+    assert took == [False, True, True, True, True, False, False]
+
+
+def test_a_filter_is_as_dim_as_the_room(cf):
+    from PySide6.QtGui import QColor, QImage
+
+    assert cf.dim_for(None) == cf.dim_for(-1.0) == cf.dim_for(0.42) == 1.0  # not known, or a lit room: as it was drawn
+    dim = cf.dim_for(0.21)
+    assert 0.6 < dim < 0.72 and cf.dim_for(0.22, dim) == dim  # (a small change of light changes nothing)
+    assert cf.dim_for(0.0) >= cf.DIM_MOST - cf.DIM_STEP
+    white = QImage(8, 8, QImage.Format.Format_ARGB32_Premultiplied)
+    white.fill(QColor(255, 255, 255))
+    d = drawn.Drawn(100, 100)
+    for key in ("cf:ear.webp", "cf:x:spark", "cf:paint-glam.webp"):
+        d.image(key, white, 0, 0, 8, 8)
+    cf.dimmed(d, dim)
+    ear, spark, makeup = d.places
+    assert ear.key != "cf:ear.webp" and abs(ear.image.pixelColor(4, 4).red() - 255 * dim) < 6
+    assert spark.key == "cf:x:spark" and makeup.image.pixelColor(4, 4).red() == 255
+    assert white.pixelColor(4, 4).red() == 255
+
+
+def test_a_filter_switched_off_lets_its_pictures_go(cf, monkeypatch):
+    from PySide6.QtGui import QImage
+
+    ear = next(iter(cf.ARTWORK.info()["ears"]["bear"]))["file"]
+    d = drawn.Drawn(100, 100)
+    d.image(f"cf:{ear}", cf.ARTWORK.image(ear) or QImage(8, 8, QImage.Format.Format_ARGB32), 0, 0, 8, 8)
+    cf.dimmed(d, 0.7)
+    assert cf._DIMS and ear in cf.ARTWORK._images
+    later = cf.time.monotonic() + cf.ARTWORK.KEEP_S + 1
+    monkeypatch.setattr(cf.time, "monotonic", lambda: later)
+    cf.read_chat(None, later)  # once a second, filter on or off
+    assert not cf._DIMS and ear not in cf.ARTWORK._images
+
+
+def test_the_gallery_says_when_no_face_is_found(cf):
+    wearer, _ = worn(cf, now=10.0, filter="glasses")
+    assert not cf.no_face(10.5)
+    for i in range(50):
+        worn(cf, now=10.0 + i / 10, filter="glasses")
+    assert cf.no_face(15.0)
+    worn(cf, now=15.1, found=[face()], filter="glasses")
+    assert not cf.no_face(15.2)
