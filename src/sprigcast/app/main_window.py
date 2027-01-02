@@ -16926,7 +16926,7 @@ class MainWindow(QMainWindow):
         height, fps_q = getattr(plan, "quality", (0, 0))
         if plan is None:  # cancelled before the checks were done: there is no plan to name (Dew, build 18: "0p0")
             bar = getattr(wizard, "progress", None)
-            log.info("optimize: cancelled during the checks (%d of %d done); nothing was changed or kept",
+            log.info("optimize: canceled during the checks (%d of %d done); nothing was changed or kept",
                      bar.value() if bar is not None else 0, bar.maximum() if bar is not None else 0)
         else:
             log.info("optimize: %s; the PC carries up to %dp%d (canvases %s), %d of %d change(s) set",

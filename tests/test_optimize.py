@@ -1232,7 +1232,7 @@ def test_a_cancel_during_the_checks_is_logged_without_a_made_up_quality(tmp_path
         with caplog.at_level(logging.INFO, logger="sprigcast.app.main_window"):
             assert not w.open_optimizer()
         lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("optimize:")]
-        assert any("cancelled during the checks" in line for line in lines)
+        assert any("canceled during the checks" in line for line in lines)
         assert not any("0p0" in line for line in lines)
     finally:
         w.close()
