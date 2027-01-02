@@ -545,6 +545,17 @@ class WebPageDialog(CardDialog):
     def _recognise(self, link: str) -> None:
         from sprigcast.app.page_kinds import hint, recognise
 
+        from sprigcast.sources.browser import is_link
+
+        typed = link_text(link)
+        if typed and "://" not in typed and not typed.startswith(("about:", "data:", "file:")):
+            typed = "https://" + typed
+        if typed and typed not in ("https://", "http://") and not is_link(typed):
+            # (Dew, 0.7 build 18 overnight, C18: "not a link at all" was saved and tried for ever)
+            self.kind_note.setText(tr("That isn't a link. Paste the page's address, like https://example.com/alerts"))
+            self.kind_note.show()
+            self.suggested_name = ""
+            return
         kind = recognise(link)
         if kind is None:
             self.kind_note.hide()
