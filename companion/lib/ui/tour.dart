@@ -92,7 +92,7 @@ List<TourStop> tourStops({
       0,
       'check',
       'garden-check',
-      t('Options'),
+      t('Make It Yours'),
       // (layout 1) upload, battery and heat show only as one line over Hold To Go Live when one needs a look
       t("Mode, Cards and While Live each show what they're set to. Tap one to change it."),
     ),
