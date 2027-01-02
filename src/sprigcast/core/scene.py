@@ -477,6 +477,7 @@ class Output(BaseModel):
     type: Literal["stream", "recording"]
     service: str | None = None
     account: str = ""  # YouTube channel or Kick username after Sign in ("" = not signed in): shown, never used to sign in
+    name: str = ""  # a Custom RTMP place's own name (Dew, build 18, B3); "" = the service's label
     canvas: str
     bitrate_kbps: int = 6000
     key_ref: str | None = None  # name of the secret in the OS keyring, never the key itself
@@ -3675,9 +3676,14 @@ class SceneCollection(BaseModel):
             taken = [s.name for s in self.scenes if s.kind == "show" and s.id not in mine]
         elif what == "sprig":
             main = self.main_part(me) if isinstance(me, Scene) else None
-            taken = [s.name for s in self.scenes if s.kind == "part" and s.shape_of is None and s is not main]
+            # (user 2027-01-02 "there is a rogue capture somewhere") a sprig no bloom holds any more can't be found
+            # in Build, so it doesn't keep its name from a new one: only sprigs in a bloom count
+            used = self.parts_in_use()
+            taken = [s.name for s in self.scenes if s.kind == "part" and s.shape_of is None and s is not main
+                     and s.id in used]
         else:
-            taken = [c.name for c in self.sources if c.kind != PART_KIND and c is not me]
+            out = self.sources_left_out()
+            taken = [c.name for c in self.sources if c.kind != PART_KIND and c is not me and c.id not in out]
         used = {t.casefold() for t in taken}
         if name.casefold() not in used:
             return name
@@ -3685,6 +3691,40 @@ class SceneCollection(BaseModel):
         while f"{name} {n}".casefold() in used:
             n += 1
         return f"{name} {n}"
+
+    def parts_in_use(self) -> set[str]:
+        """Ids of the sprigs (main and other shapes) some bloom holds, there or inside another sprig it holds."""
+        by_source = {c.id: c for c in self.sources}
+        used: set[str] = set()
+        todo = [s for s in self.scenes if s.kind == "show"]
+        overlay = self._by_id()[1].get(self.overlay) if self.overlay else None
+        if overlay is not None and overlay.kind == "part":  # the garden's Overlay: drawn over the blooms, so in use
+            shapes = self.shapes(overlay)
+            used.update(shape.id for shape in shapes)
+            todo.extend(shapes)
+        while todo:
+            scene = todo.pop()
+            for placed in scene.items:
+                part = self.part_of(by_source[placed.source]) if placed.source in by_source else None
+                if part is not None and part.id not in used:
+                    shapes = self.shapes(part)
+                    used.update(shape.id for shape in shapes)
+                    todo.extend(shapes)
+        return used
+
+    def sources_left_out(self) -> set[str]:
+        """Ids of the sources placed only in sprigs no bloom holds (so they show and play nowhere and can't be found
+        in Build), and their own sounds. A thing placed nowhere, as a sound file in Sound only, isn't one."""
+        used = self.parts_in_use()
+        placed: set[str] = set()
+        held: set[str] = set()
+        for scene in self.scenes:
+            for item in scene.items:
+                placed.add(item.source)
+                if scene.kind == "show" or scene.id in used:
+                    held.add(item.source)
+        out = placed - held
+        return out | {c.id for c in self.sources if c.settings.get("capture_of") in out}
 
     def linked_with(self, scene_id: str) -> list[Scene]:
         """The scene and the scenes on other canvases that switch together with it."""
@@ -3813,6 +3853,34 @@ class SceneCollection(BaseModel):
             # A capture's own sound (core/capture_sound.py) goes with it.
             self.sources = [s for s in self.sources
                             if s.id != source_id and s.settings.get("capture_of") != source_id]
+
+    def drop_unused_part(self, part_id: str) -> list[str]:
+        """(user 2027-01-02, "Delete it, with Undo") a sprig no bloom holds any more goes, with its other shapes, its
+        placement entries, the sources only it used (their own sounds too) and, in turn, sprigs inside it that are left
+        in no bloom. Kept: a sprig a bloom still holds, one filed in a folder, one with Live states, and one the garden
+        names anywhere else (a plugin's or a Sprout's setting). Returns the names of the sprigs that went."""
+        part = self._by_id()[1].get(part_id)
+        if part is None or part.kind != "part":
+            return []
+        part = self.main_part(part)
+        if part.id in self.parts_in_use() or part.folder or part.states:
+            return []
+        shapes = self.shapes(part)
+        ids = {s.id for s in shapes}
+        placements = {c.id for c in self.sources if self.part_of(c) is part}
+        others = self.model_copy(update={"scenes": [s for s in self.scenes if s.id not in ids],
+                                         "sources": [c for c in self.sources if c.id not in placements]})
+        text = others.model_dump_json()
+        if any(re.search(r"(?<![\w-])" + re.escape(i) + r"(?![\w-])", text) for i in ids):
+            return []  # named elsewhere: kept
+        by_source = {c.id: c for c in self.sources}
+        nested = [self.part_of(by_source[item.source]) for shape in shapes for item in shape.items
+                  if item.source in by_source]
+        self.remove_sprig(part)
+        gone = [part.name]
+        for inner in dict.fromkeys(n.id for n in nested if n is not None):
+            gone += self.drop_unused_part(inner)
+        return gone
 
     def drop_unused_placements(self) -> int:
         """Placed-sprig entries (kind "scene", one per place a sprig is put) that no bloom or sprig holds any more,

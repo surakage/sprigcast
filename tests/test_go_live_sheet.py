@@ -106,3 +106,26 @@ def test_the_sheet_shows_what_is_true_and_keeps_its_switches(sheet_world):
     for switch in (sheet.place_switches["tw"], sheet.place_switches["yo"]):
         switch.setChecked(False)
     assert not sheet.go.isEnabled() and sheet.go.text() == "Go Live"  # nowhere to go: the button says so
+
+
+def test_one_place_says_go_live_and_a_key_row_has_fix(sheet_world):
+    """(Petal, build 18 B4) "Go Live on 1" for one place; "Twitch: Needs a Stream Key" had no way to fix it; with no
+    place taking the title, a Sign In button, not words naming where to go."""
+    from PySide6.QtWidgets import QPushButton
+
+    _app, window, collection = sheet_world
+    for output in collection.outputs:
+        output.enabled = output.service == "twitch"
+    opened = []
+    window._open_place = lambda oid: opened.append(oid)
+    sheet = gl.GoLiveSheet(window, _snap(rows=[("Twitch", "Horizontal", "warning", "Needs a Stream Key")]),
+                           load=lambda *a: None)
+    assert sheet.go.text() == "Go Live"
+    fix = [b for b in sheet.findChildren(QPushButton) if b.text() == "Fix"]
+    fix[0].click()
+    assert opened == ["tw"]
+    collection.outputs[0].enabled = False
+    sheet = gl.GoLiveSheet(window, _snap(), load=lambda *a: None)
+    assert not sheet.sign_in.isHidden()
+    sheet.sign_in.click()
+    assert window.opened[-1] == "Going Live/Destinations"

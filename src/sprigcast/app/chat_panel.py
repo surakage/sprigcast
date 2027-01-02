@@ -1136,8 +1136,8 @@ class ChatPanel(QWidget):
         self.more.setIconSize(QSize(18, 18))
         self.more.setAccessibleName(tr("Chat menu"))
         self.more.setToolTip(tr("Channels, look and what's hidden"))
-        self.more.setStyleSheet(theme.line_button_style(28))
-        self.more.setFixedSize(28, 28)
+        self.more.setStyleSheet(theme.line_button_style(32))  # (Dew G8) 28 px was small to hit
+        self.more.setFixedSize(32, 32)
         self.more.setCursor(Qt.CursorShape.PointingHandCursor)
         self.more.clicked.connect(self._open_menu)
         QTimer.singleShot(MENU_READY_MS, self, lambda: self._ready_menu() if self.isVisible() else None)
@@ -2206,8 +2206,8 @@ class ChatPanel(QWidget):
         self._menu.create()
 
     def build_menu(self) -> QMenu:
-        """(Petal) Channels, Look, Add a Page Tab, Hide From Chat, Clear Chat, Pop Out, Close Chat, Chat Settings. A pasted
-        link has Your Channels, Change Link and Reload in place of Channels, Look and Clear Chat."""
+        """(Petal) Chat Settings, then Channels, Look, Add a Page Tab, Hide From Chat, Clear Chat, Pop Out, Close Chat. A
+        pasted link has Your Channels, Change Link and Reload in place of Channels, Look and Clear Chat."""
         from sprigcast.app import menu_look
 
         menu = V1Menu("", self)
@@ -2218,6 +2218,13 @@ class ChatPanel(QWidget):
             action.triggered.connect(lambda _=False: run())
             return action
 
+        def settings() -> None:
+            log.info("chat: Chat Settings opened from the chat panel's menu")
+            self._main("open_chat_bot", "home")
+
+        # (Dew, build 18, F8; Petal) Chat Settings sat last, under Close Chat: now it's first, as the other menus
+        entry("gear", "Chat Settings", settings)
+        menu.addSeparator()
         if kind == "link":
             entry("people", "Your Channels", self.use_chats)
             entry("link", "Change Link", self.ask_link)
@@ -2230,7 +2237,7 @@ class ChatPanel(QWidget):
                 self._look_menu(look)
         entry("globe", "Add a Page Tab", lambda: self._main("_edit_custom_docks"))
         count = len(self.hub.hidden) + len(self.hub.blocked_words)
-        hide = entry("eye", "Hide From Chat", self.ask_hidden)
+        hide = entry("eye", "Hide From Chat…", self.ask_hidden)  # (Dew G8) it opens a window: …, not ›
         if count:
             hide.setProperty(menu_look.NOTE, str(count))
         if kind == "chat":
@@ -2239,8 +2246,6 @@ class ChatPanel(QWidget):
         if self.on_pop is not None:  # in its card on Live or Build: the card's own two
             entry("out", "Pop Out", lambda: self.on_pop and self.on_pop())
             entry("close", "Close Chat", lambda: self.on_close and self.on_close())
-            menu.addSeparator()
-        entry("gear", "Chat Settings", lambda: self._main("open_chat_bot", "home"))
         return menu
 
     def _look_menu(self, menu: QMenu) -> None:

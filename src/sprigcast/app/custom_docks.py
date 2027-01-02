@@ -221,7 +221,10 @@ class CustomDocksDialog(CardDialog):
             button.setStyleSheet(theme.button_style(15, "7px 14px"))
             button.setAutoDefault(False)
             row.addWidget(button)
-        self.remove.setStyleSheet(theme.REMOVE_PILL)  # (user 2026-12-02: Remove buttons are red)
+        # (user 2026-12-02: Remove buttons are red) (Dew, build 18, G7) with no panel it looked pressable as a pale
+        # red pill: off, it goes quiet like every other button that's off
+        self.remove.setStyleSheet(theme.REMOVE_PILL + f"QPushButton:disabled {{ background: transparent;"
+                                  f" color: {theme.MUTED}; border: 1px solid {theme.BUTTON_OFF_EDGE}; }}")
         row.addStretch(1)
         panels_box.addLayout(row)
         self.ok = self.add_buttons(tr("Save"))
@@ -246,6 +249,8 @@ class CustomDocksDialog(CardDialog):
         dock = self._current()
         for widget in (self.preset, self.channel, self.name, self.url, self.remove):
             widget.setEnabled(dock is not None)
+        if dock is None:
+            log.info("web panels: %s, so Remove is off", "none yet" if not self.docks else "none picked")
         for i in range(self.form.rowCount()):
             self.form.setRowVisible(i, dock is not None)
         self.pick_note.setVisible(dock is None)

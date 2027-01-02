@@ -670,7 +670,8 @@ class PngtuberDialog(SettingsDialog):
         """(user 2026-12-16 "add this to the png tuber plugin") A tile under the meter: your guest link guest can have
         a PNGtuber of their own, which moves only when they talk. add_guest() makes it and gives (added, the words to show)
         (its own card opens when this one closes)."""
-        from sprigcast.app import icons, pop_look
+        from sprigcast.app import icons
+        from sprigcast.app.step_controls import add_button
 
         tile = QFrame()
         tile.setObjectName("guestTile")
@@ -693,8 +694,9 @@ class PngtuberDialog(SettingsDialog):
         words.addWidget(head)
         words.addWidget(self.guest_words)
         line.addLayout(words, 1)
-        self.guest_add = pop_look.button("Add", theme.button_style(14, "6px 14px"))
+        self.guest_add = add_button("Add")  # (Petal 01-02) the plain green one, as every list's
         self.guest_add.setToolTip(tr("Add a PNGtuber for your guest, beside yours"))
+        self.guest_add.setAccessibleName(self.guest_add.toolTip())
         self.guest_add.clicked.connect(lambda: self._add_guest(add_guest))
         line.addWidget(self.guest_add, 0, Qt.AlignmentFlag.AlignVCenter)
         return tile

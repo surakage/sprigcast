@@ -64,9 +64,15 @@ def place_parts(name: str) -> tuple[str, str]:
     if not platform_logos.has_logo(service):
         return "", name
     rest = rest.strip()
+    test = rest.endswith(") test")  # (Dew, overnight 01-02: "(horizontal) test") a bandwidth test run
+    if test:
+        rest = rest[:-len(" test")]
     if rest.startswith("(") and rest.endswith(")"):
         rest = rest[1:-1]
-    return service, (rest[:1].upper() + rest[1:]) if rest else ""
+    rest = (rest[:1].upper() + rest[1:]) if rest else ""
+    if test:
+        rest = tr("{canvas}, bandwidth test", canvas=rest) if rest else tr("Bandwidth test")
+    return service, rest
 
 
 def _tile(value: str, label: str, level: str = "") -> QWidget:

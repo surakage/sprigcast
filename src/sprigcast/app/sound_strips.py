@@ -1486,8 +1486,11 @@ class SoundStrips(QFrame):
         middle.addStretch(1)
         # The strips' own room. Not the scroll bar's 12 more: that kept a 1024x768 window 12 px too tall to fit its
         # screen with no sounds yet (test_live_layout).
-        self.empty.setFixedHeight(STRIP_H)
-        col.addWidget(self.empty)
+        # (Petal row 41) at least the strips' room, and any more the card is given: fixed, the card's extra height went
+        # into the gaps, and at 1024 "Sound" and its + sat under an empty head band
+        self.empty.setMinimumHeight(STRIP_H)
+        self.empty.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
+        col.addWidget(self.empty, 1)
         self._held: list = []  # (sound id, strip) made a turn at a time, hidden until the last (_show_held)
         self._row_rested: float | None = None  # when the row's layout was set to rest for them
         self._batch_timer = QTimer(self, singleShot=True, interval=0)
@@ -1560,6 +1563,10 @@ class SoundStrips(QFrame):
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         self._place_fade()
+        if not self.empty.isHidden() and not getattr(self, "_said_empty", False) and self.isVisible():
+            self._said_empty = True  # (Petal row 41) once: where the empty card's words went, head or below
+            log.info("sound: no sounds yet, head at %d px, the empty words fill %d px under it",
+                     self.toggle.y(), self.empty.height())
         if event.size().width() != event.oldSize().width():  # (Maple, Mac build 22: 450 ms while the window was
             self._fit_head()  # dragged taller) the head's row only cares about the width
 
@@ -1732,7 +1739,7 @@ class SoundStrips(QFrame):
                 self.scroller.setMinimumHeight(high)  # taller when the picture above leaves room: more lines show
                 self.scroller.setMaximumHeight(16777215)
                 self.empty.setMinimumHeight(high)
-                self.empty.setMaximumHeight(high)
+                self.empty.setMaximumHeight(16777215)  # (Petal row 41) held to `high`, the rest went above the head
                 return
             self.scroller.setMinimumHeight(high + 6 + theme.SCROLL_GAP + 3)
             self.scroller.setMaximumHeight(16777215)

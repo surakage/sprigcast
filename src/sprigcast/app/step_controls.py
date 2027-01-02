@@ -47,11 +47,15 @@ DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sun
 
 
 def _pill_style() -> str:
+    from PySide6.QtGui import QColor
+
+    ink = "#0c2b1a" if QColor(theme.ACCENT).lightness() > 120 else "#ffffff"  # (readable on either look's green)
     return (f"QCheckBox {{ background: transparent; color: {theme.LABEL}; border: 1px solid {theme.FIELD_EDGE};"
             f" border-radius: 14px; padding: 5px 11px; font-weight: 700; spacing: 0px; }}"
-            f"QCheckBox:checked {{ background: {theme.RAISED}; color: {theme.TEXT_BRIGHT};"
+            # (Dew, build 18: on and off looked the same) filled green while it's on, as a switch is
+            f"QCheckBox:checked {{ background: {theme.ACCENT}; color: {ink};"
             f" border: 1px solid {theme.ACCENT}; }}"
-            f"QCheckBox:hover {{ color: {theme.TEXT_BRIGHT}; }}"
+            f"QCheckBox:hover:!checked {{ color: {theme.TEXT_BRIGHT}; }}"
             "QCheckBox::indicator { width: 0px; height: 0px; border: none; image: none; }")
 
 
@@ -141,6 +145,7 @@ class DayTime(QWidget):
 
 def bin_button() -> QPushButton:
     from sprigcast.app import icons
+    from sprigcast.app.press_room import give_room
 
     trash = QPushButton()
     trash.setIcon(QIcon(icons.pixmap("pack:trash", theme.BAD, 17, 2.0)))
@@ -151,7 +156,7 @@ def bin_button() -> QPushButton:
     trash.setAccessibleName(tt("Remove"))
     trash.setCursor(Qt.CursorShape.PointingHandCursor)
     trash.setAutoDefault(False)
-    return trash
+    return give_room(trash)
 
 
 def add_button(words: str) -> QPushButton:
@@ -204,6 +209,11 @@ class LineRows(QWidget):
         self._kept = ""
         self.setText(text)
 
+    def setAccessibleName(self, name: str) -> None:  # noqa: N802 - each line says it too, for screen readers
+        super().setAccessibleName(name)
+        for _row, edit in self.rows:
+            edit.setAccessibleName(name)
+
     def setText(self, text: str) -> None:  # noqa: N802
         for row, _edit in self.rows:
             row.setParent(None)
@@ -217,6 +227,7 @@ class LineRows(QWidget):
         edit = QLineEdit(words)
         edit.setStyleSheet(self.field_style)
         edit.setPlaceholderText(tr(self.placeholder))
+        edit.setAccessibleName(self.accessibleName())
         edit.setCursorPosition(0)
         edit.textChanged.connect(lambda _t: self._changed())
         trash = bin_button()
@@ -526,7 +537,7 @@ def field_for(dialog, key: str, default, value, field_style: str) -> QWidget | N
         from sprigcast.app.leaf_pops import crisp_pill
         from sprigcast.app.media_dialog import Choice
 
-        dialog.fields[key] = crisp_pill(Choice(dialog.choices[key], value, pill=True, stretch=False))
+        dialog.fields[key] = crisp_pill(Choice(dialog.choices[key], value, pill=True, stretch=False, wrap=True))
     elif key in dict(getattr(cls, "line_rows", None) or {}):
         dialog.fields[key] = LineRows(str(value or ""), cls.line_rows[key], field_style)
     else:

@@ -167,7 +167,7 @@ class _Editor(QFrame):
     """The in-place name and color box (add v2 / rename v1): a name, the colors, then Cancel and Save."""
 
     def __init__(self, dialog: "SoundTypeDialog"):
-        super().__init__()
+        super().__init__(dialog)  # (in no layout until a type is renamed: without a window it outlived each Types pop-up)
         self.dialog = dialog
         self.setObjectName("typeEditor")
         self.setStyleSheet(f"#typeEditor {{ background: transparent; border: 2px solid {theme.ACCENT};"

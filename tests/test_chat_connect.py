@@ -140,7 +140,7 @@ def test_a_logo_puts_its_lines_away_and_back_in_order(panel):
 def test_the_menu_has_six_entries(panel):
     _reads(panel, twitch="moss")
     texts = [a.text() for a in panel.build_menu().actions() if a.text()]
-    assert texts == ["Channels", "Look", "Add a Page Tab", "Hide From Chat", "Clear Chat", "Chat Settings"]
+    assert texts == ["Chat Settings", "Channels", "Look", "Add a Page Tab", "Hide From Chat…", "Clear Chat"]
 
 
 def test_hide_from_chat_keeps_both_saved_lists(panel):

@@ -161,7 +161,7 @@ def test_panel_switches_between_link_twitch_and_account(app, monkeypatch):
     twitch_auth._announce("")  # disconnecting with no names left falls back to the link
     assert panel.source()[0] == "link"
     texts = [a.text() for a in panel.build_menu().actions() if a.text()]
-    assert texts == ["Your Channels", "Change Link", "Add a Page Tab", "Hide From Chat", "Chat Settings"]
+    assert texts == ["Chat Settings", "Your Channels", "Change Link", "Add a Page Tab", "Hide From Chat…"]
 
 
 def test_mixed_lines_carry_a_platform_mark_and_mods_clear_per_platform(app):
@@ -542,7 +542,7 @@ def test_hidden_accounts_never_show_and_a_line_can_hide_its_sender(app, monkeypa
     from sprigcast.app import menu_look
     from sprigcast.app.chat_connect import HideFromChat
 
-    entry = next(a for a in panel.build_menu().actions() if a.text() == "Hide From Chat")
+    entry = next(a for a in panel.build_menu().actions() if a.text() == "Hide From Chat…")
     assert entry.property(menu_look.NOTE) == "1"
     dialog = HideFromChat(panel.hub)
     assert dialog.names.items == ["nightbot"]

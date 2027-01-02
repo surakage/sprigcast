@@ -328,7 +328,14 @@ def real_camera(cameras: list[CameraDevice], virtual_name: str) -> CameraDevice 
     return best
 
 
+def picked(settings: dict[str, Any]) -> bool:
+    """A camera was picked: a Camera or Capture Card just added from + Add has neither name nor path yet."""
+    return bool(str(settings.get("name") or "").strip() or str(settings.get("path") or "").strip())
+
+
 def find_camera(name: str, path: str) -> CameraDevice | None:
+    if not (name or "").strip() and not (path or "").strip():
+        return None  # (Dew, build 18, C1) none picked opens none: never "the first camera", whatever lists it
     cameras = list_cameras()
     # Last, the name as Elgato spells it either way ("EƖgato" or "Elgato"): a garden saved or imported with one
     # still finds the camera listed with the other.
@@ -1539,6 +1546,7 @@ class CameraSource(Source):
         self._feed: _Feed | None = None  # the last feed this source used, attached or not
         self._attached = False
         self._status = "starting"
+        self._wanted = False  # started (and not stopped or asleep): with none picked, picking one opens it
         super().__init__(source_id, settings)
         self._frames: Mailbox[np.ndarray] = Mailbox()
         self._held = DelayLine()  # with a Video delay, while Python reads the camera
@@ -1577,6 +1585,14 @@ class CameraSource(Source):
 
     def start(self) -> None:
         if self._attached:
+            return
+        self._wanted = True
+        if not picked(self.settings):
+            # (Dew, build 18, C1) a new Camera showed the room while its panel said "no camera picked": with none
+            # picked there's no feed, no device list and nothing opened; picking one starts it (update)
+            if self._status != "no camera picked":
+                log.info("%s: no camera picked, so none is opened", self.id)
+            self.status = "no camera picked"
             return
         key = _feed_key(self.settings)
         with _feeds_lock:
@@ -1630,9 +1646,11 @@ class CameraSource(Source):
                             del _closing[key]
 
     def stop(self) -> None:
+        self._wanted = False
         self._leave(wait=True)
 
     def sleep(self) -> None:
+        self._wanted = False
         self._leave(wait=False)  # the camera thread closes the device on its own; don't wait for it here
         self._frames = Mailbox()
         self.status = "paused (not on screen)"
@@ -1651,6 +1669,10 @@ class CameraSource(Source):
         new_mode = _mode_of(settings) != _mode_of(self.settings)
         super().update(settings)
         if not self._attached:
+            if getattr(self, "_wanted", False) and picked(settings) and self._status == "no camera picked":
+                log.info("%s: a camera was picked, so it opens now", self.id)
+                self.status = "starting"
+                self.start()
             return
         feed = self._feed
         if not reopen:

@@ -1328,6 +1328,9 @@ def ui_beat() -> None:
     """Call on the window's thread every UI_BEAT_MS (a QTimer in main.py)."""
     import threading
 
+    from sprigcast.core import later_calls
+
+    later_calls.let_go()
     young_collect()
 
     now = _ui["clock"]()

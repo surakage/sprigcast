@@ -91,7 +91,7 @@ from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 99, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 100, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "needs": ("Chat Bot Points, for duel stakes, royale pots, the Win Bonus and paid viewer royales (optional)",
@@ -1463,7 +1463,8 @@ class ChatWalkersSource(Source):
 
     @classmethod
     def simulations(cls, settings: dict[str, Any]) -> list[tuple[str, str, str]]:
-        return [(f"{p}:chat", "Chatters Walk In", p) for p in ("twitch", "youtube", "kick")]
+        # TikTok too (Dew, overnight check E16): its chat walks in through TikFinity, as on Emote Wall's menu
+        return [(f"{p}:chat", "Chatters Walk In", p) for p in ("twitch", "youtube", "kick", "tiktok")]
 
     def simulate(self, simulation: str) -> bool:
         """Five made-up walkers come in (as walkers.test): no chat read or said, no pick saved."""

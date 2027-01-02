@@ -132,3 +132,25 @@ def test_now_playing_stops_asking_once_its_window_is_gone(app):
     parts._media_tick()
     parts.show_media({"state": "playing"})  # no RuntimeError
     assert asked == []
+
+
+def test_a_wrapping_pill_goes_on_in_a_second_line(app):
+    """(Dew G14) French Blocked Words at 1024: the Then pill was wider than its row and its picks lay over each other."""
+    from sprigcast.app.media_dialog import Choice
+
+    words = [(str(n), f"A long pick number {n}") for n in range(6)]
+    pill = Choice(words, "0", pill=True, stretch=False, wrap=True)
+    one_line = pill.sizeHint().width()
+    pill.resize(one_line, pill.sizeHint().height())
+    pill.show()
+    app.processEvents()
+    tall = pill.height()
+    pill.resize(one_line // 2, tall)
+    app.processEvents()
+    assert pill.height() > tall
+    chips = pill.group.buttons()
+    for a, b in zip(chips, chips[1:]):
+        if a.y() == b.y():
+            assert a.geometry().right() < b.geometry().left()  # apart, never over the next
+    assert all(chip.geometry().right() <= pill.width() for chip in chips)
+    pill.deleteLater()

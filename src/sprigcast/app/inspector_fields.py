@@ -763,7 +763,31 @@ class PropHead(QWidget):
         under.addWidget(status, 1)
         words.addLayout(under)
         row.addLayout(words, 1)
+        # (user 2027-01-02 "an easier way to access the settings other than right clicking"; Petal B1) the picked
+        # sprig's or plugin's settings, raised in Settings' orange; a 1024 screen keeps the gear alone, with its tip
+        from PySide6.QtWidgets import QPushButton
+
+        from sprigcast.app import icons
+        from sprigcast.core.lang import tr, tt
+
+        self.settings = QPushButton(tt("Settings"))
+        self.settings.setIcon(icons.icon("pack:gear", "#ffffff", 16))
+        self.settings.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.settings.setToolTip(tr("Open its settings"))
+        self.settings.setAccessibleName(tt("Settings"))
+        self.settings.setStyleSheet(theme.job_style(theme.HEADER_HUES["settings"], 14, "6px 14px",
+                                                    extra="font-size: 14px;"))
+        self.settings.hide()
+        row.addWidget(self.settings, 0, Qt.AlignmentFlag.AlignVCenter)
         self._icon = ""
+
+    def set_small(self, small: bool) -> None:
+        """A 1024 screen: the gear alone (its word in the tooltip and the screen reader's name)."""
+        from sprigcast.core.lang import tt
+
+        self.settings.setText("" if small else tt("Settings"))
+        self.settings.setStyleSheet(theme.job_style(theme.HEADER_HUES["settings"], 14,
+                                                    "6px 8px" if small else "6px 14px", extra="font-size: 14px;"))
 
     def show_icon(self, name: str) -> None:
         if name != self._icon:

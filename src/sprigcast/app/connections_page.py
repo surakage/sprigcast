@@ -164,6 +164,7 @@ class OpenRow(CardRow):
         self.state.ensurePolished()
         self.state.setText("")
         self.state.setText(words)
+        self.setToolTip(words)  # (whole, when the row is too narrow for it: the label lets the mouse through)
         self.setAccessibleName(f"{self.label.text()}, {words}")
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802

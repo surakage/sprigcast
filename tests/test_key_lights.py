@@ -266,7 +266,7 @@ def test_bloom_menu(fresh):
     menu = QMenu()
     fill_bloom_menu(menu, "b1", QWidget())
     texts = [a.text() for a in menu.actions() if a.text()]
-    assert texts[:4] == ["As They Are Now", "Turn On", "Turn Off", "Leave Alone"]  # the rules' own words (Dew, build 14)
+    assert texts[:4] == ["As They Are Now", "Lights On", "Lights Off", "Leave Alone"]  # the rules' own words (Dew, build 14; F7 build 18)
     assert not menu.actions()[0].isEnabled()  # no light has answered yet
     assert menu.actions()[3].isChecked()
     menu.actions()[2].trigger()
@@ -395,3 +395,29 @@ def test_a_light_that_times_out_is_not_reachable_and_the_next_still_changes(fres
     _settle()
     assert crashes == [] and kl.reachable("A1") is False
     assert [(i, st[0].on) for i, *st in sent if st] == [("B2", False)]
+
+
+def test_a_light_past_its_own_range_shows_the_sliders_number(fresh, caplog):
+    """(Dew, build 18, F7) a light said 8300 K; the box showed it, past what the light can do."""
+    app = _app()
+    from sprigcast.app.lights_window import LightsWindow
+
+    win = LightsWindow()
+    win.show()
+    _pump(app, 0.1)
+    win.address.setText("192.168.1.40")
+    win._add_address()
+    _pump(app, 0.6)
+    row = win.rows["elgato:CW99K1A05837"]
+    top = row.kelvin.maximum()
+    import logging
+
+    with caplog.at_level(logging.INFO, logger="sprigcast.app.lights_window"):
+        from unittest import mock
+
+        with mock.patch.object(kl, "known", lambda _id: kl.State(on=True, brightness=50, kelvin=top + 1300)):
+            row.show_state()
+    assert row.kelvin_text.value() == top
+    assert "outside its" in caplog.text
+    win.close()
+    win.deleteLater()

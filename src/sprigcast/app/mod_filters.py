@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast.app import theme
+from sprigcast.app.modal import modal
 from sprigcast.app.moderation_pages import AMBER, BAR_H, CARD_GAP, ModPage, automod, button, card_style, words
 from sprigcast.core.lang import tr, tt
 
@@ -394,7 +395,7 @@ class FiltersPage(ModPage):
             self.changed.emit()
 
     def _try_a_line(self) -> None:
-        TryLine(self).exec()
+        modal(TryLine(self))
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
@@ -437,8 +438,6 @@ class TryLine(QWidget):
         done = button("Done", height=32)
         done.clicked.connect(dialog.accept)
         box.addWidget(done, 0, Qt.AlignmentFlag.AlignRight)
-        from sprigcast.app.modal import modal
-
         modal(dialog)
 
 

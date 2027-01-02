@@ -111,7 +111,7 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 113, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 114, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube, Kick and TikTok chat",
           "needs": ("Twitch channel points for the Basket rewards (Affiliate or Partner); YouTube viewers type !catch, Kick uses its channel rewards",
@@ -120,7 +120,9 @@ PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 113, "adds"
                     "Chat Bot Points turned on, for Leaves on a catch and Field Journal milestones (optional)",
                     "TikFinity on Windows with Send TikTok Chat on, for catching from TikTok chat (optional)",),
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "Critter names use SprigCast's own font, so a Mac or Linux computer no longer stops a moment to "
+          "new": "!catch is answered where Baskets are thrown with a reward, and Quick Start says when points let a chat "
+                 "type it. "
+                 "Before: Critter names use SprigCast's own font, so a Mac or Linux computer no longer stops a moment to "
                  "look for one it doesn't have. "
                  "Before: A chat whose stream has ended is no longer told when a critter comes or leaves. "
                  "Before: Each rarity shows its real chance, and Quick Start says how each chat plays. "
@@ -179,7 +181,8 @@ IN_BASKET = "{name}, {critter} is in a Basket right now. Watch the stream!"
 # (user 2026-12-26 "When I did !catch i did not battle": their Basket missed without a word and another viewer caught
 # it. A !catch always gets an answer now.)
 NEXT_IN = " The next one comes in about {minutes} min."
-HOW_HERE = "{name}, here Baskets are thrown with the \"{title}\" channel points reward.{send}"
+HOW_HERE = "{name}, here Baskets are thrown with the \"{title}\" {reward}.{send}"
+HOW_LATER = "{name}, no critter is about right now. When one comes, throw a Basket with the \"{title}\" {reward}.{next}"
 SEND_HINT = " Type {command} send to send your partner in first: a worn-down critter is easier to catch."
 MISS_HINT = " Type {command} send and your partner wears it down first."
 MISS_HELD = " It tried to run, but the frost held it."  # (Frost Basket)
@@ -1127,12 +1130,17 @@ def twitch_typed(settings: dict[str, Any]) -> bool:
 
 
 def _plays(key: str, settings: dict[str, Any]) -> str:
-    """How a place's viewers throw, by the settings on the form: "!catch", "By Rewards", or neither."""
+    """How a place's viewers throw, by the settings on the form: "!catch", "By Rewards", or neither. Where chat types
+    it though the card's own switch is off, it says why (Dew's overnight check: Kick read as off while !catch worked)."""
+    from sprigcast.core.lang import tr
+
     word = "!" + (str(settings.get("command") or "catch").strip().lstrip("!") or "catch")
     if key == "chat_throws":
         return word if settings.get("chat_throws", True) else "Off"
     if key == "tiktok_typed":
-        return word if tiktok_typed(settings) else "Off"  # (Violet) Points on TikTok turn it on too
+        # (Violet) Points on TikTok turn it on too
+        return ("Off" if not tiktok_typed(settings) else word if settings.get(key, False)
+                else tr("{word}, with Points", word=word))
     twitch = key == "twitch_typed"
     kept, on = (REWARDS, "jar_rewards") if twitch else (KICK_REWARDS, "kick_jars")
     picked = False
@@ -1143,7 +1151,44 @@ def _plays(key: str, settings: dict[str, Any]) -> str:
         typed = bool(settings.get("twitch_typed", False)) or (settings.get("jar_rewards", True) and not picked)
     else:
         typed = kick_typed(settings)
+    if typed and not settings.get(key, False):
+        return tr("{word}, No Reward Set", word=word) if twitch else tr("{word}, with Points", word=word)
     return word if typed else "By Rewards" if picked and settings.get(on, True) else "Off"
+
+
+def _left_quiet(place: str, settings: dict[str, Any]) -> None:
+    """The log says once a stream for each place that a typed !catch has no way to throw there, and why."""
+    told = STATE.session.setdefault("quiet", set())
+    if not STATE.live or place in told:
+        return
+    told.add(place)
+    log.info("critter catch: a typed catch on %s gets no Basket: its switch is off, %s", place,
+             "rewards throw them there" if _reward_there(settings, place) else "no reward and no points there")
+
+
+def _reward_there(settings: dict[str, Any], place: str) -> bool:
+    if place == "twitch":
+        return bool(settings.get("jar_rewards", True) and _picked())
+    return place == "kick" and bool(settings.get("kick_jars", True) and any(r.id for r in KICK_REWARDS.values()))
+
+
+def _by_rewards(name: str, key: str, settings: dict[str, Any], now: float) -> str:
+    """What a typed !catch is told where Baskets are thrown with a reward only, "" when that isn't so there (or they
+    were told a moment ago). With no critter about it's said too (Dew's overnight check: nothing said why it was quiet)."""
+    twitch = key.startswith("twitch:")
+    first = _picked() if twitch else next((j for j in JARS if getattr(KICK_REWARDS.get(j), "id", "")), "")
+    if (not STATE.live or not (twitch or key.startswith("kick:")) or not settings.get("jar_rewards" if twitch else "kick_jars", True)
+            or not (twitch or first) or not _hint_due(key, now)):
+        return ""
+    title = _title(settings, first or "jar", "twitch" if twitch else "kick")
+    reward = "channel points reward" if twitch else "channel reward"
+    if STATE.visit is not None and STATE.visit.status == "wild":
+        # (Kick's chat isn't read for anything else while it's off there, so "send" is only told on Twitch)
+        send = community.words(SEND_HINT, command=_word(settings)) if twitch and settings.get("partner_help", True) else ""
+        return community.words(HOW_HERE, name=name, title=title, reward=reward, send=send)
+    wait = None if STATE.next_at is None or STATE.paused else STATE.next_at - now
+    return community.words(HOW_LATER, name=name, title=title, reward=reward,
+                           next=community.words(NEXT_IN, minutes=max(1, round(wait / 60))) if wait and wait > 0 else "")
 
 
 def _elsewhere(settings: dict[str, Any]) -> str:
@@ -1992,13 +2037,11 @@ def command(text: str, name: str, key: str, boss: bool, settings: dict[str, Any]
              if key.startswith("kick:") else tiktok_typed(settings) if key.startswith("tiktok:")
              else settings.get("chat_throws", True))
     if not typed:  # Baskets are thrown another way here: said, not silence (once in a while per viewer, on air)
-        visit = STATE.visit
-        if (STATE.live and visit is not None and visit.status == "wild" and key.startswith("twitch:")
-                and settings.get("jar_rewards", True) and _hint_due(key, now)):
-            send = community.words(SEND_HINT, command=word) if settings.get("partner_help", True) else ""
-            say(community.words(HOW_HERE, name=name, title=_title(settings, _picked() or "jar"), send=send))
-            return "how"
-        return ""
+        _left_quiet(key.partition(":")[0], settings)
+        line = _by_rewards(name, key, settings, now)
+        if line:
+            say(line)
+        return "how" if line else ""
     # (user 2026-12-26 "When I did !catch i did not battle" .. "Yes to weaken the critter") their first !catch of a
     # visit sends their partner in to wear it down, and their Basket is thrown right after (user 2026-12-30 "it should
     # throw basket right after, because twitch block the person from typing !catch back to back"). Rewards and the extension's
@@ -2098,8 +2141,12 @@ def read_chat(settings: dict[str, Any], now: float) -> None:
                 and message.platform in typed_here):
             daily_baskets(settings, f"{message.platform}:{message.user_id or message.user.lower()}",
                           message.user or "Someone", now)
-        if message.notice or getattr(message, "ignored", "") or message.platform not in typed_here \
-                or not message.text.startswith("!"):
+        if message.notice or getattr(message, "ignored", "") or not message.text.startswith("!"):
+            continue
+        if message.platform not in typed_here:  # Kick by its rewards only: a plain !catch is told so, no more
+            if message.platform in ("kick", "tiktok") and message.text.strip().lower() == _word(settings).lower():
+                command(message.text, message.user or "Someone", f"{message.platform}:{message.user_id or message.user.lower()}",
+                        False, settings, now)
             continue
         key = f"{message.platform}:{message.user_id or message.user.lower()}"
         boss = bool({"moderator", "broadcaster"} & set(message.badges))

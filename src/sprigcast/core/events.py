@@ -17,6 +17,8 @@ class ReplaceCollection:
     # Another garden (a garden switch): its blooms are cut to, nothing of the old garden is drawn after (a fade-out
     # of the old bloom read its leaf ids in the new garden, and woke that garden's pages: PC, 0.6 build 5).
     another_garden: bool = False
+    # The id of a plugin whose open settings are tried on the canvas in this copy, before Save ("" = none).
+    draft: str = ""
 
 
 @dataclass
