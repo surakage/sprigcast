@@ -1,0 +1,26 @@
+name: Scratch iPhone link pictures
+on:
+  push:
+    branches: ["claude/iphone-link-check-*"]
+permissions:
+  contents: write
+jobs:
+  pics:
+    runs-on: macos-15
+    timeout-minutes: 75
+    defaults:
+      run:
+        working-directory: companion
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.50.2"
+          cache: true
+      - run: flutter build ios --simulator --debug -t test/sim_link_demo.dart && cp -R build/ios/iphonesimulator/Runner.app /tmp/Acc.app
+      - run: bash tool/link_pictures.sh /tmp/pics
+      - if: always()
+        run: |
+          mkdir -p /tmp/pics && cd /tmp/pics && git init -q -b p && git add . && git -c user.name=ci -c user.email=ci@localhost commit -qm "Scratch pictures, never merge"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" p:refs/heads/claude/iphone-link-pics10
