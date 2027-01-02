@@ -197,34 +197,53 @@ def _twitch_test(api) -> bool:
                for o in api.col.outputs)
 
 
-def _youtube_live(key_ref: str | None) -> dict[str, str] | None:
+def _youtube_sending(api) -> list[tuple[str, str]]:
+    """(canvas, key ref) of each YouTube place the PC's stream really sends to, horizontal first. Briar 01-02: with a
+    horizontal place set up but only the vertical one live, the horizontal key was looked up and nothing found."""
+    ids = set((getattr(api.host, "stream_places", lambda: {})() or {}).keys())
+    out = [(str(getattr(o, "canvas", "") or ""), o.key_ref) for o in api.col.outputs
+           if o.id in ids and o.service == "youtube" and getattr(o, "key_ref", None)]
+    return sorted(out, key=lambda p: p[0] != "horizontal")
+
+
+def _youtube_live(sending: list[tuple[str, str]]) -> dict[str, str] | None:
     """The YouTube broadcast the PC is live in now and the stream (key) it's bound to: {"broadcastId", "streamId"},
     so the phone sends to that same key and viewers stay on the same watch page (Dew 01-01, Private test 4: the
-    phone made a new broadcast, the PC's page stayed on Be Right Back). None when YouTube shows none. A worker."""
+    phone made a new broadcast, the PC's page stayed on Be Right Back). sending: _youtube_sending, the first that
+    YouTube shows live is named (the phone carries on one stream; the others end with the PC). None when YouTube
+    shows none. A worker."""
     from sprigcast.output import stream_details as sd
     from sprigcast.output.keys import get_key
 
-    key = get_key(key_ref) if key_ref else None
-    if not key:
+    keys = [(canvas, get_key(ref)) for canvas, ref in sending]
+    keys = [(canvas, key) for canvas, key in keys if key]
+    if not keys:
         log.info("hand-off: no YouTube key to look the live stream up by")
         return None
 
-    def call(token: str) -> dict[str, str] | None:
-        stream = sd._youtube_streams_for_keys(token, key)[0]
-        if not stream or not stream.get("id"):
-            return None
-        found = sd._youtube_broadcast(token, stream["id"])
-        if not found or (found.get("status") or {}).get("lifeCycleStatus") not in ("live", "liveStarting"):
-            return None
-        return {"broadcastId": str(found.get("id") or ""), "streamId": str(stream["id"])}
+    def call(token: str) -> tuple[str, dict[str, str]] | None:
+        streams = sd._youtube_streams_for_keys(token, *[key for _c, key in keys])
+        for (canvas, _key), stream in zip(keys, streams):
+            if not stream or not stream.get("id"):
+                continue
+            found = sd._youtube_broadcast(token, stream["id"])
+            if found and (found.get("status") or {}).get("lifeCycleStatus") in ("live", "liveStarting"):
+                return canvas, {"broadcastId": str(found.get("id") or ""), "streamId": str(stream["id"])}
+        return None
 
     try:
-        out = sd._with_token("youtube", call)
+        found = sd._with_token("youtube", call)
     except Exception as exc:  # noqa: BLE001 - the phone then starts its own, as before
         log.info("hand-off: YouTube's live stream couldn't be looked up (%s)", type(exc).__name__)
         return None
-    log.info("hand-off: %s", "the phone joins the PC's YouTube stream" if out else
-             "YouTube shows no live stream on the PC's key, the phone starts its own")
+    if found is None:
+        log.info("hand-off: YouTube shows no live stream on the PC's key%s, the phone starts its own",
+                 "s" if len(keys) > 1 else "")
+        return None
+    canvas, out = found
+    others = [c for c, _k in keys if c != canvas]
+    log.info("hand-off: the phone joins the PC's YouTube stream (the %s place)%s", canvas or "only",
+             f"; the {' and '.join(others)} one ends with the PC" if others else "")
     return out
 
 
@@ -277,6 +296,7 @@ def handoff_start(api, data: dict[str, Any]) -> Any:
             answer["details"] = []
         return answer
     keys = {platform: api._details_keys(platform) for platform in places}
+    youtube = _youtube_sending(api) if "youtube" in places else []
 
     def job():
         from sprigcast.output import stream_details as sd
@@ -287,7 +307,7 @@ def handoff_start(api, data: dict[str, Any]) -> Any:
                 got.append((platform, sd.load(platform, *keys[platform])))
             except Exception as exc:  # noqa: BLE001 - one platform not answering leaves the others
                 log.info("hand-off: %s's details didn't come (%s)", platform, type(exc).__name__)
-        return got, _youtube_live(keys["youtube"][0]) if "youtube" in places else None
+        return got, _youtube_live(youtube) if "youtube" in places else None
 
     def then(future):
         got, youtube = future.result()
