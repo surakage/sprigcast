@@ -484,3 +484,7 @@ media and web page strips): `rename: the one thing in sprig <id> follows its new
 bloom deletes it, its shapes and what only it used, in the same Undo step (`SceneCollection.drop_unused_part`):
 `remove: <n> sprig(s) in no bloom any more went with it`. Kept: a sprig in a folder, one with Live states, the
 Overlay, and one the garden names anywhere else. Old leftovers stay in Add a Sprig's "Not in a Bloom" (Delete there).
+A sound left in a sprig no bloom shows (Dew, build 18, G1: a Video sprig's "Video File", greyed "It's in Video File:
+remove it there" with that sprig gone from every bloom; likely the user's "rogue" capture): Remove now takes it
+out of those sprigs too, and they go if nothing else keeps them: `sound: <id> was left in <sprigs>, which no bloom
+shows; removed from there too (<names> went)`. A new Remove of a sprig already takes its sounds with it (above).

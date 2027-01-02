@@ -3274,9 +3274,15 @@ class MainWindow(QMainWindow):
         menu.addSeparator()
         remove = danger(menu.addAction(tt("Remove")))
         placed = [s for s in self.collection.scenes if any(i.source == source_id for i in s.items)]
-        if placed:
+        # (Dew, build 18, G1: the user's "rogue" capture) a sound left in a sprig no bloom shows any more: that sprig
+        # can't be reached to remove it there, so Remove takes it out of those too
+        in_use = self.collection.parts_in_use()
+        held = [s for s in placed if s.kind != "part" or s.id in in_use]
+        if held:
             remove.setEnabled(False)
-            remove.setToolTip(tr("It's in {value}: remove it there", value=self._names(placed)))
+            remove.setToolTip(tr("It's in {value}: remove it there", value=self._names(held)))
+        elif placed:
+            remove.triggered.connect(lambda _=False: self._remove_left_sound(source_id))
         else:
             remove.triggered.connect(lambda _=False: self._remove_sound(source_id))
         from sprigcast.app.menu_look import group_rows
@@ -3397,6 +3403,19 @@ class MainWindow(QMainWindow):
             self._refresh_audio()
             if self.selected_sound_id == source_id:
                 self._open_build_sound(source_id)
+
+    def _remove_left_sound(self, source_id: str) -> None:
+        """A sound whose only sprigs no bloom shows (left by an older build's Remove): out of them, then those sprigs
+        go if nothing else keeps them (drop_unused_part), then the sound. One Undo brings it all back."""
+        left = [s for s in self.collection.scenes if s.kind == "part" and any(i.source == source_id for i in s.items)]
+        for sprig in left:
+            sprig.items = [i for i in sprig.items if i.source != source_id]
+        gone = []
+        for sprig in left:
+            gone += self.collection.drop_unused_part(sprig.id)
+        log.info("sound: %s was left in %s, which no bloom shows; removed from there too (%s went)", source_id,
+                 ", ".join(s.id for s in left), ", ".join(gone) or "no sprig")
+        self._remove_sound(source_id)
 
     def _remove_sound(self, source_id: str) -> None:
         """Remove a sound that isn't placed in any bloom (a mic, desktop or app sound, a sound file)."""

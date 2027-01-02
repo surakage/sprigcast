@@ -171,3 +171,43 @@ def test_remove_in_build_deletes_the_left_sprig_and_undo_brings_it_back(tmp_path
         assert any(c.id == "cap" for c in w.collection.sources)
     finally:
         w.close()
+
+
+def test_a_sound_left_in_a_sprig_no_bloom_shows_can_be_removed(tmp_path, monkeypatch):
+    """(Dew, build 18, G1) a Video sprig removed by an older build left its "Video File" sound, greyed "It's in Video
+    File: remove it there" with that sprig in no bloom: Remove takes it out of there too, and Undo brings it back."""
+    import keyring
+    from PySide6.QtCore import QCoreApplication, QSettings
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(keyring, "get_password", lambda *a: None)
+    QCoreApplication.setOrganizationName("SprigCastTests")
+    QCoreApplication.setApplicationName("CaptureNamesTest")
+    QSettings().clear()
+    import sprigcast.app.main_window as mw
+    from sprigcast.app.menu_look import V1Menu
+
+    col = _garden()
+    col.sources.append(SourceConfig(id="vid", kind="media", name="Video File", settings={"path": "", "only": "video"}))
+    col.scenes.append(Scene(id="part-30", name="Video File", canvas=H, kind="part", items=[SceneItem(source="vid")]))
+    col.sources.append(SourceConfig(id="mic-held", kind="media", name="Held", settings={"path": ""}))
+    col.scene("part-20").items.append(SceneItem(source="mic-held"))  # in a sprig a bloom shows: still greyed
+    w = mw.MainWindow(col, tmp_path / "s.json")
+    try:
+        def remove_of(source_id):
+            menu = V1Menu("", w)
+            w._fill_sound_menu(menu, source_id)
+            return next(a for a in menu.actions() if a.text().endswith("Remove"))
+
+        held = remove_of("mic-held")
+        assert not held.isEnabled() and "Game" in held.toolTip()
+        left = remove_of("vid")
+        assert left.isEnabled()
+        left.trigger()
+        assert not any(c.id == "vid" for c in w.collection.sources)
+        assert not any(s.id == "part-30" for s in w.collection.scenes)
+        w.undo()
+        assert any(c.id == "vid" for c in w.collection.sources) and any(s.id == "part-30" for s in w.collection.scenes)
+    finally:
+        w.close()
