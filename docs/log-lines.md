@@ -83,6 +83,7 @@ issues in the future so that it can be as accurate as possible".
 | (this PR) | Hand-off looked up the horizontal YouTube key while only the vertical place was live, so the phone made a new broadcast (Briar 01-02) | **Changed:** `hand-off: the phone joins the PC's YouTube stream (the <canvas> place)`, with `; the <canvas> one ends with the PC` when both are live |
 | 3257 | Interact for a game page opened from its settings card closed with the card when the user clicked outside it; a sprig holding only a page had no Interact on right-click | **New:** `interact: <id> opened`, `interact: <id> closed`, `interact: <id> kept open after its settings card closed` |
 | 3258 | A window capture gave 51 to 55 new pictures a second on a 60 fps canvas (the user's PC, 2027-01-01): a picture looked at a moment late made the next one "too soon", and it was let go | `capture: <id>: the last N min, X new pictures a second ...` showed it; **new** in `capture: closed in N ms (...)`: `N shown, M let go as sooner than wanted` (many let go on a 60 Hz screen = this fault) |
+| (this PR) | Stream Details said "Kick didn't send your details" while Kick had sent the title (Dew, build 18) | **New:** `stream details: kick left out the <title / category> (filled from your last save: ...)`; the note names only what came from the last save |
 
 Looks only, nothing for the log to say: 3098 and 3113 (Tier Board), 3105 (status pill), 3106 (Garden Check
 words), 3120 and 3121 (plugin settings, open).
@@ -211,6 +212,10 @@ bot: a tiktok line didn't go out (TikFinity isn't open, ...)`), `tiktok send: th
 out (<why>)` shows when the window said so (once an hour at most while it lasts, also at going live on TikTok), and a
 line TikFinity still has to take is `chat bot: line queued for tiktok (<who>)`, never "line sent". The same night
 plugins wrote to Kick after Kick had ended: `chat: <what> not said on <place> (not live there)`.
+After build 18's trial, a partner critter's "grew" line was never said while the AI took over the Chat Bot's messages
+(`chat bot: partner critter XP not given` with `KeyError: 'partners'`; the XP itself was saved, the grow alert was
+missed). Now it goes out as it is, and a partner line that fails for any reason says `partners: the <what> line wasn't
+said` with the cause, and the grow alert still plays.
 Build 18, the third Main switch pause (Dew, build 17 PC, 340 ms with 156-299 ms between strips' turns): while strips
 are made a turn at a time the row's layout rests and is laid out once with the last; `sound: N strips shown together
 in N ms (the row rested N ms while they were made)` shows it, and `sound: N ms between two strips' turns` should
