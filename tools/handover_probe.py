@@ -36,7 +36,7 @@ def one(switch, others):
         work(20e-6); call()
     wall = time.perf_counter() - t; cpu = time.thread_time() - c
     stop.set(); [x.join() for x in ts]; sys.setswitchinterval(usual)
-    return 1000 * wall, 1000 * cpu, 1000 * max(lates[0] or [0])
+    return 1000 * wall, 1000 * cpu, 1000 * max((lates or [[0]])[0] or [0])
 calibrate()
 calibrate()
 SETS = {"none": [], "light": [(.016, .003, 12), (.01, .001, 6)],
