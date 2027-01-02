@@ -1219,9 +1219,9 @@ _VOICING = [0]
 
 
 def voice_wants(kind: str, platform: str) -> bool:
-    """This Chat Bot message is worded by the model there."""
+    """This Chat Bot message is worded by the model there (never a kind that isn't in VOICE: it goes out as it is)."""
     setting = load()
-    return bool(setting["enabled"] and setting["voice"]["enabled"] and setting["voice"][kind]
+    return bool(setting["enabled"] and setting["voice"]["enabled"] and setting["voice"].get(kind, False)
                 and platform in setting["places"] and allowed(setting))
 
 
