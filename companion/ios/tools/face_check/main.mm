@@ -189,7 +189,8 @@ static double drawn_at(CVPixelBufferRef plain, CVPixelBufferRef done) {
 // The stand-in's head, ear to ear, in shares of the picture's width.
 constexpr double HEAD = 0.19;
 
-// A head moving from side to side, 30 pictures a second: how far what's drawn slips from it, in shares of the head's width. Each is checked against the very picture it says it is.
+// A head moving from side to side, 30 pictures a second: how far what's drawn slips from it, in shares of the head's
+// width. Each is checked against the very picture it says it is.
 static void moving(sc_faces *f, CVPixelBufferRef cam, NSString *save_at) {
     constexpr int ROUND = 48, PICTURES = 150;  // pictures from side to side and back, and in all
     const double wide = CVPixelBufferGetWidth(cam), reach = wide * 0.08;
