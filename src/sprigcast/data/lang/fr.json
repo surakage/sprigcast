@@ -5476,6 +5476,7 @@
  "Split the apps on your computer into channels. Each goes to the stream, your headphones or both, with its own headphone volume. Press + on a channel to put an app or device in it.": "Répartissez les applis de votre ordinateur en canaux. Chacun va au stream, à votre casque ou aux deux, avec son propre volume casque. Appuyez sur + sur un canal pour y mettre une appli ou un appareil.",
  "Split {value} Into Its Own Sprig": "Séparer {value} dans son propre sprig",
  "SprigCast is already recording.": "SprigCast enregistre déjà.",
+ "In use now, as Task Manager's Memory column counts it": "Utilisés en ce moment, comme les compte la colonne Mémoire du Gestionnaire des tâches",
  "SprigCast {own} MB, its helpers (web pages, captures) {helpers} MB": "SprigCast {own} Mo, ses assistants (pages web, captures) {helpers} Mo",
  "Start From Other Canvas": "Partir de l'autre canevas",
  "Start Layout From Other Canvas": "Disposition depuis l'autre canevas",

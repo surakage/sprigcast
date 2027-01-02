@@ -21,6 +21,7 @@ except ImportError:  # optional: the meter shows nothing without it
     psutil = None
 
 GPU_EVERY_S = 3.0
+MB = 2 ** 20  # what Task Manager and Activity Monitor call a MB: in millions of bytes SprigCast read 5% more than they did
 HELPERS_EVERY_S = 10.0  # how often the list of SprigCast's helper processes is looked up again
 
 
@@ -122,14 +123,14 @@ class ResourceMeter:
             return {}
         try:
             own_cpu = self._process.cpu_percent() / self._cores
-            own_ram = self._ram_bytes() / 1e6
+            own_ram = self._ram_bytes() / MB
         except (psutil.Error, OSError):
             return {}
         self._look_up_helpers()
         helper_cpu, helper_ram = self._helpers_use()
         from sprigcast.app.gpu_usage import windows_encoder_load
 
-        return {"cpu": own_cpu + helper_cpu / self._cores, "ram_mb": own_ram + helper_ram / 1e6,
+        return {"cpu": own_cpu + helper_cpu / self._cores, "ram_mb": own_ram + helper_ram / MB,
                 "own_cpu": own_cpu, "own_ram_mb": own_ram, "helpers": len(self._helpers),
                 "gpu": self.gpu_pct, "encoder": windows_encoder_load(), "at": time.monotonic()}
 
@@ -143,8 +144,11 @@ def memory_tip(sample: dict | None) -> str:
     own = sample.get("own_ram_mb")
     if own is None:
         return tr("SprigCast and its helpers")
-    return tr("SprigCast {own} MB, its helpers (web pages, captures) {helpers} MB",
-              own=format(own, ".0f"), helpers=format(max(0.0, sample["ram_mb"] - own), ".0f"))
+    words = tr("SprigCast {own} MB, its helpers (web pages, captures) {helpers} MB",
+               own=format(own, ".0f"), helpers=format(max(0.0, sample["ram_mb"] - own), ".0f"))
+    if sys.platform == "win32":  # which of Windows' numbers it is (Dew, build 18: 313 here, 942 as "private")
+        words += "\n" + tr("In use now, as Task Manager's Memory column counts it")
+    return words
 
 
 def _helper_ram(pid: int, proc) -> float:
@@ -170,9 +174,9 @@ def _helper_bytes(info) -> float:
 
 def memory_text(process) -> str:
     """SprigCast's memory as Task Manager's "Memory" column shows it, plus everything in RAM (shared files too)."""
-    own = _private_working_set(process) / 1e6
+    own = _private_working_set(process) / MB
     try:
-        everything = process.memory_info().rss / 1e6
+        everything = process.memory_info().rss / MB
     except (psutil.Error, OSError):
         return f"{own:.0f} MB"
     return f"{own:.0f} MB ({everything:.0f} MB with shared)" if everything > own + 1 else f"{own:.0f} MB"

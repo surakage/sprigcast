@@ -45,8 +45,8 @@ def _grouped(value: float) -> str:
     return f"{int(round(value)):,}"
 
 
-def _gb(megabytes: float) -> str:
-    return tr("{value} GB", value=format(megabytes / 1000, ".1f")) if megabytes >= 1000 else \
+def _gb(megabytes: float, per: int = 1000) -> str:
+    return tr("{value} GB", value=format(megabytes / per, ".1f")) if megabytes >= per else \
         tr("{value} MB", value=format(megabytes, ".0f"))
 
 
@@ -388,7 +388,7 @@ class StatsPanel(QWidget):
                                            "SprigCast and its helpers, as a share of the whole PC"))
             from sprigcast.app.resources import memory_tip
 
-            pc["SprigCast Memory"].say(_gb(resources.get("ram_mb", 0.0)), tip=memory_tip(resources))
+            pc["SprigCast Memory"].say(_gb(resources.get("ram_mb", 0.0), 1024), tip=memory_tip(resources))
         else:
             pc["SprigCast CPU"].say("—", theme.MUTED)
             pc["SprigCast Memory"].say("—", theme.MUTED)
