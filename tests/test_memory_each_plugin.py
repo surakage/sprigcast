@@ -144,11 +144,21 @@ def _judged(played: dict[str, list], warm: int) -> tuple[list[str], dict[str, li
         # (written down: a usual round; compared with it: the least of them. Background work never makes one fail)
         now[kind] = [round(max(0.0, sorted(one[n] for one in judged)[half if RECORD else 0]), 1) for n in (0, 1)]
         for n, what in enumerate(("the program", "the engine's pictures")):
-            # The least of some rounds: what is being made in the background at the end of one doesn't count
-            more = (min(one[n] for one in judged[half:]) - min(one[n] for one in judged[:half])) * 1024 / half
+            # The least of some rounds: what is being made in the background at the end of one doesn't count. And the
+            # usual round has to rise as well: Critter Catch went 6, 28, 28, 6 MB on GitHub, and that is no climb.
+            then, later = (sorted(one[n] for one in part) for part in (judged[:half], judged[half:]))
+            more = min(later[0] - then[0], later[len(later) // 2] - then[len(then) // 2]) * 1024 / half
             if more > MORE_KB:
                 wrong.append(f"{kind} leaves about {more:,.0f} KB more in {what} with each round: {said}")
     return wrong, now
+
+
+def test_only_a_climb_is_called_one():
+    """Every round 1 MB more is a climb; films that are there in most rounds and gone in a few aren't."""
+    climb = [(10.0 + n, 0.0) for n in range(13)]
+    assert "x leaves about 1,024 KB more in the program with each round" in _judged({"x": climb}, 5)[0][0]
+    comes_and_goes = [(mb, 0.0) for mb in (27, 27, 28, 28, 6, 6, 29, 29, 31, 27, 29, 30, 6, 27, 28, 28, 27)]
+    assert _judged({"critter_catch": comes_and_goes}, 9)[0] == []
 
 
 @pytest.fixture(scope="module")
