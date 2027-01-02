@@ -505,3 +505,11 @@ Quick Modes say "<mode> On" only once Twitch answers; a refusal logs `moderation
 its button is put back` and says "Twitch Didn't Change It". The sprout line names only what's missing (When, Do, or both).
 Tools gets its own Seeds line under Sprouts (`seeds: opened from Tools > Seeds`); Brand Kit is one line. Voices' green
 button says "Use on My Mic". The example seeds ask for a "Text Sprig".
+
+**Late overnight rows (01-02: Dew G8, G9, G14; Petal row 41).** The chat panel's ⋯ is 32 px and "Hide From Chat…"
+says it opens a window. My Reports with none says "No Reports Yet" once; the list takes the page:
+`feedback: my reports is empty; the list takes the page`. A plugin pop-up's pick pill wider than its row (French
+Blocked Words at 1024) goes on in a second line instead of picks lying over each other: `pick: <n> picks in <lines>
+lines to fit <px> px`. An empty Sound card gives its extra height to the empty words, so "Sound" and its + sit in
+the head band at 1024: `sound: no sounds yet, head at <px> px, the empty words fill <px> px under it` (head at 5 px
+is right; a larger number is the old fault).

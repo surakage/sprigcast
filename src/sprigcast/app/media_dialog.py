@@ -22,6 +22,7 @@ plus the sound keys its strip uses (volume_db, muted, monitor).
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from PySide6.QtCore import Qt
@@ -30,7 +31,6 @@ from PySide6.QtWidgets import (
     QButtonGroup,
     QFileDialog,
     QFrame,
-    QGridLayout,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -65,6 +65,8 @@ PLAYS_NOTES = {
 NEW_FADE_S = 0.5  # a new sound file fades in and out this long; one saved without a fade keeps none
 VOLUME_RANGE = (-60, 12)  # dB, the same as the sound strip's slider
 
+log = logging.getLogger(__name__)
+
 
 def _section(title: str) -> tuple[QFrame, QVBoxLayout]:
     return card_section(tr(title), 12)
@@ -81,10 +83,12 @@ class Choice(QWidget):
     """A row of chips; one is picked. value() gives the picked one's value."""
 
     def __init__(self, options, current, parent: QWidget | None = None, style: str = CHIP, pill: bool = False,
-                 stretch: bool = True):
+                 stretch: bool = True, wrap: bool = False):
         """pill: the V1 look (mockup 14), the picks in one rounded field, the picked one lit; stretch=False
-        keeps it as wide as its words."""
+        keeps it as wide as its words. wrap (with pill, stretch=False): a pill wider than its row goes on in a
+        second line, so no pick lies over the next (Dew G14: French Blocked Words at 1024)."""
         super().__init__(parent)
+        self._wrap = bool(wrap and pill and not stretch)
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(6)
@@ -119,9 +123,79 @@ class Choice(QWidget):
             from sprigcast.app.segmented import same_width
 
             same_width(self.group.buttons())
-        if not stretch:
+        if self._wrap:
+            row.setSizeConstraint(QHBoxLayout.SizeConstraint.SetNoConstraint)  # (it may be narrower than one line)
+            self._per_line = len(self.values)
+            self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        elif not stretch:
             self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.set_value(current)
+
+    def _fits(self, width: int) -> int:
+        """How many picks fit on one line in this width (at least one)."""
+        margins = self.layout().contentsMargins()
+        gap = 2
+        room, count, used = width - margins.left() - margins.right(), 0, 0
+        for chip in self.group.buttons():
+            need = max(chip.minimumWidth(), chip.sizeHint().width())
+            if count and used + gap + need > room:
+                break
+            used += (gap if count else 0) + need
+            count += 1
+        return max(1, count)
+
+    def minimumSizeHint(self):  # noqa: N802 (Qt's name)
+        if not self._wrap:
+            return super().minimumSizeHint()
+        from PySide6.QtCore import QSize
+
+        margins = self.layout().contentsMargins()
+        widest = max(max(c.minimumWidth(), c.sizeHint().width()) for c in self.group.buttons())
+        return QSize(widest + margins.left() + margins.right(), self.minimumHeight() or super().minimumSizeHint().height())
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 (Qt's name)
+        super().resizeEvent(event)
+        if not self._wrap:
+            return
+        per_line = self._fits(self.width())
+        if per_line == self._per_line:
+            return
+        self._per_line = per_line
+        self._relay(per_line)
+
+    def _relay(self, per_line: int) -> None:
+        """The picks in lines of per_line, each line as wide as its words, under one another."""
+        outer = self.layout()
+        chips = self.group.buttons()
+        for chip in chips:
+            outer.removeWidget(chip)
+        while outer.count():
+            item = outer.takeAt(0)
+            if item.layout() is not None:
+                item.layout().deleteLater()
+        if not isinstance(outer, QVBoxLayout):
+            margins = outer.contentsMargins()
+            QWidget().setLayout(outer)  # (the old row goes with a throwaway widget)
+            outer = QVBoxLayout(self)
+            outer.setContentsMargins(margins)
+            outer.setSpacing(2)
+            outer.setSizeConstraint(QVBoxLayout.SizeConstraint.SetNoConstraint)
+        line_h = max(c.sizeHint().height() for c in chips)
+        for start in range(0, len(chips), per_line):
+            line = QHBoxLayout()
+            line.setSpacing(2)
+            for chip in chips[start:start + per_line]:
+                line.addWidget(chip)
+            line.addStretch(1)
+            outer.addLayout(line)
+        lines = -(-len(chips) // per_line)
+        margins = outer.contentsMargins()
+        self.setFixedHeight(margins.top() + margins.bottom() + lines * line_h + (lines - 1) * 2)
+        for chip in chips:
+            chip.show()
+        if lines > 1:
+            log.info("pick: %d picks in %d lines to fit %d px", len(chips), lines, self.width())
+        self.updateGeometry()
 
     def set_value(self, value) -> None:
         index = next((i for i, v in enumerate(self.values) if v == value and type(v) is type(value)), None)

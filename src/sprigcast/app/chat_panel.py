@@ -1136,8 +1136,8 @@ class ChatPanel(QWidget):
         self.more.setIconSize(QSize(18, 18))
         self.more.setAccessibleName(tr("Chat menu"))
         self.more.setToolTip(tr("Channels, look and what's hidden"))
-        self.more.setStyleSheet(theme.line_button_style(28))
-        self.more.setFixedSize(28, 28)
+        self.more.setStyleSheet(theme.line_button_style(32))  # (Dew G8) 28 px was small to hit
+        self.more.setFixedSize(32, 32)
         self.more.setCursor(Qt.CursorShape.PointingHandCursor)
         self.more.clicked.connect(self._open_menu)
         QTimer.singleShot(MENU_READY_MS, self, lambda: self._ready_menu() if self.isVisible() else None)
@@ -2237,7 +2237,7 @@ class ChatPanel(QWidget):
                 self._look_menu(look)
         entry("globe", "Add a Page Tab", lambda: self._main("_edit_custom_docks"))
         count = len(self.hub.hidden) + len(self.hub.blocked_words)
-        hide = entry("eye", "Hide From Chat", self.ask_hidden)
+        hide = entry("eye", "Hide From Chat…", self.ask_hidden)  # (Dew G8) it opens a window: …, not ›
         if count:
             hide.setProperty(menu_look.NOTE, str(count))
         if kind == "chat":

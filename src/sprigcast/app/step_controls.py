@@ -526,7 +526,7 @@ def field_for(dialog, key: str, default, value, field_style: str) -> QWidget | N
         from sprigcast.app.leaf_pops import crisp_pill
         from sprigcast.app.media_dialog import Choice
 
-        dialog.fields[key] = crisp_pill(Choice(dialog.choices[key], value, pill=True, stretch=False))
+        dialog.fields[key] = crisp_pill(Choice(dialog.choices[key], value, pill=True, stretch=False, wrap=True))
     elif key in dict(getattr(cls, "line_rows", None) or {}):
         dialog.fields[key] = LineRows(str(value or ""), cls.line_rows[key], field_style)
     else:
