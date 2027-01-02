@@ -678,7 +678,7 @@ class _Sound:
     """One sound as the engine knows it."""
 
     __slots__ = ("apps_sent", "asleep", "capture", "capture_key", "capture_since", "capture_said", "cushion", "direct", "direct_gain",
-                 "filters", "id", "media", "obj", "page", "plain", "quiet", "refused", "seen", "seen_chain", "settings", "was_gone")
+                 "filters", "id", "media", "obj", "page", "paged", "plain", "quiet", "refused", "seen", "seen_chain", "settings", "was_gone")
 
     def __init__(self, obj, native_id: int):
         self.obj = obj
@@ -689,6 +689,7 @@ class _Sound:
         self.plain = False  # a plugin's own sound: nothing but its settings says how it's mixed (_plugin_sound)
         self.quiet = False  # it's silent, and the engine queues the silence by itself (_go_quiet)
         self.media = None  # the engine player it reads straight from, if any
+        self.paged = False  # a web page's: besides its settings, only what feeds it says how it's mixed (_page_of)
         self.page = None  # the web page's sound that feeds the engine itself, if any (_page)
         self.asleep: bool | None = None  # what the player was last told
         self.capture = None  # the engine's capture of its device, if any (sprigcore.SoundCapture)
@@ -1016,7 +1017,8 @@ class NativeMixer:
             self._page(source, sound)
             self._cushion(source, sound)
             sound.plain = not self._look_always and _plugin_sound(source)
-            if sound.capture is not None or sound.plain or sound.page is not None:
+            sound.paged = hasattr(source, "page_sound")
+            if sound.capture is not None or sound.plain or sound.paged:
                 sound.seen, sound.seen_chain = _kept(source.settings), getattr(source, "audio_chain", None)
             out.append((source, sound))
         for key in [k for k in self._known if k not in alive]:
@@ -1034,8 +1036,10 @@ class NativeMixer:
 
     @staticmethod
     def _as_it_was(source, sound: _Sound) -> bool:
-        """The engine reads this sound's device, or a plugin makes it, and nothing its settings say has changed since the last full look."""
-        return ((sound.capture is not None or sound.plain or (sound.page is not None and sound.page is _page_of(source)))
+        """The engine reads this sound's device, a plugin makes it or a web page does, and nothing its settings say has
+        changed since the last full look. A page nothing feeds (asleep, or silent so far) counts too: 30 such pages
+        were looked at in full on every block, two thirds of this thread's Python (the user's garden, 2027-01-02)."""
+        return ((sound.capture is not None or sound.plain or (sound.paged and sound.page is _page_of(source)))
                 and sound.settings is not None and sound.seen is not None
                 and source.settings == sound.seen and getattr(source, "audio_chain", None) is sound.seen_chain)
 
