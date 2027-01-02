@@ -248,3 +248,19 @@ def test_shield_mode_the_streamer_turned_on_is_left_alone(tmp_path):
     guard.run = lambda job, *args: jobs.append(job.__name__)
     guard.tick(True)
     assert jobs == [] and not guard.locked
+
+
+def test_offline_lock_follows_only_the_twitch_stream(monkeypatch, caplog):
+    """Dew 01-01: a YouTube-only live turned Twitch's Shield Mode off ("offline lock: live again")."""
+    from sprigcast import chat_bot, chat_extras
+
+    caplog.set_level(logging.INFO, logger="sprigcast.chat_bot")
+    monkeypatch.setattr(chat_bot, "_live_since", lambda: 1.0)
+    monkeypatch.setattr(chat_bot, "_NOT_TWITCH", [False])
+    for places, twitch in (({"youtube"}, False), ({"youtube", "twitch"}, True), (None, True), ({"custom"}, True),
+                           ({"youtube", "kick"}, False)):
+        monkeypatch.setattr(chat_extras, "live_places", lambda places=places: places)
+        assert chat_bot._twitch_live() is twitch, places
+    assert caplog.text.count("live, but not on Twitch, so Offline Lock keeps Twitch chat as it is") == 2
+    monkeypatch.setattr(chat_bot, "_live_since", lambda: None)
+    assert chat_bot._twitch_live() is False

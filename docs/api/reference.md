@@ -19,7 +19,7 @@ Each action lists its fields (what you send) and, where it looks something up, i
   - **blockedWord**: [`blockedWords.sync`](#blockedwordssync)
   - **bloom**: [`bloom.current`](#bloomcurrent), [`bloom.new`](#bloomnew), [`bloom.quickLayout`](#bloomquicklayout), [`bloom.remove`](#bloomremove), [`bloom.rename`](#bloomrename), [`bloom.show`](#bloomshow), [`bloom.startFromCanvas`](#bloomstartfromcanvas), [`blooms.list`](#bloomslist)
   - **camera**: [`camera.set`](#cameraset), [`camera.status`](#camerastatus), [`camera.toggle`](#cameratoggle)
-  - **chat**: [`chat.announce`](#chatannounce), [`chat.ban`](#chatban), [`chat.checkNow`](#chatchecknow), [`chat.clear`](#chatclear), [`chat.delete`](#chatdelete), [`chat.modes.get`](#chatmodesget), [`chat.modes.set`](#chatmodesset), [`chat.pin`](#chatpin), [`chat.recent`](#chatrecent), [`chat.send`](#chatsend), [`chat.status`](#chatstatus), [`chat.timeout`](#chattimeout), [`chat.unpin`](#chatunpin)
+  - **chat**: [`chat.announce`](#chatannounce), [`chat.ban`](#chatban), [`chat.checkNow`](#chatchecknow), [`chat.clear`](#chatclear), [`chat.delete`](#chatdelete), [`chat.modes.get`](#chatmodesget), [`chat.modes.set`](#chatmodesset), [`chat.pin`](#chatpin), [`chat.recent`](#chatrecent), [`chat.send`](#chatsend), [`chat.status`](#chatstatus), [`chat.timeout`](#chattimeout), [`chat.unban`](#chatunban), [`chat.unpin`](#chatunpin)
   - **chatbot**: [`chatbot.games`](#chatbotgames), [`chatbot.list`](#chatbotlist), [`chatbot.quotes`](#chatbotquotes), [`chatbot.raffle`](#chatbotraffle), [`chatbot.run`](#chatbotrun), [`chatbot.sap`](#chatbotsap), [`chatbot.saps`](#chatbotsaps), [`chatbot.stats`](#chatbotstats), [`chatbot.timers`](#chatbottimers), [`chatbot.try`](#chatbottry), [`chatbot.unfollows`](#chatbotunfollows)
   - **clip**: [`clip.save`](#clipsave), [`clips.set`](#clipsset), [`clips.status`](#clipsstatus)
   - **detail**: [`details.categories`](#detailscategories), [`details.get`](#detailsget), [`details.set`](#detailsset)
@@ -669,6 +669,7 @@ Ban a chatter (Twitch, YouTube, Kick), as the Chat panel does.
 | Answer | Type | About |
 | --- | --- | --- |
 | `done` | string | ban: the place did it |
+| `banId` | string | YouTube only: the ban's id, for chat.unban |
 | `queued` | string | ban: sent on (in a batch, where the answer can't wait) |
 
 ```json
@@ -827,6 +828,25 @@ Time a chatter out (Twitch, YouTube, Kick), as the Chat panel does.
 
 ```json
 {"id": "1", "do": "chat.timeout", "platform": "Name", "userId": "Name", "seconds": 1.0}
+```
+
+#### `chat.unban`
+
+Undo a chat.ban (the phone's Undo after "{name} Banned"). YouTube needs the banId that chat.ban answered.
+
+| Field | Needed | Type | About |
+| --- | --- | --- | --- |
+| `platform` | yes | string | twitch, youtube or kick |
+| `userId` | yes | string | the chatter's id |
+| `banId` | no | string | YouTube: chat.ban's banId (chat.ban's banId (YouTube)) |
+
+| Answer | Type | About |
+| --- | --- | --- |
+| `undone` | boolean | the place lifted the ban |
+| `queued` | boolean | sent on (in a batch, where the answer can't wait) |
+
+```json
+{"id": "1", "do": "chat.unban", "platform": "Name", "userId": "Name"}
 ```
 
 #### `chat.unpin`
@@ -1105,7 +1125,7 @@ Your stream's title, category and tags on Twitch, YouTube or Kick, as the Stream
 | `category` | object | {id, name}, or null when none (Twitch, Kick) |
 | `tags` | array | the tags (Twitch, YouTube) |
 | `canCategory` | boolean | details.categories works here (Twitch, Kick) |
-| `canTags` | boolean | tags can be set here (Twitch, YouTube; Kick has none) |
+| `canTags` | boolean | tags can be set here (Twitch, YouTube and Kick) |
 | `limits` | object | {title, tags, tagLength, tagLetters}: most letters in a title, most tags and letters per tag (Twitch), letters of all tags together (YouTube); null where none |
 | `description` | string | YouTube |
 | `privacy` | string | YouTube: public, unlisted, private |
@@ -1129,7 +1149,7 @@ Change your stream's details on Twitch, YouTube or Kick, as the Stream Details c
 | `platform` | yes | string | twitch, youtube or kick |
 | `title` | no | string | the title (not empty) |
 | `categoryId` | no | string | Twitch, Kick: the category's id (details.categories), "" for none |
-| `tags` | no | array | Twitch (up to 10, 25 letters each), YouTube (500 letters in all); Kick has none |
+| `tags` | no | array | Twitch (up to 10, 25 letters each), YouTube (500 letters in all), Kick (up to 10) |
 | `description` | no | string | YouTube |
 | `privacy` | no | `public` \| `unlisted` \| `private` | YouTube: public, unlisted or private |
 | `latency` | no | `normal` \| `low` \| `ultraLow` | YouTube: normal, low or ultraLow (set before the stream starts) |
@@ -2406,7 +2426,7 @@ Save the companion app's log lines on this PC (one rolling file per paired devic
 
 #### `phone.streamKeys`
 
-The companion app asks for the stream keys saved in SprigCast (Twitch, YouTube, Kick), to go live from the phone. Only a paired device can ask, and the PC asks the person first: the first call shows Send / Don't Send and answers waiting; ask again every 2 s until it answers places, or declined (Don't Send, or no answer in 60 s).
+The companion app asks for the stream keys saved in SprigCast (Twitch, YouTube, Kick, TikTok with its server URL), to go live from the phone. Only a paired device can ask, and the PC asks the person first: the first call shows Send / Don't Send and answers waiting; ask again every 2 s until it answers places, or declined (Don't Send, or no answer in 60 s).
 
 | Answer | Type | About |
 | --- | --- | --- |

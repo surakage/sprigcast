@@ -284,7 +284,42 @@ class SprigCastClient {
     }
   }
 
+  /// Through the room the socket's pings reach only the relay, so a PC that left the room without a word looked
+  /// connected (Dew's run C, 2027-01-01: the PC dropped the link about 100 s in, the phone kept showing it live).
+  /// While connected from anywhere and nothing has come from the PC for [quietFor], it's asked something small; no
+  /// answer in [answerIn] = the link is dropped and made again.
+  static Duration quietFor = const Duration(seconds: 20), answerIn = const Duration(seconds: 8);
+  DateTime _heard = DateTime.now();
+  Timer? _awake;
+  bool _checking = false;
+
+  void _watchAway() {
+    _awake?.cancel();
+    if (!viaAnywhere) return;
+    _awake = Timer.periodic(const Duration(seconds: 5), (_) => _checkAway());
+  }
+
+  Future<void> _checkAway() async {
+    if (_closed || !viaAnywhere || state != Link.connected || _checking) return;
+    if (DateTime.now().difference(_heard) < quietFor) return;
+    _checking = true;
+    final channel = _channel;
+    try {
+      await ask('app.info').timeout(answerIn);
+    } catch (_) {
+      if (_channel == channel && state == Link.connected && channel != null) {
+        note?.call('link: no answer from the PC through the room in ${answerIn.inSeconds} s, linking again');
+        _sub?.cancel();
+        channel.sink.close(4000, 'no answer');
+        _lost(4000);
+      }
+    } finally {
+      _checking = false;
+    }
+  }
+
   void _receive(Map<String, dynamic> message) {
+    _heard = DateTime.now();
     if (message['hello'] is Map) {
       final hello = message['hello'] as Map<String, dynamic>;
       final apis = (hello['apis'] as List?) ?? const [0];
@@ -315,6 +350,7 @@ class SprigCastClient {
       if (viaAnywhere != wasAway) note?.call(viaAnywhere ? 'link: connected from anywhere' : 'link: connected at home');
       why = Why.unknown;
       _set(Link.connected);
+      _watchAway();
     } else if (message.containsKey('event')) {
       final data = message['data'];
       // API 1 puts fields under data; API 0 keeps them beside "event".
@@ -339,6 +375,7 @@ class SprigCastClient {
   }
 
   void _lost(int? closeCode) {
+    _awake?.cancel();
     _sub?.cancel();
     _channel = null;
     for (final waiting in _waiting.values) {
@@ -447,6 +484,7 @@ class SprigCastClient {
 
   /// Whether the phone is on a network the PC can be on, and [why] it didn't answer.
   Future<bool> _home() async {
+    final was = why == Why.blocked && _retry > 0;
     final near = await nearPc?.call(host) ?? false;
     final home = near || (await homeNetwork?.call() ?? true);
     why = !home
@@ -458,9 +496,11 @@ class SprigCastClient {
         : nearPc == null
         ? Why.unknown
         : Why.elsewhere;
-    // asked now and then only: it opens a connection of its own
-    if (home && !_refused && (_retry == 1 || _retry % 10 == 9) && (await blocked?.call(host, port) ?? false)) {
-      why = Why.blocked;
+    // asked now and then only (it opens a connection of its own), and the answer stands until the next time
+    if (home && !_refused) {
+      final now = _retry == 1 || _retry % 10 == 9 ? await blocked?.call(host, port) ?? false : was;
+      if (now) why = Why.blocked;
+      if (now != was) note?.call('link: Local Network is ${now ? 'off' : 'on again'} for this app');
     }
     return home;
   }
@@ -501,8 +541,34 @@ class SprigCastClient {
     _channel?.sink.close(1000, 'home');
   }
 
+  /// The saved Control From Anywhere secret is still being read (at app start): off Wi-Fi, the link waits for it
+  /// quietly instead of saying Needs Wi-Fi for that moment (Dew, trial 2679: needsWifi then the room, same ms).
+  bool awayReading = false;
+  bool _wifiHeld = false;
+
+  /// The saved secret was read (or there was none): off Wi-Fi, go through the room, or now wait for Wi-Fi.
+  void awayRead() {
+    awayReading = false;
+    final held = _wifiHeld;
+    _wifiHeld = false;
+    if (_closed || code != null) return;
+    if (held && away != null) {
+      note?.call('link: not on Wi-Fi, going through Control From Anywhere with the saved secret');
+      return _goAway();
+    }
+    if (held) return _waitForWifi();
+    if (state != Link.needsWifi || away == null) return;
+    note?.call('link: Control From Anywhere read back while off Wi-Fi, going through the room now');
+    _again?.cancel();
+    _goAway();
+  }
+
   void _waitForWifi() {
     if (away != null && code == null) return _goAway();
+    if (awayReading && code == null) {
+      _wifiHeld = true;
+      return;
+    }
     if (!_offHome) note?.call('link: not on Wi-Fi, waiting for it before trying SprigCast again');
     _offHome = true;
     if (state != Link.needsWifi) _set(Link.needsWifi);
@@ -531,6 +597,31 @@ class SprigCastClient {
           _finding = false;
         },
       );
+    }
+  }
+
+  /// A line for this phone's away room itself ({"t": "push"}, integrations/away-link): through the away link when it
+  /// runs there, else a short visit to the room (the room takes a phone whether its PC is in or not). False when
+  /// Control From Anywhere isn't on for this phone or the room wasn't reached.
+  Future<bool> tellRoom(Map<String, Object?> message) async {
+    final names = away;
+    if (names == null) return false;
+    final text = jsonEncode(message);
+    final now = _channel;
+    if (now is AwayChannel && now.toRoom(text)) return true;
+    final base = Uri.parse(awayServer);
+    final room = base.replace(scheme: base.scheme == 'http' ? 'ws' : 'wss', path: '/v1/rooms/${names.room}/phone');
+    WebSocketChannel? visit;
+    try {
+      visit = awayOpen(room, {'Authorization': 'Bearer ${names.phoneToken}'});
+      await visit.ready.timeout(const Duration(seconds: 10));
+      visit.sink.add(text);
+      await Future<void>.delayed(const Duration(milliseconds: 500)); // the room reads it before the socket goes
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      unawaited(visit?.sink.close(1000).catchError((_) {}));
     }
   }
 
@@ -630,6 +721,7 @@ class SprigCastClient {
   void close() {
     _closed = true;
     _again?.cancel();
+    _awake?.cancel();
     _channel?.sink.close();
     _events.close();
     _link.close();

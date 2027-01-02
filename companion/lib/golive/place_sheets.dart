@@ -1,11 +1,13 @@
 // The pop-ups over Places and Go Live: Title And Category, one place, My Own Place, and YouTube's own page.
 import 'dart:async';
+import 'dart:math' show min;
 
 import 'package:flutter/services.dart' show Clipboard;
 import 'package:material_ui/material_ui.dart';
 
 import '../feel.dart';
 import '../i18n.dart';
+import '../log.dart';
 import '../ui/details_sheet.dart' show StreamDetails;
 import '../ui/kit.dart';
 import '../ui/theme.dart';
@@ -14,45 +16,78 @@ import 'setup.dart' show showKeySheet;
 import 'sign_in_again.dart';
 import 'titles.dart';
 
-/// Title And Category for [places] together, or for one place alone.
-Future<void> showTitleSheet(BuildContext context, Titles titles, List<String> places) =>
-    showKitSheet<void>(context, (_) => TitleSheet(titles: titles, places: places));
+/// Title And Category for [places]: one editor for Places, Go Live, On Air and a place's own sheet (Petal's
+/// review 6). All Places first; a logo tab shows only that place. Saving under All Places puts the same title on every
+/// place (it asks first if that replaces a place's own); saving on a logo tab gives that place its own.
+Future<void> showTitleSheet(BuildContext context, Titles titles, List<String> places, {String? start}) =>
+    showKitSheet<void>(context, (_) => TitleSheet(titles: titles, places: places, start: start));
 
 class TitleSheet extends StatefulWidget {
-  const TitleSheet({super.key, required this.titles, required this.places});
+  const TitleSheet({super.key, required this.titles, required this.places, this.start});
   final Titles titles;
   final List<String> places;
+
+  /// The tab it opens on: null is All Places.
+  final String? start;
 
   @override
   State<TitleSheet> createState() => _TitleSheetState();
 }
 
 class _TitleSheetState extends State<TitleSheet> {
-  late final _title = TextEditingController(text: widget.titles.anyTitle(widget.places));
+  Titles get titles => widget.titles;
+  late String? _tab = widget.places.length > 1 && !widget.places.contains(widget.start)
+      ? null
+      : widget.start ?? widget.places.first;
+  late final _title = TextEditingController(text: _titleNow);
+  late final _about = TextEditingController(text: _aboutNow);
   final _search = TextEditingController();
   Map<String, dynamic>? _picked;
+  String? _privacy;
   List<Map<String, dynamic>> _found = [];
   Timer? _wait;
   bool _saving = false, _searching = false;
   List<String> _said = [];
 
+  /// The places this tab saves to.
+  List<String> get _places => _tab == null ? widget.places : [_tab!];
+
   /// The places with a category: the first one is searched.
-  late final _games = [
-    for (final p in widget.places)
+  List<String> get _games => [
+    for (final p in _places)
       if (p != 'youtube') p,
   ];
-  late final int _most = widget.places
-      .map((p) => widget.titles.read[p]?.titleMax ?? (p == 'twitch' ? 140 : 100))
-      .reduce((a, b) => a > b ? a : b);
 
-  bool get _all => widget.places.length > 1;
+  static int _max(Titles titles, String p) => titles.read[p]?.titleMax ?? (p == 'twitch' ? 140 : 100);
+
+  /// The letter limit: the lowest of the places in use, so every place takes the whole title.
+  int get _most => _places.map((p) => _max(titles, p)).reduce(min);
+
+  String get _titleNow => _tab == null ? titles.anyTitle(widget.places) : titles.titleOf(_tab!);
+  String get _aboutNow => '${titles.read['youtube']?.raw['description'] ?? ''}';
 
   @override
   void dispose() {
     _wait?.cancel();
     _title.dispose();
+    _about.dispose();
     _search.dispose();
     super.dispose();
+  }
+
+  void _show(String? tab) {
+    if (tab == _tab) return;
+    Buzz.selectionClick();
+    setState(() {
+      _tab = tab;
+      _title.text = _titleNow;
+      _about.text = _aboutNow;
+      _picked = null;
+      _privacy = null;
+      _found = [];
+      _said = [];
+      _search.clear();
+    });
   }
 
   void _look(String words) {
@@ -68,7 +103,7 @@ class _TitleSheetState extends State<TitleSheet> {
       setState(() => _searching = true);
       var got = <Map<String, dynamic>>[];
       try {
-        got = await widget.titles.search(_games.first, q);
+        got = await titles.search(_games.first, q);
       } catch (_) {}
       if (!mounted || _search.text.trim() != q) return;
       setState(() {
@@ -78,19 +113,75 @@ class _TitleSheetState extends State<TitleSheet> {
     });
   }
 
+  /// Places with a title of their own that an All Places save would replace.
+  List<String> get _ownTitles {
+    if (_tab != null || goSetup.sameTitle) return const [];
+    // the shared title is the first place's; a place with another one has its own
+    final shared = titles.anyTitle(widget.places), now = _title.text.trim();
+    return [
+      for (final p in widget.places)
+        if (titles.titleOf(p).isNotEmpty && titles.titleOf(p) != shared && titles.titleOf(p) != now) p,
+    ];
+  }
+
   Future<void> _save() async {
+    final own = _ownTitles;
+    if (own.isNotEmpty) {
+      final names = own.map(platformTitle).join(t(' and '));
+      final yes = await showKitSheet<bool>(
+        context,
+        (context) => KitSheet(
+          title: t("Replace {0}'s Own Title?", [names]),
+          bottom: BigButton(
+            key: const Key('titleReplace'),
+            label: t('Save To All Places'),
+            job: Canopy.save,
+            onTap: () => Navigator.pop(context, true),
+          ),
+          children: [
+            Text(
+              t('Every place gets this title.'),
+              style: TextStyle(color: Canopy.text, fontSize: 15.5, fontWeight: FontWeight.w600, height: 1.35),
+            ),
+          ],
+        ),
+      );
+      if (yes != true || !mounted) return;
+    }
     Buzz.lightImpact();
     setState(() {
       _saving = true;
       _said = [];
     });
     final now = _title.text.trim();
-    final said = await widget.titles.saveAll(
-      widget.places,
-      title: widget.places.any((p) => widget.titles.titleOf(p) != now) ? now : null,
+    final said = await titles.saveAll(
+      _places,
+      title: _places.any((p) => titles.titleOf(p) != now) ? now : null,
       category: _picked,
       from: _games.firstOrNull ?? '',
     );
+    if (_tab == 'youtube') {
+      final data = {
+        if (_about.text.trim() != _aboutNow.trim()) 'description': _about.text.trim(),
+        if (_privacy != null && _privacy != titles.read['youtube']?.privacy) 'privacy': _privacy,
+      };
+      if (data.isNotEmpty) {
+        try {
+          await titles.save('youtube', data);
+        } catch (e) {
+          said.add(t("Couldn't Save: {0}", [e]));
+        }
+      }
+    }
+    // All Places is the same title everywhere; a place's own tab gives it its own (Same On Every Place goes)
+    if (widget.places.length > 1 || _tab != null) {
+      if (_tab == null) {
+        goSetup.setSameTitle(true);
+      } else if (widget.places.length > 1 && widget.places.any((p) => p != _tab && titles.titleOf(p) != now)) {
+        goSetup.setSameTitle(false);
+      }
+    }
+    PhoneLog.add('titles: saved from the ${_tab ?? 'all places'} tab');
     if (!mounted) return;
     if (said.isEmpty) return Navigator.pop(context);
     Buzz.heavyImpact();
@@ -100,53 +191,105 @@ class _TitleSheetState extends State<TitleSheet> {
     });
   }
 
+  Widget _tabs() {
+    final tight = small(context);
+    Widget one(String? tab, Widget child, {int flex = 1}) => Expanded(
+      flex: flex,
+      child: Semantics(
+        button: true,
+        selected: tab == _tab,
+        label: tab == null ? null : platformTitle(tab),
+        child: GestureDetector(
+          key: Key('titleTab-${tab ?? 'all'}'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => _show(tab),
+          child: Container(
+            height: tight ? 38 : 44,
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            decoration: BoxDecoration(
+              color: tab == _tab ? Canopy.pick : Colors.transparent,
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: child,
+          ),
+        ),
+      ),
+    );
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: Canopy.button,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Canopy.buttonEdge),
+      ),
+      child: Row(
+        children: [
+          one(
+            null,
+            flex: 2,
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                t('All Places'),
+                style: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 15.5,
+                  color: _tab == null ? Canopy.pickText : Canopy.text,
+                ),
+              ),
+            ),
+          ),
+          for (final p in widget.places) one(p, ExcludeSemantics(child: PlaceLogo(p, size: tight ? 24 : 28))),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final has = widget.titles.anyCategory(_games);
+    final games = _games;
+    final has = titles.anyCategory(games);
     final rows = _found.isNotEmpty
         ? _found.take(small(context) ? 3 : 5).toList()
         : [
             if (_picked != null) _picked! else if (has.isNotEmpty) {'id': '', 'name': has},
           ];
-    final short = [
-      for (final p in widget.places)
-        if (_title.text.length > (widget.titles.read[p]?.titleMax ?? 140)) p,
-    ];
+    final most = _most;
+    final yt = _tab == 'youtube' ? titles.read['youtube'] : null;
     return KitSheet(
-      title: _games.isEmpty ? t('Title') : t('Title And Category'),
+      title: games.isEmpty && _tab != null && widget.places.length == 1 ? t('Title') : t('Title And Category'),
       bottom: BigButton(
         key: const Key('titleSave'),
         label: _saving
             ? t('Saving…')
-            : _all
+            : _tab == null
             ? t('Save To All Places')
-            : t('Save To {0}', [platformTitle(widget.places.first)]),
+            : t('Save To {0}', [platformTitle(_tab!)]),
         job: Canopy.save,
         onTap: _saving ? null : _save,
       ),
       children: [
+        if (widget.places.length > 1) _tabs(),
         Group(
-          label: _all ? t('Stream Title · All Places') : t('Stream Title'),
+          label: t('Title'),
           keep: true,
           child: TextField(
             key: const Key('titleField'),
             controller: _title,
-            maxLength: _most,
+            maxLength: most,
             minLines: 1,
             maxLines: 2,
             style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w700),
-            decoration: kitBox(hint: t('What are you streaming?'), counter: '${_title.text.length} / $_most'),
+            decoration: kitBox(hint: t('What are you streaming?'), counter: '${_title.text.length} / $most'),
             onChanged: (_) => setState(() {}),
           ),
         ),
-        for (final p in short)
-          Text(
-            t('{0} keeps the first {1} letters.', [platformTitle(p), widget.titles.read[p]!.titleMax]),
-            style: TextStyle(color: Canopy.warn, fontSize: 13.5, fontWeight: FontWeight.w700),
-          ),
-        if (_games.isNotEmpty)
+        if (games.isNotEmpty)
           Group(
-            label: t('Category · {0}', [_games.map(platformTitle).join(t(' and '))]),
+            label: games.length == _places.length && _tab != null
+                ? t('Category')
+                : t('Category · {0}', [games.map(platformTitle).join(t(' and '))]),
             keep: true,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -196,6 +339,52 @@ class _TitleSheetState extends State<TitleSheet> {
                 ],
               ],
             ),
+          ),
+        if (yt != null) ...[
+          Group(
+            label: t('Description'),
+            keep: true,
+            child: TextField(
+              key: const Key('titleAbout'),
+              controller: _about,
+              maxLength: 5000,
+              minLines: 1,
+              maxLines: 4,
+              style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w700),
+              decoration: kitBox(counter: ''),
+            ),
+          ),
+          Group(
+            label: t('Who Can Watch'),
+            keep: true,
+            child: Picks<String>(
+              items: [('public', t('Public')), ('unlisted', t('Unlisted')), ('private', t('Private'))],
+              value: _privacy ?? yt.privacy,
+              onPick: (v) => setState(() => _privacy = v),
+            ),
+          ),
+          ListCard(
+            children: [
+              KitRow(
+                key: const Key('youtubeRow'),
+                title: t('YouTube Settings'),
+                onTap: () => openPage(context, YouTubePage(titles: titles)),
+              ),
+            ],
+          ),
+        ],
+        if (_tab == 'twitch')
+          ListCard(
+            children: [
+              KitRow(
+                key: const Key('titleTags'),
+                title: t('Tags'),
+                sub: (titles.read['twitch']?.tags ?? const <String>[]).isEmpty
+                    ? t('None yet')
+                    : titles.read['twitch']!.tags.join(', '),
+                onTap: () => showTagsSheet(context, titles, 'twitch'),
+              ),
+            ],
           ),
         for (final s in _said)
           Text(
@@ -283,20 +472,19 @@ Future<void> showPlaceSheet(BuildContext context, GoSetup setup, String place, T
               keep: true,
               child: ListCard(
                 children: [
-                  SwitchRow(
+                  // the one editor, on this place's tab (Petal's review 6)
+                  KitRow(
                     key: const Key('ownTitle'),
-                    title: t('Own Title'),
-                    sub: setup.sameTitle ? t('Off: uses the title on every place') : titles.titleOf(place),
-                    value: !setup.sameTitle,
-                    onChanged: (v) => setup.setSameTitle(!v),
-                  ),
-                  if (!setup.sameTitle || place == 'youtube')
-                    KitRow(
-                      title: place == 'youtube' ? t('YouTube Settings') : t('Title And Category'),
-                      onTap: () => place == 'youtube'
-                          ? openPage(context, YouTubePage(titles: titles))
-                          : showTitleSheet(context, titles, [place]),
+                    title: t('Title And Category'),
+                    sub: titles.titleOf(place),
+                    keepSub: true,
+                    onTap: () => showTitleSheet(
+                      context,
+                      titles,
+                      setup.detailsPlaces.contains(place) ? setup.detailsPlaces : [place],
+                      start: place,
                     ),
+                  ),
                   // Kick has no tags the phone can set for viewers to see
                   if (place == 'twitch')
                     KitRow(

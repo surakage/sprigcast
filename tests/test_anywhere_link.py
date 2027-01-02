@@ -265,3 +265,86 @@ def test_a_phone_that_comes_back_without_the_count_going_up_still_gets_a_hello(s
     pc_random = aw.open_hello(names.seal_key, aw.FROM_PC, pc_hellos[0])
     opener = aw.Opener(aw.session_key(names.seal_key, pc_random, again), aw.FROM_PC)
     assert "hello" in json.loads(opener.open(socket.frames[-1]))
+
+
+def test_the_phone_asks_the_pc_to_turn_it_on(setup, monkeypatch):
+    """phone.anywhere {"on": true} (the phone's setup page): waiting until Turn On on the PC, then on with its
+    secret; Not Now answers declined, and asking again shows the question again."""
+    from types import SimpleNamespace
+
+    from sprigcast.control import native, who
+
+    links, server, device, sockets, calls, store = setup
+    got = {}
+    monkeypatch.setattr(native, "register_action", lambda name, doc, args, run: got.setdefault(name, run))
+    monkeypatch.setattr(who, "asker_home", lambda: True)
+    monkeypatch.setattr(al, "_asks", {})
+    al.register_actions(links)
+    run = got["phone.anywhere"]
+    shown = []
+    host = SimpleNamespace(ask_anywhere_on=lambda name, answer: shown.append((name, answer)) or object())
+    api = SimpleNamespace(caller=SimpleNamespace(key=device.key), host=host)
+    assert run(api, {"on": True}) == {"on": False, "waiting": True}
+    assert run(api, {"on": True}) == {"on": False, "waiting": True}
+    assert len(shown) == 1  # one question, however often the phone asks
+    shown[0][1](True)
+    out = run(api, {"on": True})
+    assert out["on"] is True and out["secret"] == al.secret_text(device.id)
+    run(api, {"on": False})
+    assert run(api, {"on": True})["waiting"]
+    shown[1][1](False)
+    with pytest.raises(native.ApiError) as no:
+        run(api, {"on": True})
+    assert no.value.code == "declined"
+    assert run(api, {"on": True})["waiting"] and len(shown) == 3
+
+
+def test_the_pc_cards_count_down(qapp):
+    """Dew 01-01: Send Your Stream Keys? ran out unseen. Both phone questions show how long they stay."""
+    from PySide6.QtWidgets import QLabel, QWidget
+
+    from sprigcast.app import control_server
+
+    host = control_server.WindowHost.__new__(control_server.WindowHost)
+    host.w = QWidget()
+    for ask in (host.ask_send_keys, host.ask_anywhere_on):
+        card = ask("Pixel", lambda yes: None)
+        lines = [label.text() for label in card.findChildren(QLabel)]
+        assert "Closes by itself in 60 s" in lines
+        card.reject()
+
+
+def test_a_session_the_pc_lets_go_asks_the_phone_to_link_again(setup):
+    """Dew 01-01 run C: the PC let the phone's session go while the room stayed up, and the phone talked to nobody.
+    A new PC hello (new random) tells it to start over."""
+    links, server, device, sockets, calls, store = setup
+    links.set_on(device.id, True)
+    socket = sockets[0]
+    _phone_joins(links, server, device, socket)
+    link = links.links[device.id]
+    before = socket.frames[-1]
+    peer = server.adopted[-1][0]
+    peer.abort()  # the control server lets it go
+    names = aw.names(al.load_secret(device.id))
+    again = socket.frames[-1]
+    assert again != before and aw.open_hello(names.seal_key, aw.FROM_PC, again) is not None
+    assert link.peer is None
+    _phone_joins(links, server, device, socket)
+    sent = len(socket.frames)
+    server.adopted[-1][0].abort()  # let go again at once (a refused sign-in): no second hello, so no loop
+    assert len(socket.frames) == sent
+
+
+def test_a_hello_before_the_rooms_count_links_once(setup):
+    """Dew 01-01: each link from anywhere was adopted twice in 0.6 s. When the phone's hello came before the room's
+    phone count, the count ended that session and sent a new random."""
+    links, server, device, sockets, calls, store = setup
+    links.set_on(device.id, True)
+    socket = sockets[0]
+    names = aw.names(al.load_secret(device.id))
+    socket.binaryMessageReceived.emit(aw.hello_frame(names.seal_key, aw.FROM_PHONE, os.urandom(16)))
+    assert len(server.adopted) == 1
+    hello = socket.frames[-1]
+    socket.textMessageReceived.emit(json.dumps({"t": "phones", "n": 1}))
+    assert len(server.adopted) == 1 and not server.adopted[0][0].closed and socket.frames[-1] == hello
+    assert links.links[device.id].phones == 1  # the PC's sealed hello to it went out (not dropped for no phone)

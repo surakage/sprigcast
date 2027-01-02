@@ -34,6 +34,7 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "queue": {"type": "string", "accepts": "queue name"},
     "face": {"type": "string", "accepts": "a Critter Faces filter (faces.wear)"},
     "name": {"type": "string"},
+    "banId": {"type": "string", "accepts": "chat.ban's banId (YouTube)"},
     "answer": {"type": "string", "accepts": "what a viewer typed (Canopy Quiz)"},
     "column": {"type": "integer", "accepts": "1 = the first column"},
     "row": {"type": "integer", "accepts": "1 = the cheapest tile"},
@@ -566,7 +567,7 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                     ("category", "object", "{id, name}, or null when none (Twitch, Kick)"),
                     ("tags", "array", "the tags (Twitch, YouTube)"),
                     ("canCategory", "boolean", "details.categories works here (Twitch, Kick)"),
-                    ("canTags", "boolean", "tags can be set here (Twitch, YouTube; Kick has none)"),
+                    ("canTags", "boolean", "tags can be set here (Twitch, YouTube and Kick)"),
                     ("limits", "object", ("{title, tags, tagLength, tagLetters}: most letters in a title, most "
                                           "tags and letters per tag (Twitch), letters of all tags together "
                                           "(YouTube); null where none")),
@@ -630,7 +631,10 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
     "chat.timeout": [("done", "string", "timeout: the place did it"),
                   ("queued", "string", "timeout: sent on (in a batch, where the answer can't wait)")],
     "chat.ban": [("done", "string", "ban: the place did it"),
+                  ("banId", "string", "YouTube only: the ban's id, for chat.unban"),
                   ("queued", "string", "ban: sent on (in a batch, where the answer can't wait)")],
+    "chat.unban": [("undone", "boolean", "the place lifted the ban"),
+                   ("queued", "boolean", "sent on (in a batch, where the answer can't wait)")],
     "chat.pin": [("platform", "string", "the line's platform"), ("id", "string", "the line's id"),
                  ("until", "number", "when it comes down (seconds since 1970), or null until unpinned")],
     "chat.unpin": [("platform", "string", "the line that was pinned (empty if none)"),

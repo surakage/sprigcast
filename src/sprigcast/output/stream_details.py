@@ -61,6 +61,7 @@ YOUTUBE_CATEGORIES = {"1": "Film & Animation", "2": "Autos & Vehicles", "10": "M
                       "27": "Education", "28": "Science & Technology", "29": "Nonprofits & Activism"}
 THUMB_MAX_BYTES = 2 * 1024 * 1024  # YouTube's limit for a custom thumbnail
 TWITCH_TAGS_MAX, TWITCH_TAG_LEN = 10, 25
+KICK_TAGS_MAX = 10  # as Kick's own stream settings take them (not written in Kick's API docs: read back after a save)
 
 TWITCH_SCOPE = "channel:manage:broadcast"
 YOUTUBE_API = "https://www.googleapis.com/youtube/v3"
@@ -107,6 +108,7 @@ class Details:
     vertical_key_name: str = ""  # YouTube Dual stream: what the vertical key is called in YouTube Studio
     video_category: str = ""  # YouTube: the category id (YOUTUBE_CATEGORIES); "" = leave it as it is
     unread: bool = False  # Kick sent nothing back, so what's typed is all there is (tags are always sent)
+    keep_tags: bool = False  # Kick: leave the channel's tags as they are (an app changed only the title or category)
     language: str = ""  # Twitch: its code (TWITCH_LANGUAGES)
     old_language: str = ""  # as read, so a language nobody touched is never sent
     note: str = ""  # what didn't go through although the rest did (the thumbnail), or where these came from
@@ -534,6 +536,10 @@ def youtube_tag_problem(tags: list[str]) -> str | None:
     return f"YouTube takes {YOUTUBE_TAGS_MAX} letters of tags at most." if size > YOUTUBE_TAGS_MAX else None
 
 
+def kick_tag_problem(tags: list[str]) -> str | None:
+    return f"Kick takes at most {KICK_TAGS_MAX} tags." if len(tags) > KICK_TAGS_MAX else None
+
+
 def tag_problem(tags: list[str]) -> str | None:
     if len(tags) > TWITCH_TAGS_MAX:
         return f"Twitch takes at most {TWITCH_TAGS_MAX} tags."
@@ -706,6 +712,12 @@ def _youtube_broadcast(token: str, stream_id: str | None = None) -> dict | None:
     return waiting[0] if waiting else None
 
 
+def youtube_is_live(details: Details) -> bool:
+    """YouTube shows this stream live now (its broadcast started), not only waiting."""
+    status = ((details.waiting_setup or {}).get("status") or {}).get("lifeCycleStatus")
+    return bool(details.broadcast_id) and status in ("live", "liveStarting")
+
+
 def _youtube_last(token: str) -> dict | None:
     """Your most recent finished stream, or None."""
     try:
@@ -732,6 +744,10 @@ def _youtube_load(stream_key: str | None = None, vertical_key: str | None = None
             found = _youtube_last(token)
             from_last = True
         chosen = chosen_privacy()
+        # what YouTube says of it (Dew 01-01: a waiting stream was gone 2 minutes later, nothing live)
+        log.info("stream details: youtube's stream is %s", "none (nothing waiting or finished)" if found is None else
+                 "none waiting, your last one's details" if from_last else
+                 str((found.get("status") or {}).get("lifeCycleStatus") or "of unknown state"))
         if found is None:
             return Details(privacy=chosen, vertical_key_name=vertical_name, latency=chosen_latency())
         snippet, status = found.get("snippet") or {}, found.get("status") or {}
@@ -876,8 +892,10 @@ def _youtube_save(details: Details, thumbnail: bytes | None, stream_key: str | N
         except DetailsError as exc:  # the rest is saved: say what didn't go
             missed.append(("thumbnail", str(exc)))
     if missed:
-        what = " or ".join(name for name, _ in missed)
-        details.note = " ".join([f"Saved, but not the {what}.", *(why for _, why in missed if why)])
+        names = {name for name, _ in missed}  # whole lines, so Spanish and French find them (Bramble 01-01)
+        line = tr("Saved, but not the category, tags or thumbnail.") if len(names) > 1 else \
+            tr("Saved, but not the thumbnail.") if names == {"thumbnail"} else tr("Saved, but not the category or tags.")
+        details.note = " ".join([line, *(why for _, why in missed if why)])
 
 
 def thumbnail_bytes(path: str) -> bytes:
@@ -905,6 +923,9 @@ def thumbnail_bytes(path: str) -> bytes:
 # Kick --------------------------------------------------------------------------------------------------
 
 
+KICK_FROM_LAST = {"all": "Kick didn't send your details, so these are what you last saved here.",
+                  "title": "Kick didn't send your title, so it's the one you last saved here.",
+                  "category": "Kick didn't send your category, so it's the one you last saved here."}
 KICK_LAST_SETTING = "kick/details_last"  # QSettings: what SprigCast last saved to Kick (title etc.). Not secret.
 
 
@@ -950,7 +971,7 @@ def _kick_last() -> Details | None:
     tags = [str(t) for t in last.get("tags") or [] if t]
     return Details(title=str(last.get("title") or ""), category=str(last.get("category") or ""),
                    category_id=str(last.get("category_id") or ""), tags=tags, old_tags=list(tags), from_last=True,
-                   note="Kick didn't send your details, so these are what you last saved here.")
+                   note=KICK_FROM_LAST["all"])
 
 
 def _kick_keep(details: Details) -> None:
@@ -979,13 +1000,22 @@ def _kick_load() -> Details:
             last = _kick_last()
             if not details.title and not details.tags:
                 details.unread = True  # Kick sends no tags offline either, so an empty box clears them
-            if last:
+            filled = [name for name, missing in (("title", not details.title and last and last.title),
+                                                 ("category", not details.category and last and last.category),
+                                                 ("tags", not details.tags and last and last.tags)) if missing]
+            log.info("stream details: kick left out the %s%s", " and ".join(
+                n for n, empty in (("title", not details.title), ("category", not details.category)) if empty),
+                f" (filled from your last save: {', '.join(filled)})" if filled else " (nothing saved here to fill in)")
+            if last and filled:
                 details.title = details.title or last.title
                 if not details.category:
                     details.category, details.category_id = last.category, last.category_id
                 if not details.tags:
                     details.tags, details.old_tags = list(last.tags), list(last.tags)
-                details.from_last, details.note = True, last.note
+                # says only what Kick left out (Dew, build 18: "didn't send your details" while the title had come)
+                details.from_last = True
+                details.note = (KICK_FROM_LAST["title"] if filled == ["title"] else
+                                KICK_FROM_LAST["category"] if filled == ["category"] else KICK_FROM_LAST["all"])
         return details
 
     return _with_token("kick", call)
@@ -996,15 +1026,36 @@ def _kick_save(details: Details) -> None:
     if details.category_id:
         body["category_id"] = int(details.category_id)
     tags = split_tags(details.tags)
-    if tags or details.old_tags or details.unread:  # never sent when there were none and none were typed
+    # never sent when there were none and none were typed, nor when an app changed only the title or category
+    # (Alder 01-01: an unread answer sent [] and would have cleared tags set on Kick's own site)
+    if not details.keep_tags and (tags or details.old_tags or details.unread):
         body["custom_tags"] = tags
 
     def call(token):
         _call("PATCH", f"{KICK_API}/channels", token, body, who="Kick")
+        if not body.get("custom_tags"):
+            return None
+        # Kick may keep fewer tags than it was sent without saying so (its rules aren't in its API docs): read back
+        try:
+            channel = _kick_channel(token)
+        except DetailsError:
+            return None
+        stream = channel.get("stream") if isinstance(channel.get("stream"), dict) else {}
+        kept = stream.get("custom_tags") or channel.get("custom_tags")
+        return [str(t) for t in kept if t] if isinstance(kept, list) else None  # None: Kick said nothing
 
-    _with_token("kick", call)
-    details.tags = details.old_tags = tags
+    kept = _with_token("kick", call)
     details.note = ""
+    if kept is not None and kept:
+        lost = [t for t in tags if t.lower() not in {k.lower() for k in kept}]
+        if lost:
+            log.info("stream details: Kick kept %d of the %d tags sent", len(kept), len(tags))
+            named = ", ".join(f"'{t}'" for t in lost[:3])
+            if len(lost) > 3:
+                named = tr("{tags} and {n} more", tags=named, n=len(lost) - 3)
+            details.note = tr("Saved, but Kick didn't keep {tags}.", tags=named)  # whole lines, so they translate
+        tags = kept
+    details.tags = details.old_tags = tags
     _kick_keep(details)
 
 

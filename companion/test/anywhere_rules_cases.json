@@ -1,6 +1,7 @@
 {
  "rules": {
   "": "home only",
+  "alerts.settings": "allowed",
   "app.actions": "allowed",
   "app.info": "allowed",
   "app.protocol": "allowed",
@@ -25,6 +26,7 @@
   "chat.send": "allowed",
   "chat.status": "allowed",
   "chat.timeout": "allowed",
+  "chat.unban": "allowed",
   "chat.unpin": "allowed",
   "clip.save": "home only",
   "details.categories": "allowed",
@@ -32,6 +34,7 @@
   "garden.new": "home only",
   "group.state": "allowed",
   "groups.list": "allowed",
+  "handoff.cancel": "allowed",
   "handoff.start": "hold",
   "hotkey.list": "allowed",
   "item.hide": "allowed",

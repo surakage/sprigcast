@@ -18,7 +18,6 @@ import '../api/finder.dart';
 import '../api/model.dart';
 import '../live_card.dart';
 import '../log.dart';
-import 'camera_tab.dart';
 import 'chat_bubble.dart';
 import 'chat_tab.dart';
 import 'deck_chat.dart' show DeckChatSize, deckChat;
@@ -32,7 +31,9 @@ import 'tour.dart';
 import 'updates_page.dart' show showWhatsNew;
 import '../whats_new.dart';
 import '../golive/phone_live.dart' show GoSetup, goSetup;
-import '../golive/places_page.dart' show PlacesPage, pcRuns;
+import '../golive/places_page.dart' show pcRuns;
+import '../golive/stream_tab.dart';
+import 'share_page.dart';
 import 'form.dart';
 import 'away_ui.dart' show AwayBar;
 import 'anywhere_ui.dart';
@@ -52,14 +53,14 @@ class Home extends StatefulWidget {
 class _HomeState extends State<Home> with WidgetsBindingObserver {
   late int tab = widget.startTab;
 
-  // index 3 (the old Screen tab) is kept free so saved tab numbers still mean the same tab; Share holds both
+  // index 3 (the old Screen tab) is kept free so saved tab numbers still mean the same tab; Stream holds it
   static List<(String, IconData)> get tabs => [
     (t('Home'), Icons.home_rounded),
     (t('Chat'), Icons.chat_bubble_rounded),
-    (t('Share'), Icons.cast_rounded),
-    (t('Share'), Icons.cast_rounded),
+    (t('Stream'), Icons.sensors_rounded), // the Stream tab took Share's place (Petal's layout 1, user 2027-01-01)
+    (t('Stream'), Icons.sensors_rounded),
     (t('Deck'), Icons.grid_view_rounded), // shown third, after Chat
-    (t('Share'), Icons.cast_rounded), // 5 was the Chat Bot, now a page from Chat and Me
+    (t('Stream'), Icons.sensors_rounded), // 5 was the Chat Bot, now a page from Chat
     (t('Me'), Icons.person_rounded),
   ];
   static const order = [0, 1, 4, 2, 6];
@@ -67,8 +68,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   /// A tablet's: Chat is always beside them.
   static const tabletOrder = [0, 4, 2, 6];
 
-  /// What Share sends: the camera or the phone's screen.
-  late bool shareScreen = widget.startTab == 3;
+  /// Why the last Go Live didn't start, said on the Stream tab.
+  String? _problem;
 
   /// The chat bubble over games (Android 14+), fed from chat while it's on.
   late final ChatBubbleFeed bubble;
@@ -84,6 +85,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _welcome();
     _lastExit();
+    openStreamTab = _toStream;
+    openShare = (context) => openSharePage(context, widget.model, bubble);
+    if (widget.startTab == 3) WidgetsBinding.instance.addPostFrameCallback((_) => _open('screen'));
     _openChannel.setMethodCallHandler((call) async {
       if (call.method == 'open') _open('${call.arguments}');
     });
@@ -137,9 +141,17 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 
   void _open(String which) {
     if (which == 'screen' && mounted) {
+      setState(() => tab = 2);
+      openSharePage(context, widget.model, bubble, screen: true);
+    }
+  }
+
+  /// Go Live and the places from anywhere in the app open the Stream tab.
+  void _toStream({String? problem}) {
+    if (mounted) {
       setState(() {
         tab = 2;
-        shareScreen = true;
+        _problem = problem;
       });
     }
   }
@@ -177,6 +189,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     widget.model.removeListener(_botSeen);
     tourWanted.removeListener(_tour);
     tourHosts--;
+    if (openStreamTab == _toStream) openStreamTab = null;
+    openShare = null;
     KeepAwake.want(KeepAwake.live, false);
     liveCard.leave(widget.model);
     super.dispose();
@@ -184,7 +198,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 
   /// The clock at the top, drawn again each second by itself (not the whole page with it).
   // (PC Offline: the last live time isn't live any more, so no counting pill)
-  Widget _pill(CompanionModel m, {bool brief = false}) => (m.live || m.recording) && !AnywhereStatePage.showsFor(m)
+  Widget _pill(CompanionModel m, {bool brief = false}) =>
+      (m.live || m.recording) && !m.pcUnsure && !AnywhereStatePage.showsFor(m)
       ? Ticking(build: () => _clock(m, brief))
       : const SizedBox.shrink();
 
@@ -224,7 +239,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       key: tourKeys['chat'],
       child: ChatTab(model: m),
     ),
-    2 || 3 => KeyedSubtree(key: tourKeys['share'], child: _share(m)),
+    2 || 3 => KeyedSubtree(
+      key: tourKeys['share'],
+      child: StreamTab(model: m, problem: _problem, guided: false),
+    ),
     6 => MeTab(model: m, guided: true),
     // PC Offline and Switched Off: the Deck says so too, under its own title (Petal), instead of keys that can't work
     _ when AnywhereStatePage.showsFor(m) => AnywhereStatePage(model: m, title: false),
@@ -234,53 +252,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     ),
   };
 
-  /// Share: one page for the camera, one for the screen, picked like a camera app's modes.
-  Widget _share(CompanionModel m) {
-    final modes = Row(
-      key: const Key('sharePick'),
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        for (final (screen, label) in [(false, t('Camera')), (true, t('Screen'))])
-          Semantics(
-            button: true,
-            selected: shareScreen == screen,
-            child: InkWell(
-              key: Key(screen ? 'share-screen' : 'share-camera'),
-              borderRadius: BorderRadius.circular(999),
-              onTap: () {
-                Buzz.selectionClick();
-                setState(() => shareScreen = screen);
-              },
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                decoration: BoxDecoration(
-                  color: shareScreen == screen ? Canopy.pick : Colors.transparent,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 15.5,
-                    color: shareScreen == screen ? Canopy.pickText : Canopy.text,
-                  ),
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
-    return shareScreen
-        ? CameraTab(key: const ValueKey('screen'), model: m, screen: true, bubble: bubble, modes: modes)
-        : CameraTab(key: const ValueKey('camera'), model: m, modes: modes);
-  }
-
   List<TabItem> _items(List<int> shown) => [for (final i in shown) (i, tabs[i].$1, tabs[i].$2)];
 
   Widget _rail(List<int> shown, int at, {bool big = false}) => TabRail(
     key: big ? null : tourKeys['nav'],
     keys: {if (big) 6: tourKeys['nav']!},
     tabs: _items(shown),
+    dots: {if (widget.model.sharing) 2},
     at: at,
     big: big,
     onPick: (i) => setState(() => tab = i),
@@ -288,6 +266,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 
   Widget _nav(List<int> shown, int at, bool short) => BottomTabs(
     key: tourKeys['nav'],
+    dots: {if (widget.model.sharing) 2},
     tabs: _items(shown),
     at: at,
     short: short,
@@ -304,8 +283,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     bool beside = false,
   }) {
     final slim = short || small(context);
-    // Home and Share have their own top (the bloom, the timer, the places; the picture); every other tab its name in big words
-    return at == 0 || at == 2
+    // Home has its own top (the bloom, the timer, the places); every other tab its name in big words
+    return at == 0
         ? const SizedBox.shrink()
         : Container(
             constraints: headHigh(context),
@@ -323,8 +302,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          // linked from outside the home: the globe "Anywhere" above the Deck's title, as on Home
-                          if (at == 4 && m.viaAnywhere)
+                          // linked from outside the home: the globe "Anywhere" above the Deck's and Chat's title, as on Home
+                          // (Chat beside a page leaves it to that page)
+                          if ((at == 4 || (at == 1 && !beside)) && m.viaAnywhere)
                             Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               mainAxisSize: MainAxisSize.min,
@@ -385,6 +365,15 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                     onTap: () => openBot(context, m),
                   ),
                 ],
+                // Chat's gear: Chat Look, Read Chat Aloud, Critter Catch (Petal's layout 1)
+                if (at == 1)
+                  IconButton(
+                    key: const Key('chatGear'),
+                    tooltip: t('Chat Settings'),
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    onPressed: () => showChatMore(context, m),
+                    icon: HeaderDisc(fill: Canopy.button, icon: Icons.settings_rounded, iconColor: Canopy.text),
+                  ),
                 // the Deck's chat over the keys, on or off (user 2026-12-17)
                 if (at == 4 && !beside)
                   ListenableBuilder(
@@ -435,7 +424,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   /// both sides; a tablet has no Chat tab.
   Widget _twoSides(CompanionModel m, Shape shape, int at, {required bool bar}) {
     final tablet = shape.form.tablet;
-    final beside = _beside ?? PlacesPage(model: m);
+    final beside = _beside ?? MyPcPage(model: m);
     final left = _side(m, at, bar: bar, tablet: tablet);
     final sides = at == 1
         ? left
@@ -502,10 +491,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       builder: (context, _) {
         // This Phone mode streams on its own and reads chat itself: no PC warning on Home or Chat (user 2026-12-17:
         // "on the road this warning makes no sense"). Deck, Bot and Share still need the PC, so they keep the line.
-        final phoneOnly = GoSetup.supported && goSetup.mode == 'phone' && (at == 0 || at == 1 || at == 6);
+        final phoneOnly = GoSetup.supported && goSetup.mode == 'phone' && (at <= 2 || at == 6);
         // PC Offline and Switched Off fill Home (and the tablet's sides) with their own words: no bar over them
         final bar =
-            m.link != Link.connected && !phoneOnly && !((at == 0 || at == 4 || two) && AnywhereStatePage.showsFor(m));
+            m.link != Link.connected &&
+            !phoneOnly &&
+            !((at == 0 || at == 4 || two) && AnywhereStatePage.showsFor(m)) &&
+            // Home's picture area says it already (Petal)
+            !((at == 0 || two) && pcOffSays(m) != null);
         final page = two
             ? _twoSides(m, shape, at, bar: bar)
             : Scaffold(
@@ -618,8 +611,10 @@ class _LinkBar extends StatelessWidget {
   final CompanionModel model;
 
   static String _cantReach(CompanionModel m) => switch (m.client.why) {
-    Why.blocked => t(
-      'Local Network is off for this app, so your iPhone keeps it from SprigCast. Tap to open Settings.',
+    Why.blocked => onDevice(
+      t('Local Network is off for this app, so your iPhone keeps it from SprigCast. Tap to open Settings.'),
+      ipad: t('Local Network is off for this app, so your iPad keeps it from SprigCast. Tap to open Settings.'),
+      tablet: t('Local Network is off for this app, so your iPhone keeps it from SprigCast. Tap to open Settings.'),
     ),
     Why.pcOffline => t('Your PC Is Offline'),
     Why.anywhereOff => t('Control From Anywhere Is Off'),
@@ -640,7 +635,12 @@ class _LinkBar extends StatelessWidget {
     final text = switch (link) {
       Link.connecting => t('Connecting to SprigCast…'),
       Link.reconnecting => _cantReach(model),
-      Link.needsWifi => t('PC link needs Wi-Fi. It reconnects when this phone is back on the same Wi-Fi as SprigCast.'),
+      Link.needsWifi when model.anywhereOn => t('Connecting to SprigCast…'),
+      Link.needsWifi => onDevice(
+        t('PC link needs Wi-Fi. It reconnects when this phone is back on the same Wi-Fi as SprigCast.'),
+        ipad: t('PC link needs Wi-Fi. It reconnects when this iPad is back on the same Wi-Fi as SprigCast.'),
+        tablet: t('PC link needs Wi-Fi. It reconnects when this tablet is back on the same Wi-Fi as SprigCast.'),
+      ),
       _ => t('Not paired'),
     };
     // off Wi-Fi nothing is wrong, so the line is calm: quieter words, a Wi-Fi icon, no bright warning text

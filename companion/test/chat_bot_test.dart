@@ -306,7 +306,7 @@ void main() {
     await settle(tester);
     expect(pc.got.any((g) => g['do'] == 'chatbot.run' && '${g['data']}'.contains('MossyMoth')), isTrue);
 
-    await tester.tap(find.byKey(const Key('botTimers')));
+    await tester.tap(find.byKey(const Key('botSwitchFlip'))); // the switch pauses; the row opens the list
     await settle(tester);
     expect(pc.got.any((g) => g['do'] == 'chatbot.timers' && '${g['data']}'.contains('true')), isTrue);
     expect(find.text('Paused'), findsOneWidget);
@@ -372,7 +372,8 @@ void main() {
     await tester.tap(find.text('Chatters'));
     await settle(tester);
     await shot(tester, 'mod-chatters');
-    await tester.tap(find.text('Act').at(1)); // (the newest chatter is on TikTok: nothing to do there)
+    expect(find.text('Reading only'), findsWidgets, reason: 'TikTok: reading only');
+    await tester.tap(find.text('Moderate').first); // (the newest chatter is on TikTok: nothing to do there)
     await settle(tester);
     await tester.tap(find.text('Timeout 10 Minutes'));
     await settle(tester);
@@ -424,9 +425,9 @@ void main() {
     expect(model.chatBot!.commands.firstWhere((c) => c.name == '!discord').places, ['twitch', 'kick', 'tiktok']);
     await toBot(tester);
     expect(find.byWidgetPredicate((w) => w is PlatformMark && w.platform == 'tiktok'), findsWidgets);
-    await tester.tap(find.byKey(const Key('botTimerList')));
+    await tester.tap(find.byKey(const Key('botTimers')));
     await settle(tester);
-    expect(find.text('Timed Messages'), findsOneWidget);
+    expect(find.text('Timed Messages'), findsWidgets);
     expect(find.text('Old giveaway'), findsOneWidget);
     expect(find.text('Every 15 min · Off'), findsOneWidget);
     expect(tester.takeException(), isNull);

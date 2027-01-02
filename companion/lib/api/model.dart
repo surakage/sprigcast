@@ -280,6 +280,7 @@ class CompanionModel extends ChangeNotifier {
     client.blocked = (host, port) => finder.blocked(host, port);
     client.onAnywhereOff = _anywhereTurnedOff;
     client.onPcHere = (_) => _gone ? null : notifyListeners();
+    client.awayReading = true; // (Needs Wi-Fi waits for this, so it isn't said for the moment it takes)
     unawaited(_anywhereFromStore());
     // a PC id kept from before: the PC can be found again even if its address changed while the app was closed
     if (pcId.isNotEmpty) {
@@ -307,10 +308,22 @@ class CompanionModel extends ChangeNotifier {
   CameraSlot cameraSlot({required bool screen, CameraKeeper? keeper}) =>
       _slots[screen] ??= CameraSlot(screen: screen, keeper: keeper, overUsb: () => client.viaUsb)
         ..addListener(() {
+          if (sharing != _wasSharing) {
+            _wasSharing = !_wasSharing;
+            notifyListeners(); // the Stream tab's dot and Share To My PC's On
+          }
           _sendPaused();
           _sendBattery(newOnly: true);
           _wantSecret(_codeOf(_slots[screen]?.link)); // linked (again) after phone.cameras said its switch is on
         });
+
+  bool _wasSharing = false;
+
+  /// The camera or the screen goes to the PC now (the Stream tab's dot and its Share To My PC button).
+  bool get sharing => _slots.values.any((slot) {
+    final st = slot.sender?.state;
+    return st != null && st != Sending.off && st != Sending.failed;
+  });
 
   /// Privacy Pause on a leaf this phone feeds (Root PR 1736: the leaf shows the Stand By card): phone.update
   /// {code, paused} on each change, and every leaf's value again whenever the link (re)starts, so a card never sticks.
@@ -381,6 +394,13 @@ class CompanionModel extends ChangeNotifier {
   Timer? _healthTimer;
 
   bool get live => liveSince != null;
+
+  /// The PC hasn't answered for [unsureAfter]: the phone no longer knows whether it's live, recording or muted, so
+  /// screens drop the LIVE pill, On Air and On/Muted (Petal 2027-01-01: "no timer keeps counting"). Shorter gaps
+  /// (an app switch) change nothing, so nothing flickers. [live] itself stays as last heard, for the hand-off.
+  bool pcUnsure = false;
+  static const unsureAfter = Duration(seconds: 10);
+  Timer? _unsureTimer;
   bool get recording => recordSince != null;
 
   void _onLink(Link next) {
@@ -389,6 +409,20 @@ class CompanionModel extends ChangeNotifier {
     }
     if (link == Link.connected && next != Link.connected && live) lastLiveAt = DateTime.now();
     if (next == Link.connected) lastLiveAt = null;
+    if (next == Link.connected) {
+      _unsureTimer?.cancel();
+      _unsureTimer = null;
+      pcUnsure = false;
+    } else if (link == Link.connected || (_unsureTimer == null && !pcUnsure)) {
+      _unsureTimer?.cancel();
+      _unsureTimer = Timer(unsureAfter, () {
+        _unsureTimer = null;
+        if (_gone || link == Link.connected) return;
+        pcUnsure = true;
+        if (live || recording) PhoneLog.add('link: no answer for 10 s, live and sound states no longer shown');
+        notifyListeners();
+      });
+    }
     link = next;
     if (next == Link.connected || next == Link.needsWifi) notHome = false;
     if (next == Link.unpaired) {
@@ -716,6 +750,9 @@ class CompanionModel extends ChangeNotifier {
     }
   }
 
+  /// Reads stream.status now (a hand-off reads where the PC is live at the moment it asks).
+  Future<void> loadStreamNow() => _loadStream();
+
   Future<void> _loadStream() async {
     final Map<String, dynamic> s;
     try {
@@ -731,7 +768,13 @@ class CompanionModel extends ChangeNotifier {
     final frames = (s['frames'] as num?)?.toDouble() ?? 0;
     final skipped = (s['skipped'] as num?)?.toDouble() ?? 0;
     health = Health(
-      places: ((s['places'] as List?) ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList(),
+      // the PC lists every place, switched off or not: only those it sends to now are this stream's (the pill said
+      // "4 Places" with one live, Dew's test 2027-01-01). An older PC without "on" keeps them all.
+      places: ((s['places'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((m) => m.cast<String, dynamic>())
+          .where((p) => p['on'] != false)
+          .toList(),
       droppedPercent: frames + skipped > 0 ? 100 * skipped / (frames + skipped) : 0,
       reconnecting: s['reconnecting'] == true,
     );
@@ -1287,11 +1330,12 @@ class CompanionModel extends ChangeNotifier {
       viaAnywhere ? awayRule(action, hotkey: hotkey) : AwayRule.allowed;
 
   Future<void> _anywhereFromStore() async {
-    final kept = await anywhereKeeper.read();
-    if (kept == null || client.closed || _gone) return;
+    final kept = await anywhereKeeper.read().catchError((_) => null);
+    if (kept == null || client.closed || _gone) return client.awayRead();
     client.away = AwayNames(kept.secret);
     client.awayServer = kept.server;
-    hawthornKeep?.call(kept.secret);
+    alertsKeep?.call(kept.secret);
+    client.awayRead();
     notifyListeners();
   }
 
@@ -1300,7 +1344,30 @@ class CompanionModel extends ChangeNotifier {
     // (a PC that has Control From Anywhere says so in app.info's features; an older one isn't asked)
     if (!features.contains('phone.anywhere') || _gone) return;
     try {
-      final a = await client.ask('phone.anywhere');
+      await _anywhereTake(await client.ask('phone.anywhere'));
+    } catch (_) {}
+  }
+
+  /// Get Ready's Turn On (home link only): the PC asks "Control From Anywhere?" and answers waiting until the
+  /// streamer picks (Honeysuckle's PR 3228: ask again every 2 s; Not Now or 60 s = declined). True once it's on.
+  Future<bool> askAnywhereOn() async {
+    PhoneLog.add('link: asked the PC to turn on Control From Anywhere');
+    var a = await client.ask('phone.anywhere', {'on': true});
+    final until = DateTime.now().add(const Duration(seconds: 75));
+    while (a['waiting'] == true && !_gone) {
+      if (DateTime.now().isAfter(until)) throw ApiError('declined', t('Not Sent'));
+      await Future<void>.delayed(const Duration(seconds: 2));
+      a = await client.ask('phone.anywhere', {'on': true});
+    }
+    if (_gone) return false;
+    await _anywhereTake(a);
+    // an older PC just says off: the same as Not Now
+    if (!anywhereOn) throw ApiError('declined', t('Not Sent'));
+    return true;
+  }
+
+  Future<void> _anywhereTake(Map<String, dynamic> a) async {
+    {
       final secret = a['on'] == true && a['secret'] is String ? AwayNames.secretFrom('${a['secret']}') : null;
       if (secret == null) {
         if (anywhereOn) PhoneLog.add('link: Control From Anywhere is off on the PC');
@@ -1317,17 +1384,17 @@ class CompanionModel extends ChangeNotifier {
       client.awayServer = server;
       if (fresh) {
         PhoneLog.add('link: Control From Anywhere is on for this phone'); // never the secret or the room
-        hawthornKeep?.call(secret);
+        alertsKeep?.call(secret);
       }
       if (!_gone) notifyListeners();
-    } catch (_) {}
+    }
   }
 
   Future<void> _anywhereForget() async {
     final had = client.away != null;
     client.away = null;
     await anywhereKeeper.forget();
-    if (had) hawthornForget?.call();
+    if (had) alertsForget?.call();
     if (!_gone) notifyListeners();
   }
 
@@ -1338,9 +1405,10 @@ class CompanionModel extends ChangeNotifier {
     unawaited(_anywhereForget());
   }
 
-  /// The phone's own alerts keep what they need (iPhone: the alert key in the Keychain), forget it with the link.
-  void Function(List<int> secret)? hawthornKeep;
-  void Function()? hawthornForget;
+  /// The phone's own alerts keep what they need (the alert key: Keychain on iPhone, sealed by the Keystore on Android),
+  /// and forget it with the link (lib/phone_alerts.dart AlertsLink).
+  void Function(List<int> secret)? alertsKeep;
+  void Function()? alertsForget;
 
   /// The PC's public channel names, kept from chat.status on home Wi-Fi, so the Chat tab can read chat itself when the
   /// PC can't be reached (user 2027-01-01: chat on mobile data while the PC is live).
@@ -1400,6 +1468,7 @@ class CompanionModel extends ChangeNotifier {
     PcFinder.unwatch(this);
     _restTimer?.cancel();
     _healthTimer?.cancel();
+    _unsureTimer?.cancel();
     _batteryLater?.cancel();
     _watchBattery(false); // the phone stops telling a model that's gone
     _pinTimer?.cancel();

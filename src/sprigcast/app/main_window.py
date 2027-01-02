@@ -67,8 +67,10 @@ from sprigcast.app.lift import RAISED_PICK
 from sprigcast.app.menu_look import PLAIN, ROW_ICON, V1Menu, line_icon, row_icon
 from sprigcast.app.modal import modal
 from sprigcast.app.open_folder import open_folder
+from sprigcast.app.task_dot import task_dot
 from sprigcast.app.labels import literal
 from sprigcast.app import card as popups
+from sprigcast.app import a11y
 from sprigcast.app import custom_docks, doctor, health_cause, icons, safe_zones, theme
 # Imported with the window, not at the first engine second: the first start after an install froze the window for
 # 4.1-4.3 s on that import line, its thread idle (2-4% of a core) while it waited (PC, build 40 and V1 build 4,
@@ -2186,6 +2188,7 @@ class MainWindow(QMainWindow):
         field = QLineEdit()
         field.setPlaceholderText(tt("Find a sprig"))
         field.setClearButtonEnabled(True)
+        a11y.name_field(field)  # (Dew, trial 3) its search and clear buttons named for screen readers
         field.setMinimumWidth(220)
         holder = QWidget()
         row = QHBoxLayout(holder)
@@ -2990,11 +2993,14 @@ class MainWindow(QMainWindow):
                     for other in choices[:25]:
                         swap.addAction(literal(other.name)).triggered.connect(
                             lambda _=False, sid=other.id: self._swap_leaf(sid))
-            if item is not None and self.collection.source(item.source).kind == "browser" and self.browser_host:
+            # A web page, or a sprig holding only a web page (it shows as that page): Refresh and Interact (user
+            # 2027-01-01: a game page in its own sprig had neither, so it couldn't be played with the keyboard)
+            page = self._page_of(item) if item is not None else None
+            if page is not None and self.browser_host:
                 menu.addAction(tt("Refresh page")).triggered.connect(
-                    lambda _=False, sid=item.source: self.browser_host.reload(sid))
+                    lambda _=False, sid=page.id: self.browser_host.reload(sid))
                 menu.addAction(tt("Interact…")).triggered.connect(
-                    lambda _=False, sid=item.source: self._interact(sid))
+                    lambda _=False, sid=page.id: self._interact(sid))
             if item is not None and self.collection.source(item.source).kind == "media":
                 self._fill_media_menu(menu, item.source)
             if item is not None:  # (user 2026-12-11) the joke "Please Stand By" card in place of a camera
@@ -4214,15 +4220,19 @@ class MainWindow(QMainWindow):
         else:
             self._open_place(output_id)
 
-    def _open_place(self, output_id: str, tab: str | None = None, parent: QWidget | None = None, places=None) -> bool:
+    def _open_place(self, output_id: str, tab: str | None = None, parent: QWidget | None = None, places=None,
+                    get_key: bool = False) -> bool:
         """The gear on a Destinations row: that place's pop-up (app/place_dialog.py). True when it was saved.
-        places: Settings' own list with what's changed there and not saved yet."""
+        places: Settings' own list with what's changed there and not saved yet. get_key: opened from Go Live's
+        used-key card, with Get Key pressed as it shows."""
         from sprigcast.app.modal import modal
         from sprigcast.app.place_dialog import PlaceDialog
 
         gardens = getattr(self, "gardens", None)
         dialog = PlaceDialog(self.collection, output_id, parent or self, live_ids=self._sending_ids() if self.streaming else (),
                              other_paths_ids=gardens.taken_output_ids() if gardens is not None else (), tab=tab, places=places)
+        if get_key:
+            QTimer.singleShot(0, dialog, dialog.page.get_key_button.click)
         if not modal(dialog):
             return False
         log.info("places: %s %s in its pop-up", output_id, "removed" if dialog.removed else "saved")
@@ -6135,7 +6145,8 @@ class MainWindow(QMainWindow):
             self._info_held = None
             waited = 1000 * (time.monotonic() - self._info_held_at)
             if waited >= 500:
-                log.info("preview: sprig sizes read %.0f ms late, after a menu closed", waited)
+                # (Dew, build 18) by design, not a fault: the time the menu was open
+                log.info("preview: sprig sizes waited for a menu (open %.1f s), read as it closed", waited / 1000)
             yield held
         while True:
             try:
@@ -6153,6 +6164,9 @@ class MainWindow(QMainWindow):
         tray = getattr(self, "tray", None)
         if tray is not None and tray.icon is not None:
             tray.show_state(self.streaming is not None, self.recording is not None)
+        dot = task_dot()  # (user 2027-01-01) the taskbar icon's red dot while live or recording
+        if dot is not None:
+            dot.show(self.streaming is not None, self.recording is not None, self)
         from sprigcast.core import showing
 
         # Hide After cards stay up in Build so they can be placed and styled; never while anything goes out.
@@ -8499,6 +8513,13 @@ class MainWindow(QMainWindow):
             return None
         return next((c for c in self.collection.sources if c.id == layout.items[0].source), None)
 
+    def _page_of(self, item):
+        """The web page leaf an item shows: the item's own source, or the one thing in its sprig; else None."""
+        config = self.collection.source(item.source)
+        if config is not None and config.kind != "browser":
+            config = self._only_thing(config)
+        return config if config is not None and config.kind == "browser" else None
+
     def _open_item_settings(self) -> None:
         """The card's Settings row: a one-thing sprig opens its thing's own settings."""
         item = self._item()
@@ -9574,6 +9595,32 @@ class MainWindow(QMainWindow):
         elif part == "trash":
             self._row_action(row, "remove")
 
+    def _kids_wait_for_popup(self) -> bool:
+        """(Dew, build 17 New Year log: "Remove 'Window Capture'?" held the window 357 ms) a pick queued the open
+        bloom's rows again, and they were made inside the question's own loop as it opened. While a pop-up waits for
+        an answer the rows wait too (the list is behind it), and are made once it has gone."""
+        import time
+
+        from PySide6.QtWidgets import QApplication
+
+        if QApplication.activeModalWidget() is None:
+            began = self.__dict__.pop("_kids_waited_at", None)
+            if began is not None:
+                waited = 1000 * (time.monotonic() - began)
+                if waited >= 500:
+                    log.info("blooms list: a bloom's rows waited for a pop-up (open %.1f s), made as it closed",
+                             waited / 1000)
+            return False
+        self.__dict__.setdefault("_kids_waited_at", time.monotonic())
+        later = self.__dict__.get("_kids_later")
+        if later is None:
+            later = self._kids_later = QTimer(self)
+            later.setSingleShot(True)
+            later.setInterval(150)
+            later.timeout.connect(self._refresh_kids)
+        later.start()
+        return True
+
     def _refresh_kids(self) -> None:
         """The open bloom's rows again (a sprig added, hidden, locked, picked): only those, not the whole list."""
         if getattr(self.scene_tree, "dragging", False) or getattr(self.scene_tree, "holding", False):
@@ -9581,6 +9628,8 @@ class MainWindow(QMainWindow):
             return
         if self._updating:
             self._kids_soon.start()
+            return
+        if self._kids_wait_for_popup():
             return
         open_id = self._open_bloom_id()
         rows = [r for r in self._library_rows() if r.data(0, ROLE_ROW) == "bloom"]
@@ -11430,7 +11479,27 @@ class MainWindow(QMainWindow):
         source = next((s for s in self.collection.sources if s.id == source_id), None)
         if source is None or self.browser_host is None:
             return None
-        return self.browser_host.interact(source_id, source.settings, source.name, parent or self)
+        window = self.browser_host.interact(source_id, source.settings, source.name, parent or self)
+        if window is not None and parent is not None and parent is not self and hasattr(parent, "finished"):
+            # Opened from the page's settings card: it stays open after the card goes, until it's closed itself
+            # (user 2027-01-01: a keyboard game closed with the card when they clicked outside it)
+            parent.finished.connect(lambda *_: self._keep_interact(window))
+        return window
+
+    def _keep_interact(self, window) -> None:
+        """An Interact window whose settings card has gone: moved under SprigCast's window, still open."""
+        try:
+            if not window.isVisible():
+                return
+            where = window.geometry()
+            log.info("interact: %s kept open after its settings card closed", getattr(window, "source_id", "?"))
+            window.setParent(self, window.windowFlags() | Qt.WindowType.Window)
+            window.setGeometry(where)
+            window.show()
+            window.raise_()
+            window.activateWindow()
+        except RuntimeError:  # already gone
+            pass
 
 
     def _guest_for_pngtuber(self, guest_id: str | None = None):
@@ -14632,8 +14701,12 @@ class MainWindow(QMainWindow):
         # Words alone (the clock ticks every second, the Garden check's numbers change) count only when the header no
         # longer fits: comparing them too still refit on every tick (build 36 cloud bed: 73 freezes in Filters, most
         # of them here). One size check is cheap; the eleven-level fit is not.
-        if self._header_key() == getattr(self, "_header_fitted", None) and bar.sizeHint().width() <= self.width():
-            return
+        # A window too narrow for even the tightest step stays over its width: fitted again only once the header takes
+        # another width than it did then (it went through all eleven steps on every tick of the clock).
+        if self._header_key() == getattr(self, "_header_fitted", None):
+            takes = bar.sizeHint().width()
+            if takes <= self.width() or takes == getattr(self, "_header_takes", None):
+                return
         self._fitting = True
         try:
             for level in range(11):
@@ -14671,6 +14744,7 @@ class MainWindow(QMainWindow):
         finally:
             self._fitting = False
         self._header_fitted = self._header_key()
+        self._header_takes = bar.sizeHint().width()
 
 
     def _round_buttons(self, size: int) -> None:
@@ -14951,16 +15025,23 @@ class MainWindow(QMainWindow):
             if not remote:
                 msgbox.warning(self, tr("SprigCast"), "Not ready to go live:\n\n" + "\n".join(problems))
             return {"problem": "Not ready to go live: " + " ".join(problems)}
-        from sprigcast.output.stream import same_key_warnings
+        from sprigcast.output.stream import same_key_warnings, used_key_places, used_key_warnings
 
         warnings: list[str] = []
-        same_key = same_key_warnings(targets) + self._places_unreachable(targets)
+        used = used_key_warnings(outputs)
+        if used:
+            log.info("going live: %d place(s) on a stream key a live already used (a fresh one is needed)", len(used))
+        # (coordinator, 01-02: a move to the phone and back went on in one TikTok live on one key) an app going live,
+        # a hand-off back included, is never held by it: only the PC's own Go Live asks
+        same_key = same_key_warnings(targets) + ([] if remote else [tr(line) for line in used]) \
+            + self._places_unreachable(targets)
         if remote:
             warnings = same_key + self._doctor_warnings()
             if warnings and not force:
                 log.info("an app asked to go live; the Stream doctor said wait: %s", " | ".join(warnings))
                 return {"warnings": warnings}
-        elif not self._doctor_says_go(same_key):
+        elif not self._doctor_says_go(same_key, get_key=next((o.id for o in used_key_places(outputs)), None)
+                                      if used else None):
             return {"problem": "Canceled."}
         self._say(tr("Connecting…"))
         self._wake_up()
@@ -15016,7 +15097,19 @@ class MainWindow(QMainWindow):
         self._record_with_stream()
         self._replay_with_stream()
         self._remind_pending_video("stream")
+        self._note_keys_used(outputs)
         return {"started": True, "warnings": warnings}
+
+    def _note_keys_used(self, outputs) -> None:
+        """TikTok: the key this live went out on is used now (at its start and again at its end); a Go Live more
+        than FRESH_AFTER_S after that says to get a fresh one."""
+        from sprigcast.output.stream import FRESH_KEY_SERVICES
+
+        used = [o for o in outputs if (o.service or "") in FRESH_KEY_SERVICES]
+        for output in used:
+            output.key_used_at = time.time()
+        if used:
+            self.collection.save_later(self.scenes_path)
 
     def _replay_with_stream(self) -> None:
         """Settings › App → "Start Instant replay when I go live"."""
@@ -15338,6 +15431,8 @@ class MainWindow(QMainWindow):
         plugin_hooks.output_changed("stream", None)
         self._say(tr("Ending stream…"))
         session.stop(wait=False)  # the encoders and connections finish on their own thread
+        ids = {getattr(st, "output_id", None) for _, st in session.streamers}
+        self._note_keys_used([o for o in self.collection.outputs if o.id in ids])  # when its live on the key ended
         if getattr(self, "_recording_for_stream", False):
             self._recording_for_stream = False
             from sprigcast.app.settings_window import KEEP_RECORDING
@@ -16498,6 +16593,14 @@ class MainWindow(QMainWindow):
                        reconnecting=any(not getattr(st, "connected", True)
                                         and float(getattr(st, "_connected_at", 0.0) or 0.0) > 0.0
                                         and not getattr(st, "delay_left", lambda: 0.0)() for st in streamers))
+        # YouTube shows a stream only in a broadcast waiting on its key: none, and viewers see nothing (Dew 01-01)
+        from sprigcast.output import youtube_shown
+
+        by_id = {o.id: o for o in getattr(getattr(self, "collection", None), "outputs", ())}
+        youtube = [(o.canvas, o.key_ref) for _, st in (session.streamers if session is not None else ())
+                   if (o := by_id.get(getattr(st, "output_id", None))) is not None and o.service == "youtube"]
+        if youtube_shown.look(youtube):
+            out["unseen_places"] = ("YouTube",)
         rec = self.recording
         if rec is not None and not getattr(rec, "paused", False):
             # Every file counts: two canvases recording hold twice the frames, and a frame the PC didn't draw is
@@ -17868,21 +17971,31 @@ class MainWindow(QMainWindow):
         checkup.gpu_pct = None  # nvidia-smi can take a moment; the full doctor checks it
         return [f.text for f in doctor.examine(checkup) if f.level == "bad"]
 
-    def _doctor_says_go(self, first: list[str] | None = None) -> bool:
+    def _doctor_says_go(self, first: list[str] | None = None, get_key: str | None = None) -> bool:
         """Quick check when going live: only serious problems ask first. first: what going live found itself
-        (two places on one stream key), shown above the doctor's."""
+        (two places on one stream key), shown above the doctor's. get_key: a TikTok place on a used key; when
+        that is all there is to say, the card's middle button is Get Key for it (Petal)."""
         bad = [*(first or []), *self._doctor_warnings()]
         if not bad:
             return True
-        box = msgbox.MessageCard(tr("Stream doctor"), "\n\n".join(bad), self, "warn", width=520)
+        alone = get_key is not None and len(bad) == 1
+        words = tr("This TikTok Stream Key was already used for a live. Get a new one if TikTok doesn't connect.") if alone \
+            else "\n\n".join(bad)
+        box = msgbox.MessageCard(tr("Stream doctor"), words, self, "warn", width=520)
         box.add_button(tr("Cancel"))
-        doctor_button = box.add_button(tr("Open doctor"))
+        doctor_button = box.add_button(tr("Get Key") if alone else tr("Open doctor"))
         go = box.add_button(tr("Go live anyway"), primary=True)
         modal(box)
         if box.clicked is go:
+            if alone:
+                log.info("going live: on the used stream key anyway")
             return True
         if box.clicked is doctor_button:
-            self._open_doctor()
+            if alone:
+                log.info("going live: held for Get Key on place %s", get_key)
+                self._open_place(get_key, get_key=True)
+            else:
+                self._open_doctor()
         return False
 
     def _open_doctor(self) -> None:

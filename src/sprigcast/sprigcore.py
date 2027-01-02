@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import ctypes
 import functools
+import hashlib
 import logging
 import os
 import sys
@@ -339,10 +340,9 @@ class Snapshot(ctypes.Structure):
                 ("effects", ctypes.POINTER(Effects)), ("effects_count", ctypes.c_int)]
 
 
+@functools.lru_cache(maxsize=4096)  # (the same few hundred ids, asked for some 500 times a second while live)
 def key(name: str) -> int:
     """The engine's 64-bit id for one of SprigCast's string ids (never 0)."""
-    import hashlib
-
     return int.from_bytes(hashlib.blake2b(name.encode("utf-8"), digest_size=8).digest(), "little") or 1
 
 
@@ -366,7 +366,8 @@ _UNIX_ONLY = frozenset({"sc_engine_source_shared_frame"})
 
 # Functions an older library may lack: only what they are for is missing then (core/drawn.py FACES).
 _MAY_LACK = frozenset({"sc_source_draws_faces", "sc_engine_source_draws_faces", "sc_face_draw_kinds",
-                       "sc_mixer_source_filters_latency", "sc_debug_frame", "sc_preview_keep", "sc_engines_left_behind"})
+                       "sc_mixer_source_filters_latency", "sc_debug_frame", "sc_preview_keep", "sc_engines_left_behind",
+                       "sc_capture_pause", "sc_engine_source_behind"})
 
 
 def shader_cache_folder() -> Path | None:
@@ -471,6 +472,7 @@ def _lib():
                                              c_float, ctypes.c_double]),
         "sc_engine_source_media": (c_int, [vp, ctypes.c_uint64, vp]),
         "sc_engine_source_media_size": (c_int, [vp, ctypes.c_uint64, c_int, c_int]),
+        "sc_engine_source_behind": (c_int, [vp, ctypes.c_uint64, ctypes.c_double]),
         "sc_engine_source_shared": (c_int, [vp, ctypes.c_uint64, ctypes.c_wchar_p]),
         "sc_engine_source_shared_frame": (c_int, [vp, ctypes.c_uint64, c_int, c_int, c_int, c_int, ctypes.c_uint64]),
         "sc_engine_source_shared_hold": (c_int, [vp, ctypes.c_uint64, c_int]),
@@ -1400,6 +1402,16 @@ class Engine:
         w, h = size or (0, 0)
         _check(_need().sc_engine_source_media_size(self.handle, key(source_id), int(w), int(h)))
 
+    def behind(self, source_id: str, seconds: float) -> bool:
+        """A player's source shows each picture ``seconds`` after it came in, for 1.5 s after each ask, while the face
+        finder looks at the newest one (native/core/src/face_behind.h): what is drawn on a face sits on the picture the
+        face was found in. 0: as they come again. False when this engine can't."""
+        lib = _need()
+        if not hasattr(lib, "sc_engine_source_behind"):
+            return False
+        _check(lib.sc_engine_source_behind(self.handle, key(source_id), float(seconds)))
+        return True
+
     def attach_shared(self, source_id: str, name: str | None) -> None:
         """Source ``source_id`` shows the pictures in the shared memory block ``name`` (a browser page's, written
         by app/browser_helper.py FrameSlot): the frame thread copies each new one onto the card itself. None goes
@@ -2040,6 +2052,7 @@ def _media_sigs() -> dict:
         "sc_capture_open": (c_int, [vp, c_int, ctypes.c_wchar_p, c_int, ctypes.POINTER(vp)]),
         "sc_audio_windows_ducking": (c_int, [c_int]),
         "sc_capture_stats_get": (c_int, [vp, ctypes.POINTER(CaptureStats)]),
+        "sc_capture_pause": (c_int, [vp] + [ctypes.POINTER(ctypes.c_double)] * 3),
         "sc_capture_close": (None, [vp]),
         "sc_capture_set_apps": (c_int, [vp, ctypes.POINTER(ctypes.c_uint32), c_int]),
         "sc_playback_open": (c_int, [vp, c_int, ctypes.c_wchar_p, ctypes.POINTER(vp)]),
@@ -2940,6 +2953,7 @@ class SoundCapture:
     def __init__(self, lib, handle: ctypes.c_void_p, mixer: SoundMixer):
         self._lib, self._handle, self._mixer = lib, handle, mixer
         self._stats = CaptureStats()
+        self._pauses = 0  # how many have been told (pause)
         self._lock = __import__("threading").Lock()
 
     def stats(self) -> dict:
@@ -2953,6 +2967,19 @@ class SoundCapture:
             state = CAPTURE_STATES[st.state] if 0 <= st.state < len(CAPTURE_STATES) else "failed"
             return {"state": state, "device": st.device, "error": st.error.decode("utf-8", "replace"),
                     "frames": int(st.frames), "gaps": int(st.gaps), "channels": st.channels, "rate": st.rate}
+
+    def pause(self) -> tuple[int, float, float, float] | None:
+        """(how many times since last asked its device gave nothing for a second or more, and of the last time: its
+        length, the longest the engine went without looking, what was recorded meanwhile and never came), in seconds, -1 where not
+        known. None on an engine that can't say."""
+        with self._lock:
+            if not self._handle or not hasattr(self._lib, "sc_capture_pause"):
+                return None
+            seconds, late, lost = ctypes.c_double(), ctypes.c_double(), ctypes.c_double()
+            count = self._lib.sc_capture_pause(self._handle, ctypes.byref(seconds), ctypes.byref(late),
+                                               ctypes.byref(lost))
+            new, self._pauses = int(count) - self._pauses, int(count)
+            return new, seconds.value, late.value, lost.value
 
     def set_apps(self, pids) -> None:
         """APPS: which apps (process ids; each with what it started) from now on. The engine opens and closes them on

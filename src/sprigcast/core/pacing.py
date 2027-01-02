@@ -505,40 +505,13 @@ def thread_census() -> tuple[int, dict[str, int]]:
 
 
 def _windows_thread_count() -> int | None:
-    """This process's threads, counted from a snapshot of the PC's threads, or None when Windows won't say.
-
-    psutil's count asks Windows for every process and thread on the PC in one call and keeps Python's lock while
-    it waits. On a worker that still stopped every Python thread: a hitch on the same second of each minute, 0.15
-    to 1.6 s on the user's PC at 91-98% CPU, before any camera was open (build 34 log, 2026-12-02). Each call here
-    lets go of Python's lock while Windows works, so the window, the render pacing and the sound carry on."""
-    import ctypes
-    from ctypes import wintypes
-
-    class Entry(ctypes.Structure):
-        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ThreadID", wintypes.DWORD),
-                    ("th32OwnerProcessID", wintypes.DWORD), ("tpBasePri", wintypes.LONG),
-                    ("tpDeltaPri", wintypes.LONG), ("dwFlags", wintypes.DWORD)]
+    """This process's threads from one call to Windows, or None when it won't say. psutil's count keeps Python's lock
+    while it waits for Windows: a hitch on the same second of each minute, 0.15 to 1.6 s on the user's PC at 91-98%
+    CPU (build 34 log, 2026-12-02)."""
+    from sprigcast.core import processes
 
     try:
-        k32 = ctypes.WinDLL("kernel32")
-        k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
-        k32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
-        k32.Thread32First.argtypes = k32.Thread32Next.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
-        k32.CloseHandle.argtypes = [wintypes.HANDLE]
-        snapshot = k32.CreateToolhelp32Snapshot(0x00000004, 0)  # TH32CS_SNAPTHREAD
-        if not snapshot or snapshot == wintypes.HANDLE(-1).value:
-            return None
-        try:
-            me, count = os.getpid(), 0
-            entry = Entry(dwSize=ctypes.sizeof(Entry))
-            more = k32.Thread32First(snapshot, ctypes.byref(entry))
-            while more:
-                if entry.th32OwnerProcessID == me:
-                    count += 1
-                more = k32.Thread32Next(snapshot, ctypes.byref(entry))
-            return count or None
-        finally:
-            k32.CloseHandle(snapshot)
+        return len(processes.own_threads())
     except (OSError, AttributeError):
         return None
 
@@ -893,36 +866,15 @@ def process_kind(proc, top: bool = False) -> str:
 
 
 def windows_descendants(pid: int) -> list[int]:
-    """Every process started by `pid`, and by those, from one Toolhelp snapshot (ctypes lets go of Python's lock
-    for each call; psutil's own walk holds it the whole time)."""
-    import ctypes
-    from ctypes import wintypes
+    """Every process started by `pid`, and by those, from one call to Windows."""
+    from sprigcast.core import processes
 
-    class Entry(ctypes.Structure):  # PROCESSENTRY32W
-        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
-                    ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
-                    ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
-                    ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
-                    ("szExeFile", ctypes.c_wchar * 260)]
-
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
-    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
-    kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
-    kernel32.Process32FirstW.argtypes = kernel32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
-    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-    snap = kernel32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
-    if not snap or snap == wintypes.HANDLE(-1).value:
-        return []
     parents: dict[int, list[int]] = {}
     try:
-        entry = Entry()
-        entry.dwSize = ctypes.sizeof(Entry)
-        more = kernel32.Process32FirstW(snap, ctypes.byref(entry))
-        while more:
-            parents.setdefault(int(entry.th32ParentProcessID), []).append(int(entry.th32ProcessID))
-            more = kernel32.Process32NextW(snap, ctypes.byref(entry))
-    finally:
-        kernel32.CloseHandle(snap)
+        for one in processes.snapshot():
+            parents.setdefault(one.parent, []).append(one.pid)
+    except OSError:
+        return []
     return descendants(pid, parents)
 
 
@@ -1538,18 +1490,17 @@ def _where(stack, depth: int = 12) -> str:
 
 
 QUICK_SWITCH_S = 0.0001  # Python's lock handed over this often while a window is made (app/theme.py ui_burst)
-SPIN_CORES = 8
 
 
-def quick_switch_s(cores: int | None = None) -> float:
+def quick_switch_s() -> float:
     """How often waiting threads may ask for Python's lock while a window is made. On Windows, Python cuts the wait
-    down to whole milliseconds (condvar.h: us/1000), so under 1 ms each waiting thread asks again without any pause
-    and fills a core. With few cores, the threads that run ahead of the window's (raise_thread_priority: the render
-    thread, the encoder's, the stream's) then kept the thread holding the lock from running at all: a 4-core PC
-    stopped for up to 10 s as pop-ups opened live, and Twitch dropped (Mikedog151, report SC-UAMXJJ, 2026-12-29).
-    SPRIGCAST_QUICK_SWITCH=1: 0.1 ms everywhere, as before."""
-    cores = cores or os.cpu_count() or 1
-    if sys.platform == "win32" and cores < SPIN_CORES and not os.environ.get("SPRIGCAST_QUICK_SWITCH"):
+    down to whole milliseconds (condvar.h: us/1000), so under 1 ms each waiting thread asks again without any pause:
+    it fills a core, and takes the lock back from the window's thread after next to no work. A 4-core PC stopped for
+    up to 10 s as pop-ups opened live, and Twitch dropped (Mikedog151, report SC-UAMXJJ, 2026-12-29); PCs with 8
+    cores or more kept the quick pace until the user's own paused up to 1.1 s the same way (SC-CCX7DN, 2027-01-01).
+    Measured on Windows with a core free for each thread: the same work on the window's thread took 6.0 s at 0.1 ms
+    and 0.27 s at 1 ms, and the other threads were later too. SPRIGCAST_QUICK_SWITCH=1: 0.1 ms, as before."""
+    if sys.platform == "win32" and not os.environ.get("SPRIGCAST_QUICK_SWITCH"):
         return 0.001
     return QUICK_SWITCH_S
 

@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast import critter_book, critter_types, partners
+from sprigcast.app import a11y
 from sprigcast.app import platform_logos, theme
 from sprigcast.app.card import BOX_HEIGHT, combo, flat_bar_row, flat_section
 from sprigcast.app.empty import EmptyState
@@ -111,6 +112,7 @@ def _search(hint: str, typed) -> QLineEdit:
     box.setPlaceholderText(tr(hint))
     box.setAccessibleName(tr(hint))
     box.setClearButtonEnabled(True)
+    a11y.name_field(box)  # (Dew, trial 3) its search and clear buttons named for screen readers
     box.setFixedHeight(BOX_HEIGHT)
     box.textChanged.connect(lambda _t: typed())
     return box

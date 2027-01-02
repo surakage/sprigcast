@@ -102,15 +102,35 @@ def test_set_says_what_is_wrong_before_asking_the_platform(api):
     assert len([c for c in api.calls if c[0] == "save"]) == 0
 
 
-def test_kick_has_no_tags_and_needs_number_ids(api, monkeypatch):
+def test_kick_takes_tags_keeps_them_when_not_sent_and_needs_number_ids(api, monkeypatch):
+    """(Maple 01-01: the 24/7 wanted Kick tags) Kick's tags through the API, at most 10; a title-only change
+    leaves the channel's tags alone (Alder: an unread answer sent [] at every go-live)."""
     monkeypatch.setattr(sd, "account", lambda service: "me")
     with pytest.raises(ApiError) as caught:
-        api.run("details.set", {"platform": "kick", "tags": ["x"]})
+        api.run("details.set", {"platform": "kick", "tags": [f"t{i}" for i in range(11)]})
     assert caught.value.extra["field"] == "tags"
     with pytest.raises(ApiError):
         api.run("details.set", {"platform": "kick", "categoryId": "abc"})
     out = _answer(api.run("details.get", {"platform": "kick"}))
-    assert not out["canTags"] and out["limits"]["tags"] is None
+    assert out["canTags"] and out["limits"]["tags"] == 10
+    out = _answer(api.run("details.set", {"platform": "kick", "tags": ["SprigCast", "Chat Games", "#Trivia"]}))
+    assert out["tags"] == ["SprigCast", "Chat Games", "Trivia"]  # read back after the save
+    seen = {}
+    real_save = sd.save
+    monkeypatch.setattr(sd, "save", lambda service, details, *a: (seen.update(keep=details.keep_tags),
+                                                                  real_save(service, details, *a))[1])
+    _answer(api.run("details.set", {"platform": "kick", "title": "Cozy games"}))
+    assert seen == {"keep": True}
+
+
+def test_kick_save_sends_tags_only_when_asked(monkeypatch):
+    sent = []
+    monkeypatch.setattr(sd, "_with_token", lambda service, call: call("tok"))
+    monkeypatch.setattr(sd, "_call", lambda method, url, token, body, who="": sent.append(body))
+    monkeypatch.setattr(sd, "_kick_keep", lambda details: None)
+    sd._kick_save(sd.Details(title="Live", unread=True, keep_tags=True))
+    sd._kick_save(sd.Details(title="Live", unread=True))
+    assert "custom_tags" not in sent[0] and sent[1]["custom_tags"] == []
 
 
 def test_categories_and_platform_errors(api, monkeypatch):
@@ -134,3 +154,32 @@ def test_needs_a_connected_app(api):
         api.run("details.get", {"platform": "twitch"})
     assert caught.value.code == "not_allowed"
     assert "details.edit" in FEATURES
+
+
+def test_kick_save_reads_tags_back_and_says_which_it_didnt_keep(monkeypatch):
+    """(Petal) Kick quietly keeping fewer tags left the pop-up saying "Saved to Kick."."""
+    monkeypatch.setattr(sd, "_with_token", lambda service, call: call("tok"))
+    monkeypatch.setattr(sd, "_call", lambda *a, **k: {})
+    monkeypatch.setattr(sd, "_kick_keep", lambda details: None)
+    monkeypatch.setattr(sd, "_kick_channel", lambda token: {"stream": {"custom_tags": ["SprigCast", "Trivia"]}})
+    details = sd.Details(title="Live", tags=["SprigCast", "Chat Games", "Trivia"])
+    sd._kick_save(details)
+    assert details.note == "Saved, but Kick didn't keep 'Chat Games'." and details.tags == ["SprigCast", "Trivia"]
+    monkeypatch.setattr(sd, "_kick_channel", lambda token: {})  # offline: Kick says nothing back
+    details = sd.Details(title="Live", tags=["SprigCast"])
+    sd._kick_save(details)
+    assert details.note == "" and details.tags == ["SprigCast"]
+
+
+def test_get_says_live_apart_from_waiting(api, monkeypatch):
+    """Dew 01-01: details.get said waiting: true 45 s in, while Studio showed Live."""
+    there = sd.Details(title="YT", broadcast_id="b1", waiting_setup={"status": {"lifeCycleStatus": "live"}})
+    monkeypatch.setattr(sd, "load", lambda service, *keys: there)
+    yt = _answer(api.run("details.get", {"platform": "youtube"}))
+    assert (yt["waiting"], yt["youtubeLive"]) == (False, True) and "details.youtubeLive" in FEATURES
+    there.waiting_setup = {"status": {"lifeCycleStatus": "ready"}}
+    yt = _answer(api.run("details.get", {"platform": "youtube"}))
+    assert (yt["waiting"], yt["youtubeLive"]) == (True, False)
+    there.broadcast_id = ""
+    yt = _answer(api.run("details.get", {"platform": "youtube"}))
+    assert (yt["waiting"], yt["youtubeLive"]) == (False, False)

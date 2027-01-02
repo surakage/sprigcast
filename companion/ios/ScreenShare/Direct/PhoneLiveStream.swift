@@ -130,6 +130,11 @@ final class PhoneLiveStream {
   private var pausedAt: Double = 0
   private var hotStepped = false
   private var sumKbps = 0
+  // what it all costs, for the 10 s log line (under [lock]): pictures in, and how many of them with a face filter
+  private var came = 0
+  private var withFace = 0
+  private var cpuAt = ProcessInfo.processInfo.systemUptime  // on [work], with the processor time used by then
+  private var cpuUsed = PhoneLiveStream.cpuSeconds()
   private var kbpsSamples = 0
   private var hottest = 0.0
   private var battery = -1  // read on main, used on [work]
@@ -174,7 +179,8 @@ final class PhoneLiveStream {
       out.setMeta(width: Int(size.width), height: Int(size.height), fps: plan.fps, kbps: plan.kbps, audio: true)
       out.onState = { [weak self, weak out] state, words in
         guard let self, let out else { return }
-        self.onEvent?(["type": "place", "name": out.name, "state": state, "words": words])
+        self.onEvent?(["type": "place", "name": out.name, "state": state, "words": words,
+                        "refused": state == "failed"])  // a place only fails here when it refuses the key
         if state == "live" { self.work.async { self.video.keyframeNext() } }  // the place starts at a keyframe
         if state == "failed" { self.checkAllFailed() }
       }
@@ -230,8 +236,14 @@ final class PhoneLiveStream {
 
   // MARK: In
 
-  /// A picture (camera upright already, or a screen frame with ReplayKit's orientation tag).
-  func picture(_ pixels: CVPixelBuffer, orientation: CGImagePropertyOrientation, time: Double) {
+  /// A picture (camera upright already, or a screen frame with ReplayKit's orientation tag). `face`: a face filter is on.
+  func picture(
+    _ pixels: CVPixelBuffer, orientation: CGImagePropertyOrientation, time: Double, face: Bool = false
+  ) {
+    lock.lock()
+    came += 1
+    if face { withFace += 1 }
+    lock.unlock()
     // Paced on a clock, not "time since the last kept frame" (Briar PR 2020, 2026-12-17): with a 30 fps camera and
     // a 24 fps aim that rule kept only every other frame (15 fps). A frame is kept once it is within a quarter gap
     // of when the next one is due; the due time then moves on by one gap (or restarts if it fell a gap behind).
@@ -242,6 +254,8 @@ final class PhoneLiveStream {
     work.async { [weak self] in
       guard let self else { return }
       defer { self.busyEncoding = false }
+      // the encoder's times only go up: a face look going on (its pictures are a moment older) as a still picture ends
+      if time <= self.lastTime { return }
       if self.paused, let card = self.card {
         // Stand By: the card at the camera's own pace (players stay smooth), the phone's preview keeps the camera
         self.lastVideo = ProcessInfo.processInfo.systemUptime
@@ -607,9 +621,31 @@ final class PhoneLiveStream {
         "go live: \(placeKbps) kbps each (aim \(kbps)), \(shown) fps, \(dropped) dropped, \(behindMs) ms waiting, "
           + String(format: "memory %.0f MB", DirectStream.footprintMB())
           + ", sound peak \(mic), heat \(Self.heatWord()), battery \(battery < 0 ? "?" : "\(battery)%")"
-          + (paused ? ", paused" : "")
+          + (paused ? ", paused" : "") + ", \(takeUse())"
           + (kind == "screen" ? { let m = audio.takeMixStats(); return ", game ducked \(m.duckedPct)% of the time (mic hears the game at \(audio.bleedDb) dB, mic opens at \(audio.micOpenDb) dBFS), \(m.taps) taps cut, \(m.rubs) rubs cut, \(audio.takeRawLine())" }() : ""))
     }
+  }
+
+  /// What the last 10 s cost (the graphics chip isn't in it): a face filter on and off can be compared in one stream.
+  private func takeUse() -> String {
+    let now = ProcessInfo.processInfo.systemUptime, used = Self.cpuSeconds()
+    let share = now > cpuAt ? (used - cpuUsed) / (now - cpuAt) * 100 : 0
+    cpuAt = now
+    cpuUsed = used
+    lock.lock()
+    let words = kind == "camera" ? ", face filter on \(withFace) of \(came) pictures" : ""
+    came = 0
+    withFace = 0
+    lock.unlock()
+    return "app used \(Int(share.rounded()))% of one core\(words)"
+  }
+
+  /// Processor time this app has used since it opened.
+  private static func cpuSeconds() -> Double {
+    var use = rusage()
+    guard getrusage(RUSAGE_SELF, &use) == 0 else { return 0 }
+    return Double(use.ru_utime.tv_sec + use.ru_stime.tv_sec)
+      + Double(use.ru_utime.tv_usec + use.ru_stime.tv_usec) / 1_000_000
   }
 
   /// How low "Upload is slow" may go: 40% of the plan, and on mobile data down to 1.5 Mbps (user 2026-12-11: a weak

@@ -6,32 +6,28 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
-import '../api/client.dart' show Link;
+import '../api/client.dart' show Link, Why;
 import '../account/account_pages.dart' show AccountIntroPage, AccountPage, AccountRow;
 import '../api/model.dart';
 import '../feel.dart';
-import '../golive/cards_page.dart';
+import '../golive/go_sheet.dart' show HidePopups;
+import '../golive/handoff_sheet.dart' show canHandOff, showHandoff;
 import '../golive/phone_live.dart';
-import '../golive/picture.dart';
-import '../golive/places_page.dart';
-import '../golive/setup.dart' show ReadAloudSwitch;
 import '../i18n.dart';
 import '../log.dart';
 import '../main.dart' show look;
 import 'bot_tab.dart';
 import 'camera_tab.dart' show awayWords;
-import 'critters_page.dart';
-import 'form.dart' show tabletScreen, thisDeviceOnly;
-import 'guest_screen.dart';
+import 'form.dart' show onDevice, tabletScreen, thisDeviceOnly;
 import 'help_page.dart';
+import 'get_ready.dart' show AnywhereState, canAskAnywhere;
 import 'kit.dart';
 import 'panes.dart';
+import 'alerts_page.dart';
 import 'anywhere_ui.dart';
 import 'theme.dart';
 import 'tour.dart' show tourKeys;
-import 'tip.dart';
 import 'updates_page.dart';
 
 /// Pair another PC while one is linked (set by the app's Root; null in tests and where there's nothing to pair).
@@ -60,7 +56,11 @@ Future<void> openMe(BuildContext context, CompanionModel? model) => openPage(
   _ when m != null && m.anywhereSwitchedOff && m.awayFromPc => (t('Control From Anywhere Is Off'), Canopy.muted),
   Link.connecting => (t('Connecting…'), Canopy.warn),
   Link.reconnecting when m!.pcClosed => (t("SprigCast Isn't Open"), Canopy.warn),
+  Link.reconnecting when m!.client.why == Why.blocked => (t('Not Connected'), Canopy.warn),
   Link.reconnecting => (t('Trying Again…'), Canopy.warn),
+  // with Control From Anywhere on, off Wi-Fi is only a moment before the link goes through the room (user 2027-01-01:
+  // "it says pc link needs wifi when first open and then a few seconds it switches to anywhere")
+  Link.needsWifi when m != null && m.anywhereOn => (t('Connecting…'), Canopy.warn),
   Link.needsWifi => (t('Needs Wi-Fi'), Canopy.warn),
   _ => (t('No PC Paired'), Canopy.muted),
 };
@@ -77,155 +77,118 @@ class MeTab extends StatefulWidget {
 }
 
 class _MeTabState extends State<MeTab> {
-  bool _tip = false;
+  String? _code;
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    tipAllowed(Theme.of(context).platform).then((yes) {
-      if (mounted && yes != _tip) setState(() => _tip = yes);
-    });
-  }
+  /// From Anywhere's camera is this phone's own camera code, asked once.
+  Future<String> _cameraCode(CompanionModel m) async => _code ??= await m.cameraCode();
 
   @override
   Widget build(BuildContext context) {
     final m = widget.model;
     return ListenableBuilder(
-      listenable: Listenable.merge([?m, ?m?.critters, goSetup, look, phoneLive]),
+      listenable: Listenable.merge([?m, look, appLang]),
       builder: (context, _) {
         final (words, color) = linkWords(m);
-        final phone = GoSetup.supported;
         final tile = small(context) ? 30.0 : 36.0;
+        // Petal's layout 1 (user 2027-01-01): eight rows, no pages inside pages. Streaming moved to the Stream tab,
+        // the Chat Bot and Critter Catch to Chat's gear, Tip to Help And Logs.
         return EvenPage(
-          // every row in sight on a small phone
+          // Me's two groups share the height evenly on tall phones too, no band under them (Petal, 3247 round 1)
+          spread: small(context) ? null : MainAxisAlignment.spaceEvenly,
+          fromTop: true,
           rows: small(context)
-              ? (m != null && m.critters.here ? 36 : 40)
+              ? 40
               : MediaQuery.sizeOf(context).height >= upright
               ? roomyRows(context)
-              // one row more, still all in sight
-              : m != null && m.critters.here
-              ? 49
-              : null,
+              // room goes to the eight rows, not to gaps around them (user 2027-01-01: "spacious")
+              : ((clearHeight(context) - 204) / 8).clamp(56, 86).toDouble(),
           children: [
-            ListCard(
-              key: widget.guided ? tourKeys['mypc'] : null,
+            // one list, a full line between its two groups: no gap with nothing in it (Petal's board 10)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                AccountRow(picked: OtherSide.shows(context, AccountPage) || OtherSide.shows(context, AccountIntroPage)),
-                KitRow(
-                  key: const Key('meMyPc'),
-                  picked: OtherSide.shows(context, MyPcPage),
-                  leading: KitTile(Icons.desktop_windows_rounded, Canopy.details, size: small(context) ? 42 : 48),
-                  title: t('My PC'),
-                  sub: words,
-                  subColor: color,
-                  big: true,
-                  onTap: () => m == null ? showStreamFrom(context, null) : openPage(context, MyPcPage(model: m)),
+                ListCard(
+                  key: widget.guided ? tourKeys['mypc'] : null,
+                  children: [
+                    AccountRow(
+                      picked: OtherSide.shows(context, AccountPage) || OtherSide.shows(context, AccountIntroPage),
+                    ),
+                    KitRow(
+                      key: const Key('meMyPc'),
+                      picked: OtherSide.shows(context, MyPcPage),
+                      leading: KitTile(Icons.desktop_windows_rounded, Canopy.details, size: small(context) ? 42 : 48),
+                      title: t('My PC'),
+                      sub: m == null ? t('Pair A PC') : words,
+                      subColor: color,
+                      big: true,
+                      onTap: () => m == null
+                          ? (pairPc ?? (_) => showStreamFrom(context, null))(context)
+                          : openPage(context, MyPcPage(model: m)),
+                    ),
+                    if (m != null) ...[
+                      KitRow(
+                        key: const Key('meAnywhere'),
+                        picked: OtherSide.shows(context, FromAnywherePage),
+                        leading: KitTile(Icons.public_rounded, anywhereBlue, size: tile),
+                        title: t('From Anywhere'),
+                        value: m.anywhereOn ? t('On') : t('Off'),
+                        onTap: () async {
+                          final code = await _cameraCode(m);
+                          if (context.mounted) unawaited(openPage(context, FromAnywherePage(model: m, code: code)));
+                        },
+                      ),
+                      // always here; with Control From Anywhere off it says how to get alerts
+                      KitRow(
+                        key: const Key('meAlerts'),
+                        picked: OtherSide.shows(context, AlertsPage),
+                        leading: KitTile(Icons.notifications_rounded, Canopy.edit, size: tile),
+                        title: t('Alerts||phone'),
+                        sub: m.anywhereOn ? null : t('Turn on Control in From Anywhere'),
+                        keepSub: true,
+                        onTap: () async {
+                          if (m.anywhereOn) return openPage(context, AlertsPage(model: m));
+                          final code = await _cameraCode(m);
+                          if (context.mounted) unawaited(openPage(context, FromAnywherePage(model: m, code: code)));
+                        },
+                      ),
+                    ],
+                  ],
                 ),
-              ],
-            ),
-            Group(
-              key: widget.guided ? tourKeys['streaming'] : null,
-              label: t('Streaming'),
-              child: ListCard(
-                children: [
-                  if (phone || m != null)
+                ListCard(
+                  key: widget.guided ? tourKeys['streaming'] : null,
+                  children: [
                     KitRow(
-                      key: const Key('mePlaces'),
-                      picked: OtherSide.shows(context, PlacesPage),
-                      leading: KitTile(Icons.sensors_rounded, Canopy.add, size: tile),
-                      title: t('Places'),
-                      sub: placesWords(m),
-                      onTap: () => openPage(context, PlacesPage(model: m)),
-                    ),
-                  if (phone) ...[
-                    KitRow(
-                      key: const Key('meCards'),
-                      picked: OtherSide.shows(context, CardsPage),
-                      leading: KitTile(Icons.image_rounded, Canopy.standBy, size: tile),
-                      title: t('My Cards'),
-                      sub: t('Stand By, Privacy and more'),
-                      onTap: () => openPage(context, const CardsPage()),
+                      key: const Key('meLook'),
+                      picked: OtherSide.shows(context, LookPage),
+                      leading: KitTile(Icons.palette_rounded, Canopy.menu, size: tile),
+                      title: t('Look'),
+                      value: lookName(look.value),
+                      onTap: () => openPage(context, const LookPage()),
                     ),
                     KitRow(
-                      key: const Key('mePicture'),
-                      leading: KitTile(Icons.high_quality_rounded, Canopy.menu, size: tile),
-                      title: t('Picture'),
-                      sub: pictureWords(goSetup.quality),
-                      onTap: () => showPictureSheet(context),
+                      key: const Key('menuLanguage'),
+                      leading: KitTile(Icons.translate_rounded, Canopy.camera, size: tile),
+                      title: t('Language'),
+                      value: LookPage._language(langPick),
+                      onTap: () => LookPage.chooseLanguage(context),
+                    ),
+                    KitRow(
+                      key: const Key('meUpdates'),
+                      picked: OtherSide.shows(context, UpdatesPage),
+                      leading: KitTile(Icons.system_update_rounded, Canopy.apply.edge, size: tile),
+                      title: t('Updates'),
+                      onTap: () => openPage(context, UpdatesPage(model: m)),
+                    ),
+                    KitRow(
+                      key: const Key('meHelp'),
+                      picked: OtherSide.shows(context, HelpPage),
+                      leading: KitTile(Icons.help_rounded, Canopy.details, size: tile),
+                      title: t('Help And Logs'),
+                      onTap: () => openPage(context, HelpPage(model: m)),
                     ),
                   ],
-                  // small phones have it one tap away in Chat's header, which leaves room here for every row
-                  if (m?.chatBot != null && !(small(context) && MediaQuery.sizeOf(context).width < 600))
-                    KitRow(
-                      key: const Key('meBot'),
-                      leading: KitTile(Icons.smart_toy_rounded, Canopy.logs, size: tile),
-                      title: 'Chat Bot',
-                      onTap: () => openBot(context, m!),
-                    ),
-                  if (m != null && m.critters.here)
-                    KitRow(
-                      key: const Key('meCritters'),
-                      picked: OtherSide.shows(context, CrittersPage),
-                      leading: KitTile(Icons.pets_rounded, Canopy.save.edge, size: tile),
-                      title: 'Critter Catch',
-                      onTap: () => openCritters(context, m),
-                    ),
-                  KitRow(
-                    key: const Key('meFriend'),
-                    leading: KitTile(Icons.group_add_rounded, Canopy.camera, size: tile),
-                    title: t("Join A Friend's Stream"),
-                    // the whole screen, also on an open fold: a friend's stream has its own camera view
-                    onTap: () => Navigator.of(
-                      context,
-                      rootNavigator: true,
-                    ).push(MaterialPageRoute<void>(builder: (_) => const GuestScreen())),
-                  ),
-                ],
-              ),
-            ),
-            Group(
-              label: t('This App'),
-              child: ListCard(
-                children: [
-                  KitRow(
-                    key: const Key('meLook'),
-                    picked: OtherSide.shows(context, LookPage),
-                    leading: KitTile(Icons.palette_rounded, Canopy.menu, size: tile),
-                    title: t('Look'),
-                    value: small(context) ? null : lookName(look.value),
-                    onTap: () => openPage(context, const LookPage()),
-                  ),
-                  // (not while this phone streams by itself: its Stop and Mute would be out of reach)
-                  if (openCrittersSide case final go? when !phoneLive.live && !phoneLive.starting)
-                    KitRow(
-                      key: const Key('meWatch'),
-                      leading: KitTile(Icons.pets_rounded, Canopy.add, size: tile),
-                      title: t('My Critters As A Viewer'),
-                      onTap: go,
-                    ),
-                  KitRow(
-                    key: const Key('meUpdates'),
-                    picked: OtherSide.shows(context, UpdatesPage),
-                    leading: KitTile(Icons.system_update_rounded, Canopy.apply.edge, size: tile),
-                    title: t('Updates'),
-                    onTap: () => openPage(context, UpdatesPage(model: m)),
-                  ),
-                  KitRow(
-                    key: const Key('meHelp'),
-                    picked: OtherSide.shows(context, HelpPage),
-                    leading: KitTile(Icons.help_rounded, Canopy.details, size: tile),
-                    title: t('Help And Logs'),
-                    onTap: () => openPage(context, HelpPage(model: m)),
-                  ),
-                  if (_tip)
-                    KitRow(
-                      key: const Key('meTip'),
-                      leading: KitTile(Icons.favorite_rounded, Canopy.tip.$1, size: tile),
-                      title: t('Tip SlothBloom'),
-                      onTap: () => launchUrl(tipUrl, mode: LaunchMode.externalApplication),
-                    ),
-                ],
-              ),
+                ),
+              ],
             ),
           ],
         );
@@ -234,11 +197,85 @@ class _MeTabState extends State<MeTab> {
   }
 }
 
+/// Pair a PC from Me when none is paired (set by the app's Root: it opens the pairing screen).
+void Function(BuildContext context)? pairPc;
+
+/// Me > My PC > From Anywhere: Control (Turn On asks the PC, which shows its own Allow) and this phone's camera.
+class FromAnywherePage extends StatelessWidget {
+  const FromAnywherePage({super.key, required this.model, required this.code});
+  final CompanionModel model;
+  final String code;
+
+  @override
+  Widget build(BuildContext context) => KitPage(
+    title: t('From Anywhere'),
+    child: ListenableBuilder(
+      listenable: model,
+      builder: (context, _) {
+        final m = model, tight = small(context);
+        final away = m.away[code];
+        return EvenPage(
+          spread: MainAxisAlignment.start,
+          children: [
+            Column(
+              children: [
+                Icon(Icons.public_rounded, size: tight ? 44 : 56, color: anywhereBlue),
+                SizedBox(height: tight ? 6 : 10),
+                Text(
+                  t('Off your home Wi-Fi, on mobile data too.'),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Canopy.muted, fontSize: 14.5, fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+            ListCard(
+              children: [
+                KitRow(
+                  key: const Key('anywhereControl'),
+                  leading: Icon(Icons.tune_rounded, color: Canopy.text),
+                  title: t('Control'),
+                  sub: t('Blooms, sound, chat and the Deck'),
+                  keepSub: true,
+                  trailing: AnywhereState(model: m, buttonKey: const Key('anywhereTurnOn')),
+                ),
+                if (m.canAway && code.isNotEmpty)
+                  SwitchRow(
+                    key: const Key('pcAway'),
+                    leading: Icon(Icons.videocam_outlined, color: Canopy.text),
+                    title: t('Camera'),
+                    sub: away?.on == true
+                        ? awayWords(away!.state)
+                        : onDevice(
+                            t("Send this phone's camera to SprigCast"),
+                            ipad: t("Send this iPad's camera to SprigCast"),
+                            tablet: t("Send this tablet's camera to SprigCast"),
+                          ),
+                    keepSub: true,
+                    value: away?.on == true,
+                    onChanged: m.link == Link.connected ? (v) => m.setAway(code, v).catchError((_) {}) : null,
+                  ),
+              ],
+            ),
+            if (!m.anywhereOn)
+              Text(
+                canAskAnywhere(m)
+                    ? t('Your PC asks you to allow Control.')
+                    : t('Turn it on in SprigCast: Tools > Phone & Guests'),
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Canopy.muted, fontSize: 13.5),
+              ),
+          ],
+        );
+      },
+    ),
+  );
+}
+
 /// The Chat Bot's page (it used to be a tab).
 Future<void> openBot(BuildContext context, CompanionModel model) => openPage(
   context,
   KitPage(
-    title: 'Chat Bot',
+    title: t('Chat Bot'),
     child: BotTab(model: model),
   ),
 );
@@ -255,7 +292,6 @@ class MyPcPage extends StatefulWidget {
 class _MyPcPageState extends State<MyPcPage> {
   Timer? _timer;
   int? _ms;
-  String _code = '';
 
   CompanionModel get m => widget.model;
 
@@ -265,9 +301,6 @@ class _MyPcPageState extends State<MyPcPage> {
     _measure();
     _timer = Timer.periodic(const Duration(seconds: 3), (_) {
       if (!PhoneLog.away.value) _measure();
-    });
-    m.cameraCode().then((c) {
-      if (mounted) setState(() => _code = c);
     });
   }
 
@@ -301,9 +334,9 @@ class _MyPcPageState extends State<MyPcPage> {
             : ms <= fair
             ? (t('Fair|signal'), Canopy.warn)
             : (t('Slow|signal'), Canopy.bad);
-        final away = m.away[_code];
         return EvenPage(
           rows: roomyRows(context),
+          fromTop: true,
           children: [
             Column(
               children: [
@@ -353,36 +386,13 @@ class _MyPcPageState extends State<MyPcPage> {
                     style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: signalColor),
                   ),
                 ),
-                if (GoSetup.supported)
+                // Stream From lives on the Stream tab, From Anywhere in Me (Petal, 3247 round 1)
+                if (m.anywhereOn)
                   KitRow(
-                    key: const Key('streamFrom'),
-                    title: t('Stream From'),
-                    value: goSetup.mode == 'phone' ? t('This Phone Only') : t('My PC'),
-                    onTap: () => showStreamFrom(context, m),
-                  ),
-                // set only on the PC, per phone (Petal): the phone shows its state
-                KitRow(
-                  key: const Key('pcAnywhere'),
-                  leading: Icon(Icons.public_rounded, color: anywhereBlue),
-                  title: t('Control From Anywhere'),
-                  sub: t('Change this on your PC'),
-                  keepSub: true,
-                  trailing: Text(
-                    m.anywhereOn ? t('On') : t('Off'),
-                    style: TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 14.5,
-                      color: m.anywhereOn ? anywhereBlue : Canopy.muted,
-                    ),
-                  ),
-                ),
-                if (m.canAway && _code.isNotEmpty)
-                  SwitchRow(
-                    key: const Key('pcAway'),
-                    title: t('Camera From Anywhere'),
-                    sub: away?.on == true ? awayWords(away!.state) : t('Sends your camera when you are away from home'),
-                    value: away?.on == true,
-                    onChanged: on ? (v) => m.setAway(_code, v).catchError((_) {}) : null,
+                    key: const Key('pcAlerts'),
+                    leading: Icon(Icons.notifications_none_rounded, color: Canopy.text),
+                    title: t('Alerts||phone'),
+                    onTap: () => openPage(context, AlertsPage(model: m)),
                   ),
                 SwitchRow(
                   key: const Key('pcLogs'),
@@ -456,9 +466,12 @@ Future<void> showStreamFrom(BuildContext context, CompanionModel? m) => showKitS
   (context) => ListenableBuilder(
     listenable: Listenable.merge([?m, goSetup, phoneLive]),
     builder: (context, _) {
-      final busy = phoneLive.live || phoneLive.starting || (m?.live ?? false);
+      // only a live phone holds My PC: a live PC can always be taken back to (Dew's hand-off test 2027-01-01)
+      final phoneBusy = phoneLive.live || phoneLive.starting;
+      final busy = phoneBusy || (m?.live ?? false);
       final (words, color) = linkWords(m);
       final phone = m == null || goSetup.mode == 'phone';
+      final moveHere = m != null && !phone && !phoneBusy && canHandOff(m);
       void pick(String mode) {
         Buzz.selectionClick();
         goSetup.setMode(mode);
@@ -478,7 +491,7 @@ Future<void> showStreamFrom(BuildContext context, CompanionModel? m) => showKitS
             picked: !phone,
             onTap: m == null
                 ? (pairAnotherPc == null ? null : () => pairAnotherPc!(context))
-                : busy
+                : phoneBusy
                 ? null
                 : () => pick('pc'),
           ),
@@ -492,8 +505,19 @@ Future<void> showStreamFrom(BuildContext context, CompanionModel? m) => showKitS
               ),
               title: thisDeviceOnly(),
               text: t('It streams by itself with its camera or screen. No PC needed.'),
+              // the PC is live: this moves its stream here (Move to This Phone) instead of being locked
+              note: moveHere ? t('Your PC is live: this moves the stream here.') : null,
+              noteColor: Canopy.accent,
               picked: phone,
-              onTap: busy ? null : () => pick('phone'),
+              onTap: moveHere
+                  ? () {
+                      final nav = Navigator.of(context);
+                      nav.pop();
+                      showHandoff(nav.context, m);
+                    }
+                  : busy
+                  ? null
+                  : () => pick('phone'),
             ),
           if (m != null && pairAnotherPc != null)
             ListCard(
@@ -506,21 +530,26 @@ Future<void> showStreamFrom(BuildContext context, CompanionModel? m) => showKitS
                 ),
               ],
             ),
-          Text(
-            busy ? t("You're live now. End the stream to switch.") : t("You can switch any time you're not live."),
-            textAlign: TextAlign.center,
-            style: TextStyle(color: Canopy.muted, fontSize: 14, fontWeight: FontWeight.w700),
-          ),
+          if (!moveHere)
+            Text(
+              phoneBusy || busy && !phone
+                  ? t("You're live now. End the stream to switch.")
+                  : t("You can switch any time you're not live."),
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Canopy.muted, fontSize: 14, fontWeight: FontWeight.w700),
+            ),
         ],
       );
     },
   ),
 );
 
+String _sameAsDevice() => onDevice(t('Same As Phone'), ipad: t('Same As iPad'), tablet: t('Same As Tablet'));
+
 String lookName(String id) => switch (id) {
   'dark' => t('Dark'),
   'light' => t('Light|theme'),
-  _ => tabletScreen() ? t('Same As Tablet') : t('Same As Phone'),
+  _ => _sameAsDevice(),
 };
 
 /// Me > Look: the theme, text and motion, what happens while live, and the language.
@@ -528,17 +557,18 @@ class LookPage extends StatelessWidget {
   const LookPage({super.key});
 
   static List<(double?, String)> get sizes => [
-    (null, tabletScreen() ? t('Same As Tablet') : t('Same As Phone')),
+    (null, _sameAsDevice()),
     (0.9, t('Small')),
     (1.0, t('Normal|size')),
     (1.15, t('Large')),
     (1.3, t('Largest')),
   ];
 
-  static String _language(String pick) =>
-      pick == 'system' ? (tabletScreen() ? t("Tablet's Language") : t("Phone's Language")) : appLanguages[pick] ?? pick;
+  static String _language(String pick) => pick == 'system'
+      ? onDevice(t("Phone's Language"), ipad: t("iPad's Language"), tablet: t("Tablet's Language"))
+      : appLanguages[pick] ?? pick;
 
-  Future<void> _choose<T>(
+  static Future<void> _choose<T>(
     BuildContext context,
     String title,
     List<(T, String, String?)> all,
@@ -635,57 +665,71 @@ class LookPage extends StatelessWidget {
                 ],
               ),
             ),
-            Group(
-              label: t('While Live'),
-              child: ListCard(
-                children: [
-                  SwitchRow(
-                    key: const Key('keepOn'),
-                    title: t('Keep Screen On'),
-                    value: feel.keepOn,
-                    onChanged: (v) => feel.set(keepOn: v),
-                  ),
-                  SwitchRow(
-                    key: const Key('dimLive'),
-                    title: t('Dim After 1 Minute'),
-                    sub: t('Saves battery, tap to wake'),
-                    value: feel.dim,
-                    onChanged: (v) => feel.set(dim: v),
-                  ),
-                  SwitchRow(
-                    key: const Key('lockCard'),
-                    title: t('Lock Screen Controls'),
-                    sub: t('Mute, Clip and Stand By while locked'),
-                    value: feel.lockCard,
-                    onChanged: (v) => feel.set(lockCard: v),
-                  ),
-                  if (GoSetup.supported) const ReadAloudSwitch(key: Key('readAloudSwitch')),
-                ],
-              ),
-            ),
-            ListCard(
-              children: [
-                KitRow(
-                  key: const Key('menuLanguage'),
-                  title: t('Language'),
-                  value: _language(langPick),
-                  onTap: () => _choose<String>(
-                    context,
-                    t('Language'),
-                    [
-                      for (final p in ['system', ...appLanguages.keys])
-                        (p, _language(p), p == 'system' ? appLanguages[phoneLanguage()] ?? 'English' : null),
-                    ],
-                    langPick,
-                    pickLanguage,
-                    key: 'lang',
-                  ),
-                ),
-              ],
-            ),
           ],
         );
       },
+    ),
+  );
+
+  /// Me > Language: the phone's own, or one picked.
+  static Future<void> chooseLanguage(BuildContext context) => _choose<String>(
+    context,
+    t('Language'),
+    [
+      for (final p in ['system', ...appLanguages.keys])
+        (p, _language(p), p == 'system' ? appLanguages[phoneLanguage()] ?? 'English' : null),
+    ],
+    langPick,
+    pickLanguage,
+    key: 'lang',
+  );
+}
+
+/// Stream > While Live: what the phone does while it's live (Petal's layout 1). Dimming is Battery Saver's alone.
+class WhileLivePage extends StatelessWidget {
+  const WhileLivePage({super.key});
+
+  /// How many of its switches are on, for the Stream tab's button ("2 On").
+  static int onCount() =>
+      (feel.keepOn ? 1 : 0) + (feel.lockCard ? 1 : 0) + (hidesPopups && HidePopups.on.value ? 1 : 0);
+
+  /// An iPhone can't hide other apps' notifications (Hawthorn).
+  static bool get hidesPopups => GoSetup.supported && !GoSetup.iPhone;
+
+  @override
+  Widget build(BuildContext context) => KitPage(
+    title: t('While Live'),
+    child: ListenableBuilder(
+      listenable: Listenable.merge([feel, HidePopups.on]),
+      builder: (context, _) => EvenPage(
+        spread: MainAxisAlignment.start,
+        children: [
+          ListCard(
+            children: [
+              SwitchRow(
+                key: const Key('keepOn'),
+                title: t('Keep Screen On'),
+                value: feel.keepOn,
+                onChanged: (v) => feel.set(keepOn: v),
+              ),
+              SwitchRow(
+                key: const Key('lockCard'),
+                title: t('Lock Screen Controls'),
+                sub: t('Mute, Clip and Stand By while locked'),
+                value: feel.lockCard,
+                onChanged: (v) => feel.set(lockCard: v),
+              ),
+              if (hidesPopups)
+                SwitchRow(
+                  key: const Key('hidePopups'),
+                  title: t('Hide Pop-ups'),
+                  value: HidePopups.on.value,
+                  onChanged: HidePopups.set,
+                ),
+            ],
+          ),
+        ],
+      ),
     ),
   );
 }

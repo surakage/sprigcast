@@ -7,7 +7,10 @@ works as before (output/stream_details.py splits and checks the tags).
 
 from __future__ import annotations
 
+import logging
+
 from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QFont, QFontMetrics
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -20,9 +23,12 @@ from PySide6.QtWidgets import (
     QWidgetItem,
 )
 
+from sprigcast.app import a11y
 from sprigcast.app import theme
 from sprigcast.app.live_panel import FlowLayout
 from sprigcast.core.lang import tr
+
+log = logging.getLogger(__name__)
 
 
 class _Flow(FlowLayout):
@@ -37,6 +43,9 @@ class _Flow(FlowLayout):
     def heightForWidth(self, width: int) -> int:  # noqa: N802 (Qt naming)
         left, top, right, bottom = self.PAD
         return super().heightForWidth(width - left - right) + top + bottom
+
+
+CHIP_TEXT_MAX = 220  # px of a tag's words in its chip: under one row of the narrowest tag box, beside its count
 
 
 class _Chip(QFrame):
@@ -54,6 +63,15 @@ class _Chip(QFrame):
         label = QLabel(text)
         label.setTextFormat(Qt.TextFormat.PlainText)
         label.setStyleSheet(f"color: {theme.TEXT}; background: transparent; font-weight: 600;")
+        # (build 18, Kick's tags have no length of their own) a long tag is shortened to fit a row, whole in its tooltip:
+        # at full length it ran past the pop-up's edge and widened it
+        font = label.font()
+        font.setWeight(QFont.Weight.DemiBold)
+        shown = QFontMetrics(font).elidedText(text, Qt.TextElideMode.ElideMiddle, CHIP_TEXT_MAX)
+        if shown != text:
+            label.setText(shown)
+            label.setToolTip(text)
+            log.info("tags: a %d-letter tag is shown shortened", len(text))
         row.addWidget(label)
         x = theme.make_cross(QPushButton(), 18, styled=False)  # the app's one drawn ×, small and flat
         x.setIconSize(QSize(8, 8))
@@ -201,10 +219,12 @@ class TagField(QFrame):
 # added ... with the maximum tag limit for each"): a find-style field (Enter adds), the tags as chips under it, a
 # count at the right and the place's rules in a line below. The limits are each place's own (Twitch: 10 tags of
 # up to 25 letters or numbers; YouTube: 500 characters for all tags together, as YouTube counts them).
+# (Petal, build 18: less text) Twitch and Kick have no rules line: "3 / 10" says it, and the box itself keeps a Twitch
+# tag to 25 letters or numbers. Kick takes 10 (Root PR 3231), spaces allowed.
 TAG_RULES = {
-    "twitch": "Add up to 10 tags. Each tag can be 25 characters long with no spaces or special characters.",
     "youtube": "Tags help people find your stream. Up to 500 characters in all; a comma between tags counts.",
 }
+COUNTED = ("twitch", "kick")  # a number of tags, not letters in all (YouTube)
 
 
 class TagBox(QWidget):
@@ -232,6 +252,7 @@ class TagBox(QWidget):
         self.box.setPlaceholderText(tr("Use Enter after each tag"))
         self.box.addAction(QAction(icons.icon("search", theme.LABEL, 16), "", self.box),
                            QLineEdit.ActionPosition.LeadingPosition)
+        a11y.name_field(self.box)  # (Dew, trial 3) its search and clear buttons named for screen readers
         self.box.setStyleSheet(
             f"QLineEdit {{ background: {theme.FIELD}; border: 1px solid {theme.FIELD_EDGE};"
             f" border-radius: 10px; padding: 7px 8px;"
@@ -257,6 +278,7 @@ class TagBox(QWidget):
         self.rules.setWordWrap(True)
         self.rules.setStyleSheet(f"color: {theme.LABEL}; font-size: 12px; background: transparent;")
         column.addWidget(self.rules)
+        self.rules.setVisible(bool(self.rules.text()))
         self.chips: list[_Chip] = []
         self.box.returnPressed.connect(self._take)
         self.box.textEdited.connect(self._typed)
@@ -284,12 +306,13 @@ class TagBox(QWidget):
         return " ".join(tag.replace("#", " ").split())
 
     def _used(self, tags: list[str]) -> int:
-        if self.service == "twitch":
+        if self.service in COUNTED:
             return len(tags)
         return sum(len(t) + (2 if " " in t else 0) for t in tags) + max(0, len(tags) - 1)
 
     def _limit(self) -> int:
-        return self._sd.TWITCH_TAGS_MAX if self.service == "twitch" else self._sd.YOUTUBE_TAGS_MAX
+        return {"twitch": self._sd.TWITCH_TAGS_MAX, "kick": self._sd.KICK_TAGS_MAX}.get(self.service,
+                                                                                    self._sd.YOUTUBE_TAGS_MAX)
 
     def _add(self, tag: str, check: bool = True) -> bool:
         tag = self._clean(tag)
@@ -335,10 +358,11 @@ class TagBox(QWidget):
     def _show(self) -> None:
         used, limit = self._used(self.tags()), self._limit()
         self.count.setText(f"{used} / {limit}")
-        full = used >= limit if self.service == "twitch" else used > limit - 3
+        # (Petal: a full list isn't a fault) red only past the limit where tags are counted; YouTube's near its end
+        full = used > limit if self.service in COUNTED else used > limit - 3
         self.count.setStyleSheet(f"color: {theme.BAD if full else theme.TEXT_BRIGHT}; font-weight: 700;"
                                  " background: transparent;")
-        self.box.setEnabled(not (self.service == "twitch" and used >= limit))
+        self.box.setEnabled(not (self.service in COUNTED and used >= limit))
         self.chip_area.setVisible(bool(self.chips))
         self.chip_area.setMinimumHeight(self.flow.heightForWidth(max(self.chip_area.width(), 240))
                                         if self.chips else 0)

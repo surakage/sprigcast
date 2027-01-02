@@ -18,7 +18,7 @@ import 'package:sprigcast_companion/golive/phone_live.dart' show GoSetup, goSetu
 import 'package:sprigcast_companion/i18n.dart';
 import 'package:sprigcast_companion/main.dart' show look;
 import 'package:sprigcast_companion/ui/home.dart';
-import 'package:sprigcast_companion/ui/me_tab.dart' show MyPcPage;
+import 'package:sprigcast_companion/ui/me_tab.dart' show FromAnywherePage, MyPcPage;
 import 'package:sprigcast_companion/ui/theme.dart';
 import 'package:sprigcast_companion/whats_new.dart';
 
@@ -152,9 +152,22 @@ void main() {
         }
         nav.push(MaterialPageRoute<void>(builder: (_) => MyPcPage(model: model)));
         await settle(tester);
-        expect(find.byKey(const Key('pcAnywhere')), findsOneWidget);
+        // From Anywhere is Me's row now, not a repeat on My PC (Petal, 3247 round 1)
+        expect(find.byKey(const Key('pcAnywhere')), findsNothing);
         expect(tester.takeException(), isNull);
         await shot(tester, 'my-pc-${on ? 'on' : 'off'}-$name');
+        nav.push(
+          MaterialPageRoute<void>(
+            builder: (_) => FromAnywherePage(model: model, code: 'cam'),
+          ),
+        );
+        await settle(tester);
+        expect(find.byKey(const Key('anywhereControl')), findsOneWidget);
+        expect(find.text(on ? t('On') : t('Off')), findsWidgets);
+        expect(tester.takeException(), isNull);
+        await shot(tester, 'from-anywhere-${on ? 'on' : 'off'}-$name');
+        nav.pop();
+        await settle(tester);
         nav.pop();
         await settle(tester);
       }

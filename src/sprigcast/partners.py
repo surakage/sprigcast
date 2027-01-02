@@ -927,7 +927,7 @@ def feed(key: str, amount: int, say: Callable[[str], None] | None = None,
     learned = [fill for what, fill in happened if what == "learned"]
     for what, fill in happened:
         if say is not None and (what != "level" or level_lines) and not (what == "learned" and len(learned) > 1):
-            say(_words(what, fill))
+            _say_safely(say, _words(what, fill), what)
         if what == "grew":
             log.info("partners: a partner critter grew into its next form")
             for fn in list(ON_GROW.values()):
@@ -936,9 +936,18 @@ def feed(key: str, amount: int, say: Callable[[str], None] | None = None,
                 except Exception:  # noqa: BLE001
                     log.info("partners: a grow hook failed", exc_info=True)
     if say is not None and len(learned) > 1:  # a big gift of XP: one line for all its new moves
-        say(community.words(LEARNED_MANY, name=learned[-1]["name"], critter=learned[-1]["critter"],
-                            moves=", ".join(f["move"] for f in learned[:-1]) + " and " + learned[-1]["move"]))
+        _say_safely(say, community.words(
+            LEARNED_MANY, name=learned[-1]["name"], critter=learned[-1]["critter"],
+            moves=", ".join(f["move"] for f in learned[:-1]) + " and " + learned[-1]["move"]), "learned")
     return happened
+
+
+def _say_safely(say: Callable[[str], None], words: str, what: str) -> None:
+    """A line that can't be said never stops what follows it (the grow alert, the next line)."""
+    try:
+        say(words)
+    except Exception:  # noqa: BLE001
+        log.info("partners: the %s line wasn't said", what, exc_info=True)  # no words or names
 
 
 _EARNED: dict[str, list[float]] = {}  # key -> [hour began (monotonic), XP earned in it]; only viewers who played

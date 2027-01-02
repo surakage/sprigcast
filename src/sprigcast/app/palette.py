@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from sprigcast.app import a11y
 from sprigcast.app import icons, theme
 from sprigcast.core.lang import tr, tt
 
@@ -212,6 +213,7 @@ class CommandPalette(QDialog):
         self.search.setObjectName("paletteSearch")
         self.search.setPlaceholderText(tt("Type a Command, Bloom or Setting…"))
         self.search.addAction(icons.icon("search", theme.MUTED, 16), QLineEdit.ActionPosition.LeadingPosition)
+        a11y.name_field(self.search)  # (Dew, trial 3) its search and clear buttons named for screen readers
         self.search.textChanged.connect(self._filter)
         self.search.installEventFilter(self)
         search_line = QHBoxLayout()

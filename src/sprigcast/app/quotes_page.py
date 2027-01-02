@@ -13,6 +13,7 @@ from typing import Any
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget
 
+from sprigcast.app import a11y
 from sprigcast.app import theme
 from sprigcast.core.lang import tr, tt
 
@@ -76,6 +77,7 @@ class QuotesPage(QWidget):
         box.addLayout(top)
         self.search = _line("Search words, a game, a name or #12")
         self.search.setClearButtonEnabled(True)
+        a11y.name_field(self.search)  # (Dew, trial 3) its search and clear buttons named for screen readers
         self.search.textChanged.connect(lambda _t: self._search_later.start())
         box.addWidget(self.search)
         self._search_later = QTimer(self)

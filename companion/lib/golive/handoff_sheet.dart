@@ -5,19 +5,25 @@
 // screen takes its place; if the phone can't start then, the page says the stream is off and offers Try Again.
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/client.dart' show Link;
 import '../api/model.dart';
 import '../i18n.dart';
+import '../log.dart';
 import '../ui/anywhere_ui.dart' show EvenText;
+import '../ui/form.dart' show onDevice;
 import '../ui/kit.dart';
 import '../ui/theme.dart';
 import 'go_sheet.dart';
 import 'handoff.dart';
+import 'live_screens.dart' show saverName;
 import 'phone_live.dart';
+import 'setup.dart' show KeysFromPc, offerKeysFromPc, showKeySheet;
 import 'places_page.dart' show pcPlaces, titlePlaces, titlesFor;
+import 'sign_in.dart' show KeySignIn;
 import 'titles.dart';
 
 /// Shown on a PC that can hand its stream over, while it's live, where the phone can go live itself.
@@ -26,6 +32,9 @@ bool canHandOff(CompanionModel m) =>
 
 Future<void> showHandoff(BuildContext context, CompanionModel m, {GoSetup? setup, PhoneLive? live, Titles? titles}) =>
     showKitSheet<void>(context, (_) => HandoffSheet(model: m, setup: setup, live: live, titles: titles));
+
+/// Whether the PC is sending to this place of stream.status now.
+bool sendingNow(Map<String, dynamic> place) => place['on'] == true;
 
 /// One place that is live on the PC now, or goes live from the phone: whether it moves, and why not.
 typedef MovingPlace = ({String id, String name, String? why, String? via});
@@ -39,6 +48,9 @@ List<MovingPlace> movingPlaces(CompanionModel m, GoSetup setup) {
   final seen = <String>{};
   var own = picked.containsKey(ownPlace.id);
   for (final p in m.health.places) {
+    // stream.status lists every place, switched off or not: only one the PC is sending to now can move (Dew's hand-off
+    // test 2027-01-01: three off places went live from the phone). No "on" at all = not sure = not taken.
+    if (!sendingNow(p)) continue;
     final id = '${p['service'] ?? p['name'] ?? ''}'.toLowerCase();
     if (!seen.add(id)) continue;
     final name = '${p['name'] ?? p['service'] ?? ''}';
@@ -52,7 +64,17 @@ List<MovingPlace> movingPlaces(CompanionModel m, GoSetup setup) {
       out.add((
         id: id,
         name: name,
-        why: id == 'tiktok' ? t('Can\'t move to a phone yet') : t('No stream key on this phone'),
+        why: id == 'tiktok'
+            ? onDevice(
+                t('Can\'t move to a phone yet'),
+                ipad: t('Can\'t move to an iPad yet'),
+                tablet: t('Can\'t move to a tablet yet'),
+              )
+            : onDevice(
+                t('No stream key on this phone'),
+                ipad: t('No stream key on this iPad'),
+                tablet: t('No stream key on this tablet'),
+              ),
         via: null,
       ));
     }
@@ -88,7 +110,7 @@ class _HandoffSheetState extends State<HandoffSheet> {
   GoSetup get setup => widget.setup ?? goSetup;
   PhoneLive get live => widget.live ?? phoneLive;
   late final Titles titles = widget.titles ?? titlesFor(m);
-  bool practice = false;
+  bool practice = false, tests = false;
   String? problem;
 
   @override
@@ -123,8 +145,46 @@ class _HandoffSheetState extends State<HandoffSheet> {
     if (!mounted) return;
     if (missing != null) return setState(() => problem = missing);
     final nav = Navigator.of(context);
-    setup.only = movingIds(movingPlaces(m, setup));
-    final h = Handoff(ask: m.client.ask, pcLive: () => m.live, pc: m, setup: setup);
+    // what the PC is sending to right now, read again at the hold, not the last reading
+    try {
+      await m.loadStreamNow();
+    } catch (e) {
+      PhoneLog.add('hand-off: couldn\'t read where the PC is live ($e), nothing asked');
+      if (mounted) setState(() => problem = t('Nothing moved. Try again.'));
+      return;
+    }
+    if (!mounted) return;
+    final moving = movingIds(movingPlaces(m, setup));
+    if (moving.isEmpty || !m.live) {
+      PhoneLog.add('hand-off: the PC isn\'t live on a place this phone has a key for, nothing asked');
+      return setState(() => problem = t('Nothing moved. Try again.'));
+    }
+    final h = Handoff(
+      ask: m.client.ask,
+      pcLive: () => m.live,
+      pc: m,
+      setup: setup,
+      moving: moving,
+      check: () async {
+        try {
+          await m.loadStreamNow().timeout(const Duration(seconds: 4));
+          return m.live;
+        } catch (_) {
+          return null;
+        }
+      },
+      youtubeHold: (known, stream) async {
+        final refresh = setup.youtubeSignIn, key = setup.keys['youtube'];
+        if (refresh == null || key == null) return null;
+        return KeySignIn()
+            .youtubeHoldOpen(refresh: refresh, key: key, known: known, stream: stream)
+            .timeout(const Duration(seconds: 8));
+      },
+      youtubeRelease: (id) async {
+        final refresh = setup.youtubeSignIn;
+        if (refresh != null) await KeySignIn().youtubeAutoStopOn(refresh: refresh, id: id);
+      },
+    );
     nav.pop();
     nav.push(
       MaterialPageRoute<void>(
@@ -144,9 +204,18 @@ class _HandoffSheetState extends State<HandoffSheet> {
     final where = {...titlePlaces(m), for (final p in places) p.id};
     final title = titles.anyTitle(where), category = titles.anyCategory(where);
     final twitch = movingIds(places).contains('twitch');
+    // the PC's YouTube is private or unlisted and this phone has only its key: asking the PC would only show viewers
+    // Be Right Back for a move that can't happen (Dew, trial 2679), so the sheet says so and offers the sign-in
+    final ytPrivacy = '${titles.read['youtube']?.raw['privacy'] ?? ''}';
+    final ytBlocked =
+        movingIds(places).contains('youtube') &&
+        (ytPrivacy == 'private' || ytPrivacy == 'unlisted') &&
+        setup.youtubeSignIn == null;
     return KitSheet(
       key: const Key('handoffReady'),
-      title: moves ? t('Move to This Phone?') : t('Send Your Keys First'),
+      title: moves
+          ? onDevice(t('Move to This Phone?'), ipad: t('Move to This iPad?'), tablet: t('Move to This Tablet?'))
+          : t('Send Your Keys First'),
       bottom: !moves
           ? null
           : Column(
@@ -169,20 +238,44 @@ class _HandoffSheetState extends State<HandoffSheet> {
                     style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Canopy.muted),
                   ),
                 ),
-                HoldButton(
-                  key: const Key('handoffHold'),
-                  label: t('Hold To Move'),
-                  icon: Icons.swap_horiz_rounded,
-                  job: Canopy.save,
-                  onHeld: m.link == Link.connected && m.live ? _hold : null,
-                ),
+                if (ytBlocked) ...[
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Text(
+                      t('Your YouTube stream is {0}. Sign in to YouTube on this phone to move it.', [
+                        (ytPrivacy == 'private' ? t('Private') : t('Unlisted')).replaceAll(' ', '\u00a0'),
+                      ]),
+                      key: const Key('handoffYoutubeNeeds'),
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Canopy.warn),
+                    ),
+                  ),
+                  BigButton(
+                    key: const Key('handoffYoutubeSignInFirst'),
+                    label: t('Sign In'),
+                    job: Canopy.save,
+                    onTap: () => showKeySheet(context, setup, 'youtube'),
+                  ),
+                ] else
+                  HoldButton(
+                    key: const Key('handoffHold'),
+                    label: t('Hold To Move'),
+                    icon: Icons.swap_horiz_rounded,
+                    job: Canopy.save,
+                    onHeld: m.link == Link.connected && m.live ? _hold : null,
+                  ),
               ],
             ),
       children: [
         if (!moves)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Words(t('No stream keys on this phone yet. Send them from your PC while you are home.')),
+            child: Words(
+              onDevice(
+                t('No stream keys on this phone yet. Send them from your PC while you are home.'),
+                ipad: t('No stream keys on this iPad yet. Send them from your PC while you are home.'),
+                tablet: t('No stream keys on this tablet yet. Send them from your PC while you are home.'),
+              ),
+            ),
           ),
         if (moves && title.isNotEmpty)
           ListCard(
@@ -211,23 +304,35 @@ class _HandoffSheetState extends State<HandoffSheet> {
                 ),
             ],
           ),
+        // a place with no key here: the PC can send it now (home only), instead of a trip to Places (user 2027-01-01)
+        if ((!moves || places.any((p) => p.why != null && p.id != 'tiktok')) && offerKeysFromPc(m, setup))
+          KeysFromPc(key: const Key('handoffKeys'), setup: setup, ask: () => m.client.ask('phone.streamKeys')),
         if (problem != null)
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Words(problem!, color: Canopy.bad),
           ),
         // trial builds only (the hand-off test, 2027-01-01): never in a store build
+        // trial builds only, and folded away: the real move is the default (Honeysuckle 2027-01-01)
         if (trialBuild && moves)
           ListCard(
             children: [
-              SwitchRow(
-                key: const Key('handoffPractice'),
-                title: t('Test Run'),
-                sub: t('Your PC stays live and nothing starts here'),
-                value: practice,
-                onChanged: (v) => setState(() => practice = v),
+              KitRow(
+                key: const Key('handoffTests'),
+                title: t('Test Options'),
+                sub: practice || setup.twitchTest ? t('On') : null,
+                trailing: Icon(tests ? Icons.expand_less_rounded : Icons.expand_more_rounded, color: Canopy.muted),
+                onTap: () => setState(() => tests = !tests),
               ),
-              if (twitch)
+              if (tests)
+                SwitchRow(
+                  key: const Key('handoffPractice'),
+                  title: t('Test Run'),
+                  sub: t('Your PC stays live and nothing starts here'),
+                  value: practice,
+                  onChanged: (v) => setState(() => practice = v),
+                ),
+              if (tests && twitch)
                 SwitchRow(
                   key: const Key('handoffTwitchTest'),
                   title: t('Twitch Test Only'),
@@ -273,7 +378,7 @@ class _HandoffPageState extends State<HandoffPage> {
   PhoneLive get live => widget.live ?? phoneLive;
   RTCVideoRenderer? _view;
   MediaStream? _cam;
-  bool _viewReady = false, _starting = false;
+  bool _viewReady = false, _starting = false, _saver = false;
 
   /// Why the phone couldn't start after the PC had ended: the stream is off.
   String? off;
@@ -284,6 +389,10 @@ class _HandoffPageState extends State<HandoffPage> {
   void initState() {
     super.initState();
     h.addListener(_changed);
+    // Battery Saver lowers the picture: the countdown says so (Dew's test 2027-01-01: 720p30 with no word of it)
+    live.status().then((s) {
+      if (mounted && s.saver) setState(() => _saver = true);
+    }, onError: (_) {});
     if (widget.stand == null && camera) _openCamera();
     if (widget.start) h.start(practice: widget.practice);
   }
@@ -344,10 +453,24 @@ class _HandoffPageState extends State<HandoffPage> {
     await _closeCamera();
     if (!mounted) return;
     widget.setup.setMode('phone');
+    widget.setup.handedOff = true;
     final why = await goLiveOnPhone(context, setup: widget.setup, live: live, model: widget.model);
     h.started(why);
+    if (why != null) {
+      // nothing started here: back to being the PC's remote
+      widget.setup.handedOff = false;
+      widget.setup.setMode('pc');
+    }
     _starting = false;
-    if (why != null && mounted) setState(() => off = why.isEmpty ? t('This phone didn\'t start.') : why);
+    if (why == null || !mounted) return;
+    final said = why.isEmpty
+        ? onDevice(
+            t('This phone didn\'t start.'),
+            ipad: t('This iPad didn\'t start.'),
+            tablet: t('This tablet didn\'t start.'),
+          )
+        : why;
+    setState(() => off = said);
   }
 
   void _close() => Navigator.of(context).maybePop();
@@ -357,19 +480,28 @@ class _HandoffPageState extends State<HandoffPage> {
     final step = h.step;
     final moving = h.running;
     final tight = small(context);
+    final movingWords = onDevice(
+      t('Moving to This Phone'),
+      ipad: t('Moving to This iPad'),
+      tablet: t('Moving to This Tablet'),
+    );
     final (String title, String? words) = off != null
         ? (t('Your Stream Is Off'), off)
         : switch (step) {
             HandoffStep.practiceDone => (t('Test Run Done'), t('Your PC stayed live, and its bloom is back.')),
             HandoffStep.failed => (t('Nothing Moved'), h.problem),
             HandoffStep.cancelled => (t('Nothing Moved'), null),
-            HandoffStep.asking => (t('Moving to This Phone'), t('Asking your PC…')),
-            HandoffStep.waiting => (t('Moving to This Phone'), t('Waiting for your PC to end its stream…')),
-            HandoffStep.goLive => (t('Moving to This Phone'), t('Starting on this phone…')),
-            _ => (
-              t('Moving to This Phone'),
-              h.practice ? t('Be Right Back is on. Test run: your PC stays live.') : null,
+            HandoffStep.asking => (movingWords, t('Asking your PC…')),
+            HandoffStep.waiting => (movingWords, t('Waiting for your PC to end its stream…')),
+            HandoffStep.goLive => (
+              movingWords,
+              onDevice(
+                t('Starting on this phone…'),
+                ipad: t('Starting on this iPad…'),
+                tablet: t('Starting on this tablet…'),
+              ),
             ),
+            _ => (movingWords, h.practice ? t('Be Right Back is on. Test run: your PC stays live.') : null),
           };
     final counting = step == HandoffStep.countdown && off == null;
     final ended = off == null && !moving && step != HandoffStep.goLive;
@@ -388,7 +520,11 @@ class _HandoffPageState extends State<HandoffPage> {
             else
               Center(
                 child: Icon(
-                  camera ? Icons.videocam_rounded : Icons.phone_android_rounded,
+                  camera
+                      ? Icons.videocam_rounded
+                      : defaultTargetPlatform == TargetPlatform.iOS
+                      ? Icons.phone_iphone_rounded
+                      : Icons.phone_android_rounded,
                   size: 64,
                   color: Canopy.muted,
                 ),
@@ -427,6 +563,53 @@ class _HandoffPageState extends State<HandoffPage> {
                           const SizedBox(height: 12),
                           Center(child: _Pill(words, small: true)),
                         ],
+                        // where it goes live: only the places the PC was live on (Dew's test 2027-01-01)
+                        if (!h.practice && (moving || step == HandoffStep.goLive) && off == null) ...[
+                          const SizedBox(height: 12),
+                          Center(
+                            child: _Pill(
+                              key: const Key('handoffWhere'),
+                              t('Going live on {0}', [
+                                    namesList([
+                                      for (final p in h.places)
+                                        p.id == 'youtube' && h.youtubePrivacy != null
+                                            ? t('{0} ({1})', [
+                                                p.name,
+                                                (h.youtubePrivacy == 'private' ? t('Private') : t('Unlisted'))
+                                                    .toLowerCase(),
+                                              ])
+                                            : p.name,
+                                    ]),
+                                  ]) +
+                                  (h.setup.twitchTest && h.places.any((p) => p.id == 'twitch')
+                                      ? t(' (Twitch test)')
+                                      : ''),
+                              small: true,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Center(
+                            child: _Pill(
+                              key: const Key('handoffWith'),
+                              '${switch (widget.setup.source) {
+                                'screen' => t('Screen'),
+                                'both' => '${t('Camera')} + ${t('Screen')}',
+                                _ => t('Camera'),
+                              }} · ${live.muted ? t('Mic Off') : t('Mic On')}',
+                              small: true,
+                            ),
+                          ),
+                          if (_saver) ...[
+                            const SizedBox(height: 8),
+                            Center(
+                              child: _Pill(
+                                key: const Key('handoffSaver'),
+                                '${t('{0} Is On', [saverName])} ${t('It lowers your picture.')}',
+                                small: true,
+                              ),
+                            ),
+                          ],
+                        ],
                         const Spacer(),
                         // once the countdown ran out the PC is ending its stream: nothing to take back
                         if (moving && step != HandoffStep.waiting)
@@ -446,6 +629,16 @@ class _HandoffPageState extends State<HandoffPage> {
                               setState(() => off = null);
                               _goLive();
                             },
+                          ),
+                          const SizedBox(height: 10),
+                        ],
+                        // the PC's YouTube is private or unlisted: the same YouTube sign-in as in Places, then move again
+                        if (ended && h.needsYoutubeSignIn) ...[
+                          BigButton(
+                            key: const Key('handoffYoutubeSignIn'),
+                            label: t('Sign In'),
+                            job: Canopy.save,
+                            onTap: () => showKeySheet(context, widget.setup, 'youtube'),
                           ),
                           const SizedBox(height: 10),
                         ],
@@ -500,7 +693,7 @@ class _Ring extends StatelessWidget {
 }
 
 class _Pill extends StatelessWidget {
-  const _Pill(this.text, {this.small = false});
+  const _Pill(this.text, {super.key, this.small = false});
   final String text;
   final bool small;
 

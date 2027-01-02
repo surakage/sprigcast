@@ -15,11 +15,80 @@ import '../golive/own_chat.dart' show OwnChat, ownChat, pcOnly;
 import 'chat_look.dart';
 import 'event_look.dart';
 import 'bot_tab.dart' show botColor, modesOn, sendBotCommand;
+import '../golive/phone_live.dart' show GoSetup, phoneLive;
+import '../golive/setup.dart' show ReadAloudSwitch;
+import 'critters_page.dart' show openCritters;
+import 'kit.dart';
+import 'me_tab.dart' show openCrittersSide;
 import 'raised.dart';
 import 'anywhere_ui.dart';
 import 'theme.dart';
 import '../log.dart';
 import '../i18n.dart';
+
+/// Chat Look, opened from Chat's gear in the header (Petal's layout 1); set while Chat is open.
+Future<void> Function()? openChatLook;
+
+/// Chat's gear (Petal's layout 1): Chat Look, Read Chat Aloud, Critter Catch and your critters as a viewer.
+Future<void> showChatMore(BuildContext context, CompanionModel m) => showKitSheet<void>(
+  context,
+  (context) => ListenableBuilder(
+    listenable: Listenable.merge([m, m.critters]),
+    builder: (context, _) {
+      final tile = small(context) ? 30.0 : 36.0;
+      return KitSheet(
+        title: t('Chat Settings'),
+        closeLabel: t('Done'),
+        children: [
+          ListCard(
+            children: [
+              KitRow(
+                key: const Key('chatLook'),
+                leading: KitTile(Icons.tune_rounded, Canopy.menu, size: tile),
+                title: t('Chat Look'),
+                onTap: () {
+                  Navigator.pop(context);
+                  openChatLook?.call();
+                },
+              ),
+              if (GoSetup.supported)
+                ReadAloudSwitch(
+                  key: const Key('readAloudSwitch'),
+                  leading: KitTile(Icons.record_voice_over_rounded, Canopy.menu, size: tile),
+                ),
+            ],
+          ),
+          if (m.critters.here || openCrittersSide != null)
+            ListCard(
+              children: [
+                if (m.critters.here)
+                  KitRow(
+                    key: const Key('meCritters'),
+                    leading: KitTile(Icons.pets_rounded, Canopy.save.edge, size: tile),
+                    title: 'Critter Catch',
+                    onTap: () {
+                      Navigator.pop(context);
+                      openCritters(context, m);
+                    },
+                  ),
+                // (not while this phone streams by itself: its Stop and Mute would be out of reach)
+                if (openCrittersSide case final go? when !phoneLive.live && !phoneLive.starting)
+                  KitRow(
+                    key: const Key('meWatch'),
+                    leading: KitTile(Icons.pets_rounded, Canopy.add, size: tile),
+                    title: t('My Critters As A Viewer'),
+                    onTap: () {
+                      Navigator.pop(context);
+                      go();
+                    },
+                  ),
+              ],
+            ),
+        ],
+      );
+    },
+  ),
+);
 
 class ChatTab extends StatefulWidget {
   const ChatTab({super.key, required this.model, this.me, this.keeper = const ChatLookKeeper(), this.own});
@@ -59,6 +128,7 @@ class _ChatTabState extends State<ChatTab> {
   @override
   void initState() {
     super.initState();
+    openChatLook = _changeLook;
     scroll.addListener(_onScroll);
     widget.keeper.load().then((l) {
       if (mounted) setState(() => look = l);
@@ -111,6 +181,7 @@ class _ChatTabState extends State<ChatTab> {
 
   @override
   void dispose() {
+    if (openChatLook == _changeLook) openChatLook = null;
     m.removeListener(_awayCheck);
     _stopAway('chat closed', closing: true);
     _look?.cancel();
@@ -368,8 +439,8 @@ class _ChatTabState extends State<ChatTab> {
       case 'timeout':
         await _timeout(line);
       case 'ban':
-        if (await _confirmBan(line)) {
-          await _ask('chat.ban', {'platform': line.platform, 'userId': line.userId}, t('{0} Banned', [line.user]));
+        if (await _confirmBan(line) && mounted) {
+          await banWithUndo(context, m, line.platform, line.userId, line.user, inChat: true);
         }
     }
   }
@@ -551,20 +622,6 @@ class _ChatTabState extends State<ChatTab> {
                               }),
                             ),
                           ),
-                          const Spacer(),
-                          Semantics(
-                            button: true,
-                            label: t('Chat Look'),
-                            excludeSemantics: true,
-                            child: InkResponse(
-                              onTap: _changeLook,
-                              radius: 22,
-                              child: Padding(
-                                padding: EdgeInsets.fromLTRB(8, 6, 2, 6),
-                                child: Icon(Icons.tune_rounded, color: Canopy.bright, size: 22),
-                              ),
-                            ),
-                          ),
                         ],
                       );
                     },
@@ -695,6 +752,33 @@ class _ChatTabState extends State<ChatTab> {
                       ],
                     ),
                   ),
+                ValueListenableBuilder<BanNote?>(
+                  valueListenable: banNote,
+                  builder: (context, note, _) => note == null
+                      ? const SizedBox.shrink()
+                      : Container(
+                          key: const Key('banNote'),
+                          padding: const EdgeInsets.fromLTRB(14, 6, 10, 6),
+                          decoration: BoxDecoration(
+                            color: Canopy.panel,
+                            border: Border(top: BorderSide(color: Canopy.edge)),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  note.words,
+                                  style: TextStyle(color: Canopy.bright, fontWeight: FontWeight.w700, fontSize: 14),
+                                ),
+                              ),
+                              if (note.undo case final undo?) ...[
+                                const SizedBox(width: 10), // a long name never touches Undo (Petal)
+                                SmallButton(key: const Key('banUndo'), label: t('Undo'), onTap: () => undo()),
+                              ],
+                            ],
+                          ),
+                        ),
+                ),
                 if ((look.quick.isNotEmpty || botQuick.isNotEmpty) && connected && !short)
                   SizedBox(
                     height: 44,
@@ -1447,5 +1531,85 @@ class _Faded extends StatelessWidget {
         ),
       ),
     ],
+  );
+}
+
+/// Bans, then says so with an Undo for 8 seconds where the PC can undo it (features list chat.unban, PR 3233;
+/// Petal's review 16). YouTube's undo needs the ban's id, which the ban's answer gives.
+/// The last ban from Chat, on its own row between the chat and the quick replies for its 8 seconds (Petal: a
+/// floating message covered the quick replies, and on a tablet Home's sound words).
+class BanNote {
+  BanNote(this.words, {this.undo});
+  final String words;
+  final Future<void> Function()? undo;
+}
+
+final banNote = ValueNotifier<BanNote?>(null);
+Timer? _banGone;
+
+Future<void> banWithUndo(
+  BuildContext context,
+  CompanionModel m,
+  String platform,
+  String userId,
+  String name, {
+  bool inChat = false,
+}) async {
+  final say = ScaffoldMessenger.of(context);
+  void show(String words, {SnackBarAction? action}) {
+    if (inChat) {
+      _banGone?.cancel();
+      banNote.value = BanNote(words, undo: action == null ? null : () async => action.onPressed());
+      _banGone = Timer(
+        action == null ? const Duration(seconds: 4) : const Duration(seconds: 8),
+        () => banNote.value = null,
+      );
+      return;
+    }
+    say
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(words, style: TextStyle(color: Canopy.bright)),
+          backgroundColor: Canopy.panel,
+          duration: action == null ? const Duration(seconds: 4) : const Duration(seconds: 8),
+          action: action,
+        ),
+      );
+  }
+
+  Map<String, dynamic> got;
+  try {
+    got = await m.client.ask('chat.ban', {'platform': platform, 'userId': userId});
+  } on ApiError catch (e) {
+    return show(e.message);
+  } catch (_) {
+    return show(t("SprigCast didn't answer. Try again."));
+  }
+  final undo = m.features.contains('chat.unban');
+  PhoneLog.add('chat: banned on $platform${undo ? ', undo offered' : ''}');
+  show(
+    t('{0} Banned', [name]),
+    action: !undo
+        ? null
+        : SnackBarAction(
+            label: t('Undo'),
+            textColor: Canopy.accent,
+            onPressed: () async {
+              try {
+                await m.client.ask('chat.unban', {
+                  'platform': platform,
+                  'userId': userId,
+                  if (got['banId'] != null) 'banId': '${got['banId']}',
+                });
+                PhoneLog.add('chat: ban undone on $platform');
+                show(t('{0} Unbanned', [name]));
+              } on ApiError catch (e) {
+                show(e.message);
+              } catch (_) {
+                show(t("SprigCast didn't answer. Try again."));
+              }
+            },
+          ),
   );
 }

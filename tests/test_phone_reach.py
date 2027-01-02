@@ -16,6 +16,9 @@ from sprigcast.core.scene import SourceConfig
 
 HOME = {"Wi-Fi": [("192.168.1.20", "255.255.255.0")]}
 
+# the home address is looked up on a worker, which may be done only in a later test: without this it logged an error there
+HOME_FOUND = SimpleNamespace(emit=lambda address: None)
+
 
 def test_the_address_is_the_home_one_even_with_a_vpn_on():
     assert pick_address("192.168.1.20", HOME) == "192.168.1.20"
@@ -130,7 +133,7 @@ def test_a_phone_that_left_without_a_word_is_let_go(monkeypatch):
 
     phone, deck = Socket(), Socket(home=False)
     server = SimpleNamespace(password="x", sessions={phone: None, deck: None}, _unheard={},
-                             _advertise=lambda on: None, _who=lambda s: "the phone")
+                             _advertise=lambda on: None, _who=lambda s: "the phone", _home_found=HOME_FOUND)
     for _ in range(cs.PINGS_MISSED):
         cs.ControlServer._look_home(server)
     assert phone.pings == cs.PINGS_MISSED and not phone.gone
@@ -274,3 +277,22 @@ def test_one_look_at_the_adapters_answers_for_a_few_seconds(monkeypatch):
     monkeypatch.setattr(phone_server, "NETWORK_FOR_S", 0.0)  # a new home network shows on the next look
     phone_server.lan_address()
     assert len(looks) == 2
+
+
+def test_a_phone_linked_from_anywhere_is_kept_past_many_looks(monkeypatch):
+    """Dew 01-01 run C: every link from anywhere was let go ~100 s in (its Peer's pong reached nobody), and a
+    hand-off then ended the stream unheard. The Peer answers its own pings; the room checks the phone."""
+    _qt()
+    from sprigcast.app import anywhere_link, control_server as cs
+
+    link = SimpleNamespace(send_text=lambda text: None, peer_closed=lambda peer: None)
+    peer = anywhere_link.Peer(link)
+    monkeypatch.setattr(anywhere_link, "make_session", lambda *a: SimpleNamespace(hello=lambda: "{}"))
+    server = SimpleNamespace(password="x", sessions={}, _unheard={}, _labels={}, ready=False, native=None,
+                             pairing=None, watch=SimpleNamespace(start=lambda: None),
+                             on_clients_changed=lambda n: None, _arrived=lambda s, t: None, _gone=lambda s: None,
+                             _advertise=lambda on: None, _who=lambda s: "the phone", _home_found=HOME_FOUND)
+    cs.ControlServer.adopt_anywhere(server, peer, SimpleNamespace(name="Pixel"))
+    for _ in range(cs.PINGS_MISSED * 3):
+        cs.ControlServer._look_home(server)
+    assert not peer.closed

@@ -63,13 +63,15 @@ _ALLOWED = frozenset({
     "sprouts.list", "sprouts.stop",
     "plugins.enabled", "plugins.list", "viewers.counts", "details.get", "details.categories",
     # Phase 2, full chat through the PC (the phone never holds platform sign-ins; YouTube sends use the shared allowance)
-    "chat.send", "chat.recent", "chat.status", "chat.delete", "chat.timeout", "chat.pin",
+    "chat.send", "chat.recent", "chat.status", "chat.delete", "chat.timeout", "chat.unban", "chat.pin",
     "chat.unpin", "chat.checkNow", "chat.modes.get", "chat.modes.set",
     # Phase 2, approvals (Needs You) and what plays
     "memes.show", "memes.skip", "tts.skip", "tts.pause", "tts.resume", "bingo.get", "bingo.mark",
     "needs.list", "needs.allow", "needs.skip", "peek.get", "handoff.cancel",
     # Key lights (Petal Phone's approved README: "Lights works from anywhere")
     "lights.list", "lights.set", "lights.color",
+    # Phone Alerts' switches (turning a noisy alert off while away is when it's wanted, Briar)
+    "alerts.settings",
 })
 _NEEDS_HOLD = frozenset({"stream.start", "stream.stop", "stream.toggle", "record.stop", "record.toggle",
                          "place.bandwidth_test", "chat.ban", "chat.clear", "handoff.start"})

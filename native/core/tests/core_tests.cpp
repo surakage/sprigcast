@@ -2,6 +2,8 @@
 // Exit code 0 = all passed. Pixel checks against Python's reference drawing live in tests/test_sprigcore.py.
 #include "sprigcore.h"
 #include "../src/capture_drift.h"
+#include "../src/capture_pace.h"
+#include "../src/capture_pause.h"
 #include "../src/packet_times.h"
 #include "../src/regions.h"
 
@@ -334,6 +336,54 @@ int main() {
         CHECK(run(30000.0, 200.0) == 1.0);           // 37% off is no clock
         CHECK(std::fabs(run(47450.0, 200.0, 60.0) - 47450.0 / 48000.0) < 0.0005);  // a pause doesn't count as slow
         std::printf("capture drift: 47,450 a second evened out with ratio %.5f\n", slow);
+    }
+    {  // A captured device that gives nothing for a while: whose doing it was.
+        auto run = [](double late_by, int64_t skipped) {  // 10 ms packets, a look every 5 ms, 1.6 s of nothing at 1 s
+            sc::sound::PauseMeter meter;
+            meter.opened();
+            int64_t at = 0;
+            double t = 0.0;
+            for (; t < 1.0; t += 0.005) {
+                meter.looked(t);
+                if (static_cast<int>(t * 200 + 0.5) % 2) continue;
+                CHECK(!meter.came(t, 480, 48000, at));
+                at += 480;
+            }
+            const double back = t + 1.6;
+            for (t += late_by; t < back; t += 0.005) meter.looked(t);
+            at += skipped;
+            meter.looked(back);
+            CHECK(meter.came(back, 480, 48000, at) && !meter.came(back + 0.01, 480, 48000, at + 480));
+            CHECK(meter.last.count == 1 && meter.last.seconds > 1.55 && meter.last.seconds < 1.65);
+            return meter.last;
+        };
+        const auto windows = run(0.005, 0);      // the reader looked all the while, and the device counted nothing
+        CHECK(windows.late_s >= 0.0 && windows.late_s < 0.02 && windows.lost_s == 0.0);
+        const auto held = run(1.6, 48000);       // the reader got no turn, and a second of sound went by
+        CHECK(held.late_s > 1.5 && held.lost_s > 0.99 && held.lost_s < 1.01);
+        sc::sound::PauseMeter waits;             // a reader that waits for sound (Linux, a Mac): only the length
+        CHECK(!waits.came(0.0, 480, 48000) && waits.came(2.0, 480, 48000));
+        CHECK(waits.last.late_s < 0.0 && waits.last.lost_s < 0.0);
+    }
+    {  // A captured screen's pictures, looked at every 15.6 ms (a helper's clock) as they come: 60 a second with a
+       // 16 ms step are all taken, and a faster screen is still held to the step.
+        auto run = [](double per_second, double step, bool as_before) {
+            sc::CapturePace pace;
+            pace.step = step;
+            int seen = 0, taken = 0;
+            for (int look = 0; look < 64 * 60; ++look) {
+                const double now = look / 64.0;
+                const int drawn = static_cast<int>(now * per_second);
+                if (drawn > seen && pace.due(now, as_before)) ++taken;
+                seen = drawn;
+            }
+            return taken / 60.0;
+        };
+        CHECK(run(60.0, 0.016, false) > 59.5);
+        CHECK(run(60.0, 0.016, true) < 58.0);
+        CHECK(run(144.0, 0.033, false) < 31.0);
+        std::printf("capture pace: 60 a second gives %.1f (before: %.1f)\n", run(60.0, 0.016, false),
+                    run(60.0, 0.016, true));
     }
     {  // Sound capture: the test tone reaches the mix; a missing device and the default open and close cleanly
        // (CI has no sound card: they only say why they aren't capturing).

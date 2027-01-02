@@ -20,6 +20,7 @@ const _allowedPrefixes = [
   'bet.',
 ];
 const _allowed = {
+  'alerts.settings',
   'app.actions',
   'app.info',
   'app.protocol',
@@ -39,11 +40,13 @@ const _allowed = {
   'chat.send',
   'chat.status',
   'chat.timeout',
+  'chat.unban',
   'chat.unpin',
   'details.categories',
   'details.get',
   'group.state',
   'groups.list',
+  'handoff.cancel',
   'hotkey.list',
   'item.hide',
   'item.show',

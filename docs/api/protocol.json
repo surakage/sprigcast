@@ -1761,7 +1761,10 @@
     "away.mode",
     "phone.anywhere",
     "phone.needs",
+    "chat.unban",
     "phone.handoff",
+    "phone.handoff.youtube",
+    "details.youtubeLive",
     "plugins.enabled",
     "plugin.missing",
     "effects.autoend",
@@ -3345,6 +3348,11 @@
           "about": "ban: the place did it"
         },
         {
+          "name": "banId",
+          "type": "string",
+          "about": "YouTube only: the ban's id, for chat.unban"
+        },
+        {
           "name": "queued",
           "type": "string",
           "about": "ban: sent on (in a batch, where the answer can't wait)"
@@ -3646,6 +3654,47 @@
           "name": "queued",
           "type": "string",
           "about": "timeout: sent on (in a batch, where the answer can't wait)"
+        }
+      ]
+    },
+    {
+      "name": "chat.unban",
+      "group": "chat",
+      "about": "Undo a chat.ban (the phone's Undo after \"{name} Banned\"). YouTube needs the banId that chat.ban answered.",
+      "fields": [
+        {
+          "name": "platform",
+          "required": true,
+          "about": "twitch, youtube or kick",
+          "type": "string"
+        },
+        {
+          "name": "userId",
+          "required": true,
+          "about": "the chatter's id",
+          "type": "string",
+          "accepts": "id"
+        },
+        {
+          "name": "banId",
+          "required": false,
+          "about": "YouTube: chat.ban's banId",
+          "type": "string",
+          "accepts": "chat.ban's banId (YouTube)"
+        }
+      ],
+      "looksOnly": false,
+      "oneStep": false,
+      "answers": [
+        {
+          "name": "undone",
+          "type": "boolean",
+          "about": "the place lifted the ban"
+        },
+        {
+          "name": "queued",
+          "type": "boolean",
+          "about": "sent on (in a batch, where the answer can't wait)"
         }
       ]
     },
@@ -4857,7 +4906,7 @@
         {
           "name": "canTags",
           "type": "boolean",
-          "about": "tags can be set here (Twitch, YouTube; Kick has none)"
+          "about": "tags can be set here (Twitch, YouTube and Kick)"
         },
         {
           "name": "limits",
@@ -4933,7 +4982,7 @@
         {
           "name": "tags",
           "required": false,
-          "about": "Twitch (up to 10, 25 letters each), YouTube (500 letters in all); Kick has none",
+          "about": "Twitch (up to 10, 25 letters each), YouTube (500 letters in all), Kick (up to 10)",
           "type": "array",
           "items": "string"
         },
@@ -8688,7 +8737,7 @@
     {
       "name": "phone.streamKeys",
       "group": "phone",
-      "about": "The companion app asks for the stream keys saved in SprigCast (Twitch, YouTube, Kick), to go live from the phone. Only a paired device can ask, and the PC asks the person first: the first call shows Send / Don't Send and answers waiting; ask again every 2 s until it answers places, or declined (Don't Send, or no answer in 60 s).",
+      "about": "The companion app asks for the stream keys saved in SprigCast (Twitch, YouTube, Kick, TikTok with its server URL), to go live from the phone. Only a paired device can ask, and the PC asks the person first: the first call shows Send / Don't Send and answers waiting; ask again every 2 s until it answers places, or declined (Don't Send, or no answer in 60 s).",
       "fields": [],
       "looksOnly": false,
       "oneStep": false,

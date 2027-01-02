@@ -9,9 +9,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:sprigcast_companion/golive/stream_tab.dart';
 import 'package:sprigcast_companion/api/client.dart';
 import 'package:sprigcast_companion/api/model.dart';
-import 'package:sprigcast_companion/golive/go_sheet.dart';
 import 'package:sprigcast_companion/golive/live_screens.dart';
 import 'package:sprigcast_companion/golive/net_check.dart';
 import 'package:sprigcast_companion/golive/phone_live.dart';
@@ -33,9 +33,11 @@ Future<void> openSheet(WidgetTester tester, PhoneLive live) async {
       home: Scaffold(
         body: Builder(
           builder: (context) => TextButton(
-            onPressed: () => showKitSheet<void>(
+            onPressed: () => openPage<void>(
               context,
-              (_) => GoLiveSheet(live: live, status: const PhoneStatus(battery: 64, heatC: 33)),
+              Scaffold(
+                body: StreamTab(live: live, guided: false, status: const PhoneStatus(battery: 64, heatC: 33)),
+              ),
             ),
             child: const Text('open'),
           ),
@@ -1175,7 +1177,7 @@ void main() {
     netCheckForTest = NetCheck()..show(network: 'wifi', mbps: 5);
     final live = PhoneLive();
     await openSheet(tester, live);
-    expect(find.text('Slow Upload'), findsOneWidget);
+    expect(find.textContaining('Slow Upload', findRichText: true), findsOneWidget);
     await tester.tap(find.byKey(const Key('goFix')));
     await tester.pumpAndSettle();
     expect(find.text('You have 5.0 Mbps'), findsOneWidget);

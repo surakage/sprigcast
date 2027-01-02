@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from sprigcast.app import a11y
 from sprigcast.app import icons, theme
 from sprigcast.app.card import (BAR_BUTTON, FIELD_STYLE, PRIMARY_PILL, CardDialog, flat_bar_row, flat_section, keep_on_screen,
                                 screen_room)
@@ -362,6 +363,7 @@ class AddLeafSheet(CardDialog):
         self.find.setClearButtonEnabled(True)
         # (Petal 2026-12-23) the magnifier on the left, like the app's other search boxes
         self.find.addAction(icons.icon("search", theme.LABEL, 16), QLineEdit.ActionPosition.LeadingPosition)
+        a11y.name_field(self.find)  # (Dew, trial 3) its search and clear buttons named for screen readers
         self.find.setStyleSheet(FIELD_STYLE)
         self.find.setFixedHeight(38)
         self.find.setMinimumWidth(180)

@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../feel.dart';
 import '../golive/phone_live.dart' show GoSetup;
 import '../i18n.dart';
+import '../log.dart';
 import 'kit.dart';
 import 'theme.dart';
 
@@ -91,8 +92,9 @@ List<TourStop> tourStops({
       0,
       'check',
       'garden-check',
-      t('A Quick Check'),
-      t('Your upload, battery and heat, so nothing surprises you while live.'),
+      t('Make It Yours'),
+      // (layout 1) upload, battery and heat show only as one line over Hold To Go Live when one needs a look
+      t("Mode, Cards and While Live each show what they're set to. Tap one to change it."),
     ),
     TourStop(
       0,
@@ -100,7 +102,7 @@ List<TourStop> tourStops({
       'with-sloth',
       t('Hold To Go Live'),
       t(
-        'You set your title first. While live, Mute, Stand By, Privacy and Effects, with face looks, voices and sounds, are one tap away.',
+        'A line above it warns you about your upload, battery or heat. While live, Mute, Stand By, Privacy and Effects, with face looks, voices and sounds, are one tap away.',
       ),
     ),
   ] else ...[
@@ -137,43 +139,39 @@ List<TourStop> tourStops({
       'chat',
       'hello',
       t('Every Chat In One Place'),
-      bot
-          ? t('Twitch, YouTube and Kick together. Tap All to pick where you reply, or Bot for your commands.')
-          : t('Twitch, YouTube and Kick together. Tap All to pick where you reply.'),
+      '${bot ? t('Twitch, YouTube and Kick together. Tap All to pick where you reply, or Bot for your commands.') : t('Twitch, YouTube and Kick together. Tap All to pick where you reply.')} '
+          // Chat's gear (layout 1): Chat Look, Read Chat Aloud where this phone can read aloud, Critter Catch once the PC
+          // has the plugin
+          '${switch ((GoSetup.supported, critters)) {
+            (true, true) => t('The gear has Chat Look, Read Chat Aloud and Critter Catch.'),
+            (true, false) => t('The gear has Chat Look and Read Chat Aloud.'),
+            (false, true) => t('The gear has Chat Look and Critter Catch.'),
+            (false, false) => t('The gear has Chat Look.'),
+          }}',
     ),
     TourStop(4, 'deck', 'idle', t('Your Deck'), t('Buttons for blooms, sounds and clips. Hold one to change it.')),
     TourStop(
       2,
       'share',
       'live',
-      t('Share Your Camera'),
-      t('Send your camera or screen to your PC. Tap Goes To to pick the bloom.'),
+      // (layout 1) the Stream tab: My PC or this phone, Go Live On, Record, Share To My PC, Join A Friend
+      t('Go Live Or Share'),
+      t('Pick your places and go live, Record, or send your camera to your PC with Share To My PC.'),
     ),
     TourStop(
       6,
       'mypc',
       'garden-check',
       t('Away From Home?'),
-      t('My PC has Camera From Anywhere, so your camera reaches your stream from outside too.'),
+      t('My PC has From Anywhere, to control your stream and send your camera from outside your Wi-Fi too.'),
     ),
+    // Me's second card (layout 1): Look, Language, Updates, Help And Logs
     TourStop(
       6,
       'streaming',
-      'hello',
-      t('Make It Yours'),
-      // Critter Catch has its row under Me > Streaming once the PC has the plugin
-      critters
-          ? t('Your own Stand By and Privacy cards, picture quality, Critter Catch, and friends to stream with.')
-          : t('Your own Stand By and Privacy cards, picture quality, and friends to stream with.'),
-    ),
-    TourStop(
-      6,
-      'nav',
       'with-sloth',
       t('Need Me Again?'),
-      t(
-        'Replay the tour any time from Me, then Help And Logs. My Critters As A Viewer is there too, for when you watch.',
-      ),
+      t('Replay the tour any time from Help And Logs. Look, Language and Updates are here too.'),
     ),
   ] else ...[
     TourStop(
@@ -181,17 +179,9 @@ List<TourStop> tourStops({
       'me',
       'hello',
       t('Everything Else Is Here'),
-      t(
-        'Your own cards, picture quality, streaming with friends, My Critters As A Viewer, and Help And Logs to replay this tour.',
-      ),
+      t('Your PC link, Look, Language, Updates, and Help And Logs to replay this tour.'),
     ),
-    TourStop(
-      0,
-      'change',
-      'idle',
-      t('Got A PC Too?'),
-      t('Tap Change to link SprigCast. This phone becomes its remote.'),
-    ),
+    TourStop(0, 'change', 'idle', t('Got A PC Too?'), t('Tap My PC to link SprigCast. This phone becomes its remote.')),
   ],
 ];
 
@@ -301,12 +291,28 @@ class TourState extends State<Tour> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _find());
   }
 
+  final _unlit = <int>{};
+
   /// Where the part is now, in this layer's points.
   void _find() {
     if (!mounted || at < 0) return;
     final box = tourKeys[_stops[at].at]?.currentContext?.findRenderObject();
     final mine = context.findRenderObject();
-    if (box is! RenderBox || !box.hasSize || mine is! RenderBox) return setState(() => _spot = null);
+    if (box is! RenderBox || !box.hasSize || mine is! RenderBox) {
+      // a part that moved or lost its key shows as a card with nothing lit (Briar, log-every-fix rule): logged once
+      // per stop, if it's still missing a second later (a tab that just opened needs a frame or two)
+      final stop = at;
+      if (_unlit.add(stop)) {
+        Timer(const Duration(seconds: 1), () {
+          if (mounted && at == stop && _spot == null) {
+            PhoneLog.add('tour: stop ${stop + 1} "${_stops[stop].at}" has nothing on screen to point at');
+          } else {
+            _unlit.remove(stop);
+          }
+        });
+      }
+      return setState(() => _spot = null);
+    }
     final r = MatrixUtils.transformRect(box.getTransformTo(mine), Offset.zero & box.size);
     setState(() => _spot = r.inflate(6).intersect(Offset.zero & mine.size));
   }

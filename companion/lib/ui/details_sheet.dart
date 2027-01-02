@@ -56,7 +56,8 @@ class StreamDetails {
   String? latency;
 
   Map<String, dynamic> get limits => Map<String, dynamic>.from(raw['limits'] as Map? ?? const {});
-  int get titleMax => (limits['title'] as num?)?.toInt() ?? 140;
+  // a PC that sends no limits: YouTube's own is 100 (Petal saw 140 on YouTube's tab)
+  int get titleMax => (limits['title'] as num?)?.toInt() ?? (raw['platform'] == 'youtube' ? 100 : 140);
   int? get tagsMax => (limits['tags'] as num?)?.toInt();
   int? get tagLength => (limits['tagLength'] as num?)?.toInt();
   int? get tagLetters => (limits['tagLetters'] as num?)?.toInt();
@@ -143,7 +144,7 @@ class DetailsSheetState extends State<DetailsSheet> {
   static String words(Object e, String name) {
     if (e is ApiError) {
       if (e.extra['reason'] == 'not_signed_in') {
-        return t('Sign In to {0} on Your PC First: SprigCast > Settings > Accounts.', [name]);
+        return t('Sign In to {0} on Your PC First: SprigCast > Settings > Going Live > Destinations.', [name]);
       }
       return e.message;
     }

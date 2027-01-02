@@ -70,6 +70,21 @@ issues in the future so that it can be as accurate as possible".
 | 3213 | An app's item.remove left a sprig's placement behind each time (six in the user's build 17 garden), which source.remove couldn't reach | **New:** `control: item.remove took a sprig out; its placement went too` and, at a garden's load, `garden: N placed-sprig entries nothing used were removed` (kept when anything else in the garden names it) |
 | 3207 | Approve from the phone: a viewer's request, meme or drawing allowed or skipped from the phone left no line, so "it showed by itself" couldn't be told from a phone's Allow | **New:** `needs you: a <kind> allowed from an app` / `... skipped from an app` (`needs: answered from a phone (anywhere): a <kind> allowed / skipped` when a phone away from home answered) (the kind only, never the viewer's name or what they asked); an old list's second answer is refused `not_found` |
 | 3207 | Hand-off to the phone: nothing said why the PC's stream ended, or how long the hand-off took | **New:** `hand-off: the stream ends in 5 s (Be Right Back on air / not set, details of N places asked)` (or `dry run, the stream stays live; ...`), `hand-off: details of N places ready M ms after the start`, then `hand-off: ended the stream on the PC M ms after the start` or `hand-off: dry run done after M ms, the stream stays live (bloom back / left)`, `hand-off: canceled, the stream stays live on the PC`, `hand-off: the stream had already ended`, `hand-off: <platform>'s details didn't come (<error>)`, `hand-off: Be Right Back didn't go on air (<code>)` |
+| 3222 | Canceling a hand-off to the phone kept the stream live but left Be Right Back on screen (Dew, PC trial of 2292d8f4) | **Changed:** `hand-off: canceled, the stream stays live on the PC (bloom back / left / not back)`; **new:** `hand-off: the bloom before Be Right Back couldn't come back (<code>)` |
+| (this PR) | After a hand-off Cancel (or dry run) the vertical canvas got the horizontal canvas's bloom, not its own (Dew, PC trial of 407b7c6c) | **Changed:** `hand-off: the <canvas> bloom before Be Right Back couldn't come back (<code>)` names the canvas; each canvas is put back on its own |
+| (this PR) | Kick's tags couldn't be set through the API, and a title-only save while Kick answered nothing (offline, before each 24/7 go-live) sent an empty tag list that would clear tags set on Kick's site | **New:** `details: Kick kept N of the M tags sent` after an API tag change and `stream details: Kick kept N of the M tags sent` after any Kick save that read fewer back (the pop-up says which), when Kick's read-back differs (Kick's tag rules aren't in its API docs); the existing `stream details: kick saved` line now never hides a tag wipe: without tags sent, none are sent to Kick |
+| (this PR) | A YouTube hand-off made a new broadcast on the phone, so viewers stayed on the PC's Be Right Back (Dew 01-01) | **New:** `hand-off: the phone joins the PC's YouTube stream` / `hand-off: YouTube shows no live stream on the PC's key, the phone starts its own` / `hand-off: YouTube's live stream couldn't be looked up (<error kind>)` |
+| (this PR) | Live on YouTube with nothing waiting on the key: 2 minutes sent, nobody could watch, SprigCast said live (Dew 01-01) | **New:** `youtube shown: YouTube shows no live stream on this key N s after the start (nothing was waiting on it?)`, `youtube shown: YouTube shows the stream (looked N s after the start)`, and the status word `Struggling (YouTube isn't showing this stream)` |
+| (this PR) | details.get said waiting 45 s in while Studio showed Live; a waiting stream was gone minutes later (Dew 01-01) | **New:** `stream details: youtube's stream is <live / ready / complete / none ...>` |
+| (this PR) | viewers.counts had no YouTube broadcast 45 s into a live (the next read was a minute away) | **New:** `youtube viewers: YouTube shows the stream now` |
+| (this PR) | A YouTube-only live turned Twitch's Shield Mode off (Offline Lock "live again", Dew 01-01) | **New:** `bot defense: live, but not on Twitch, so Offline Lock keeps Twitch chat as it is` |
+| (this PR) | The phone couldn't get the TikTok key saved in SprigCast (hard to type on a phone; user 2027-01-01) | **New:** `phone keys: N TikTok places handed over, M left out (no server URL saved)` |
+| 3245 | A mic and a capture card both went quiet for 1.6 s while live, and the log said only "its sound system paused", whoever held it up (a tester's E2-7110, build 17); a late look by Python could even say it of sound that was all there | **Changed:** `sound <id>: <device> gave nothing for N s, then went on (...)` now says which: `Windows passed on no sound; SprigCast looked all the while, at most N ms apart`, with `N s it recorded meanwhile never came` or `the device itself recorded nothing meanwhile`; or `this computer was too busy: SprigCast's reader got no turn for N s`; or `its device was gone, then came back`. Nothing is said when nothing was missing |
+| (this PR) | Hand-off looked up the horizontal YouTube key while only the vertical place was live, so the phone made a new broadcast (Briar 01-02) | **Changed:** `hand-off: the phone joins the PC's YouTube stream (the <canvas> place)`, with `; the <canvas> one ends with the PC` when both are live |
+| 3257 | Interact for a game page opened from its settings card closed with the card when the user clicked outside it; a sprig holding only a page had no Interact on right-click | **New:** `interact: <id> opened`, `interact: <id> closed`, `interact: <id> kept open after its settings card closed` |
+| 3258 | A window capture gave 51 to 55 new pictures a second on a 60 fps canvas (the user's PC, 2027-01-01): a picture looked at a moment late made the next one "too soon", and it was let go | `capture: <id>: the last N min, X new pictures a second ...` showed it; **new** in `capture: closed in N ms (...)`: `N shown, M let go as sooner than wanted` (many let go on a 60 Hz screen = this fault) |
+| (this PR) | Stream Details said "Kick didn't send your details" while Kick had sent the title (Dew, build 18) | **New:** `stream details: kick left out the <title / category> (filled from your last save: ...)`; the note names only what came from the last save |
+| 3269 | A filter slid off a quickly moving head (user, 2027-01-02): it was placed from a look older than the picture on screen | **New:** `engine: a camera's pictures wait N ms for their faces` as the wait starts and `engine: a camera's pictures no longer wait for their faces (N shown, M ms after they came, W wanted)` as it ends (M far over W: the camera or the card is behind). No start line with a filter on: nothing waits |
 
 Looks only, nothing for the log to say: 3098 and 3113 (Tier Board), 3105 (status pill), 3106 (Garden Check
 words), 3120 and 3121 (plugin settings, open).
@@ -198,6 +213,10 @@ bot: a tiktok line didn't go out (TikFinity isn't open, ...)`), `tiktok send: th
 out (<why>)` shows when the window said so (once an hour at most while it lasts, also at going live on TikTok), and a
 line TikFinity still has to take is `chat bot: line queued for tiktok (<who>)`, never "line sent". The same night
 plugins wrote to Kick after Kick had ended: `chat: <what> not said on <place> (not live there)`.
+After build 18's trial, a partner critter's "grew" line was never said while the AI took over the Chat Bot's messages
+(`chat bot: partner critter XP not given` with `KeyError: 'partners'`; the XP itself was saved, the grow alert was
+missed). Now it goes out as it is, and a partner line that fails for any reason says `partners: the <what> line wasn't
+said` with the cause, and the grow alert still plays.
 Build 18, the third Main switch pause (Dew, build 17 PC, 340 ms with 156-299 ms between strips' turns): while strips
 are made a turn at a time the row's layout rests and is laid out once with the last; `sound: N strips shown together
 in N ms (the row rested N ms while they were made)` shows it, and `sound: N ms between two strips' turns` should
@@ -215,7 +234,7 @@ but the service didn't name it: Control From Anywhere left off` (the code and th
 mode: Now / Away's words are wider than their half (N px)` (a language too long for the preview's pick), and `away mode:
 settings saved (N cameras to hide, N mics to mute, guard paused|left, bloom shown|none, hotkey set|none)` (no names).
 Away started or ended from the top bar, Your Phones or a hotkey says where.
-Build 18, Dew's build 17 live pauses (New Year's stream): `preview: sprig sizes read N ms late, after a menu closed`
+Build 18, Dew's build 17 live pauses (New Year's stream): `preview: sprig sizes waited for a menu (open N s), read as it closed`
 (while a right-click menu or other pop-up is up, the once-a-second sprig sizes wait; they held menus 355 and 686 ms);
 `stream: a quick pick's look took N ms to set (N choices)` (a pick no longer sets the same look again: 1,148 ms
 while the Stream window loaded); `inspector: its rows settled in N ms` (only the inspector's own layouts, not the
@@ -266,6 +285,15 @@ iPhone alerts with the app closed (Hawthorn, 2027-01-01; iPhone's phone log, kin
 `alerts: this phone's key and address are gone`; then for each alert `alert: <kind> came (opened | kind only: no key on
 this phone (<status>) | kind only: the note didn't open)` and `alert: <kind> pressed (open|allow|skip)`. An alert the PC
 says it sent with no `came` line on the phone was lost at the relay or at Apple.
+Android alerts with the app closed (Briar, 2027-01-01; Alerts.kt through Firebase, kinds only, never names, text or
+the address): `alerts: Firebase gave this phone an address` or `alerts: Firebase gave no address (<error>)`,
+`alerts: Firebase didn't start (<error>)`; `alerts: notifications are off for SprigCast`; `alerts: key kept`, `alerts:
+key not kept` or `alerts: no key to keep`; `alerts: this phone's key and address are gone`; then for each alert
+`alert: <kind> came (shown)` or `alert: <kind> came, but this phone has no key | its note didn't open | a kind this app
+doesn't know (not shown)` or `... but notifications are off`, and `alert: <kind> pressed (open|allow|skip)`. Both phones
+(lib/phone_alerts.dart): `alerts: on|off on this phone[, no address yet]`, `alerts: the room knows where to reach this
+phone` (once per address) or `alerts: the room wasn't reached; tried again at the next start`; after Allow or Skip
+`alert: needs allow|skip answered`, `alert: needs was already answered` or `alert: needs <action> not answered (<error>)`.
 YouTube chat on a phone-only stream again (Briar, 2027-01-01, user "Yes get it started"; Cedar: same sign-in and
 verified scope, no new review): official API only, with the phone's Go Live YouTube sign-in. `own chat: youtube
 reading its live chat (official API)` once live; `own chat: youtube used about N units of the daily limit` when the
@@ -273,3 +301,177 @@ stream ends (liveBroadcasts 1, each streamList 5, viewers 1); `own chat: youtube
 next day`; `own chat: youtube chat ended or not found (404), looking again`; `own chat: youtube turned the sign-in down
 (401)` and `own chat: youtube has no sign-in now`. Away chat (from the PC's names) still leaves YouTube to the PC: `own
 chat: YouTube left to the PC (no YouTube sign-in on the phone)`. Never a token, a chat id or words.
+Build 18, the user's build 17 note ("Remove 'Window Capture'?" had a green Remove, and held the window 357 ms): every
+pop-up whose main button removes or deletes (Remove, Delete, Clear, Forget, Uninstall) makes it red with Enter on
+Cancel, `pop-up: ChoiceDialog's Remove is red, and Enter keeps`; a green Yes for one still warns `asked … with a green
+Yes`. The open bloom's rows wait while a pop-up asks: `blooms list: a bloom's rows waited for a pop-up (open N s), made as
+it closed` (at 500 ms or more); core.pacing's hold line should no longer point at ask_choice -> _refresh_kids.
+Build 18, Dew's trial 3 (a Settings button had no name for screen readers): the clear × and the magnifier in search
+boxes are named (a11y.name_field on every box that has them, test_button_names guards it). Each Settings page logs
+`screen reader: N button(s) on Settings' <page> page have no name (first: a <type> in a <parent>)` when it's made with
+a button that has no words, name or tooltip.
+
+
+Move to This Phone goes live only where the PC really was (Briar, 2027-01-01, Dew's hand-off run B: the PC was on
+hidden Twitch only and the phone went live on Twitch, YouTube and Kick, because stream.status lists every place, off
+ones too, and the phone took them all). Now only places with "on": true, read again at the hold, and only those
+handoff.start's "live" names (none named, as on an older PC: nothing starts, handoff.cancel is sent). The phone logs
+`hand-off: asked the PC, moving twitch, twitch test on|off`, `hand-off: the PC says it is live on twitch`, and
+`hand-off: the PC ended its stream N ms after the ask, starting here on twitch, twitch test on`; a `go live: … places`
+line naming more than that is this fault again. Refusals: `hand-off: the PC isn't live on a place this phone has a
+key for, nothing asked`, `hand-off: none of those is on this phone, nothing will start here`.
+
+Phone keys from the PC, made easier (Briar, 2027-01-01, the hand-off test on the S26: the user had to switch Stream
+From to This Phone Only for Get Keys From My PC, and then couldn't switch back while the PC was live). Stream From's
+My PC is held only by a live phone now; Get Keys From My PC shows in My PC mode, on Move to This Phone and on Get Ready,
+which opens once after pairing: `link: Get Ready shown after pairing`. Keys themselves are never logged; the PC logs
+the ask and the answer. A PC place turned on from the phone now asks first (Go Live On …?), so the PC's
+`place.set … on` lines should only follow a yes. Stream From's This Phone Only, while the PC is live, opens Move to
+This Phone instead of being locked. Get Ready's Turn On: `link: asked the PC to turn on Control From Anywhere`.
+
+The phone app review, all 16 (Briar, 2027-01-01, Petal's review, user "All 16" and "looks good"). New lines: a title
+saved from the one editor logs `titles: saved from the all places tab` or `titles: saved from the <place> tab`, after
+its `titles: saved on <place> (…)` lines, so a title that changed on more places than the tab names is a fault. A ban
+from the phone logs `chat: banned on <platform>, undo offered` (only when the PC lists chat.unban) and `chat: ban undone
+on <platform>`; never the chatter's name or id. Home with the PC not answering still logs only the link's own lines;
+Go Live there is dim, so a `go live:` line while the link is down means the phone streamed by itself.
+Face filters turned the phone's camera black (user, S26 trial 2666, 2027-01-01: "it goes black", also after flipping
+the camera). The face drawing left its vertex buffer bound, and LiveGl's vertices come from the app's memory, so every
+later picture was drawn from the wrong place, even with the filter off. Both sides now put the buffer back. If drawing
+the face leaves a GL error, the phone logs `face: drawing left GL error 0x… (WxH)`, at most every 3 s. A Stream From
+change logs `stream from: this phone only` or `stream from: my pc` (Dew).
+Move to This Phone on mobile data (Dew's run C, 2027-01-01: the PC ended, the phone never heard it and said Nothing
+Moved, then kept showing the PC live; the app first said it needed Wi-Fi for 20 s). From anywhere, a quiet link is
+checked end to end: `link: no answer from the PC through the room in 8 s, linking again`. Waiting for the PC to end,
+the phone asks it every 2 s: `hand-off: no answer from the PC while waiting for it to end`, and at the give-up
+`hand-off: the PC couldn't be reached in time, nothing started here; its stream may be off` (the screen says so, never
+"still live"). At start, `link: Control From Anywhere read back while off Wi-Fi, going through the room now` replaces
+the 20 s Needs Wi-Fi. The phone's own log file is written within a second and when the app goes out of sight, so
+closing the app no longer loses its last minutes.
+Move a private or unlisted YouTube stream (Dew, 2027-01-01: a bare key goes live on the channel's default stream, which
+may be public). Without the phone's YouTube sign-in nothing moves: `hand-off: the PC's YouTube is private and this phone
+has no YouTube sign-in, nothing moved`. Signed in, a failed set-up leaves YouTube off rather than go live blind:
+`go live: youtube left off, it is private and couldn't be set up`. The countdown names it "YouTube (private)".
+Pip's phone tour (Briar, 2027-01-01: Me's rows moved in the easier setup). A stop whose part isn't on screen a second
+after it opens shows its card with nothing lit and logs `tour: stop N "<part>" has nothing on screen to point at`, once
+per stop.
+Build 18, the 24/7's Kick tags (Root's PR 3231): Stream Details' Kick page has the tag box (10 tags; a tag too long for its
+chip is shortened, whole in its tooltip: `tags: a N-letter tag is shown shortened`). When Kick read
+nothing back and the box was left empty and untouched, the save keeps Kick's own tags:
+`details: Kick's tags left as they are (none read back, the box untouched)`.
+Phone log and link start, trial 2679 (Dew, 2027-01-01): the log file took a line while it was flushing
+("StreamSink is bound to a stream", lines lost); lines written during a flush are now held and written after it. At app
+start off Wi-Fi the link said `link: not on Wi-Fi, waiting for it` and Needs Wi-Fi in the same millisecond it went
+through the room; it now waits quietly for the saved secret, then logs `link: not on Wi-Fi, going through Control From
+Anywhere with the saved secret` (or the Wi-Fi wait, when there is none). A Needs Wi-Fi line right before a room link
+at start is this fault again. Home's PC-off panel hides the link strip on tablets too.
+Face filter ears and head pieces floated off the head (user 2027-01-01, S26 trial 2679). The head's turn for ears and
+props was steadied by half each look and waited for the next look, so a turning head left them behind; it now follows
+the led mesh's roll between looks and is steadied less, and the ears' swing is halved. A pose fault shows as the
+existing `face:` lines; none is logged per frame (too many).
+Home kept counting LIVE 1:02:08, On Air and Mic Muted with the PC unreachable (Petal, 2027-01-01: the phone can't know
+that). After 10 s without the PC the LIVE pill, On Air and On/Muted go; shorter gaps change nothing. It logs
+`link: no answer for 10 s, live and sound states no longer shown` (only when it was live or recording).
+Chat's ban message now sits on its own row above the quick replies with a raised Undo (Petal D, Hawthorn: the floating
+message covered the quick replies, and Home's sound words on a tablet); the Chat Bot's Mod tabs are one row that scrolls
+on small phones. The ban and undo keep their `chat: banned on …` / `chat: ban undone on …` lines.
+Critter Faces 86 (the user on 01-01: ears and hats "still float off"; nothing in the log said how well a filter follows):
+`critter faces: on a moving head the filter was led to N% of its width off, N% at worst (N looks, N a second)` (info,
+after 150 looks at a moving head, once in 5 minutes for each face). A few looks a second with a large N = the face
+finder is too slow for the move; many looks with a large N = the following itself is off.
+iPhone's Local Network switch (Hawthorn, 2027-01-01): with it off, Home said "Open SprigCast On Your PC" and hid the line
+that opens Settings (now Home says Turn On Local Network, with Open Settings), and that line's words also changed back between checks. The phone log says it once each way:
+`link: Local Network is off for this app`, `link: Local Network is on again for this app`.
+YouTube moved into a NEW broadcast (Dew, trial 2679, private test: viewers stayed on the PC's one, on Be Right Back).
+The PC's broadcast has auto-stop on, so the PC's end closed it before the phone looked. Now, during the countdown
+(PC still live), the phone finds it and turns its auto-stop off: `hand-off: youtube broadcast found while the PC is live
+(live, private, auto-stop on)`, `hand-off: youtube auto-stop off for the move` (or `no live broadcast on the key…`).
+Going live, `go live: youtube carries on in the PC's broadcast (live, private)`, or `go live: youtube the PC's broadcast
+is complete, making a new one` then `go live: youtube made a new broadcast (private)`. 30 s later `go live: youtube
+auto-stop back on (200)`; a move that doesn't happen puts it back too. A `made a new broadcast` after a move is this
+fault again.
+The PC on another YouTube key than the phone (Dew, trial 2689: the PC's YouTube place was the vertical one, with its own
+key, so the phone found nothing on its key and made a new broadcast). The phone now takes the stream the PC names in
+handoff.start and sends to that one's key for this one live, never kept: `hand-off: youtube the PC uses another key than
+this phone, this move goes to the PC's`, then at the start `go live: youtube sends to the PC's key for this move`. `the
+PC's key isn't on the signed-in channel (another channel?)` = the phone is signed in to another YouTube channel than
+the PC. Keys are never logged.
+The phone's screen darkened by itself while live (user 2027-01-01, S26 trial 2679). That was the app's own Dim After 1
+Minute (Look), on to start. It is now off to start and only on when the streamer turns it on; the screen keeps their own
+brightness. The phone's own screen timeout never applies while live (Keep Screen On). Nothing is logged per dim.
+Build 18, the user's ask (a red dot on the taskbar icon while live, and while recording): app/task_dot.py draws it on
+the app icon (Windows taskbar, Mac Dock, Linux docks that show a window's icon), changed only when it comes or goes:
+`taskbar: the red dot is on (live and recording)` / `taskbar: the red dot is off`.
+Layout 1 on the phone (user 2027-01-01 "lets try layout 1", "yes organize it"): the Stream tab takes the Share tab,
+the Go Live sheet and the On Air sheet. A hold there logs `go live: held on the Stream tab (my PC | this phone, camera)`
+and `go live: Hold To End on the Stream tab`, so a report shows which button started or ended a stream. Stream Mode
+(Performance, Optimized, Battery Saver) logs `stream mode: saver (480p30, long stream)` once per change; only Battery
+Saver dims the screen (KeepAwake saver), so a screen that darkens with any other mode is a fault. TikTok's own place
+logs `tiktok: keys from the PC (tiktok saved | no tiktok on the PC)` or `tiktok: link and key pasted`; keys are never
+logged. A refused TikTok key logs `go live: tiktok refused its key, a new one is needed`, and `key trouble over` once
+another is saved or it goes live. An old saved Dim After 1 Minute is dropped at start.
+The window paused for about half a second some 100 times in 82 minutes (Mikedog151's E2-7110, build 17, SC-TTFPXD; the PC
+was at 90 to 100% CPU). While live the render thread asked every sound and every placed sprig for a picture, and the
+same lookups ran thousands of times a minute. What shows it again: `CPU by thread: ...` (every 6 minutes live;
+`sprigcast-render` was 25% of a core there, 17% a day earlier) next to `the window didn't answer for ...`. The busy PC's
+line read as if SprigCast weren't in its number; it is: `PC CPU N% for 5 s or more; heaviest beside SprigCast: ...`.
+Its own checks were in some of those pauses too: each asked Windows once for every thread on the PC (`_windows_thread_count`,
+`_windows_thread_times` in the "meanwhile" and "busy then" parts). They ask once now, so those names should be gone from
+them. `critter-strips at critter_models.py ... _read` there = a critter's film being read.
+Build 18, the user's "paste route" for TikTok (2027-01-02): a TikTok place has Paste beside its key; each press reads
+the clipboard once and puts an rtmp(s):// address in Server and a key in Stream Key (both when copied together). The
+log never holds what was copied: `place <id>: Paste put in the server` / `key` / `server and key`, or
+`place <id>: Paste found no server or key to put in`.
+The phone's Stream tab on tablets (Hawthorn's iPad pictures, 2027-01-02): gaps bigger than the parts, and the My PC / This
+Phone switch jumping when tapped. Layout only, so nothing is logged; companion/test/new_look_test.dart checks the switch
+stays put on six sizes and that a tablet with no PC shows one tab alone. A refused TikTok key shows an amber key on its
+place, with the line `go live: tiktok refused its key, a new one is needed` as before.
+Then the user's "Get Key, then fill on copy" (2027-01-02): Get Key beside Paste opens TikTok LIVE Producer in the
+browser, `place <id>: Get Key opened TikTok's page; copies fill the boxes for 5 minutes` (with "the browser didn't say
+it opened" when it didn't). For those 5 minutes each copy of a server or key fills its box, `place <id>: a copy put in
+the server` / `key`, until `place <id>: copies stopped filling the boxes (<why>)`: both are in, 5 minutes went by,
+the place closed, another place was picked. Nothing else copied is read after that, and nothing copied is logged.
+TikTok seems to give a new key each live (not confirmed; the card says "if TikTok doesn't connect"): a live's start and end mark its key used (`Output.key_used_at`), and a Go Live more
+than 30 minutes after that end (sooner is the same live going on; an app's or hand-off's Go Live never asks) logs `going live: <n> place(s) on a stream key a live already used (a fresh one is needed)` and asks first in the
+Stream doctor card; when that is its only line, its middle button is Get Key for that place (`going live: held for
+Get Key on place <id>`, or `going live: on the used stream key anyway`). During the 5 minutes a copy fills Stream Key
+by itself only when it is shaped like TikTok's key (`stream-…`), so a copied password never lands there. Another one-word
+copy while the key is still wanted only changes the help line to "Press Paste to use what you copied." (nothing logged). A new key
+saved logs `place <id>: a new stream key, not used for a live yet`.
+
+Phone Go Live face filters held to a moving head (Marigold, 2027-01-02: "make sure the face filters are tightened up",
+"and use less resource when triggered"). A filter was drawn on the newest picture from looks that were older, so it had
+to guess ahead and slid off a quick move. Now the picture shown is the one a moment before, whose face is known:
+`face: shown N pictures back (… ms; a picture each … ms, look took … ms)` (info, when a look goes on and when N changes:
+2 is usual at 30 pictures a second, 3 at 60 or on a phone whose looks are slow). Its own time goes to the encoder, so the
+sound stays in step. `face: on the face after N ms (look took … ms)` (info) is written with the first picture a face is
+drawn on, N the real wait since the filter went on or the face was lost; before, it waited out a limit of a line in 3 s, so
+every filter read as 3 s late. `face: no face seen` at most every 3 s. `face: off, its pictures let go` (info) once when
+the last look goes off: with no such line after it, something still holds the pictures.
+
+The user's 8-core PC paused up to 1.1 s as pop-ups opened live (SC-CCX7DN, 2027-01-01). Two causes. Waiting threads
+asked for Python's lock without a pause while a window was made (a wait under 1 ms is none on Windows): it shows as
+`Python was shared by many: ... used N ms of CPU (most of N in the system itself)` right after `the window didn't answer
+for ...`, with the window's own thread among them. And each second the window walked the whole garden
+(`fit_boxes`, `fit_tickers`, `shown_all` in the hold's line).
+
+Phone Go Live use (Briar, 2027-01-02: nothing said what a face filter costs the phone): each `live: minute N` line now
+ends with `app used N% of one core, battery draw N mA | charging | battery draw not given, face filter on N of N s`.
+Compare minutes of one stream with the filter off and on, unplugged, at the same fps and network rung. The draw is the
+whole phone's, screen and signal included; the processor figure is the app's own and leaves out the graphics chip.
+
+The iPhone's 10 s `go live: N kbps each ...` line (Hawthorn, 2027-01-02) ends the same way: `app used N% of one core, face
+filter on N of N pictures`. Apple gives apps no battery draw in mA, so its battery figure is the percentage in that line.
+The iPhone writes the same `face:` lines as Android (shown N pictures back, on the face after N ms, no face seen, off).
+
+Phone restarts (Briar, 2027-01-02, from the S26's log: trial 2666 started again at 12:50:47 and nothing said why): after
+each start the phone logs `LastExit: the app last closed at HH:MM:SS: crash | freeze | Android needed the memory | closed
+by hand | closed itself | a permission changed | Android said it used too much | Android's reason N (<Android's words>)`,
+once per closing. Android 11 and up.
+After build 18, Dew's PC window checks (2027-01-02): the taskbar's red dot never showed on Windows, though the log
+said "on": SprigCast's own app id makes a pinned button show its shortcut's icon, never the window's. Windows now
+gets the taskbar's own overlay on the main window's button (ITaskbarList3.SetOverlayIcon), and its answer is logged:
+`taskbar: Windows took the red dot's overlay` / `removal`, or `taskbar: Windows said no to the red dot (<step and
+HRESULT>)`. The waits for a pop-up say they are by design: `preview: sprig sizes waited for a menu (open <s> s), read
+as it closed`, `blooms list: a bloom's rows waited for a pop-up (open <s> s), made as it closed`. The TikTok place's
+Stream Key and Bitrate boxes and the Web Page card's link, globe, width, height and FPS boxes have names for screen readers; a control in a leaf card's row (the webcam's Mirror switch) takes the row's name unless it has its own.

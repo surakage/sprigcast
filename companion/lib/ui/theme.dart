@@ -259,7 +259,14 @@ class Canopy {
         backgroundColor: card,
         contentTextStyle: TextStyle(color: text, fontFamily: 'Nunito', fontWeight: FontWeight.w700, fontSize: 15),
         elevation: 0,
-        shape: Border(top: BorderSide(color: sectionEdge)),
+        // short messages float above a page's main button, the chat box and the Deck's bottom row, never over them
+        // (Petal's review 7)
+        behavior: SnackBarBehavior.floating,
+        insetPadding: const EdgeInsets.fromLTRB(14, 0, 14, 88),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: sectionEdge),
+        ),
       ),
       bottomSheetTheme: BottomSheetThemeData(backgroundColor: panel, elevation: 0, shape: sheetShape),
       dialogTheme: DialogThemeData(
@@ -654,6 +661,74 @@ class OneLine extends StatelessWidget {
           softWrap: false,
           overflow: TextOverflow.ellipsis,
           style: style.copyWith(fontSize: size * fit),
+        );
+      },
+    );
+  }
+}
+
+/// A name that is never cut (user rule: names wrap, never "…"): one line while it fits at [least] of its size or
+/// more, else up to [lines] lines, a step smaller each time it still doesn't fit (down to half its size).
+class FitName extends StatelessWidget {
+  const FitName(
+    this.text, {
+    super.key,
+    required this.style,
+    this.least = 0.8,
+    this.lines = 2,
+    this.align,
+    this.smallest = 11,
+  });
+
+  /// The smallest size it goes down to; past it a name takes one more line rather than shrink.
+  final double smallest;
+  final String text;
+  final TextStyle style;
+  final double least;
+  final int lines;
+  final TextAlign? align;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, box) {
+        final scaler = MediaQuery.textScalerOf(context);
+        final base = DefaultTextStyle.of(context).style.merge(style);
+        final size = style.fontSize ?? 16;
+        bool fits(double scale, int most) {
+          final painter = TextPainter(
+            text: TextSpan(
+              text: text,
+              style: base.copyWith(fontSize: size * scale),
+            ),
+            maxLines: most,
+            textDirection: Directionality.of(context),
+            textScaler: scaler,
+          )..layout(maxWidth: box.maxWidth);
+          // a word longer than the line breaks mid-word: that counts as not fitting on its own line count
+          final ok = !painter.didExceedMaxLines && painter.width <= box.maxWidth;
+          painter.dispose();
+          return ok;
+        }
+
+        var scale = 1.0, most = 1;
+        var found = false;
+        for (var s = 1.0; s >= least - 1e-6 && !found; s -= 0.05) {
+          if (fits(s, 1)) (scale, most, found) = (s, 1, true);
+        }
+        final floor = min(1.0, smallest / size);
+        for (var n = 2; n <= lines && !found; n++) {
+          for (var s = min(1.0, least); s >= floor - 1e-6 && !found; s -= 0.05) {
+            if (fits(s, n)) (scale, most, found) = (s, n, true);
+          }
+        }
+        // still too long at the smallest size: as many lines as it takes, never "…"
+        if (!found) (scale, most) = (floor, 0);
+        return Text(
+          text,
+          maxLines: most == 0 ? null : most,
+          textAlign: align,
+          style: style.copyWith(fontSize: size * scale),
         );
       },
     );

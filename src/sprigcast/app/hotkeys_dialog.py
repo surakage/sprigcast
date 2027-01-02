@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from sprigcast.app import a11y
 from sprigcast.app import effect_keys, icons, theme
 from sprigcast.app.audio_page import KeyBox
 from sprigcast.app.hotkeys import (
@@ -295,6 +296,7 @@ class HotkeysPage(QWidget):
         self.search.setPlaceholderText(tt("Find an action"))
         self.search.setClearButtonEnabled(True)
         self.search.addAction(icons.icon("search", theme.TEXT, 16), QLineEdit.ActionPosition.LeadingPosition)
+        a11y.name_field(self.search)  # (Dew, trial 3) its search and clear buttons named for screen readers
         self.search.setMinimumWidth(110)
         self.search.setMaximumWidth(280)
         self.search.setProperty("snug", True)

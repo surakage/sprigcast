@@ -1,6 +1,6 @@
 // SprigCast Companion: the streamer's phone app for SprigCast. Pair once on the home Wi-Fi, then Live (stream,
 // record, blooms), Chat, Camera and Screen. No accounts and no outside servers: it only talks to your own PC.
-import 'dart:async' show scheduleMicrotask;
+import 'dart:async' show Timer, scheduleMicrotask;
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -16,10 +16,12 @@ import 'golive/net_check.dart' show connectionKind;
 import 'golive/phone_live.dart';
 import 'live_card.dart';
 import 'log.dart';
+import 'ui/alerts_page.dart' show openAlert;
 import 'ui/form.dart';
 import 'ui/guest_screen.dart';
 import 'ui/home.dart';
-import 'ui/me_tab.dart' show openCrittersSide, pairAnotherPc;
+import 'ui/me_tab.dart' show openCrittersSide, pairAnotherPc, pairPc;
+import 'ui/get_ready.dart';
 import 'ui/pair_screen.dart';
 import 'ui/panes.dart' show PaneSplit;
 import 'ui/splash.dart';
@@ -28,6 +30,7 @@ import 'ui/viewer_home.dart';
 import 'ui/viewer_start.dart';
 import 'viewer/guide.dart' show critterGuide;
 import 'viewer/viewer.dart';
+import 'phone_alerts.dart';
 import 'phone_unlocked.dart';
 import 'update_check.dart';
 import 'whats_new.dart' show buildLabel, readAppVersion;
@@ -267,6 +270,16 @@ class _RootState extends State<Root> {
     super.initState();
     phoneLive.addListener(_phoneLive);
     _phoneLive();
+    // the PC's alerts with the app closed: a press on one (also the one that opened the app) comes here
+    phoneAlerts.onAnswer = (said) {
+      final top = appNavigator.currentContext;
+      if (top != null) ScaffoldMessenger.of(top).showSnackBar(SnackBar(content: Text(said)));
+    };
+    phoneAlerts.onOpen = (m, kind) {
+      final top = appNavigator.currentContext;
+      if (top != null && model == m) openAlert(top, m, kind);
+    };
+    phoneAlerts.start();
     // once each time the app opens, behind the opening logos: a newer copy in Google Play / the App Store is their
     // third page, or a pop-up when they're gone
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -274,6 +287,7 @@ class _RootState extends State<Root> {
     });
     pairAnotherPc = _another;
     openCrittersSide = _toCritters;
+    pairPc = _pairFirst;
     viewer.addListener(_side);
     PaneSplit.load(); // where the line between a page and Chat was dragged to
     // iPhone/iPad: iOS may have closed the app while the screen kept streaming; show that stream again
@@ -303,6 +317,7 @@ class _RootState extends State<Root> {
   void dispose() {
     phoneLive.removeListener(_phoneLive);
     if (pairAnotherPc == _another) pairAnotherPc = null;
+    if (pairPc == _pairFirst) pairPc = null;
     if (openCrittersSide == _toCritters) openCrittersSide = null;
     viewer.removeListener(_side);
     super.dispose();
@@ -329,6 +344,15 @@ class _RootState extends State<Root> {
   }
 
   /// Pair Another PC: the same scan page over everything. The PC linked now stays linked if the new one doesn't work.
+  /// No PC paired, on the Stream tab or Me: My PC > Pair A PC opens the pairing screen (Petal's layout 1).
+  void _pairFirst(BuildContext context) {
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    setState(() {
+      phoneOnly = false;
+      _streams = true;
+    });
+  }
+
   void _another(BuildContext context) {
     final nav = Navigator.of(context, rootNavigator: true);
     nav.push(
@@ -375,6 +399,7 @@ class _RootState extends State<Root> {
             return kind != 'mobile' && kind != 'none';
           };
     next = CompanionModel(client, pcId: pcId);
+    phoneAlerts.attach(next); // before the model reads its Control From Anywhere secret back
     next.onPcId = (_) => keep();
     final moved = client.onMoved;
     client.onMoved = (h, p, phone) {
@@ -384,13 +409,27 @@ class _RootState extends State<Root> {
     next.addListener(_watch);
     model = next;
     if (code != null) goSetup.setMode('pc'); // just linked: the PC runs the stream (Change says otherwise)
+    _getReady = code != null;
     code == null ? client.start() : client.connect();
   }
+
+  /// Just paired: Get Ready opens once the PC has said what it can do.
+  bool _getReady = false;
 
   void _watch() {
     final m = model;
     if (m == null) return;
     if (m.link == Link.connected) _before = null;
+    if (_getReady && m.link == Link.connected && m.features.isNotEmpty) {
+      _getReady = false;
+      // a moment for the PC's Control From Anywhere answer, which comes after app.info
+      Timer(const Duration(seconds: 2), () {
+        final top = appNavigator.currentState;
+        if (!mounted || model != m || m.link != Link.connected || top == null || !getReadyHelps(m)) return;
+        PhoneLog.add('link: Get Ready shown after pairing');
+        top.push(MaterialPageRoute<void>(builder: (_) => GetReadyPage(model: m)));
+      });
+    }
     if (m.link == Link.unpaired || m.link == Link.codeExpired || m.link == Link.noAnswer) {
       problem = switch (m.link) {
         Link.codeExpired => t('That code was wrong or ran out. Press Pair A Device again for a new one.'),
@@ -491,10 +530,10 @@ String noAnswerWords(Why why) => switch (why) {
     'This phone looks to be on a different network than your PC. Join the same Wi-Fi (not a guest network), then scan the code again.',
   ),
   Why.refused => t(
-    "Your PC is there, but SprigCast isn't answering. Open Tools > Phone Companion again and scan the new code.",
+    "Your PC is there, but SprigCast isn't answering. Open Tools > Phone & Guests again and scan the new code.",
   ),
   _ => t(
-    "Your PC didn't answer. Pause any VPN on the phone and the PC, and look in Tools > Phone Companion: it says if Windows keeps phones out.",
+    "Your PC didn't answer. Pause any VPN on the phone and the PC, and look in Tools > Phone & Guests: it says if Windows keeps phones out.",
   ),
 };
 

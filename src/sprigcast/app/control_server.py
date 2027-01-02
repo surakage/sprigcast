@@ -203,6 +203,31 @@ def _say_slow_inside(what: str, ms: float) -> None:
     log.info("control: %s changed %s through the API and held the window %.0f ms", who, what, ms)
 
 
+def _countdown(card, seconds: int) -> None:
+    """A quiet "Closes by itself in 42 s" line on a phone's question card (Dew 01-01: the 60 s keys card was easy to
+    miss and ran out unseen). Ticks once a second; stops with the card."""
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QLabel
+
+    from sprigcast.app import theme
+    from sprigcast.core.lang import tr
+
+    left = [seconds]
+    line = QLabel(tr("Closes by itself in {n} s", n=left[0]), card)
+    line.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
+    card.add_widget(line)
+    tick = QTimer(card)
+
+    def step() -> None:
+        left[0] = max(0, left[0] - 1)
+        line.setText(tr("Closes by itself in {n} s", n=left[0]))
+        if not left[0]:
+            tick.stop()
+
+    tick.timeout.connect(step)
+    tick.start(1000)
+
+
 class WindowHost:
     """ControlApi's view of the main window (see control/api.py Host)."""
 
@@ -377,12 +402,13 @@ class WindowHost:
         from sprigcast.core.lang import tr
 
         card = MessageCard(tr("Send Your Stream Keys?"),
-                           tr("{device} asks for the Twitch, YouTube and Kick stream keys saved in SprigCast, to go "
+                           tr("{device} asks for the Twitch, YouTube, Kick and TikTok stream keys saved in SprigCast, to go "
                               "live from the phone. Send them only to your own phone.", device=device),
                            self.w, "ask")
         no = card.add_button("Don't Send")
         yes = card.add_button("Send", primary=True)
         card.set_default(no)
+        _countdown(card, 60)
         told = []
 
         def finished(*_):
@@ -401,6 +427,47 @@ class WindowHost:
 
         QTimer.singleShot(60_000, too_late)
         log.info("control: a paired device asked for the stream keys")
+        card.show()
+        card.raise_()
+        card.activateWindow()
+        return card
+
+    def ask_anywhere_on(self, device: str, answer):
+        """phone.anywhere {"on": true} (the phone's setup page): "Control From Anywhere?" on the PC, not waiting.
+        answer(True) only for Turn On; Not Now, Esc, closing it or 60 s unanswered is answer(False). Enter is Not
+        Now's, so a stray key never turns it on."""
+        from PySide6.QtCore import QTimer
+
+        from sprigcast.app.message import MessageCard
+        from sprigcast.core.lang import tr
+
+        card = MessageCard(tr("Control From Anywhere?"),
+                           tr("{device} asks to control SprigCast when it's away from your home network. Turn it on "
+                              "only for your own phone.", device=device),
+                           self.w, "ask")
+        no = card.add_button("Not Now")
+        yes = card.add_button("Turn On", primary=True)
+        card.set_default(no)
+        _countdown(card, 60)
+        told = []
+
+        def finished(*_):
+            if not told:
+                told.append(True)
+                answer(card.clicked is yes)
+                card.deleteLater()
+
+        card.finished.connect(finished)
+
+        def too_late():
+            if not told:
+                try:
+                    card.reject()
+                except RuntimeError:  # gone with its window
+                    pass
+
+        QTimer.singleShot(60_000, too_late)
+        log.info("anywhere: a paired phone asked to turn on Control From Anywhere")
         card.show()
         card.raise_()
         card.activateWindow()
@@ -1004,8 +1071,9 @@ class ControlServer(QObject):
                 if socket.peerAddress().isLoopback():
                     continue
                 if self._unheard.get(socket, 0) >= PINGS_MISSED:
-                    log.info("control: %s doesn't answer any more (it left the network or went to sleep): "
-                             "connection let go", self._who(socket))
+                    link = "from anywhere" if getattr(socket, "link", None) is not None else "on the home network"
+                    log.info("control: %s (%s) doesn't answer any more (it left the network or went to sleep): "
+                             "connection let go", self._who(socket), link)
                     socket.abort()
                     continue
                 self._unheard[socket] = self._unheard.get(socket, 0) + 1
@@ -1276,6 +1344,9 @@ class ControlServer(QObject):
         self.sessions[peer] = session
         peer.textMessageReceived.connect(lambda text, s=peer: self._arrived(s, text))
         peer.disconnected.connect(lambda s=peer: self._gone(s))
+        # Its pings are answered by the Peer itself (the relay room checks the phone): without this every link from
+        # anywhere was let go ~100 s in, the phone unaware (Dew 01-01 run C, the hand-off's stream ended unheard).
+        peer.pong.connect(lambda _ms, _data, s=peer: self._unheard.pop(s, None))
         peer.sendTextMessage(session.hello())
         self._labels[peer] = (f"{device.name} from anywhere", time.monotonic())
         log.info("control: %s connected from anywhere", device.name)
@@ -1306,6 +1377,7 @@ class ControlServer(QObject):
         gone = self.sessions.get(socket)
         if gone is not None:
             self._mark_seen(gone, leaving=True)
+            gone.left = True  # a hand-off asked on it doesn't end the PC's stream (phone_actions._end)
         label, since = self._labels.pop(socket, ("an unnamed app", time.monotonic()))
         if gone is not None and (getattr(gone, "key", "") or getattr(gone, "name", "")):
             # Signed in with a key: its paired name says more than what it sent as it connected (Streamer.bot
