@@ -93,7 +93,9 @@ def test_the_sheet_picks_finds_and_names_phones(window):
     plugins, again = add_leaf.offers(window)
     sheet = add_leaf.AddLeafSheet(window, "Gameplay", plugins=plugins, again=again)
     try:
-        assert len(sheet.tiles) == 12 and sheet.add.text() == "Add Camera"
+        # (Dew, build 18, G3) nothing picked at first, so Enter adds nothing (Camera came picked and opened a camera)
+        assert len(sheet.tiles) == 12 and sheet.current() is None and not sheet.add.isEnabled()
+        assert sheet.sum.text() == "Pick what to add."
         sheet.tiles["browser:phone"].click()
         assert sheet.phone_row.isVisibleTo(sheet) and sheet.add.text() == "Add Phone"
         sheet.phone.buttons["android_screen"].click()
@@ -115,8 +117,9 @@ def test_one_pick_across_capture_and_decorate(window):
     plugins, again = add_leaf.offers(window)
     sheet = add_leaf.AddLeafSheet(window, "Gameplay", plugins=plugins, again=again)
     try:
-        assert sheet.current().kind.key != "text"
+        sheet.tiles["camera:camera"].click()
         camera = sheet.current()
+        assert camera.kind.key == "camera:camera"
         sheet.tiles["text"].click()
         assert not camera.isChecked() and sheet.current().kind.key == "text" and sheet.add.text() == "Add Text"
         sheet.tiles["image"].mouseDoubleClickEvent(None)  # (not QTest.mouseDClick: it leaves the button held)

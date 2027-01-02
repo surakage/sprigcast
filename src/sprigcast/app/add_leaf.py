@@ -443,9 +443,7 @@ class AddLeafSheet(CardDialog):
         sends.addStretch(1)
         self.phone_row.hide()
         show_me.box.addWidget(self.phone_row)
-        first = next(iter(self.tiles.values()), None)
-        if first is not None:
-            first.setChecked(True)
+        # (Dew, build 18, G3) nothing picked at first: Camera came picked, so Enter added one and opened a camera
         self._say()
 
     # Parts
@@ -504,7 +502,8 @@ class AddLeafSheet(CardDialog):
         self.add.setEnabled(tile is not None)
         if tile is None:
             self.add.setText(tt("Add"))
-            self.sum.setText(tr("Nothing here matches."))
+            searching = bool(self.find.text().strip()) if hasattr(self, "find") else False
+            self.sum.setText(tr("Nothing here matches.") if searching else tr("Pick what to add."))
             return
         self.add.setText(f"{tt('Add')} {tile.text()}")
         then = tr("Opens its settings next.") if tile.kind.picks else tr("Shows here right away.")
@@ -522,7 +521,7 @@ class AddLeafSheet(CardDialog):
             tile.setEnabled(hit(tile.kind.name, tile.kind.small, tile.kind.label))
         for line in self.lines:
             line.show_only([c for _b, c in line.buttons if hit(c.name)])
-        if self.current() is None:
+        if self.current() is None and words:  # a search picks its first match; nothing typed picks nothing
             first = next((t for t in self.tiles.values() if t.isEnabled()), None)
             if first is not None:
                 first.setChecked(True)
