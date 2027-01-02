@@ -522,17 +522,19 @@ def test_tiktok_get_key_opens_its_page_and_copies_fill_both_boxes(fake_keyring, 
         assert opened == [stream_dialog.GET_KEY_URLS["tiktok"]] and d.help.text() != tip
         clip.setText("a note about something else")
         app.processEvents()
+        clip.setText("Hunter2-password!")  # (Petal) a password copied to sign in to TikTok: one word, not a key
+        app.processEvents()
         assert d.server.text() == "" and d.key.text() == ""
         clip.setText("rtmp://push.tiktok.example/game/")
         app.processEvents()
         assert d.server.text() == "rtmp://push.tiktok.example/game/" and d._watch is not None
-        clip.setText("stream-secret-789")
+        clip.setText("stream-secret-789?expire=1&sign=ab")
         app.processEvents()
-        assert d.key.text() == "stream-secret-789"
+        assert d.key.text() == "stream-secret-789?expire=1&sign=ab"
         assert d._watch is None and d.help.text() == tip  # both in: it stops by itself
         clip.setText("stream-other-000")
         app.processEvents()
-        assert d.key.text() == "stream-secret-789"  # not watching any more
+        assert d.key.text() == "stream-secret-789?expire=1&sign=ab"  # not watching any more
     assert "secret" not in caplog.text and "copies stopped filling the boxes (both are in)" in caplog.text
     d.get_key_button.click()
     d.hide()
@@ -550,6 +552,7 @@ def test_a_used_tiktok_key_says_to_get_a_fresh_one(fake_keyring):
     used = fresh.model_copy(update={"key_live_at": 1.0})
     twitch = Output(id="w1", type="stream", service="twitch", canvas="horizontal", key_live_at=1.0)
     assert used_key_warnings([fresh, twitch]) == []
+    assert used_key_warnings([used], now=1.0 + 10 * 60) == []  # the same live going on: a move back, a restart
     (line,) = used_key_warnings([used])
     assert line.startswith("TikTok's Stream Key was used for a live already") and "Get Key" in line
     from sprigcast.app.stream_dialog import StreamPage

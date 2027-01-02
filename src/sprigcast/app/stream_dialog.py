@@ -273,6 +273,13 @@ PASTE_BOTH = ("tiktok",)  # places whose server changes from stream to stream, w
 # browser; only TikTok's page as TikTok made it, nothing read from it or pressed on it by SprigCast
 GET_KEY_URLS = {"tiktok": "https://livecenter.tiktok.com/producer"}
 WATCH_S = 300  # after Get Key: how long a copy of the Server URL or Stream Key fills its box by itself
+# (Petal) a copy fills a box by itself only when it is shaped like TikTok's own: a password or a word from chat copied
+# meanwhile never lands in Stream Key. Paste, pressed on purpose, takes any one word.
+KEY_SHAPES = {"tiktok": ("stream-",)}
+
+
+def looks_like_key(service: str, key: str) -> bool:
+    return any(key.startswith(start) and len(key) > len(start) + 4 for start in KEY_SHAPES.get(service, ()))
 
 
 def split_paste(text: str) -> tuple[str, str]:
@@ -1572,6 +1579,12 @@ class StreamPage(QWidget):
         self._watch = {"id": output.id, "left": {"key"} | (set() if self.server.isReadOnly() else {"server"})}
         self._watch_timer.start(WATCH_S * 1000)
         self._say_instead(tr("Press Go LIVE on TikTok's page, then copy the Server URL and Stream Key."))
+        # (Petal) the help line keeps one size while its words change, so nothing beside or below it moves
+        wide = max(self.help.width(), 1)
+        words = (self.help.text(), tr("Now copy the Stream Key."), tr("Now copy the Server URL."))
+        tall = max(self.help.fontMetrics().boundingRect(0, 0, wide, 10_000, Qt.TextFlag.TextWordWrap, w).height()
+                   for w in words)
+        self.help.setMinimumSize(wide, tall)
 
     def _copied(self) -> None:
         from PySide6.QtWidgets import QApplication
@@ -1584,8 +1597,10 @@ class StreamPage(QWidget):
             self._stop_watching("the place closed" if not self.key.isVisible() else "another place was picked")
             return
         server, key = split_paste(QApplication.clipboard().text())
+        if key and not looks_like_key(output.service or "", key):
+            key = ""  # one word that isn't TikTok's key shape: a password, a word from chat
         if not server and not key:
-            return  # something else was copied: nothing to say
+            return  # something else was copied: nothing to say, nothing kept
         what = self._put_in(server, key)
         log.info("place %s: a copy put in the %s", output.id, what)
         watch["left"] -= {"server"} if what == "server" else {"key"} if what == "key" else {"server", "key"}
@@ -1608,6 +1623,7 @@ class StreamPage(QWidget):
         except (RuntimeError, TypeError):
             pass
         self._say_instead(None)
+        self.help.setMinimumSize(0, 0)
 
     def hideEvent(self, event) -> None:  # noqa: N802 - Qt's name
         self._stop_watching("the place closed")
