@@ -103,3 +103,58 @@ def test_a_capture_in_no_bloom_has_no_sound_strip(tmp_path, monkeypatch):
         assert "old-sound" not in shown and "mic" in shown
     finally:
         w.close()
+
+
+def test_a_sprig_out_of_its_last_bloom_goes_with_what_only_it_used():
+    col = _garden()
+    col.sources.append(SourceConfig(id="place-8", kind=PART_KIND, name="Window Capture", settings={"scene": "part-8"}))
+    col.scene("b").items.append(SceneItem(source="place-8"))
+    col.scene("b").items = [i for i in col.scene("b").items if i.source != "place-8"]  # Remove takes it out
+    assert col.drop_unused_part("part-20") == []  # still in a bloom
+    assert col.drop_unused_part("part-8") == ["Window Capture"]
+    assert not any(s.id in ("part-8", "part-9") for s in col.scenes)
+    assert not any(c.id in ("old-cap", "place-8") for c in col.sources)
+    assert any(c.id == "mic" for c in col.sources)
+
+
+def test_a_sprig_kept_on_purpose_stays():
+    col = _garden()
+    col.scene("part-8").folder = "plugins"
+    assert col.drop_unused_part("part-8") == []
+    col.scene("part-8").folder = None
+    col.overlay = "part-8"  # the garden's Overlay: drawn over every bloom
+    assert "part-8" in col.parts_in_use() and col.drop_unused_part("part-8") == []
+    col.overlay = None
+    col.sources.append(SourceConfig(id="sprout-ref", kind="text", name="Note", settings={"sprig": "part-8"}))
+    col.scene("b").items.append(SceneItem(source="sprout-ref"))
+    assert col.drop_unused_part("part-8") == []  # the garden names it elsewhere
+
+
+def test_remove_in_build_deletes_the_left_sprig_and_undo_brings_it_back(tmp_path, monkeypatch):
+    import keyring
+    from PySide6.QtCore import QCoreApplication, QSettings
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(keyring, "get_password", lambda *a: None)
+    QCoreApplication.setOrganizationName("SprigCastTests")
+    QCoreApplication.setApplicationName("CaptureNamesTest")
+    QSettings().clear()
+    import sprigcast.app.main_window as mw
+
+    monkeypatch.setattr(mw, "modal", lambda dialog: True)
+    col = _garden()
+    w = mw.MainWindow(col, tmp_path / "s.json")
+    try:
+        w._pick_bloom("b")
+        w._refresh_sources()
+        w.source_list.setCurrentRow(0)
+        assert w.collection.source(w._item().source).id == "place-20"
+        w._remove_item()
+        assert not any(s.id == "part-20" for s in w.collection.scenes)
+        assert not any(c.id == "cap" for c in w.collection.sources)
+        w.undo()
+        assert any(s.id == "part-20" for s in w.collection.scenes)
+        assert any(c.id == "cap" for c in w.collection.sources)
+    finally:
+        w.close()

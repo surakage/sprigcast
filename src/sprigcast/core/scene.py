@@ -3665,6 +3665,11 @@ class SceneCollection(BaseModel):
         by_source = {c.id: c for c in self.sources}
         used: set[str] = set()
         todo = [s for s in self.scenes if s.kind == "show"]
+        overlay = self._by_id()[1].get(self.overlay) if self.overlay else None
+        if overlay is not None and overlay.kind == "part":  # the garden's Overlay: drawn over the blooms, so in use
+            shapes = self.shapes(overlay)
+            used.update(shape.id for shape in shapes)
+            todo.extend(shapes)
         while todo:
             scene = todo.pop()
             for placed in scene.items:
@@ -3811,6 +3816,34 @@ class SceneCollection(BaseModel):
             # A capture's own sound (core/capture_sound.py) goes with it.
             self.sources = [s for s in self.sources
                             if s.id != source_id and s.settings.get("capture_of") != source_id]
+
+    def drop_unused_part(self, part_id: str) -> list[str]:
+        """(user 2027-01-02, "Delete it, with Undo") a sprig no bloom holds any more goes, with its other shapes, its
+        placement entries, the sources only it used (their own sounds too) and, in turn, sprigs inside it that are left
+        in no bloom. Kept: a sprig a bloom still holds, one filed in a folder, one with Live states, and one the garden
+        names anywhere else (a plugin's or a Sprout's setting). Returns the names of the sprigs that went."""
+        part = self._by_id()[1].get(part_id)
+        if part is None or part.kind != "part":
+            return []
+        part = self.main_part(part)
+        if part.id in self.parts_in_use() or part.folder or part.states:
+            return []
+        shapes = self.shapes(part)
+        ids = {s.id for s in shapes}
+        placements = {c.id for c in self.sources if self.part_of(c) is part}
+        others = self.model_copy(update={"scenes": [s for s in self.scenes if s.id not in ids],
+                                         "sources": [c for c in self.sources if c.id not in placements]})
+        text = others.model_dump_json()
+        if any(re.search(r"(?<![\w-])" + re.escape(i) + r"(?![\w-])", text) for i in ids):
+            return []  # named elsewhere: kept
+        by_source = {c.id: c for c in self.sources}
+        nested = [self.part_of(by_source[item.source]) for shape in shapes for item in shape.items
+                  if item.source in by_source]
+        self.remove_sprig(part)
+        gone = [part.name]
+        for inner in dict.fromkeys(n.id for n in nested if n is not None):
+            gone += self.drop_unused_part(inner)
+        return gone
 
     def drop_unused_placements(self) -> int:
         """Placed-sprig entries (kind "scene", one per place a sprig is put) that no bloom or sprig holds any more,

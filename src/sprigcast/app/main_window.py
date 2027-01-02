@@ -12916,8 +12916,11 @@ class MainWindow(QMainWindow):
             gone = [scene.items.pop(i) for i in picked] + there
             if there:
                 twin.items[:] = [i for i in twin.items if not any(i is t for t in there)]
+            left = [self.collection.part_of(self.collection.source(r.source)) for r in gone
+                    if any(c.id == r.source for c in self.collection.sources)]
             for removed in gone:
                 self.collection.remove_source_if_unused(removed.source)
+            self._drop_left_sprigs(left)
             self.source_list.clearSelection()
             self._changed()
             self._refresh_sources()
@@ -12947,13 +12950,23 @@ class MainWindow(QMainWindow):
                 return
         had = self._capture_sounds()
         removed = scene.items.pop(index)
+        left = [self.collection.part_of(self.collection.source(removed.source))]
         if also is not None:
             also[0].items.remove(also[1])
             self.collection.remove_source_if_unused(also[1].source)
         self.collection.remove_source_if_unused(removed.source)
+        self._drop_left_sprigs(left)
         self._changed()
         self._refresh_sources()
         self._sounds_gone_with(had)
+
+    def _drop_left_sprigs(self, parts) -> None:
+        """(user 2027-01-02, "Delete it, with Undo") a sprig just taken out of its last bloom goes with what only it
+        used, in the same Undo step as the Remove (SceneCollection.drop_unused_part keeps any still wanted)."""
+        for part_id in dict.fromkeys(p.id for p in parts if p is not None):
+            gone = self.collection.drop_unused_part(part_id)
+            if gone:
+                log.info("remove: %d sprig(s) in no bloom any more went with it", len(gone))
 
     def _remove_where(self, name: str, scene: Scene, twin: Scene, going: list[str] = (), *, title: str = "",
                       note: str = "") -> str | None:
