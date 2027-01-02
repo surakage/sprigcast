@@ -100,6 +100,7 @@ graphics card only N% used, the CPU N% busy))`.
 | (this PR) | Save Replay left an .mkv while recordings became .mp4 (Dew, build 18) | **New:** `clips: N of M clip file(s) converted to MP4`; with "save as MP4" on, clips are converted too before Clip Saved shows |
 | (this PR) | YouTube Privacy stayed on Private after a test, with nothing saying the next real stream goes out private (Dew, build 18) | **New:** `stream details: youtube privacy is <private / unlisted>, so the warning shows`; Stream Details shows "Only you can watch" / "Only people with the link can watch" under Privacy |
 | (this PR) | A changed scam list held the window 440 ms while live as it was sorted (Maple, build 17, 24/7 Mac) | **Changed:** `scam sites: N domains loaded (fetched and sorted in N ms, N pieces)` |
+| 3320 | Memory rose 24 MB every 10 minutes with one busy bloom on air and nothing pressed (the user's PC, build 18, 2027-01-01). One thing found that adds to it: each new drawing plan for the engine, and each look through the garden, stayed when a tidy came right after it | **New:** `drawing plan: N new ones for the engine in 10 min, for <filters / the blooms on air / ...> N` when it's more than one every 10 s; `python cleanup: ... N kept; more than last time: <kinds>` names what is really still in use |
 
 Looks only, nothing for the log to say: 3098 and 3113 (Tier Board), 3105 (status pill), 3106 (Garden Check
 words), 3120 and 3121 (plugin settings, open).

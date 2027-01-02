@@ -122,6 +122,12 @@ def native_transition(running) -> bool:
     return running.stinger is None
 
 
+# What a drawing plan is made from, in the order of NativeCanvases.sync's signature (its log line names them).
+PLAN_PARTS = ("the garden", "filters", "extra views", "the blooms on air", "a transition", "a waiting switch",
+              "a frozen sprig", "what's drawn on a camera", "what a view leaves out")
+PLANS_EVERY_S = 600.0
+
+
 def native_soon(running) -> bool:
     """A stinger still waiting for its clip's first picture (render/engine.py Running.began is None) that the
     native engine draws once it starts. Until then the engine keeps showing the bloom it changes from."""
@@ -226,6 +232,7 @@ def snapshot_draws(collection: SceneCollection, state_view, outgoing: dict[str, 
             view = collection.placement_view(source, view)
             draws.append(SceneDraw(key, view, sizes[layout.canvas], fades))
             place(view, key, layout.canvas)
+    leave_out = None  # it calls itself: kept, it holds the garden's scenes until a cleanup (native_snapshot.build)
     return draws, parts, shows
 
 
@@ -607,6 +614,30 @@ class NativeCanvases:
             self._forget_arts(gone)
             self._guard("forget", self.engine.forget, gone)
 
+    def _note_plan(self, signature: tuple, fading: bool, now: float | None = None) -> str | None:
+        """How often the engine gets a new drawing plan (a snapshot), and why: each makes thousands of Python objects,
+        so one that keeps coming with nobody at the window costs memory and time. Said every 10 minutes, when it was
+        more than one every 10 seconds. Returns the line."""
+        now = time.monotonic() if now is None else now
+        began, why = self.__dict__.setdefault("_plans", (now, {}))
+        before = self._signature
+        changed = ["a sprig's fade or move"] if fading else []
+        if isinstance(before, tuple) and len(before) == len(signature):
+            changed += [name for name, old, new in zip(PLAN_PARTS, before, signature) if old != new]
+        for name in changed or ["the first one"]:
+            why[name] = why.get(name, 0) + 1
+        why[""] = why.get("", 0) + 1
+        if now - began < PLANS_EVERY_S:
+            return None
+        self._plans = (now, {})
+        count = why.pop("")
+        if count <= (now - began) / 10:
+            return None
+        line = f"drawing plan: {count} new ones for the engine in {(now - began) / 60:.0f} min, for " + \
+            ", ".join(f"{name} {n}" for name, n in sorted(why.items(), key=lambda kv: -kv[1]))
+        log.info("%s", line)
+        return line
+
     def sync(self, collection: SceneCollection, effects: dict, state_view, fading: bool,
              transitions: dict | None = None, wipe_picture=None, views: dict | None = None,
              held: dict | None = None, move_pieces=None, holds: dict | None = None,
@@ -654,6 +685,7 @@ class NativeCanvases:
                      tuple(sorted((name, tuple(sorted(hidden))) for name, hidden in (without or {}).items())))
         if signature == self._signature and not fading:
             return
+        self._note_plan(signature, fading)
         self._signature = signature
         draws, parts, shows = snapshot_draws(collection, state_view,
                                              {cid: r.outgoing for cid, r in running.items()}, views, held, without)
