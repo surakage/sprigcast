@@ -51,6 +51,7 @@ def test_a_press_just_beside_a_small_button_is_a_press_on_it():
     row = QWidget()
     line = QHBoxLayout(row)
     small, beside = QPushButton(), QPushButton()
+    small.setStyleSheet("min-height: 0; padding: 0;")  # (22 high also when a test before this left the app's look on)
     small.setFixedSize(22, 22)
     line.addWidget(small)
     line.addWidget(beside)
