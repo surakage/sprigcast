@@ -232,7 +232,7 @@ def test_common_sizes_follow_the_canvas_the_page_goes_on():
     assert tall["Whole canvas"] == (720, 1280) and "Vertical canvas" not in tall
 
 
-def test_interact_stays_open_when_its_settings_card_goes(qapp):
+def test_interact_stays_open_when_its_settings_card_goes(qapp, caplog):
     """User 2027-01-01: Interact opened from a page's settings card closed with the card. SprigCast's window takes
     it over instead, and it stays open until it's closed itself."""
     from PySide6.QtCore import Qt
@@ -244,11 +244,16 @@ def test_interact_stays_open_when_its_settings_card_goes(qapp):
     card = QDialog(main)
     card.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
     window = QWidget(card, Qt.WindowType.Window)
+    window.source_id = "browser-3"
     card.finished.connect(lambda *_: MainWindow._keep_interact(main, window))
     card.show()
     window.show()
-    card.done(0)
-    qapp.processEvents()
+    import logging
+
+    with caplog.at_level(logging.INFO, logger="sprigcast.app.main_window"):
+        card.done(0)
+        qapp.processEvents()
     assert window.parent() is main and window.isVisible()
+    assert "interact: browser-3 kept open after its settings card closed" in caplog.text
     window.close()
     main.close()

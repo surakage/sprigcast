@@ -11490,7 +11490,7 @@ class MainWindow(QMainWindow):
             if not window.isVisible():
                 return
             where = window.geometry()
-            log.info("interact: kept open after its settings card closed")
+            log.info("interact: %s kept open after its settings card closed", getattr(window, "source_id", "?"))
             window.setParent(self, window.windowFlags() | Qt.WindowType.Window)
             window.setGeometry(where)
             window.show()
