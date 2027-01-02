@@ -1967,7 +1967,7 @@
  "Server and key: Restream › New stream › Encoder | RTMP.": "Servidor y clave: Restream › New stream › Encoder | RTMP.",
  "Server and key: SHOWROOM › Go live › External encoder settings.": "Servidor y clave: SHOWROOM › Go live › External encoder settings.",
  "Server and key: SOOP BJ Center › Broadcasting settings › Stream key.": "Servidor y clave: SOOP BJ Center › Broadcasting settings › Stream key.",
- "Copy the Server URL and Stream Key from TikTok LIVE Producer (needs LIVE access).": "Copia la URL del servidor y la clave de transmisión de TikTok LIVE Producer (necesita acceso a LIVE).",
+ "Copy the Server URL and Stream Key from TikTok LIVE Producer (needs LIVE access).": "Copia la URL del servidor y la clave de directo de TikTok LIVE Producer (necesita acceso a LIVE).",
  "Server and key: Vimeo event › Use an external encoder (needs a paid plan).": "Servidor y clave: evento de Vimeo › Usar un codificador externo (necesita un plan de pago).",
  "Server and key: Whowatch › Go live › Use an external encoder.": "Servidor y clave: Whowatch › Go live › Use an external encoder.",
  "Server and key: X Media Studio › Producer › Sources › Create source.": "Servidor y clave: X Media Studio › Producer › Sources › Create source.",
@@ -11822,5 +11822,7 @@
  "Only when it stopped by itself": "Solo si se detuvo sola",
  "Control From Anywhere?": "¿Control a distancia?",
  "{device} asks to control SprigCast when it's away from your home network. Turn it on only for your own phone.": "{device} pide controlar SprigCast cuando está fuera de tu red de casa. Actívalo solo para tu propio teléfono.",
- "Closes by itself in {n} s": "Se cierra solo en {n} s"
+ "Closes by itself in {n} s": "Se cierra solo en {n} s",
+ "Paste the Server URL or Stream Key": "Pega la URL del servidor o la clave de directo",
+ "Copy the Server URL or Stream Key first.": "Primero copia la URL del servidor o la clave de directo."
 }
