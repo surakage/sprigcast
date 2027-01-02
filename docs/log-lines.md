@@ -557,3 +557,5 @@ Tools > Lights`. `moderation: <mode> turned on | off from Quick Modes` and `mode
 another plays is named "Lower This Sound" (kind `ducking` is unchanged, so saved gardens keep theirs).
 Quick Modes say "<mode> On" only once Twitch answers; a refusal logs `moderation: Twitch didn't change <mode> (<why>);
 its button is put back` and says "Twitch Didn't Change It". The sprout line names only what's missing (When, Do, or both).
+Tools gets its own Seeds line under Sprouts (`seeds: opened from Tools > Seeds`); Brand Kit is one line. Voices' green
+button says "Use on My Mic". The example seeds ask for a "Text Sprig".

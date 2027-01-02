@@ -5613,6 +5613,9 @@ class MainWindow(QMainWindow):
         several(("chat", None), tt("Chat"), tt("Moderation · Bot · AI · Rewards"), chat)
         # (0.8) Sprouts: When something happens (a reward, a !command, going live...), Do these steps
         one(("sprig", "amber"), tt("Sprouts"), self.open_sprouts)
+        # (Dew, build 18, G10; Petal) Seeds were only inside Brand Kit: their own line, under Sprouts (the Brand Kit
+        # window keeps its Seeds tab)
+        one(("leaf", "green"), tt("Seeds"), self._seeds_from_tools)
         # (user 2026-12-15) the extension's setup page on Twitch says "Tools → Twitch Extension": it stays right here
         one(("people", None), tt("Twitch Extension"), self.open_twitch_extension)
         # (0.7 batch 2) one Phone & Guests window: Your Phones, Add a Phone, Guest Link. (Petal, build 16 row 28) under
@@ -5620,9 +5623,7 @@ class MainWindow(QMainWindow):
         one(("phone", "teal"), tt("Phone & Guests"), self.open_phone_guests)
 
         tools.heading(words(tt("Look & Sound")))
-        several(("palette", None), tt("Brand Kit"), tt("Seeds"), [
-            (("palette", None), tt("Brand Kit…"), self.open_brand_kit),
-            (("leaf", "green"), tt("Seeds…"), self.open_seeds)])
+        one(("palette", None), tt("Brand Kit"), self.open_brand_kit)  # (Petal G10) Seeds and Lights have own lines
         # (Dew, build 18, F7; Petal) Lights were only found inside Brand Kit: Tools has its own line for them now
         # (the Brand Kit window keeps its Lights tab)
         one(("bulb", None), tt("Lights"), self._lights_from_tools)
@@ -16174,6 +16175,10 @@ class MainWindow(QMainWindow):
             tikfinity_send.sync()
         except Exception:  # noqa: BLE001 (writing in TikTok chat is optional; reading carries on)
             log.exception("tiktok send: couldn't start")
+
+    def _seeds_from_tools(self) -> None:
+        log.info("seeds: opened from Tools > Seeds")
+        self.open_seeds()
 
     def _lights_from_tools(self):
         log.info("lights: opened from Tools > Lights")

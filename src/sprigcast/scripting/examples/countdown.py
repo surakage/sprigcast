@@ -1,9 +1,9 @@
-"""Countdown: counts down into a text leaf."""
+"""Countdown: counts down into a Text sprig."""
 import time
 
 import seed
 
-seed.leaf("leaf", "Text leaf", kind="text")
+seed.leaf("leaf", "Text Sprig", kind="text")
 seed.number("minutes", "Minutes", 5, low=1, high=600, unit="minutes")
 seed.text("done", "When done", "Starting now")
 
