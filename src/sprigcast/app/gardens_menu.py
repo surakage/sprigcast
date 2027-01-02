@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -312,6 +313,7 @@ class GardenControl:
 
     def _switch_garden(self, entry_id: str) -> str | None:
         w = self.w
+        began = time.perf_counter()
         from sprigcast.core import memory_map
 
         memory_map.switched()
@@ -349,6 +351,11 @@ class GardenControl:
         w._chat_sources_changed()
         self._changed()
         self._say_missing(entry.name)
+        # (Dew, overnight 01-02, G25) a garden switch left no line of its own: the log now says when, by id, and its size
+        col = w.collection
+        log.info("gardens: switched to garden %s (%d blooms, %d sprigs, %d sources) in %.0f ms", entry_id,
+                 sum(1 for sc in col.scenes if sc.kind == "show"), sum(1 for sc in col.scenes if sc.kind == "part"),
+                 len(col.sources), 1000 * (time.perf_counter() - began))
         return None
 
     def _say_missing(self, name: str) -> None:

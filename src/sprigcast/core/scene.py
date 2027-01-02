@@ -3493,9 +3493,10 @@ class SceneCollection(BaseModel):
                 member.items.append(SceneItem(source=placement.id))
         return part
 
-    def remove_bloom(self, bloom: Scene) -> None:
-        """Remove a bloom and its twins on other canvases. Its sprig goes too unless another bloom shows it;
-        sources stay while anything else uses them."""
+    def remove_bloom(self, bloom: Scene) -> list[str]:
+        """Remove a bloom and its twins on other canvases. Its sprigs follow drop_unused_part's one rule (Dew,
+        overnight 01-02, G24): one no other bloom holds goes, unless it's filed in a folder, has Live states or the
+        garden names it elsewhere; sources stay while anything else uses them. Returns the names of the sprigs gone."""
         blooms = self.linked_with(bloom.id)
         gone = {b.id for b in blooms}
         sprigs = [p for p in (self.part_of(self.source(i.source)) for b in blooms for i in b.items
@@ -3514,13 +3515,11 @@ class SceneCollection(BaseModel):
         for b in blooms:
             for item in b.items:
                 self.remove_source_if_unused(item.source)
+        gone: list[str] = []
         for sprig in {p.id: p for p in sprigs}.values():
-            if not self.part_uses(sprig.id) and not any(self.part_of(c) is sprig for c in self.sources):
-                shapes = self.shapes(sprig)
-                self.scenes = [s for s in self.scenes if s not in shapes]
-                for shape in shapes:
-                    for item in shape.items:
-                        self.remove_source_if_unused(item.source)
+            if any(s.id == sprig.id for s in self.scenes):  # not already gone inside another
+                gone += self.drop_unused_part(sprig.id)
+        return gone
 
     def remove_shape(self, shape: Scene) -> None:
         """Drop a part's extra layout; shows on that canvas go back to its main layout, refitted."""

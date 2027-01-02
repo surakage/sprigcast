@@ -665,3 +665,16 @@ def test_a_garden_with_bloom_folders_opens_as_one_list_and_keeps_a_copy(setup):
     assert not garden.folders_for(shows[0].canvas) and all(s.folder is None for s in garden.scenes if s.kind == "show")
     assert garden.scene(shows[0].id).show_on_live
     assert path.with_suffix(".before-one-list.bak").exists()
+
+
+def test_a_garden_switch_says_so_in_the_log(window, caplog):
+    """(Dew, overnight 01-02, G25) switching gardens left no line of its own."""
+    import logging
+
+    w = window
+    w.gardens.do("garden", "new", "Other")
+    with caplog.at_level(logging.INFO, logger="sprigcast.app.gardens_menu"):
+        assert w.gardens.switch("garden", "Other") is None
+    assert w.gardens.shelf.garden().name == "Other"
+    assert "gardens: switched to garden " in caplog.text and " ms" in caplog.text
+    assert "Other" not in [r.getMessage() for r in caplog.records if "switched to garden" in r.getMessage()][0]
