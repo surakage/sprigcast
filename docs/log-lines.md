@@ -437,6 +437,17 @@ Get Key on place <id>`, or `going live: on the used stream key anyway`). During 
 by itself only when it is shaped like TikTok's key (`stream-…`), so a copied password never lands there. Another one-word
 copy while the key is still wanted only changes the help line to "Press Paste to use what you copied." (nothing logged). A new key
 saved logs `place <id>: a new stream key, not used for a live yet`.
+
+Phone Go Live face filters held to a moving head (Marigold, 2027-01-02: "make sure the face filters are tightened up",
+"and use less resource when triggered"). A filter was drawn on the newest picture from looks that were older, so it had
+to guess ahead and slid off a quick move. Now the picture shown is the one a moment before, whose face is known:
+`face: shown N pictures back (… ms; a picture each … ms, look took … ms)` (info, when a look goes on and when N changes:
+2 is usual at 30 pictures a second, 3 at 60 or on a phone whose looks are slow). Its own time goes to the encoder, so the
+sound stays in step. `face: on the face after N ms (look took … ms)` (info) is written with the first picture a face is
+drawn on, N the real wait since the filter went on or the face was lost; before, it waited out a limit of a line in 3 s, so
+every filter read as 3 s late. `face: no face seen` at most every 3 s. `face: off, its pictures let go` (info) once when
+the last look goes off: with no such line after it, something still holds the pictures.
+
 The user's 8-core PC paused up to 1.1 s as pop-ups opened live (SC-CCX7DN, 2027-01-01). Two causes. Waiting threads
 asked for Python's lock without a pause while a window was made (a wait under 1 ms is none on Windows): it shows as
 `Python was shared by many: ... used N ms of CPU (most of N in the system itself)` right after `the window didn't answer

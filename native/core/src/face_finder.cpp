@@ -150,7 +150,9 @@ const std::vector<std::vector<float>> &run(Net *net, const float *input) {
             for (size_t p = 0; p < n; ++p) {
                 float *o = out + p * c;
                 const float *bp = b + p * c, *ap = a + p * ca;
-                for (size_t ch = 0; ch < c; ++ch) o[ch] = bp[ch] + (ch < ca ? ap[ch] : 0.0f);
+                size_t ch = 0;
+                for (; ch + 4 <= ca; ch += 4) (V4::load(bp + ch) + V4::load(ap + ch)).store(o + ch);
+                for (; ch < c; ++ch) o[ch] = bp[ch] + (ch < ca ? ap[ch] : 0.0f);
             }
             break;
         }
@@ -173,7 +175,15 @@ const std::vector<std::vector<float>> &run(Net *net, const float *input) {
             const float *alpha = op.act == ACT_PRELU ? W + op.alpha : nullptr;
             for (size_t p = 0; p < n; ++p) {
                 float *o = out + p * c;
-                for (size_t ch = 0; ch < c; ++ch) o[ch] = act(o[ch], op.act, alpha ? alpha[ch] : 0.0f);
+                size_t ch = 0;
+                if (op.act != ACT_SIGMOID) {  // four at once: what's above 0 as it is, what's below times alpha (or 0)
+                    const V4 none = V4::all(0.0f);
+                    for (; ch + 4 <= c; ch += 4) {
+                        const V4 v = V4::load(o + ch), up = V4::most(v, none);
+                        (alpha ? up + V4::least(v, none) * V4::load(alpha + ch) : up).store(o + ch);
+                    }
+                }
+                for (; ch < c; ++ch) o[ch] = act(o[ch], op.act, alpha ? alpha[ch] : 0.0f);
             }
         }
     }
