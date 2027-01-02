@@ -525,6 +525,7 @@ def test_tiktok_get_key_opens_its_page_and_copies_fill_both_boxes(fake_keyring, 
         clip.setText("Hunter2-password!")  # (Petal) a password copied to sign in to TikTok: one word, not a key
         app.processEvents()
         assert d.server.text() == "" and d.key.text() == ""
+        assert d.help.text() == stream_dialog.tr("Press Paste to use what you copied.")  # in case it's the key
         clip.setText("rtmp://push.tiktok.example/game/")
         app.processEvents()
         assert d.server.text() == "rtmp://push.tiktok.example/game/" and d._watch is not None
@@ -554,7 +555,7 @@ def test_a_used_tiktok_key_says_to_get_a_fresh_one(fake_keyring):
     assert used_key_warnings([fresh, twitch]) == []
     assert used_key_warnings([used], now=1.0 + 10 * 60) == []  # the same live going on: a move back, a restart
     (line,) = used_key_warnings([used])
-    assert line.startswith("TikTok's Stream Key was used for a live already") and "Get Key" in line
+    assert line.startswith("This TikTok Stream Key was already used for a live") and "Get Key" in line
     from sprigcast.app.stream_dialog import StreamPage
 
     QApplication.instance() or QApplication([])

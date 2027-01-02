@@ -11811,9 +11811,10 @@
  "Copy the Server URL or Stream Key first.": "Copiez d'abord l'URL du serveur ou la clé de stream.",
  "Get Key": "Obtenir la clé",
  "Open TikTok's page with your Server URL and Stream Key": "Ouvrir la page TikTok avec l'URL du serveur et la clé de stream",
- "Press Go LIVE on TikTok's page, then copy the Server URL and Stream Key.": "Appuyez sur Go LIVE sur la page TikTok, puis copiez l'URL du serveur et la clé de stream.",
  "Now copy the Stream Key.": "Copiez maintenant la clé de stream.",
  "Now copy the Server URL.": "Copiez maintenant l'URL du serveur.",
- "TikTok's Stream Key was used for a live already, and TikTok gives a new one for each live. Get a fresh one with Get Key in Settings › Going Live › Destinations.": "La clé de stream TikTok a déjà servi pour un direct, et TikTok en donne une nouvelle à chaque direct. Obtenez-en une nouvelle avec Obtenir la clé dans Réglages › Passer en direct › Destinations.",
- "TikTok gives a new Stream Key for each live, and this one was already used.": "TikTok donne une nouvelle clé de stream à chaque direct, et celle-ci a déjà servi."
+ "Press Save & Go LIVE on TikTok's page, then copy the Server URL and Stream Key.": "Appuyez sur Save & Go LIVE sur la page TikTok, puis copiez l'URL du serveur et la clé de stream.",
+ "This TikTok Stream Key was already used for a live. Get a new one if TikTok doesn't connect.": "Cette clé de stream TikTok a déjà servi pour un direct. Obtenez-en une nouvelle si TikTok ne se connecte pas.",
+ "This TikTok Stream Key was already used for a live. If TikTok doesn't connect, get a new one with Get Key in Settings › Going Live › Destinations.": "Cette clé de stream TikTok a déjà servi pour un direct. Si TikTok ne se connecte pas, obtenez-en une nouvelle avec Obtenir la clé dans Réglages › Passer en direct › Destinations.",
+ "Press Paste to use what you copied.": "Appuyez sur Coller pour utiliser ce que vous avez copié."
 }

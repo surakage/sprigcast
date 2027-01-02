@@ -1578,10 +1578,11 @@ class StreamPage(QWidget):
             QApplication.clipboard().dataChanged.connect(self._copied)
         self._watch = {"id": output.id, "left": {"key"} | (set() if self.server.isReadOnly() else {"server"})}
         self._watch_timer.start(WATCH_S * 1000)
-        self._say_instead(tr("Press Go LIVE on TikTok's page, then copy the Server URL and Stream Key."))
+        self._say_instead(tr("Press Save & Go LIVE on TikTok's page, then copy the Server URL and Stream Key."))
         # (Petal) the help line keeps one size while its words change, so nothing beside or below it moves
         wide = max(self.help.width(), 1)
-        words = (self.help.text(), tr("Now copy the Stream Key."), tr("Now copy the Server URL."))
+        words = (self.help.text(), tr("Now copy the Stream Key."), tr("Now copy the Server URL."),
+                 tr("Press Paste to use what you copied."))
         tall = max(self.help.fontMetrics().boundingRect(0, 0, wide, 10_000, Qt.TextFlag.TextWordWrap, w).height()
                    for w in words)
         self.help.setMinimumSize(wide, tall)
@@ -1598,7 +1599,10 @@ class StreamPage(QWidget):
             return
         server, key = split_paste(QApplication.clipboard().text())
         if key and not looks_like_key(output.service or "", key):
-            key = ""  # one word that isn't TikTok's key shape: a password, a word from chat
+            key = ""  # one word that isn't TikTok's key shape: a password, a word from chat, or a key shaped anew
+            if not server and "key" in watch["left"]:  # (Petal) Paste, pressed on purpose, takes it if it's the key
+                self._say_instead(tr("Press Paste to use what you copied."))
+                return
         if not server and not key:
             return  # something else was copied: nothing to say, nothing kept
         what = self._put_in(server, key)

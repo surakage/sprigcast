@@ -418,9 +418,10 @@ browser, `place <id>: Get Key opened TikTok's page; copies fill the boxes for 5 
 it opened" when it didn't). For those 5 minutes each copy of a server or key fills its box, `place <id>: a copy put in
 the server` / `key`, until `place <id>: copies stopped filling the boxes (<why>)`: both are in, 5 minutes went by,
 the place closed, another place was picked. Nothing else copied is read after that, and nothing copied is logged.
-TikTok gives a new key each live: a live's start and end mark its key used (`Output.key_live_at`), and a Go Live more
+TikTok seems to give a new key each live (not confirmed; the card says "if TikTok doesn't connect"): a live's start and end mark its key used (`Output.key_live_at`), and a Go Live more
 than 30 minutes after that end (sooner is the same live going on; an app's or hand-off's Go Live never asks) logs `going live: <n> place(s) on a stream key a live already used (a fresh one is needed)` and asks first in the
 Stream doctor card; when that is its only line, its middle button is Get Key for that place (`going live: held for
 Get Key on place <id>`, or `going live: on the used stream key anyway`). During the 5 minutes a copy fills Stream Key
-by itself only when it is shaped like TikTok's key (`stream-…`), so a copied password never lands there. A new key
+by itself only when it is shaped like TikTok's key (`stream-…`), so a copied password never lands there. Another one-word
+copy while the key is still wanted only changes the help line to "Press Paste to use what you copied." (nothing logged). A new key
 saved logs `place <id>: a new stream key, not used for a live yet`.

@@ -17947,7 +17947,7 @@ class MainWindow(QMainWindow):
         if not bad:
             return True
         alone = get_key is not None and len(bad) == 1
-        words = tr("TikTok gives a new Stream Key for each live, and this one was already used.") if alone \
+        words = tr("This TikTok Stream Key was already used for a live. Get a new one if TikTok doesn't connect.") if alone \
             else "\n\n".join(bad)
         box = msgbox.MessageCard(tr("Stream doctor"), words, self, "warn", width=520)
         box.add_button(tr("Cancel"))
