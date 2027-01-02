@@ -360,6 +360,9 @@ def test_every_stop_still_finds_what_it_points_at(window):
     wanted = [pair for pair in tour.SHORT if systems.has("screen_capture") or pair[1] != "Add your screen"]
     if [(s.area, s.title) for s in short[:-1]] != wanted or short[-1].title != stops[-1].title:
         missing.append(f"short tour: {[s.title for s in short]} isn't {[p[1] for p in wanted]} and the last card")
+    for stop in stops:  # the short tour says a stop's opening: the start of its own text, never a text of its own
+        if stop.lead and not stop.text.startswith(stop.lead):
+            missing.append(f"{stop.title}: its short-tour opening isn't how its text starts")
     assert not missing, "Pip's tour points at things that moved; update src/sprigcast/app/tour.py:\n" + "\n".join(missing)
 
 
