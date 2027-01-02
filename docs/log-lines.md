@@ -82,6 +82,7 @@ issues in the future so that it can be as accurate as possible".
 | 3245 | A mic and a capture card both went quiet for 1.6 s while live, and the log said only "its sound system paused", whoever held it up (a tester's E2-7110, build 17); a late look by Python could even say it of sound that was all there | **Changed:** `sound <id>: <device> gave nothing for N s, then went on (...)` now says which: `Windows passed on no sound; SprigCast looked all the while, at most N ms apart`, with `N s it recorded meanwhile never came` or `the device itself recorded nothing meanwhile`; or `this computer was too busy: SprigCast's reader got no turn for N s`; or `its device was gone, then came back`. Nothing is said when nothing was missing |
 | (this PR) | Hand-off looked up the horizontal YouTube key while only the vertical place was live, so the phone made a new broadcast (Briar 01-02) | **Changed:** `hand-off: the phone joins the PC's YouTube stream (the <canvas> place)`, with `; the <canvas> one ends with the PC` when both are live |
 | 3257 | Interact for a game page opened from its settings card closed with the card when the user clicked outside it; a sprig holding only a page had no Interact on right-click | **New:** `interact: <id> opened`, `interact: <id> closed`, `interact: <id> kept open after its settings card closed` |
+| 3258 | A window capture gave 51 to 55 new pictures a second on a 60 fps canvas (the user's PC, 2027-01-01): a picture looked at a moment late made the next one "too soon", and it was let go | `capture: <id>: the last N min, X new pictures a second ...` showed it; **new** in `capture: closed in N ms (...)`: `N shown, M let go as sooner than wanted` (many let go on a 60 Hz screen = this fault) |
 
 Looks only, nothing for the log to say: 3098 and 3113 (Tier Board), 3105 (status pill), 3106 (Garden Check
 words), 3120 and 3121 (plugin settings, open).
@@ -441,3 +442,9 @@ sound stays in step. `face: on the face after N ms (look took … ms)` (info) is
 drawn on, N the real wait since the filter went on or the face was lost; before, it waited out a limit of a line in 3 s, so
 every filter read as 3 s late. `face: no face seen` at most every 3 s. `face: off, its pictures let go` (info) once when
 the last look goes off: with no such line after it, something still holds the pictures.
+
+The user's 8-core PC paused up to 1.1 s as pop-ups opened live (SC-CCX7DN, 2027-01-01). Two causes. Waiting threads
+asked for Python's lock without a pause while a window was made (a wait under 1 ms is none on Windows): it shows as
+`Python was shared by many: ... used N ms of CPU (most of N in the system itself)` right after `the window didn't answer
+for ...`, with the window's own thread among them. And each second the window walked the whole garden
+(`fit_boxes`, `fit_tickers`, `shown_all` in the hold's line).
