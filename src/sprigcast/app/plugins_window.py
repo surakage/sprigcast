@@ -628,6 +628,12 @@ class PluginsWindow(RailWindow):
     def _run_after(self, fn) -> None:
         """A plugin's own window: opened once this one has closed (never a second window from a first)."""
         run = getattr(self.window_, "_run_plugin_tool", None)  # (its error goes to the log and the status bar)
+        if getattr(fn, "over_plugins", False):
+            # (Dew, build 18: Tier Vote > Open, then Done, landed on Live) a window that works over this one
+            # (modal.over_popup) opens here, so closing it comes back to Plugins
+            log.debug("plugins: %s opens over the Plugins window", getattr(fn, "__name__", "a tool"))
+            run(fn) if run is not None else fn(getattr(self.window_, "api", None))
+            return
         self._after.append((lambda: run(fn)) if run is not None else (lambda: fn(getattr(self.window_, "api", None))))
         self.accept()
 

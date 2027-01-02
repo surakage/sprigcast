@@ -75,8 +75,11 @@ def test_critter_catch_says_the_chances_and_how_each_chat_plays(monkeypatch):
     monkeypatch.setattr(cc, "shop_open", lambda *_a: False)
     say = lambda key, **s: cls.place_notes[key]({**cls.defaults, **s})  # noqa: E731
     assert say("twitch_typed", jar_reward_id="a") == "By Rewards"
-    assert say("twitch_typed", **{f"{j}_reward_id": "" for j in cc.JARS}) == "!catch"  # none picked: chat types it
+    assert say("twitch_typed", **{f"{j}_reward_id": "" for j in cc.JARS}) == "!catch, No Reward Set"  # chat types it
     assert say("twitch_typed", jar_reward_id="a", twitch_typed=True, command="!grab") == "!grab"
     assert say("kick_typed", kick_jar_reward_id="a") == "By Rewards" and say("kick_typed", kick_typed=True) == "!catch"
     assert say("kick_typed", **{f"kick_{j}_reward_id": "" for j in cc.JARS}) == "Off"
     assert say("chat_throws") == "!catch"
+    # (Dew's overnight check) Kick's switch is off there, yet Chat Bot Points let its chat type it: the card says why
+    monkeypatch.setattr(cc, "shop_open", lambda *_a: True)
+    assert say("kick_typed") == "!catch, with Points" and say("kick_typed", kick_typed=True) == "!catch"

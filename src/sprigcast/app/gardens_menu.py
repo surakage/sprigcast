@@ -334,6 +334,9 @@ class GardenControl:
         name_plugin_leaves(incoming)  # (user 2026-12-05) plugin leaves named after their words take the plugin's name
         text = incoming.to_text()  # written out once: read back, saved and kept for undo from this one text
         w._restore_state(text, saved=False, another_garden=True)  # hands it to the renderer, redraws
+        # (Dew, overnight 01-02: "a browser leaf's box changed size by itself" at each switch) the sizes known so
+        # far are the other garden's, whose leaves can have the same ids: the next sizes aren't compared with them
+        w._sizes_from_other_garden = True
         from sprigcast.core.scene import save_text_later
 
         # The garden just opened, written back on a worker: copying its backups held the window 1.1 s (Dew, 0.7

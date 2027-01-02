@@ -121,6 +121,7 @@ struct Watch {  // shared: what Python asked for and the newest picture
     int latest_w = 0, latest_h = 0;
     double drawn = 0;
     uint64_t seq = 0;
+    uint64_t missed = 0;  // frames it was due a picture and got none: the card was still busy with the ones before
 };
 
 struct OutFrame {

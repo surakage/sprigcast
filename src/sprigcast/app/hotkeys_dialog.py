@@ -624,6 +624,12 @@ class HotkeysPage(QWidget):
 
     # Finding ---------------------------------------------------------------------------
 
+    def find(self, words: str) -> None:
+        """Only the rows for these words (a bloom's Set a Key…: its own row, not the top of the whole list)."""
+        log.info("hotkeys: opened on %r", words)
+        self.search.setText(words)
+        self._search_now()
+
     def show_kind(self, kind: str) -> None:
         """Only that kind's cards ("all": every one)."""
         self._kind = kind

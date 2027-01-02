@@ -197,3 +197,27 @@ def test_the_preview_and_the_list_give_one_menu(app, tmp_path, monkeypatch):
     finally:
         w.close()
         QSettings().clear()
+
+
+def test_a_live_bloom_keeps_its_light_while_its_menu_is_up():
+    """(Dew, build 18, G5) right-clicking a bloom on Live lit only the bloom on air, so the menu seemed to be for it."""
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.live_panel import BloomTile, LivePanel
+
+    QApplication.instance() or QApplication([])
+    tile = BloomTile("Gaming")
+    seen = []
+
+    class Menu:
+        def exec(self, _where):
+            seen.append(tile.menu_open)
+
+        def deleteLater(self):
+            pass
+
+    LivePanel._run_menu(Menu(), None, tile)
+    assert seen == [True] and not tile.menu_open

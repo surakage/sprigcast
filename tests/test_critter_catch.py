@@ -1645,6 +1645,43 @@ def test_a_falling_basket_fades_in_at_the_top_never_cut_off(cc):
     critter_stage.rest(0)
 
 
+def test_a_typed_catch_is_told_where_rewards_throw_the_baskets(cc, monkeypatch, caplog):
+    """(Dew's overnight check, build 18) Nothing said why !catch was quiet: on Twitch with no critter about, and on
+    Kick at all. Once per viewer in a while, on air only, and never where throwing is off altogether."""
+    s = cc._SETTINGS
+    cc.STATE.live, cc.STATE.next_at = True, 300.0
+    cc.calls.clear()
+    assert cc.command("!catch", "Fern", "twitch:1", False, s, 0.0) == "how"
+    assert said(cc) == ['Fern, no critter is about right now. When one comes, throw a Basket with the "Throw a Basket" '
+                        'channel points reward. The next one comes in about 5 min.']
+    assert cc.command("!catch", "Fern", "twitch:1", False, s, 1.0) == ""  # (told a moment ago)
+    told = []
+    monkeypatch.setattr(cc, "_say", lambda settings, text, place="twitch": told.append((place, text)))
+    monkeypatch.setattr(cc, "kick_typed", lambda settings: False)
+    assert cc.command("!catch", "Ivy", "kick:2", False, s, 0.0) == "" and told == []  # no reward on Kick: off there
+    monkeypatch.setitem(cc.KICK_REWARDS, "jar", type("R", (), {"id": "k1"})())
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    told.clear()
+    assert cc.command("!catch", "Ivy", "kick:2", False, s, 1.0) == "how"
+    assert told == [("kick", 'Ivy, here Baskets are thrown with the "Throw a Basket" channel reward.')]
+    told.clear()
+    cc.read_chat(s, 1.0)
+    for text in ("!catch journal", "!catch"):  # from the chat itself: only the plain word, its chat is off
+        FEED.push(ChatMessage("kick", "Wren", text, user_id="4"))
+        cc.read_chat(s, 2.0)
+    assert [(place, text[:5]) for place, text in told] == [("kick", "Wren,")]
+    with caplog.at_level("INFO"):  # once a stream for each place, without a name
+        cc.STATE.session.pop("quiet", None)
+        for user in ("5", "6"):
+            cc.command("!catch", "Wren", f"kick:{user}", False, s, 3.0)
+            cc.command("!catch", "Wren", f"tiktok:{user}", False, s, 3.0)
+    lines = [r.getMessage() for r in caplog.records if "gets no Basket" in r.getMessage()]
+    assert lines == ["critter catch: a typed catch on kick gets no Basket: its switch is off, rewards throw them there",
+                     "critter catch: a typed catch on tiktok gets no Basket: its switch is off, no reward and no points there"]
+    cc.STATE.live = False
+    assert cc.command("!catch", "Moss", "kick:3", False, s, 2.0) == ""
+
+
 def test_a_catch_command_always_gets_an_answer(cc, monkeypatch):
     """(user 2026-12-26, live test: "When I did !catch i did not battle") Their Basket missed without a word. A miss
     is said now, with how to send a partner in; the wandered-in line says it too; a Twitch chat that throws with
@@ -2211,7 +2248,7 @@ def test_tiktok_chat_can_catch_with_few_lines(cc, monkeypatch):
     s["tiktok_typed"] = False
     monkeypatch.setattr(cc, "shop_open", lambda settings, key: key.startswith("tiktok:"))  # Points count on TikTok
     assert cc.tiktok_typed(s)
-    assert cc._plays("tiktok_typed", s) == "!catch"  # and the settings card says so (Violet 12-31: it said "Off")
+    assert cc._plays("tiktok_typed", s) == "!catch, with Points"  # and the settings card says so (Violet 12-31: it said "Off")
     monkeypatch.setattr(cc, "_tiktok_chat", lambda: False)
     assert cc._plays("tiktok_typed", {**s, "tiktok_typed": True}) == "Off"  # its chat isn't connected
 

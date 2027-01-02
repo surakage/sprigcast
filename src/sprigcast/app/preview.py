@@ -1506,6 +1506,8 @@ class Preview(QWidget):
         if key == "lock":
             self._crop_index = None
             self.quick_action.emit(self.canvas_id, "lock")
+        elif key == "settings":  # (Petal B1) a locked leaf's settings open too
+            self.quick_action.emit(self.canvas_id, "settings")
         elif locked:
             return
         elif key == "crop":

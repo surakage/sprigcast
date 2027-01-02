@@ -22,6 +22,7 @@ import time
 import urllib.parse
 from dataclasses import asdict, dataclass, field
 
+from sprigcast.core.heard import Heard
 from sprigcast.output import twitch_auth
 
 log = logging.getLogger(__name__)
@@ -88,7 +89,7 @@ class NeedsYou:
         self.unban: dict[str, UnbanRequest] = {}
         self.suspicious: dict[str, Suspicious] = {}
         self.warned: dict[str, str] = {}  # user id -> the reason, until they accept the warning
-        self._listeners: list = []
+        self._listeners = Heard()  # a window's method is let go with its window
 
     def listen(self, fn) -> None:
         self._listeners.append(fn)

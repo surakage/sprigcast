@@ -33,6 +33,8 @@ DAYS_KEPT = 120  # of earnings
 STREAM_DAYS_KEPT = 60
 _LOCK = threading.RLock()
 _DATA: dict[str, Any] = {}
+_AT: list[Any] = [None]  # the file _DATA was read from (None: signed out, nothing is kept)
+_LISTED = [False]  # whether community's backups know this file (_listed)
 CHANGED: set[str] = set()  # viewers whose part changed since the extension was last sent theirs
 
 
@@ -43,15 +45,76 @@ def _file():
 
 
 def load() -> dict[str, Any]:
+    """Everything kept, for the account signed in now: another account's file is read when that changes, so one
+    account's Pouches are never saved over another's."""
     with _LOCK:
-        if not _DATA:
+        path = _file()
+        if not _DATA or path != _AT[0]:
             from sprigcast import community
 
-            got = community.load_json(_file())
-            for key in ("pouch", "names", "thrown", "stamps", "golden", "earned", "seen"):
-                _DATA[key] = got.get(key) if isinstance(got.get(key), dict) else {}
-            _DATA["days"] = [d for d in got.get("days") or [] if isinstance(d, str)][-STREAM_DAYS_KEPT:]
+            if _DATA:
+                log.info("acorn toss: another account, so its own Pouches, stamps and medals are read")
+            _listed()
+            _AT[0] = path
+            CHANGED.clear()
+            _read(community.load_json(path))
         return _DATA
+
+
+def _read(got: dict[str, Any]) -> None:
+    _DATA.clear()
+    for key in ("pouch", "names", "thrown", "stamps", "golden", "earned", "seen"):
+        _DATA[key] = got.get(key) if isinstance(got.get(key), dict) else {}
+    _DATA["days"] = [d for d in got.get("days") or [] if isinstance(d, str)][-STREAM_DAYS_KEPT:]
+
+
+def _listed() -> None:
+    """Restore (and another account signing in) tells this file's keeper."""
+    if not _LISTED[0]:
+        from sprigcast import community
+
+        _LISTED[0] = True
+        community.board(FILE, None, _put_back)
+
+
+def _put_back(_obj, path) -> None:
+    """The file was swapped (Restore). Pouches hold what viewers used Bits on, for other plugins too, so nobody's ever
+    gets smaller: of each thing, the most there was before or in the backup."""
+    with _LOCK:
+        if not _DATA or path is None or path != _AT[0]:
+            return  # nothing read yet, or another account: load() reads the right file when it's asked
+        from sprigcast import community
+
+        was = {key: dict(_DATA[key]) for key in ("pouch", "names", "seen")}
+        sent = {k for part in ("pouch", "thrown", "stamps", "golden") for k in _DATA[part]}
+        _read(community.load_json(path))
+        short = False
+        for key, mine in was["pouch"].items():
+            theirs = _DATA["pouch"].setdefault(key, {})
+            for item, n in mine.items():
+                if int(n) > int(theirs.get(item, 0)):
+                    theirs[item], short = int(n), True
+            for part in ("names", "seen"):
+                if key in was[part]:
+                    _DATA[part].setdefault(key, was[part][key])
+        if short:
+            save()
+        CHANGED.update(sent)
+        mark_all()
+
+
+def clear_counts() -> None:
+    """Clear Data: every viewer's stamps, medals and Golden Acorns, and the earnings. Pouches stay: viewers used Bits
+    on what's in them, and Critter Catch, Pond Cast and others keep their things there too."""
+    with _LOCK:
+        data = load()
+        CHANGED.update(k for part in ("thrown", "stamps", "golden") for k in data[part])
+        for part in ("thrown", "stamps", "golden", "earned"):
+            data[part] = {}
+        data["days"] = []
+        for part in ("names", "seen"):
+            data[part] = {k: v for k, v in data[part].items() if k in data["pouch"]}
+        save()
 
 
 def save() -> None:

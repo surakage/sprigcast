@@ -24,7 +24,7 @@ import time
 from typing import Any
 
 _LOCK = threading.Lock()
-_WANT = {"until": 0.0, "detail": 0.0}
+_WANT: dict[str, Any] = {"until": 0.0, "detail": 0.0, "rate": None}
 CALM, QUICK = 10, 30  # looks a second: enough for stickers, and what paint needs to keep up with a head
 RATE = CALM  # (render/native_faces.py reads it)
 DETAIL = False  # (render/native_faces.py reads it) the 468-point face mesh too, while a face filter asks for it
@@ -34,17 +34,24 @@ MOST = 8  # faces kept from one look
 MESH_POINTS = 468
 
 
-def want(seconds: float, now: float | None = None, detail: bool = False) -> None:
+def want(seconds: float, now: float | None = None, detail: bool = False, rate: int | None = None) -> None:
     """Keep the finder looking for at least `seconds` more; detail: with the 468-point face mesh ("mesh") for that
-    long too, and three times as often (Critter Faces' face paint)."""
+    long too, and three times as often (Critter Faces' face paint), or `rate` times a second where that is enough."""
     global DETAIL, RATE
     now = time.monotonic() if now is None else now
     with _LOCK:
         _WANT["until"] = max(_WANT["until"], now + max(0.0, seconds))
         if detail:
             _WANT["detail"] = max(_WANT["detail"], now + max(0.0, seconds))
+            _WANT["rate"] = rate
         DETAIL = now < _WANT["detail"]
-        RATE = QUICK if DETAIL else CALM
+        RATE = _rate()
+
+
+def _rate() -> int:
+    if not DETAIL:
+        return CALM
+    return max(1, min(QUICK, _WANT["rate"])) if _WANT["rate"] else QUICK
 
 
 def wanted(now: float | None = None) -> bool:
@@ -53,7 +60,7 @@ def wanted(now: float | None = None) -> bool:
     now = time.monotonic() if now is None else now
     with _LOCK:
         DETAIL = now < _WANT["detail"]
-        RATE = QUICK if DETAIL else CALM
+        RATE = _rate()
         return now < _WANT["until"]
 
 
@@ -100,7 +107,7 @@ def nearest(x: float, y: float, reach: float = 0.25, now: float | None = None) -
 
 def forget() -> None:
     with _LOCK:
-        _WANT.update(until=0.0, detail=0.0)
+        _WANT.update(until=0.0, detail=0.0, rate=None)
         _CANVASES.clear()
 
 

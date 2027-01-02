@@ -531,7 +531,6 @@ def test_a_long_timed_message_is_whole_in_its_tip(window):
     assert " ".join(tip.split()).startswith(" ".join(long.split()))
 
 
-
 def test_empty_commands_and_timed_have_a_green_add(window):
     """(Petal, build 18 B4) an empty page had only the small + at the top."""
     window.data["timed"]["items"] = []

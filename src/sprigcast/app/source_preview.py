@@ -200,6 +200,12 @@ class CanvasDraft:
     def _choices(self) -> dict | None:
         try:
             chosen = self.dialog.canvas_choices()
+            # (Dew, build 18: Chat Walkers and Punishments logged "settings changed" on opening) a box nobody touched
+            # stays as it's saved, as Save does (to_save): only what was changed is tried on the canvas
+            opened = getattr(self.dialog, "_shown_values", None) or {}
+            kept = getattr(self.dialog, "_kept", None) or {}  # (not in the form: another platform's rows)
+            chosen = {k: v for k, v in chosen.items()
+                      if (v != opened[k] if k in opened else k not in kept or v != kept[k])}
         except Exception:  # noqa: BLE001 (a preview never gets in the pop-up's way)
             return None
         if self.config.kind in self.LOOKS_ONLY:
@@ -686,7 +692,9 @@ def simulate_button(sims: list[tuple[str, str, str]], run: Callable[[str], None]
         for sim_id, label, where in listed:
             if where != platform:
                 continue
-            action = menu.addAction(platform_logos.icon(platform, 18), tt(label))
+            # (one of no place has no logo: an empty tile looked like a box to tick)
+            logo = (platform_logos.icon(platform, 18),) if platform else ()
+            action = menu.addAction(*logo, tt(label))
             action.triggered.connect(lambda _=False, i=sim_id: run(i))
     button.setMenu(menu)
     button.sims = sims

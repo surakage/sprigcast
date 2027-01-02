@@ -275,6 +275,9 @@ OUTLINE_PATHS = {"type": '<path T_ d="M5.5 7.6V5h13v2.6M12 5v14M9.2 19h5.6"/>'}
 
 # (user 12-29, the cleaner chat) a line's menu, and a follow
 # (Petal ACCOUNT-SPEC 12-30) the optional account: a person, and Sign Out's door
+# (Petal 01-02) Pip's tour: a ring with a slim diamond needle tilted to the upper right, Search's line weight
+PATHS["compass"] = ('<circle T_ cx="12" cy="12" r="8.2" stroke-width="2.2"/>'
+                    '<path T_ d="M15.9 8.1L13.1 13.1L8.1 15.9L10.9 10.9Z" stroke-width="1.8"/>')
 PATHS["person"] = '<circle T_ cx="12" cy="8" r="4"/><path T_ d="M4.5 20c0-4.2 3.3-6.5 7.5-6.5s7.5 2.3 7.5 6.5z"/>'
 PATHS["signout"] = ('<path T_ d="M13.5 4H6a1.5 1.5 0 0 0-1.5 1.5v13A1.5 1.5 0 0 0 6 20h7.5"/>'
                     '<path d="M10.5 12h9.5M16.5 8.5L20 12l-3.5 3.5"/>')
