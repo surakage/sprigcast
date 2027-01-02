@@ -56,9 +56,33 @@ def held(*things: QWidget | str, gap: int = 8) -> QWidget:
     return holder
 
 
+class _Number(QSpinBox):
+    """(Dew, overnight 01-02: Distance took 999 as 99 without a word) a number past the largest is taken, then set to
+    the largest, and the box says so."""
+
+    def validate(self, text: str, at: int):  # noqa: N802
+        from PySide6.QtGui import QValidator
+
+        state, text, at = super().validate(text, at)
+        if state == QValidator.State.Invalid and text.strip().isdigit():
+            return QValidator.State.Intermediate, text, at
+        return state, text, at
+
+    def fixup(self, text: str) -> str:  # noqa: N802
+        if text.strip().isdigit() and int(text) > self.maximum():
+            from PySide6.QtCore import QPoint
+            from PySide6.QtWidgets import QToolTip
+
+            log.info("settings: %s took %s as its largest, %d", self.accessibleName() or "a number", text.strip(),
+                     self.maximum())
+            QToolTip.showText(self.mapToGlobal(QPoint(0, self.height())), tt("Up to {n}", n=self.maximum()), self)
+            return str(self.maximum())
+        return super().fixup(text) or text
+
+
 def number(value: int, least: int, most: int, name: str = "", width: int = 0, box: QSpinBox | None = None) -> QSpinBox:
     """A number you type: no arrows, as wide as its longest value."""
-    box = box if box is not None else QSpinBox()
+    box = box if box is not None else _Number()
     box.setRange(least, most)
     box.setValue(int(value))
     box.setKeyboardTracking(False)  # (a typed 120 isn't 12 on its way)

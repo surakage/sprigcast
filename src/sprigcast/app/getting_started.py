@@ -810,11 +810,12 @@ class GettingStartedDialog(QDialog):
     def _fill_devices(self) -> None:
         """The pickers from what was found, keeping what was picked where it's still there."""
         from sprigcast.sources.audio import device_label
-        from sprigcast.sources.camera import is_capture_card
+        from sprigcast.sources.camera import is_capture_card, is_virtual
 
         gear = self.found or Gear()
         cards = [c for c in gear.cameras if is_capture_card(c.name)]
-        webcams = [c for c in gear.cameras if c not in cards]
+        # (Dew, overnight 01-02: Elgato Virtual Camera picked over the Facecam) a real camera first, virtual ones after
+        webcams = sorted((c for c in gear.cameras if c not in cards), key=lambda c: is_virtual(c.name))
         mics = [m for m in gear.mics if not is_capture_card(m)]
 
         def refill(pick: QComboBox, first: tuple[str, object], items: list[tuple[str, object]],

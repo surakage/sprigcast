@@ -532,3 +532,11 @@ shows; removed from there too (<names> went)`. A new Remove of a sprig already t
   row (Critter Faces on a camera) and a right-click line (Voice Changer on a mic, in Sound), whether the plugin is on
   or off. Each opening logs `plugin links: <kind> opened from the <card|menu|sound menu> of the thing it links to`;
   a plugin that can't say what it links to logs at debug only and shows no row.
+- **Dew's overnight check, area A** (user 2027-01-02: "whatever is found fix it and merge over night"):
+  Settings search's list was empty while typing (its model had no parent, so Python dropped it) and a search that
+  finds nothing now says so beside the box: `settings: a search found nothing (<n> letters)`. Ctrl+K puts a whole
+  word ("snap" → Snapping) before loose letters. A typed number past its largest becomes the largest and says so:
+  `settings: <name> took <typed> as its largest, <n>`. The doctor's muted mic has Unmute. The dB box is as wide as
+  "-60.0" in its own font. Shortcuts sits in the middle of the screen. A real camera is offered before a virtual
+  one in Get Started. A test run reads "Horizontal, bandwidth test" in Last streams. The first sizes after a garden
+  switch aren't compared with the other garden's (no false "box changed size by itself" line).
