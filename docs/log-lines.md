@@ -53,6 +53,7 @@ graphics card only N% used, the CPU N% busy))`.
 | 3131 | A captured screen that stood still was drawn again and again on Linux (60% of a core in the Ubuntu VM) | `capture: <id>: the last N min, X new pictures a second (...), read from X11 (or how else); ...` now for screens Python reads too; **new** at its end: `M more were the same as the one before and weren't drawn again` |
 | 3136 | The stream history called long 24/7 streams with a few short auto-pilot dips network trouble, and the Stream doctor then said the upload carried 3.3 Mbps and stopped going live (24/7 Mac, build 16) | **New**, at each stream's end: `upload: the stream history keeps this stream as clean|network trouble at N kbps (place 1: X% dropped, N reconnects, X% of the time lowered; ...)`; **new**, as Optimize runs: `optimize: <what the stream history says and any limit it puts on the plan>` |
 | (this PR) | Garden Check said "Encoder 59% busy · no room for more" with nothing live and only Clips running, though going live moves Clips onto the stream's encoder ("Same as stream") | **New:** `garden check: encoder N% busy with N encode(s), N of them Clips' own (they move onto the stream's when it goes live): room|no room` (once each time the verdict changes) |
+| (this PR) | A cancelled Optimize still kept the upload it measured (36 to 30 Mbps) and logged "the PC carries up to 0p0 ... 0 of 0 change(s) set"; Optimize's one-click run streamed its hidden test to Twitch without asking (Dew, build 18) | **New:** `optimize: canceled during the checks (N of M done); nothing was changed or kept`; **new:** `optimize: the measured upload N kbps (<source>) is kept for the Stream doctor` (on Apply only); **new:** `asked: optimize: Twitch test stream` and `optimize: the hidden Twitch test stream is allowed from now on|was declined: ...` |
 | 3138 | The first third of a second of a clip or recording had no sound | **New:** `writer: a recording's or clip's sound starts N s after its picture` (once a file, only from 0.1 s up) |
 | 3151 | Critters jerked in fights: a sprig was drawn every 2nd frame though the frame had plenty of room | `source <id> (<kind>) takes N ms a frame: drawing it every 2 frames to keep the canvas on time (frames take A of B ms)`: **new** in it, how full a frame was. **New:** `source <id> takes N ms a frame: drawn every frame all the same, frames have room (A of B ms used)` (once in 30 min for each sprig) |
 | 3141 | A switch to Main held the window 840 ms: Clips restarted for the new path's shapes, the window waited for the old encoder, and the clips encoder's memory map held every thread | **New:** `clips restarted for new settings or a new path: held the window N ms` (from 100 ms); **new:** `memory map: <encoder> starts N s after a garden or path switch; no map now` |
@@ -91,6 +92,7 @@ graphics card only N% used, the CPU N% busy))`.
 | (this PR) | The phone couldn't get the TikTok key saved in SprigCast (hard to type on a phone; user 2027-01-01) | **New:** `phone keys: N TikTok places handed over, M left out (no server URL saved)` |
 | 3316 | Each recording, stream or clips start kept about 0.4 MB until SprigCast was minimized: its finished encoders point at each other, and the tidy had set them aside (long run, 2027-01-02) | `at rest N min after a recording, the stream or clips stopped: looked through everything in N ms (private N MB before)`, at most once after each. `python cleanup: N objects were left in cycles and are freed` beside it says how much there was |
 | 3245 | A mic and a capture card both went quiet for 1.6 s while live, and the log said only "its sound system paused", whoever held it up (a tester's E2-7110, build 17); a late look by Python could even say it of sound that was all there | **Changed:** `sound <id>: <device> gave nothing for N s, then went on (...)` now says which: `Windows passed on no sound; SprigCast looked all the while, at most N ms apart`, with `N s it recorded meanwhile never came` or `the device itself recorded nothing meanwhile`; or `this computer was too busy: SprigCast's reader got no turn for N s`; or `its device was gone, then came back`. Nothing is said when nothing was missing |
+| 3302 | After + Add > Picture or Web Page the preview was an empty checkerboard until a row was clicked (Dew, build 18): it showed the new sprig alone, with nothing picked yet | **New:** `add: <id> is in; its bloom shows whole again`, or `add: <id> was canceled; its bloom is as it was`, after its settings close |
 | (this PR) | Hand-off looked up the horizontal YouTube key while only the vertical place was live, so the phone made a new broadcast (Briar 01-02) | **Changed:** `hand-off: the phone joins the PC's YouTube stream (the <canvas> place)`, with `; the <canvas> one ends with the PC` when both are live |
 | 3297 | Ready-Made Commands, Replies and Add a Sap kept 4 to 6 MB each time they were opened, and Sound Types, Rewards, Chat and Phone Screen 0.2 to 0.5 MB, with nothing in the log (2027-01-02) | **New:** `pop-ups: N closed <window> still held in memory`, 3 s after a pop-up closes, from the third one of a kind, again only when it has doubled. No such line is the right answer (tests/test_memory_each_window.py) |
 | 3297 | A Settings page closed right after it opened stayed in memory whole, about 1 MB each time: PySide keeps a `QTimer.singleShot(0, owner, call)` for good when its owner goes first (found by GitHub's check, 2027-01-02) | **New:** `later calls: N let go so far, their window closed before they ran`, at the 1st, then each time it has doubled. It says how often it would have happened; it is no fault (tests/test_later_calls.py) |
@@ -104,6 +106,7 @@ graphics card only N% used, the CPU N% busy))`.
 | (this PR) | Save Replay left an .mkv while recordings became .mp4 (Dew, build 18) | **New:** `clips: N of M clip file(s) converted to MP4`; with "save as MP4" on, clips are converted too before Clip Saved shows |
 | (this PR) | YouTube Privacy stayed on Private after a test, with nothing saying the next real stream goes out private (Dew, build 18) | **New:** `stream details: youtube privacy is <private / unlisted>, so the warning shows`; Stream Details shows "Only you can watch" / "Only people with the link can watch" under Privacy |
 | (this PR) | A changed scam list held the window 440 ms while live as it was sorted (Maple, build 17, 24/7 Mac) | **Changed:** `scam sites: N domains loaded (fetched and sorted in N ms, N pieces)` |
+| 3314 | With the Settings search's words kept (3288), a search list that had dropped down crashed SprigCast as the closed Settings window was deleted (3314's CI, twice; 5 runs in 6 here) | **New:** `settings: the search list was open as Settings closed; closed with it`; Settings lets go of its search list first as it closes |
 
 Looks only, nothing for the log to say: 3098 and 3113 (Tier Board), 3105 (status pill), 3106 (Garden Check
 words), 3120 and 3121 (plugin settings, open).
@@ -134,6 +137,14 @@ where a plugin in Hide, Chat Only used to write `redemption on screen: <plugin> 
 
 Build 18, fonts (Thyme, 2027-01-01): Qt's own `Populating font family aliases took N ms. Replace uses of missing font
 family "X"` names a font some drawing asked for that this computer lacks: use `["Nunito", *system_fonts.sans()]` there.
+
+Plugin settings, 2027-01-02: text boxes, drop-downs and colors take their setting's name too, and `pop-up …: N
+controls have no name for screen readers` now counts them (it only looked at buttons and number boxes, so nine
+plugins' unnamed boxes never showed).
+
+Plugin settings tried before Save (Dew, build 18): `plugin <kind> <id>: settings tried on the canvas, not saved (keys)`
+while its pop-up is open, and `settings put back as saved (keys)` after Cancel. Both used to read `settings changed`, also
+when nothing was touched. `settings changed` now means the garden's own settings did.
 
 Still open when this was written: 3117 adds a pop-up's title to `pop-up <name> took N ms to come up` and timing lines
 for Sound strips. 3119's hold showed in the stall watch.
@@ -510,6 +521,122 @@ gets the taskbar's own overlay on the main window's button (ITaskbarList3.SetOve
 HRESULT>)`. The waits for a pop-up say they are by design: `preview: sprig sizes waited for a menu (open <s> s), read
 as it closed`, `blooms list: a bloom's rows waited for a pop-up (open <s> s), made as it closed`. The TikTok place's
 Stream Key and Bitrate boxes and the Web Page card's link, globe, width, height and FPS boxes have names for screen readers; a control in a leaf card's row (the webcam's Mirror switch) takes the row's name unless it has its own.
+
+Dew's overnight list C, build 18 (2027-01-02): a Camera added from + Add showed the room while its panel said "no
+camera picked", and + Add opened no settings though the Add window says "Opens its settings next" (the new thing's
+one-thing sprig came first in the list of what was added, and it has no "blank"). A camera with neither name nor
+path now opens nothing and lists nothing: `<id>: no camera picked, so none is opened`, then `<id>: a camera was
+picked, so it opens now` once one is picked. + Add logs `add: <id> is in; its settings open`, or `add: <id> is in,
+but it isn't the one picked now, so its settings don't open` when something else took the selection. The panel's
+Device row says "Choose a Camera" (or "Choose a Device" for a capture card) while none is picked.
+The Add window opens with nothing picked (Dew G3: Camera came picked, so Enter added one and opened a camera); it
+says "Pick what to add." until a tile is picked, and a search still picks its first match. What's added still logs
+`add: <id> is in; its settings open`.
+A sprig's settings one click away (user 2027-01-02 "an easier way to access the settings other than right
+clicking"; Petal B1): the picked row's gear in the Blooms list (at 1024 too), Settings first on the canvas toolbar,
+a raised orange Settings button at the top of the right side (the gear alone at 1024; the "Text Settings >" row
+went), and Settings… first in the right-click menu. Each says where it was opened from: `settings: opened from the
+gear on <id>'s row`, `settings: opened from the canvas toolbar for <id>`, `settings: opened from the side's
+Settings button for <id>`, so a report of "Settings didn't open" shows which way was tried.
+Order's moves (Dew, build 18, C9: Send to Back did nothing from the preview after + Add): the one thing of a
+one-thing sprig, picked in its own editor, has nothing to move past there, so its sprig moves in the bloom it came
+from: `order: <id> went to the back of <bloom> (its one-thing sprig, picked in its own editor)`, or `moved up` /
+`moved down`.
+- **Pip's tour button in the top bar** (user 2027-01-02: "pip tour should have a button at the top for easier access
+  instead of just going to help to find it"): left of Search, hidden while live or recording, the first to give way
+  on a narrow window. `tour: started from the top bar's button` on each press; `tour button: hidden while live or
+  recording` / `back in the top bar` when going out starts and ends, so a button missing after a stream shows as no
+  "back" line.
+Names after 18, the user's "rogue capture" (2027-01-02, PC trial 6): a sprig no bloom holds any more (and what is in
+it) can't be found in Build, so it no longer keeps its name from a new one (`SceneCollection.parts_in_use`,
+`sources_left_out`), and it has no Sound strip: `sound: <n> sound(s) of things in no bloom left out of the strips`
+when that count changes. Renaming a sprig that holds one thing renames that thing too, whatever it was called (user 01-02: "if the sprig
+name changes the sound name should change as well"), and its own sound with it (window, game and capture card sound,
+media and web page strips): `rename: the one thing in sprig <id> follows its new name (<kind>, and its sound)`. Then the user's "Delete it, with Undo" (03:41Z): Remove taking a sprig out of its last
+bloom deletes it, its shapes and what only it used, in the same Undo step (`SceneCollection.drop_unused_part`):
+`remove: <n> sprig(s) in no bloom any more went with it`. Kept: a sprig in a folder, one with Live states, the
+Overlay, and one the garden names anywhere else. Old leftovers stay in Add a Sprig's "Not in a Bloom" (Delete there).
+A sound left in a sprig no bloom shows (Dew, build 18, G1: a Video sprig's "Video File", greyed "It's in Video File:
+remove it there" with that sprig gone from every bloom; likely the user's "rogue" capture): Remove now takes it
+out of those sprigs too, and they go if nothing else keeps them: `sound: <id> was left in <sprigs>, which no bloom
+shows; removed from there too (<names> went)`. A new Remove of a sprig already takes its sounds with it (above).
+- **Plugins from the thing they link to** (user 2027-01-02: "need a way when i set it to a sprig that i can access
+  easily", "plugins that does not show up as a sprig like face critter make a simple way to access it from the sprig it
+  links to"): app/plugin_links.py. A Tool plugin's `linked_to(collection)` (or its `camera_keys`: picked cameras,
+  none = every camera) names the leaves it links to. Each gets a row named after the plugin under its card's Settings
+  row (Critter Faces on a camera) and a right-click line (Voice Changer on a mic, in Sound), whether the plugin is on
+  or off. Each opening logs `plugin links: <kind> opened from the <card|menu|sound menu> of the thing it links to`;
+  a plugin that can't say what it links to logs at debug only and shows no row.
+- **Dew's overnight check, area A** (user 2027-01-02: "whatever is found fix it and merge over night"):
+  Settings search's list was empty while typing (its model had no parent, so Python dropped it) and a search that
+  finds nothing now says so beside the box: `settings: a search found nothing (<n> letters)`. Ctrl+K puts a whole
+  word ("snap" → Snapping) before loose letters. A typed number past its largest becomes the largest and says so:
+  `settings: <name> took <typed> as its largest, <n>`. The doctor's muted mic has Unmute. The dB box is as wide as
+  "-60.0" in its own font. Shortcuts sits in the middle of the screen. A real camera is offered before a virtual
+  one in Get Started. A test run reads "Horizontal, bandwidth test" in Last streams. The first sizes after a garden
+  switch aren't compared with the other garden's (no false "box changed size by itself" line).
+Dew's overnight list B, build 18 (2027-01-02). B3, Custom RTMP: the place has a Name box first (Output.name; the
+card shows it), and it starts off until it has a stream key, instead of starting Active and being turned off by Save
+without a word: `place <id>: Custom RTMP starts off until it has a stream key`, then `place <id>: has a stream key
+now, so it's Active`. B8: Stream Setup opened from Settings > Going Live brings Settings back on Destinations when it
+closes: `stream setup: back to Settings, Destinations`. B1, the Ready check: "Camera On" counted any camera
+sending, even with Be Right Back on air and the lens shut. Now it's the cameras the blooms on air show, by name
+("Facecam On", "No Picture From Facecam", "No Camera in the Bloom on Air"). "Signed In to" counts TikTok's
+sign-in, and Mic Quiet has a Sound button: `stream setup: Mic Quiet opened Sound`.
+**Lights past their own range; Filters' empty page (overnight 01-02, Dew F7 + Petal B4 16).** A light that reports a
+temperature outside its own warm-cool range (one said 8300 K) now shows the slider's number, inside the range, and
+says so once: `lights: <light> reported <K> K, outside its <warm>-<cool> K; shown as <K> K`. The Filters window's
+"No filters yet" has a green + Add under it that opens the same picker as the small + in its head.
+The Filters window's two head bands are one height (44 px with no picture), and "Changes show here first." is gone;
+the foot's "Nothing changes on stream until you press Save." says it once. "Copied 3 sprigs." goes through tr (was
+"Copied 3 leaves.", English only).
+Dew's overnight sound and rest lists (2027-01-02, D6, D7, F1, F4, F6 to F8): `add sound: Plays In starts on Only <bloom>`
+only while the sound strip looks at that bloom (it started there from any page). `sprouts: <id> is on but has no When |
+Do | When or Do yet` with the amber "Does nothing yet" line. `brand kit: Pick Colors From My Logo is on | off (a logo is
+in | no logo yet)`. `chat: Chat Settings opened from the chat panel's menu` (now first there). `lights: opened from
+Tools > Lights`. `moderation: <mode> turned on | off from Quick Modes` and `moderation: Undo put <mode> back on | off`.
+`sound pop: Ducking Settings pressed, so the Sound window opens on Ducking`. The mic filter that lowers a sound while
+another plays is named "Lower This Sound" (kind `ducking` is unchanged, so saved gardens keep theirs).
+Quick Modes say "<mode> On" only once Twitch answers; a refusal logs `moderation: Twitch didn't change <mode> (<why>);
+its button is put back` and says "Twitch Didn't Change It". The sprout line names only what's missing (When, Do, or both).
+Tools gets its own Seeds line under Sprouts (`seeds: opened from Tools › Seeds`); Brand Kit is one line. Voices' green
+button says "Use on My Mic". The example seeds ask for a "Text Sprig".
+A pop-up that fills in as it opens (Dew, build 18, G2: the Video sprig's settings, 130 px tall when Qt centered it and
+362 px a moment later, sat low over the Sound panel with its More row cut) keeps its middle while it opens:
+`pop-up: <name> grew from WxH to WxH as it opened; kept in the middle`. A pop-up that still opens low with no such line
+grew later than its first second.
+Dew's second pass (G4 to G7): a bloom's Set a Key… opens Hotkeys searched to that bloom (`hotkeys: opened on '<name>'`).
+On Live, a bloom keeps its light while its right-click menu is up (`live: <id>'s menu is open (its tile stays lit)`).
+The Starter Kit lists real cameras first and turns a Desktop Sound type off until an output is picked (`starter: <type>
+has no output picked, so it starts off`, then `starter: <type>'s output picked, so it's on`). Web Panels' Remove goes
+quiet when there is nothing to remove (`web panels: none yet, so Remove is off`).
+Petal's window check B2 and B4 (2027-01-02): My Setup and the top pill said Ready from a guess that the stream key was
+saved (keys.probably_has_key) while Live and Garden Check read "Needs a Stream Key" from the store. Both now say
+Checking… until the store answers (`my setup: asking the store about N stream key(s) before saying Ready`, `header:
+asking the store about N stream key(s) before saying Ready`); a store that can't answer is asked once, then the guess
+stands (`keys: couldn't ask the store about <place> (<error type>)`). The pill reads "Ready to Go Live". Go Live sheet:
+`go live sheet: Sign In pressed, so Settings opens on Destinations`, `go live sheet: Fix pressed for place <id>, so it
+opens`; one place says "Go Live". `critter window: Get Critter Catch pressed, so the Plugin Store opens on it`;
+`video requests: + Add pressed, so its sprig is made in Plugins`.
+Empty Commands and Timed Messages get a green + Add where the rows go; Rewards signed out of Twitch gets a Sign In
+button (`rewards: Sign In pressed, so Settings opens on Destinations`).
+**Lights past their own range; Filters' empty page (overnight 01-02, Dew F7 + Petal B4 16).** A light that reports a
+temperature outside its own warm-cool range (one said 8300 K) now shows the slider's number, inside the range, and
+says so once: `lights: <light> reported <K> K, outside its <warm>-<cool> K; shown as <K> K`. The Filters window's
+"No filters yet" has a green + Add under it that opens the same picker as the small + in its head.
+The Filters window's two head bands are one height (44 px with no picture), and "Changes show here first." is gone;
+the foot's "Nothing changes on stream until you press Save." says it once. "Copied 3 sprigs." goes through tr (was
+"Copied 3 leaves.", English only).
+Critter Catch says why a typed `!catch` stays quiet, once a stream for each site: `critter catch: a typed catch on <site> gets no Basket:
+its switch is off, rewards throw them there|no reward and no points there`.
+
+**Late overnight rows (01-02: Dew G8, G9, G14; Petal row 41).** The chat panel's ⋯ is 32 px and "Hide From Chat…"
+says it opens a window. My Reports with none says "No Reports Yet" once; the list takes the page:
+`feedback: my reports is empty; the list takes the page`. A plugin pop-up's pick pill wider than its row (French
+Blocked Words at 1024) goes on in a second line instead of picks lying over each other: `pick: <n> picks in <lines>
+lines to fit <px> px`. An empty Sound card gives its extra height to the empty words, so "Sound" and its + sit in
+the head band at 1024: `sound: no sounds yet, head at <px> px, the empty words fill <px> px under it` (head at 5 px
+is right; a larger number is the old fault).
 Memory numbers (Dew, build 18 overnight): Garden Check, All the Numbers, the status line and a stream's peak are one
 number: SprigCast with its helpers, as Task Manager's Memory column counts it (in use now). The log's `memory now` says
 the main program's own, its `private` is memory set aside, always more. The full Python cleanup after a garden switch

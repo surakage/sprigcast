@@ -892,6 +892,7 @@ class Game:
 
 
 GLOBAL_MIN_PLAYERS = 3  # the global board counts a round only when this many viewers found a word
+GLOBAL_PLACES = ("twitch", "youtube", "kick")  # the board refuses a key from anywhere else (TikTok)
 GLOBAL_MOST_PLAYERS = 24  # the board refuses a round past these
 GLOBAL_MOST_SHARING = 3  # viewers credited with one word (the first finder and the ones in its tie)
 GLOBAL_MOST_WORDS = MOST_SLOTS
@@ -899,8 +900,9 @@ GLOBAL_MOST_WORDS = MOST_SLOTS
 
 def global_round(result: dict, channel: str) -> dict | None:
     """The global board's round ({"channel", "level", "letters", "players"}) or None (too few players to count).
-    Each word goes only with the viewers credited for it. The board checks the words and scores them itself."""
-    rows = [row for row in result.get("scores") or [] if row.get("found") and row.get("leaves", 0) > 0]
+    Each word goes only with the viewers credited for it, and only viewers from GLOBAL_PLACES go. The board checks the words and scores them itself."""
+    rows = [row for row in result.get("scores") or [] if row.get("found") and row.get("leaves", 0) > 0
+            and str(row.get("key")).partition(":")[0] in GLOBAL_PLACES]
     rows.sort(key=lambda r: (-r.get("leaves", 0), r.get("first", 0.0)))
     shared: dict[str, int] = {}
     players = []

@@ -79,15 +79,15 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 107, "adds": "Source", "platforms": ("twitch",),
+PLUGIN = {"id": "acorn_toss", "name": "Acorn Toss", "version": 109, "adds": "Source", "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension",
           "needs": ("The SprigCast Twitch extension, for viewers to throw",
                     "Chat Bot points (Leaves), for throws paid with Leaves (optional)",
                     "Bits turned on for the extension, for throws paid with Bits (optional)",
                     "A webcam, for memes that follow your face (optional)"),
           "about": "Viewers throw acorns, berries and more at your stream from the Twitch extension. Each splats where they aim.",
-          "new": "Each throw and special is a card, and goals turn on with a switch. "
-                 "Before: they were one table, and 0 meant off."}
+          "new": "Set Them All asks before it changes many prices, and Back Up, Restore and Clear Data keep viewers' "
+                 "stamps and medals safe. Before: Chat's settings are on the Goals step, so Extras is shorter."}
 
 KIND = "acorn_toss"
 W, H = 1920, 1080
@@ -1806,8 +1806,8 @@ class AcornTossSource(Source):
              ("Pranks and Messes", (*_special_rows("sound", "trouble", "mess"), "mess_stay")),
              ("TikTok Gifts", ("tiktok_gifts",)),
              ("Prices for All", (*_ALL, "pay_points", "say_bits", "free_every", "cooldown")),
-             ("Goals", _GOALS),
-             ("Extras", (*_EXTRAS, "say_chat", "mods")))
+             ("Goals", (*_GOALS, "say_chat", "mods")),
+             ("Extras", _EXTRAS))
     # (Petal 12-31) a switch turns each on; still one saved number, 0 when it's off, as gardens had it
     off_at_zero = {"free_every": ("Free Throws", 3600), "storm_goal": ("Storm From Leaves", 5000),
                    "storm_bits_goal": ("Storm From Bits", 500), "golden_goal": ("Golden Acorn From Bits", 1000),
@@ -1816,6 +1816,7 @@ class AcornTossSource(Source):
                  "bundles": "Bundles", "stamps": "Stamp Card", "medals": "Medals", "say_chat": "Chat"}
     tables = {"tiktok_gifts": (("Gift", "choice", lambda: gift_choices()),
                                ("Throws||gift", "choice", lambda: throw_choices()))}
+    empty_tables = ("tiktok_gifts",)  # (Dew, build 18: "None, Acorn") no gift set, no row
     quiet_names = ("tiktok_gifts",)  # (Petal: less text) the card's "TikTok Gifts" names the table
     greys_when = {**{f"{k}_{i}": ((f"on_{i}",), lambda v, i=i: not v.get(f"on_{i}", True))
                      for i, _n, _c, _s in ITEMS for k in ("cost", "bits")},
@@ -2181,6 +2182,12 @@ def _set_them_all(values: dict[str, Any], _secrets: dict[str, str], dialog=None)
                       int(_n(v, "all_cost", 100, 0, 10_000_000)), bits)
     if dialog is None or not _all_ready(v):
         return
+    now = {**AcornTossSource.defaults, **dialog.values()}
+    if len([k for k in changes if k.startswith("pay_")]) > 1 and any(now.get(k) != to for k, to in changes.items()):
+        from sprigcast.app import message
+
+        if not message.confirm(dialog, tr("Set Them All"), _all_asks(v), "Set Them All", "Keep", danger=False):
+            return
     for key, value in changes.items():
         try:
             dialog.set_quietly(key, value)  # a thing never picked keeps it, its rows not made for this
@@ -2191,6 +2198,14 @@ def _set_them_all(values: dict[str, Any], _secrets: dict[str, str], dialog=None)
 
 def all_note(values: dict[str, Any]) -> str:
     """The line under Set Prices For: what Set Them All will do, in words short enough for one line."""
+    if not _all_ready(values):
+        return tr("Pick a Bits price first.")
+    what, price = _all_words(values)
+    return tr("Sets {what} to {price}, then Save.", what=what, price=price)
+
+
+def _all_words(values: dict[str, Any]) -> tuple[str, str]:
+    """("all 69", "100 Leaves") for what Set Them All is set to now."""
     v = {**AcornTossSource.defaults, **values}
     group = str(v.get("all_group") or "everything")
     way = str(v.get("all_pay") or "leaves")
@@ -2199,14 +2214,18 @@ def all_note(values: dict[str, Any]) -> str:
         bits = int(v.get("all_bits") or 0)
     except (TypeError, ValueError):
         bits = 0
-    if way == "bits" and not bits:
-        return tr("Pick a Bits price first.")
     leaves = tr("{n} Leaves", n=f"{int(_n(v, 'all_cost', 100, 0, 10_000_000)):,}")
     bits_said = tr("{n} Bits", n=bits) if bits else tr("their own Bits")
     price = {"free": tr("Free"), "leaves": leaves, "bits": bits_said,
              "both": tr("{leaves} or {bits}", leaves=leaves, bits=bits_said)}.get(way, leaves)
     what = tr("all {n}", n=n) if n > 1 else tr(dict(ALL_GROUPS).get(group, "it"))
-    return tr("Sets {what} to {price}, then Save.", what=what, price=price)
+    return what, price
+
+
+def _all_asks(values: dict[str, Any]) -> str:
+    """(Dew, build 18: every price changed without asking) what goes, before Set Them All."""
+    what, price = _all_words(values)
+    return tr("Set {what} to {price}? This replaces how each one is paid for now.", what=what, price=price)
 
 
 def _all_ready(values: dict[str, Any]) -> bool:
@@ -2219,6 +2238,17 @@ AcornTossSource.notes = {"all_group": (("all_group", "all_pay", "all_cost", "all
 AcornTossSource.note_buttons = {"all_group": ("Set Them All", "Fill in every price box of the group picked",
                                               lambda dialog: _set_them_all(dialog.values(), {}, dialog),
                                               _all_ready)}
+
+
+# (user 2026-12-27 "all data should have a backup or clear option") Back Up, Restore and Clear Data in the pop-up's foot.
+# No table of viewers, so nothing shows in the step it names
+if hasattr(acorn_extras, "clear_counts"):
+    from sprigcast import community
+
+    AcornTossSource.leaderboard = community.Leaderboard(
+        "Extras", (), None, files=(acorn_extras.FILE,), clear=acorn_extras.clear_counts,
+        clear_asks="Clear every viewer's stamps, medals and Golden Acorns, and your earnings? What's in their Pouches stays. "
+                   "It's backed up first, so Restore can undo it.")
 
 
 # TikTok gifts ----------------------------------------------------------------------------------------------------

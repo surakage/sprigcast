@@ -908,12 +908,21 @@ class CritterWindow(RailWindow):
         self.now_stack.addWidget(scroll)
         missing, nothing = _pane()
         nothing.addStretch(1)
-        nothing.addWidget(EmptyState("Get Critter Catch from Tools, Plugins, Plugin Store. Then add it to a bloom with + Add.",
+        # (Petal, build 18 B4) it named three menus to walk: a button goes there
+        nothing.addWidget(EmptyState("Get it from the Plugin Store, then add it to a bloom with + Add.",
+                                     action="Get Critter Catch", on_action=self._get_critter_catch, green=True,
                                      title="Critter Catch Isn't Added Yet"))
         nothing.addStretch(1)
         self.now_stack.addWidget(missing)
         self.fill_now()
         return self.now_stack
+
+    def _get_critter_catch(self) -> None:
+        window = self.window_
+        log.info("critter window: Get Critter Catch pressed, so the Plugin Store opens on it")
+        self.close()
+        if window is not None and hasattr(window, "open_plugins"):
+            QTimer.singleShot(0, window, lambda: window.open_plugins("store", "Critter Catch"))
 
     def leaf_settings(self) -> dict | None:
         """The Critter Catch leaf's settings, or None with none in this garden."""

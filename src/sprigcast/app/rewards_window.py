@@ -845,11 +845,20 @@ class RewardsWindow(CardDialog):
         """(user 2026-12-16) rewards belong to the Twitch account that made them: signed out, there are none to show."""
         frame, box = flat_section("Twitch Rewards", 10, (14, 12, 14, 16))
         frame.bar.setStyleSheet(frame.bar.styleSheet().replace(f"border-top: 1px solid {theme.PANE_LINE};", ""))
-        words = QLabel(tr("Sign in to Twitch to see your rewards (Settings › Going Live › Destinations). Each Twitch account keeps its own "
-                          "rewards: sign in with the account that made them and they come back just as you left them."))
+        words = QLabel(tr("Sign in to Twitch to see your rewards. Each Twitch account keeps its own rewards: sign in with "
+                          "the account that made them and they come back just as you left them."))
         words.setWordWrap(True)
         words.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
         box.addWidget(words)
+        # (Petal, build 18 B4) it named Settings › Going Live › Destinations: a Sign In button goes there
+        self.sign_in = QPushButton(tt("Sign In"))
+        self.sign_in.setStyleSheet(theme.button_style(15, "0px 16px") + theme.SAVE_COLORS
+                                   + "QPushButton { min-height: 30px; max-height: 30px; font-weight: 800; }")
+        self.sign_in.setFixedHeight(32)
+        self.sign_in.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.sign_in.setAutoDefault(False)
+        self.sign_in.clicked.connect(self._sign_in)
+        box.addWidget(self.sign_in, 0, Qt.AlignmentFlag.AlignHCenter)
         box.addStretch(1)  # (Hemlock) the words under the bar, the room below
         frame.hide()
         return frame
@@ -1702,6 +1711,14 @@ class RewardsWindow(CardDialog):
         self._say(tr("Kick rewards are on. Sign in to Kick again once (Settings › Going Live › Destinations) so Kick lets SprigCast "
                      "manage them, then press Refresh."))
         self.show_place("kick")
+
+    def _sign_in(self) -> None:
+        from sprigcast.app.modal import _main_window
+
+        main = _main_window()
+        log.info("rewards: Sign In pressed, so Settings opens on Destinations")
+        if main is not None:
+            QTimer.singleShot(0, main, lambda: main._open_settings("Going Live/Destinations"))
 
     # Little things ----------------------------------------------------------------------------------------
 

@@ -1589,15 +1589,29 @@ class ChatBotWindow(CardDialog):
         self.command_rows.setContentsMargins(0, 0, 0, 0)
         self.command_rows.setSpacing(0)
         if self.stacked:  # as tall as its rows, scrolling past about eight; only the page scrolls round the editor
-            box.addWidget(_RowsScroll(inner, STACKED_ROWS * CommandRow.HIGH + 2 * 28))  # (and two group lines)
+            self.command_scroll = _RowsScroll(inner, STACKED_ROWS * CommandRow.HIGH + 2 * 28)  # (and two group lines)
         else:
-            box.addWidget(_scroller(inner), 1)
-        box.addWidget(self._stats_card())
-        self.no_commands = QLabel(tr("No commands yet. Press + to make your first, like !discord, or Ready-Made "
+            self.command_scroll = _scroller(inner)
+        self.no_commands = QLabel(tr("No commands yet. Make your first, like !discord, or pick Ready-Made "
                                      "for ones like !8ball and !lurk."))
         self.no_commands.setWordWrap(True)
         self.no_commands.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
         box.addWidget(self.no_commands)
+        # (Petal, build 18 B4) an empty page had only the small + at the top: a green + Add where the rows go
+        no_commands_add = QPushButton(tt("+ Add"))
+        no_commands_add.setStyleSheet(theme.button_style(15, "0px 16px") + theme.SAVE_COLORS
+                                 + "QPushButton { min-height: 30px; max-height: 30px; font-weight: 800; }")
+        no_commands_add.setFixedHeight(32)
+        no_commands_add.setCursor(Qt.CursorShape.PointingHandCursor)
+        no_commands_add.setAutoDefault(False)
+        no_commands_add.clicked.connect(lambda: self.pick(""))
+        self.no_commands_add = no_commands_add
+        box.addWidget(no_commands_add, 0, Qt.AlignmentFlag.AlignLeft)
+        # (Petal) empty, the line sits right under the list's head, not 40 px down under a hidden list
+        box.addWidget(self.command_scroll, 0 if self.stacked else 1)
+        if not self.stacked:
+            box.addStretch(0)
+        box.addWidget(self._stats_card())
 
         # (0.8 flat, Petal pc-08 set 14) the editor is one flat pane, read top to bottom as three steps: what a viewer
         # types, what it says, what else it does. The rest (who, waits, cost, where) folds under More; Try It and the
@@ -1943,11 +1957,24 @@ class ChatBotWindow(CardDialog):
         self.timed_rows = QVBoxLayout(inner)
         self.timed_rows.setContentsMargins(0, 0, 0, 0)
         self.timed_rows.setSpacing(6)
-        box.addWidget(_scroller(inner), 1)
-        self.no_timed = QLabel(tr("No messages yet. Press + to add one, or bring yours in from StreamBridge."))
+        self.timed_scroll = _scroller(inner)
+        self.no_timed = QLabel(tr("No messages yet. Add one, or bring yours in from StreamBridge."))
         self.no_timed.setWordWrap(True)
         self.no_timed.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600; background: transparent;")
         box.addWidget(self.no_timed)
+        # (Petal, build 18 B4) an empty page had only the small + at the top: a green + Add where the rows go
+        no_timed_add = QPushButton(tt("+ Add"))
+        no_timed_add.setStyleSheet(theme.button_style(15, "0px 16px") + theme.SAVE_COLORS
+                                 + "QPushButton { min-height: 30px; max-height: 30px; font-weight: 800; }")
+        no_timed_add.setFixedHeight(32)
+        no_timed_add.setCursor(Qt.CursorShape.PointingHandCursor)
+        no_timed_add.setAutoDefault(False)
+        no_timed_add.clicked.connect(self._add_timed)
+        self.no_timed_add = no_timed_add
+        box.addWidget(no_timed_add, 0, Qt.AlignmentFlag.AlignLeft)
+        # (Petal) empty, the line and + Add sit right under Messages: the rows' scroller is hidden, not in the way
+        box.addWidget(self.timed_scroll, 1)
+        box.addStretch(0)
         row.addWidget(frame, 3)
 
         frame, box = section(tt("When They Send"), 12)
@@ -3024,6 +3051,8 @@ class ChatBotWindow(CardDialog):
                 names.append(command["name"])
         self.command_rows.addStretch(1)
         self.no_commands.setVisible(not self.data["commands"])
+        self.no_commands_add.setVisible(not self.data["commands"])
+        self.command_scroll.setVisible(bool(self.data["commands"]))
         if keep is None or (keep and keep not in names):
             keep = names[0] if names else ""
         self.pick(keep)
@@ -3081,6 +3110,8 @@ class ChatBotWindow(CardDialog):
                 members.append(row)
         self.timed_rows.addStretch(1)
         self.no_timed.setVisible(not self.data["timed"]["items"])
+        self.no_timed_add.setVisible(not self.data["timed"]["items"])
+        self.timed_scroll.setVisible(bool(self.data["timed"]["items"]))
         if hasattr(self, "_refused_timer"):
             self.show_refused(force=True)
 
@@ -3136,7 +3167,16 @@ class ChatBotWindow(CardDialog):
             places = chips.places() or _start()
             notes = [f"{dict(SAY_PLACES)[p]} {n}" for p, n, _over in summary_text(text.text().strip(),
                                                                                 entry.get("texts") or {}, places)]
-            text.setToolTip((tr("Different on each place: press Edit.") + "\n" if own else "") + "\n".join(notes))
+            # (Dew, build 18, F4; Petal) a long message was cut at the row's end with no way to read it: the tip
+            # holds the whole of it
+            import textwrap
+
+            whole = text.text().strip()
+            room = text.width() - 20 if text.width() > 100 else 300  # (not laid out yet: about a row's room)
+            cut = bool(whole) and text.fontMetrics().horizontalAdvance(whole) > room
+            head = (textwrap.fill(whole, 60) + "\n\n") if cut else ""
+            text.setToolTip(head + (tr("Different on each place: press Edit.") + "\n" if own else "")
+                            + "\n".join(notes))
 
         def changed() -> None:
             entry = next((i for i in self.data["timed"]["items"] if i["id"] == key), None)
@@ -3559,6 +3599,8 @@ class ChatBotWindow(CardDialog):
         if not row.isVisible() and "" in self.timed_groups and self.timed_groups[""].folded:
             self.timed_groups[""].click()  # its group was folded shut: open it to type in
         self.no_timed.hide()
+        self.no_timed_add.hide()
+        self.timed_scroll.show()
         row.text_box.setFocus()
 
     def _remove_timed(self, key: str) -> None:

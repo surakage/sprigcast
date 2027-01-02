@@ -54,13 +54,14 @@ from sprigcast.sources.media import MediaSource
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "clip_player", "name": "Random Clip Player", "version": 78, "adds": "Source",
+PLUGIN = {"id": "clip_player", "name": "Random Clip Player", "version": 79, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch clips (your own channel)",
           "needs": ("The internet, to fetch your clips",),
           "about": "Your own Twitch clips, played one after another by SprigCast, in a border joined with the "
                    "game's cover art, with a title card.",
-          "new": "The clip's title stays readable when the clip is shown small. "
+          "new": "The shortest and longest clip lengths can't cross. "
+                 "Before: The clip's title stays readable when the clip is shown small. "
                  "Before: its words shrank with the clip."}
 
 KIND = "clip_player"
@@ -157,8 +158,8 @@ class Pool:
 
     def want(self, settings: dict[str, Any]) -> None:
         """Fetch the next clip on a worker if none is ready (and the list, when it's old)."""
-        wish = (int(_number(settings, "count", 20, 1, 100)), _number(settings, "shortest", 5, 1, 60),
-                _number(settings, "longest", 60, 5, 120))
+        ends = _number(settings, "shortest", 5, 1, 60), _number(settings, "longest", 60, 5, 120)
+        wish = (int(_number(settings, "count", 20, 1, 100)), min(ends), max(ends))
         with self.lock:
             if self.busy or self.ready is not None:
                 return
@@ -352,6 +353,7 @@ class ClipPlayerSource(MediaSource):
                   "cover_size": ("cover_at", ("bottom_right", "bottom_left", "top_right", "top_left")),
                   "cover_place": ("cover_at", ("bottom_right", "bottom_left", "top_right", "top_left")),
                   "title_seconds": ("title_style", ("strip", "corner", "caption"))}
+    least_most = (("shortest", "longest"),)
     units = {"shortest": "s", "longest": "s", "gap": "s", "speed": "×", "title_seconds": "s"}
     labels = {"title_style": "Title Style", "title_seconds": "Show Title For", "count": "Clips to Pick From",
               "shortest": "Shortest Clip", "longest": "Longest Clip", "gap": "Gap Between Clips",

@@ -1563,3 +1563,11 @@ def test_frames_are_placed_on_the_canvas_row_and_drawn_at_an_even_share(monkeypa
     assert abs(late[-1] - late[-2] - 1 / 30) < 1e-9
     assert [cw.frames_apart(m, f) for m, f in ((False, 30), (True, 30), (False, 60), (True, 60), (False, 25))] == [
         2, 1, 3, 2, 2]
+
+
+def test_the_test_menu_has_every_place_walkers_come_from():
+    # (Dew, overnight check E16: TikTok chat walks in through TikFinity, but the Test menu had no TikTok)
+    from sprigcast.store import chat_walkers as cw
+
+    places = [p for _sid, _label, p in cw.ChatWalkersSource.simulations({})]
+    assert places == ["twitch", "youtube", "kick", "tiktok"] and set(places) <= set(cw.PLUGIN["platforms"])

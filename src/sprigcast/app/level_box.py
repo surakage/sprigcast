@@ -34,6 +34,18 @@ def bare_style(muted: bool = False) -> str:
             " height: 0px; border: none; }")
 
 
+def _fits(box, small: bool) -> int:
+    """(Dew, overnight 01-02: "-10.(" in the Sound card on Windows) as wide as "-60.0" in the box's own bold font, and
+    never under the usual width: the fixed widths were measured in another font."""
+    from PySide6.QtGui import QFont, QFontMetrics
+
+    font = QFont(box.font())
+    font.setPixelSize(11 if small else 12)
+    font.setBold(True)
+    need = QFontMetrics(font).horizontalAdvance("-60.0") + (2 * 2 + 2 + 6)  # padding, edge, the cursor's room
+    return max(SMALL_W if small else BOX_W, need)
+
+
 def style(muted: bool = False, small: bool = False) -> str:
     """Built when used: the theme's colours change on Apply."""
     ink = theme.MUTED if muted else theme.TEXT_BRIGHT
@@ -72,7 +84,9 @@ class LevelBox(QWidget):
         self.box.setSingleStep(0.5)
         self.box.setKeyboardTracking(False)  # the level changes once, when typed in, not at each key
         self.box.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-        self.box.setFixedWidth(SMALL_W if small else BOX_W)
+        self.box.setStyleSheet(style(False, small))
+        self.box.ensurePolished()
+        self.box.setFixedWidth(_fits(self.box, small))
         self.box.setProperty("snug", True)  # (fit_texts leaves its width alone)
         self.box.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.box.setAccessibleName(tr("Volume in dB"))

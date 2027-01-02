@@ -162,6 +162,7 @@ def test_no_reports_yet(app, reports, monkeypatch):
         _settle(card, lambda: card.reports == [])
         card.reports_tab.click()
         assert card.rows.count() == 1  # the napping sloth's "No Reports Yet"
+        assert card.pick_note.isHidden()  # (Dew G9) said once: no "Pick a report" beside it
     finally:
         card.deleteLater()
 

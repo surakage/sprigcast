@@ -430,3 +430,25 @@ def test_the_alert_step_lists_my_alerts_and_the_alerts_page_sees_it():
     assert step["alert"] == "New High Score"
     assert alerts_page._in_sprouts() & {"hype time", "new high score"}
     w.close()
+
+
+def test_a_sprout_on_with_nothing_in_it_says_so(monkeypatch):
+    """(Dew, build 18, F6; Petal) on, with no When or no Do: "Does nothing yet. Add a When and a Do." in amber."""
+    from sprigcast.app import sprout_rows
+
+    w = _window()
+    w.make_new()
+    _pump()
+    w.on_switch.setChecked(True)
+    _pump()
+    assert w.current["on"] and not w.idle_note.isHidden()
+    assert w.idle_note.text() == "Does nothing yet. Add a When and a Do."
+    monkeypatch.setattr(sprout_rows, "pick_when", lambda ctx, parent: {"kind": "command", "word": "flash"})
+    w.page.add_when()
+    w.flush()
+    assert w.idle_note.text() == "Does nothing yet. Add a Do.", "only what's missing"
+    monkeypatch.setattr(sprout_rows, "pick_step", lambda ctx, parent, inside: {"kind": "brightness"})
+    w.page.add_step(w.current["do"], ())
+    w.flush()
+    assert w.idle_note.isHidden()
+    w.close()

@@ -120,7 +120,7 @@ def test_sound_filters_stay_apart_from_effects_and_are_a_to_z(app):
     sound._fill_add_menu()
     labels = list(sound.picker.tiles)
     assert labels == sorted(labels, key=str.lower) and "Greenscreen" not in labels
-    assert {"Ducking", "De-esser", "Equalizer", "Low Cut"} <= set(labels)
+    assert {"Lower This Sound", "De-esser", "Equalizer", "Low Cut"} <= set(labels)
     sound.list.setCurrentRow(1)
     sound._move(-1)  # swaps with the sound filter above, the effects keep their places
     assert [f.id for f in sound.source.filters] == ["a", "d", "c", "b"]
@@ -273,3 +273,20 @@ def test_an_add_filter_search_that_finds_nothing_says_so(app):
     assert not picker.none.isHidden()
     picker.search.setText("blur")
     assert picker.none.isHidden()
+
+
+def test_no_filters_yet_has_a_green_add(app, monkeypatch):
+    """(Petal, build 18 B4) an empty list had only the small + in its head."""
+    from sprigcast.app.filters_dialog import FiltersDialog
+
+    source = SourceConfig(id="cam", kind="camera", name="Cam")
+    d = FiltersDialog(source, lambda save=True: None)
+    opened = []
+    monkeypatch.setattr(d, "_open_picker", lambda: opened.append(1))
+    assert not d.empty_box.isHidden() and d.empty_add.text() == "+ Add"
+    d.empty_add.clicked.disconnect()
+    d.empty_add.clicked.connect(lambda: d._open_picker())
+    d.empty_add.click()
+    assert opened == [1]
+    d.add("chroma_key")
+    assert d.empty_box.isHidden()

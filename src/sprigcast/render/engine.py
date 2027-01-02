@@ -1189,6 +1189,7 @@ class Engine:
                 self._warm_stingers(self._collection)
                 for canvas in self._collection.canvases:
                     self.frames.setdefault(canvas.id, Mailbox())
+                self._draft = command.draft
                 self._sync_sources(pictures, command.another_garden)
                 self._reload_on_air(went_on_air)
                 self._refresh_shown(eye_opened - went_on_air)
@@ -1773,6 +1774,14 @@ class Engine:
                     keys = ", ".join(changed[:8]) + (" ..." if len(changed) > 8 else "")
                     # (Dew, 12-31: 40 "settings changed" lines from garden switches, with nobody changing anything)
                     said = "settings loaded with another garden" if another_garden else "settings changed"
+                    # (Dew, build 18) a pop-up's choices on the canvas read "changed" before Save, and again on Cancel
+                    draft, tried = getattr(self, "_draft", ""), self.__dict__.setdefault("_tried", set())
+                    if draft == source_id:
+                        said = "settings tried on the canvas, not saved"
+                        tried.add(source_id)
+                    elif source_id in tried:
+                        said = said if another_garden else "settings put back as saved"
+                        tried.discard(source_id)
                     log.info(f"plugin {existing.kind} {source_id}: {said} ({keys})")  # own message each
                 self._safely(source_id, existing, "update", existing.update, settings)
                 existing._given = copy.deepcopy(settings)
