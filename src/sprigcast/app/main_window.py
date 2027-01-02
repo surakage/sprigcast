@@ -2679,7 +2679,7 @@ class MainWindow(QMainWindow):
         menu.addSeparator()
         menu.addAction(tt("Rename…")).triggered.connect(lambda: self._rename_bloom(scene_id))
         menu.addAction(icons.icon("key", theme.MUTED), tt("Set a key…")).triggered.connect(
-            lambda: self.open_hotkeys())
+            lambda: self._open_settings(f"Hotkeys/{scene.name}"))  # (Dew, build 18, G4) at its own row
 
     def _bloom_transition(self, scene_id: str, kind: str | None) -> None:
         """Going to this bloom uses `kind` (None: the usual transition), from any bloom."""

@@ -24,3 +24,27 @@ def test_the_buttons_stay_under_the_scrolling_part(monkeypatch):
     bottom = d.go.mapTo(d, d.go.rect().bottomLeft()).y()
     assert bottom < d.height() - 4  # the button is whole, inside the flat card's edge
     d.close()
+
+
+def test_starter_kit_picks_a_real_camera_and_no_sound_type_is_on_without_an_output():
+    """(Dew, build 18, G6) it picked Elgato Virtual Camera, and each Desktop Sound type was on saying "Pick an
+    output…"."""
+    import os
+    from types import SimpleNamespace
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    pytest.importorskip("PySide6.QtWidgets")
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.starter import StarterDialog
+
+    QApplication.instance() or QApplication([])
+    cams = [SimpleNamespace(name="Elgato Virtual Camera", path="v"), SimpleNamespace(name="Facecam", path="f")]
+    d = StarterDialog(cams, [], ["Mic A"], True, False, speakers=["Wave Link Stream", "Game (Elgato Virtual Audio)"])
+    assert d.camera.currentData().name == "Facecam"
+    switch, pick = d.type_rows["games"]
+    assert pick.currentData() == "" and not switch.isChecked() and pick.isEnabled()
+    pick.setCurrentIndex(2)
+    pick.activated.emit(2)
+    assert switch.isChecked() and d.app_sounds()["games"] == {"device": "Game (Elgato Virtual Audio)"}
+    d.deleteLater()
