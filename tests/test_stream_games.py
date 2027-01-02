@@ -70,6 +70,22 @@ def _pouch_of_its_own(monkeypatch, tmp_path):
     acorn_extras.forget()
 
 
+@pytest.fixture(autouse=True)
+def _no_tier_vote_look_each_second():
+    """(Linux CI, run 53246600024: the Tier Board test lost its game at "Item 8") Tier Vote's own look each second
+    runs on the real clock whenever a test lets events through, finds no Tier Vote in the app and stops the game. A
+    slow run took over a second. Here the tests move the game themselves, with the time they give."""
+    from sprigcast.store import tier_vote as tv
+
+    timer = tv._TIMER
+    ran = timer is not None and timer.isActive()
+    if ran:
+        timer.stop()
+    yield
+    if ran:
+        timer.start()
+
+
 @pytest.fixture()
 def quiet(monkeypatch):
     said, given = [], []

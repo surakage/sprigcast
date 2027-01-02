@@ -39,7 +39,7 @@ class FaceFx {
 
         fun swap(skin: Float) {
             val want = wanted
-            val d = want.second != null && skin < DEEP_BELOW
+            val d = want.second != null && skin < (if (deep) LIGHT_ABOVE else DEEP_BELOW)
             if (want === shown && d == deep) return
             shown = want
             deep = d
@@ -357,7 +357,12 @@ class FaceFx {
         if (!on && nowMs - lostSinceMs < LOST_MS) return
         if (!on && lastSaidMs != 0L && nowMs - lastSaidMs < 3000) return
         if (on) {
-            AppLog.i(TAG, "face: on the face after %d ms (look took %.0f ms)".format(nowMs - sinceMs, nativeLookMs(handle)))
+            val bright = (nativeDim(handle) * 100).toInt()
+            val dim = if (bright < 100) ", drawn $bright% bright for a dim room" else ""
+            AppLog.i(
+                TAG,
+                "face: on the face after %d ms (look took %.0f ms%s)".format(nowMs - sinceMs, nativeLookMs(handle), dim),
+            )
         } else {
             sinceMs = lostSinceMs
             AppLog.i(TAG, "face: no face seen")
@@ -467,6 +472,7 @@ class FaceFx {
         const val LOOK_SIDE = 480 // the PC's faces_due: smaller copies shook more in dim rooms
         const val LOST_MS = 400L // a missed look or two isn't a lost face
         const val DEEP_BELOW = 0.5f // the PC's DEEP_BELOW: deep skin takes the "@deep" paints
+        const val LIGHT_ABOVE = 0.57f // ...until it's well past it: whiskers went black and white by turns at the line
 
         /** Set by LiveGl: its context is OpenGL ES 3 (the face shaders need it). */
         @Volatile var es3 = false
@@ -517,6 +523,8 @@ class FaceFx {
         )
         @JvmStatic private external fun nativeFruit(fx: Long, textures: IntArray, meta: FloatArray?, pictures: FloatArray?)
         @JvmStatic private external fun nativeSkin(fx: Long): Float
+
+        @JvmStatic private external fun nativeDim(fx: Long): Float
         @JvmStatic private external fun nativeLookMs(fx: Long): Double
         @JvmStatic private external fun nativeStartAgain(fx: Long, time: Double)
         @JvmStatic private external fun nativeHeld(fx: Long, gap: Double): Int
