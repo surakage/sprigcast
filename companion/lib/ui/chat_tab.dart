@@ -1556,12 +1556,12 @@ Future<void> banWithUndo(
   bool inChat = false,
 }) async {
   final say = ScaffoldMessenger.of(context);
-  void show(String words, {SnackBarAction? action}) {
+  void show(String words, {VoidCallback? undo}) {
     if (inChat) {
       _banGone?.cancel();
-      banNote.value = BanNote(words, undo: action == null ? null : () async => action.onPressed());
+      banNote.value = BanNote(words, undo: undo == null ? null : () async => undo());
       _banGone = Timer(
-        action == null ? const Duration(seconds: 4) : const Duration(seconds: 8),
+        undo == null ? const Duration(seconds: 4) : const Duration(seconds: 8),
         () => banNote.value = null,
       );
       return;
@@ -1569,12 +1569,21 @@ Future<void> banWithUndo(
     say
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        SnackBar(
-          content: Text(words, style: TextStyle(color: Canopy.bright)),
-          backgroundColor: Canopy.panel,
-          duration: action == null ? const Duration(seconds: 4) : const Duration(seconds: 8),
-          action: action,
-        ),
+        undo == null
+            ? SnackBar(
+                content: Text(words, style: TextStyle(color: Canopy.bright)),
+                backgroundColor: Canopy.panel,
+                duration: const Duration(seconds: 4),
+              )
+            : noteWithButton(
+                say,
+                words,
+                label: t('Undo'),
+                time: const Duration(seconds: 8),
+                onTap: undo,
+                color: Canopy.bright,
+                background: Canopy.panel,
+              ),
       );
   }
 
@@ -1586,30 +1595,26 @@ Future<void> banWithUndo(
   } catch (_) {
     return show(t("SprigCast didn't answer. Try again."));
   }
-  final undo = m.features.contains('chat.unban');
-  PhoneLog.add('chat: banned on $platform${undo ? ', undo offered' : ''}');
+  final canUndo = m.features.contains('chat.unban');
+  PhoneLog.add('chat: banned on $platform${canUndo ? ', undo offered' : ''}');
   show(
     t('{0} Banned', [name]),
-    action: !undo
+    undo: !canUndo
         ? null
-        : SnackBarAction(
-            label: t('Undo'),
-            textColor: Canopy.accent,
-            onPressed: () async {
-              try {
-                await m.client.ask('chat.unban', {
-                  'platform': platform,
-                  'userId': userId,
-                  if (got['banId'] != null) 'banId': '${got['banId']}',
-                });
-                PhoneLog.add('chat: ban undone on $platform');
-                show(t('{0} Unbanned', [name]));
-              } on ApiError catch (e) {
-                show(e.message);
-              } catch (_) {
-                show(t("SprigCast didn't answer. Try again."));
-              }
-            },
-          ),
+        : () async {
+            try {
+              await m.client.ask('chat.unban', {
+                'platform': platform,
+                'userId': userId,
+                if (got['banId'] != null) 'banId': '${got['banId']}',
+              });
+              PhoneLog.add('chat: ban undone on $platform');
+              show(t('{0} Unbanned', [name]));
+            } on ApiError catch (e) {
+              show(e.message);
+            } catch (_) {
+              show(t("SprigCast didn't answer. Try again."));
+            }
+          },
   );
 }

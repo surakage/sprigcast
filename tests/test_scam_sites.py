@@ -144,3 +144,12 @@ def test_the_log_never_names_a_host(fresh, caplog):
     scam_sites.refresh(now=1e6, opener=Opener(), paths=fresh)
     scam_sites.has("free-nitro-gift.com")
     assert "nitro" not in caplog.text
+
+
+def test_a_big_list_is_sorted_in_pieces_and_stays_sorted_and_unique(monkeypatch):
+    """Maple, build 17: one sort of 387,842 domains held the window 440 ms while live. Pieces then a merge give the
+    same sorted, unique hashes."""
+    monkeypatch.setattr(scam_sites, "PIECE", 7)
+    lines = [f"site{n % 40}.example\n".encode() for n in range(100)]
+    got = scam_sites.parse(iter(lines))
+    assert list(got) == sorted({scam_sites._key(f"site{n}.example") for n in range(40)})

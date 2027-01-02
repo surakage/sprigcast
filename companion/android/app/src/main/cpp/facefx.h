@@ -90,6 +90,7 @@ public:
     int draw(unsigned camera, int width, int height, const Look &look, double time);
     // The face's own brightness (cheeks, 0..1; 0.6 until a face is seen): deep skin takes the "@deep" paints.
     float skin() const;
+    float dim() const;  // how bright a filter is drawn for the room, 0.58 to 1
     // The finder's last look, in ms (for the log).
     double look_ms() const;
     // GL objects go (the context must be current). The finder's thread ends on its own when nothing comes.
