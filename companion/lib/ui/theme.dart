@@ -254,6 +254,10 @@ class Canopy {
         bodyLarge: type.bodyLarge?.copyWith(fontSize: 17, fontWeight: FontWeight.w600),
         bodyMedium: type.bodyMedium?.copyWith(fontSize: 16, fontWeight: FontWeight.w600),
         bodySmall: type.bodySmall?.copyWith(fontSize: 14, fontWeight: FontWeight.w600),
+        labelLarge: type.labelLarge?.copyWith(
+          fontSize: 15,
+          fontWeight: FontWeight.w800,
+        ), // (text buttons, a note's too)
       ),
       snackBarTheme: SnackBarThemeData(
         backgroundColor: card,
