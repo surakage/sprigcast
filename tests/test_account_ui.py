@@ -5,6 +5,7 @@ the client with the shapes the accounts backend (integrations/account/README.md)
 
 from __future__ import annotations
 
+import datetime
 import time
 
 import pytest
@@ -14,7 +15,10 @@ from sprigcast.app import account_link as account
 SIGNED_IN = {"name": "Suraruisuh", "picture": None, "picture_from": "twitch",
              "linked": [{"service": "twitch", "name": "suraruisuh", "picture": None},
                         {"service": "discord", "name": "suraruisuh", "picture": None}],
-             "last_backup": time.time() - 3600, "auto_backup": True, "trouble": None,
+             # an hour ago, but never before midnight: "Yesterday, 11:45 PM" is wider and the menu width test failed
+             # on CI runs just after midnight (PR 3251, 00:45)
+             "last_backup": max(time.time() - 3600, datetime.datetime.combine(datetime.date.today(),
+                                                                            datetime.time()).timestamp() + 1), "auto_backup": True, "trouble": None,
              "two_step": False, "recovery_codes_left": None}
 
 
