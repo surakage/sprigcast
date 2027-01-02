@@ -15762,7 +15762,7 @@ class MainWindow(QMainWindow):
 
         window.on_tikfinity = tikfinity_over
         window.optimize_requested.connect(lambda: QTimer.singleShot(0, self, self.open_optimizer))
-        window.stream_setup_requested.connect(lambda: QTimer.singleShot(0, self, self.open_stream_setup))
+        window.stream_setup_requested.connect(lambda: QTimer.singleShot(0, self, self._stream_setup_from_settings))
         window.restart_requested.connect(lambda: QTimer.singleShot(0, self, self.restart_app))
         window.go_back_requested.connect(lambda: QTimer.singleShot(0, self, self.go_back_a_version))
         window.back_to_stable_requested.connect(lambda: QTimer.singleShot(0, self, self.back_to_stable))
@@ -16958,6 +16958,13 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(
             machine_words("Optimized for this PC.") + (" Restart SprigCast for the new canvas settings." if waits else ""), 15000)
 
+    def _stream_setup_from_settings(self) -> None:
+        """(Dew, build 18, B8) Settings > Going Live > Stream Setup: Settings saves and closes first (Stream Setup works
+        on what's saved); when Stream Setup closes, saved or not, Settings comes back on Destinations."""
+        self.open_stream_setup()
+        log.info("stream setup: back to Settings, Destinations")
+        QTimer.singleShot(0, self, lambda: self._open_settings("Going Live/Destinations"))
+
     def open_stream_setup(self, step: str = "Channels", first: bool = False, record: bool = False) -> bool:
         """Stream Setup (app/stream_setup.py): channels, title, picture and what's still missing. True when saved."""
         from sprigcast.app.stream_setup import STEPS, StreamSetup
@@ -17470,9 +17477,16 @@ class MainWindow(QMainWindow):
                 checks.append((label, True if ok else False if on_air else None, ok_tip if ok else bad_tip))
         cameras = [s.id for s in self.collection.sources if s.kind == "camera"]
         if cameras:
-            sizes = getattr(self, "source_sizes", {}) or {}
-            ok = any((sizes.get(i) or (0, 0))[0] > 0 for i in cameras)
-            checks.append(("Camera on", ok, "Your camera is sending pictures" if ok else "No picture from your camera"))
+            # (Dew, build 18, B1) "Camera On" with Be Right Back on air and the lens shut: it's the cameras the blooms
+            # on air show that count, said by name; none there is said as that, not as a fault
+            on_air, sending = self._cameras_on_air()
+            if not on_air:
+                checks.append(("Camera on", None, "The blooms on air now show no camera"))
+            else:
+                ok = bool(sending)
+                names = ", ".join(on_air)
+                checks.append(("Camera on", ok, f"{', '.join(sending)} sending pictures" if ok
+                               else f"No picture from {names}"))
         if self.streaming is not None:
             backlog = max((float(st.stats().get("backlog_s", 0) or 0) for _, st in self.streaming.streamers
                            if hasattr(st, "stats")), default=0.0)
@@ -17513,6 +17527,17 @@ class MainWindow(QMainWindow):
         # (Lichen, Linux build 15) named for what it is: "GPU Encoder" with a grey dot read as if there were one
         checks.append(("GPU encoder", True, tip) if gpu else ("CPU encoding", None, tip))
         return checks
+
+    def _cameras_on_air(self) -> tuple[list[str], list[str]]:
+        """The cameras the blooms on air show (by name), and those of them sending pictures now."""
+        active = [sid for c in self.collection.canvases if c.enabled
+                  for sid in [self.collection.active_scenes.get(c.id)] if sid]
+        placed = self.collection.placed_under(active) if active else set()
+        sizes = getattr(self, "source_sizes", {}) or {}
+        shown = [s for s in self.collection.sources if s.kind == "camera" and s.id in placed]
+        names = list(dict.fromkeys(s.name for s in shown))
+        sending = list(dict.fromkeys(s.name for s in shown if (sizes.get(s.id) or (0, 0))[0] > 0))
+        return names, sending
 
     def _recording_kbps(self) -> int | None:
         """What a recording writes a second, video and sound for every canvas it records, or None when it records

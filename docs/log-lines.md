@@ -478,3 +478,12 @@ gets the taskbar's own overlay on the main window's button (ITaskbarList3.SetOve
 HRESULT>)`. The waits for a pop-up say they are by design: `preview: sprig sizes waited for a menu (open <s> s), read
 as it closed`, `blooms list: a bloom's rows waited for a pop-up (open <s> s), made as it closed`. The TikTok place's
 Stream Key and Bitrate boxes and the Web Page card's link, globe, width, height and FPS boxes have names for screen readers; a control in a leaf card's row (the webcam's Mirror switch) takes the row's name unless it has its own.
+
+Dew's overnight list B, build 18 (2027-01-02). B3, Custom RTMP: the place has a Name box first (Output.name; the
+card shows it), and it starts off until it has a stream key, instead of starting Active and being turned off by Save
+without a word: `place <id>: Custom RTMP starts off until it has a stream key`, then `place <id>: has a stream key
+now, so it's Active`. B8: Stream Setup opened from Settings > Going Live brings Settings back on Destinations when it
+closes: `stream setup: back to Settings, Destinations`. B1, the Ready check: "Camera On" counted any camera
+sending, even with Be Right Back on air and the lens shut. Now it's the cameras the blooms on air show, by name
+("Facecam On", "No Picture From Facecam", "No Camera in the Bloom on Air"). "Signed In to" counts TikTok's
+sign-in, and Mic Quiet has a Sound button: `stream setup: Mic Quiet opened Sound`.
