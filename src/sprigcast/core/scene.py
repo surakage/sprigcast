@@ -3852,6 +3852,30 @@ class SceneCollection(BaseModel):
             self.sources = [s for s in self.sources
                             if s.id != source_id and s.settings.get("capture_of") != source_id]
 
+    def sprigs_going(self, blooms: list[str] = (), items: list[tuple[str, int]] = ()) -> list[str]:
+        """(Dew G24) the sprigs that removing these blooms (ids) or placements ((scene id, index in its items)) would
+        delete with them, as drop_unused_part decides, tried on a copy: the Remove question names them."""
+        trial = self.model_copy(deep=True)
+        by_source = {c.id: c for c in trial.sources}
+        parts, dropped = [], []
+        for scene_id, at in sorted(items, key=lambda x: -x[1]):
+            scene = next((sc for sc in trial.scenes if sc.id == scene_id), None)
+            if scene is not None and 0 <= at < len(scene.items):
+                dropped.append(scene.items.pop(at))
+        for bloom_id in blooms:
+            scene = next((sc for sc in trial.scenes if sc.id == bloom_id), None)
+            if scene is not None:
+                dropped += scene.items
+                trial.scenes = [sc for sc in trial.scenes if sc.id != bloom_id]
+        for item in dropped:
+            config = by_source.get(item.source)
+            parts.append(trial.part_of(config) if config is not None else None)
+            trial.remove_source_if_unused(item.source)
+        names: list[str] = []
+        for part_id in dict.fromkeys(p.id for p in parts if p is not None):
+            names += trial.drop_unused_part(part_id)
+        return names
+
     def drop_unused_part(self, part_id: str) -> list[str]:
         """(user 2027-01-02, "Delete it, with Undo") a sprig no bloom holds any more goes, with its other shapes, its
         placement entries, the sources only it used (their own sounds too) and, in turn, sprigs inside it that are left

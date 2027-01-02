@@ -11072,20 +11072,30 @@ class MainWindow(QMainWindow):
                      if len(self.collection.scenes_for(o.canvas)) > 1), None)
         gone = [scene]
         if twin is not None:  # (Dew, build 7: "test" was removed, "test (Vertical)" stayed) both at once, or this one
-            where = self._remove_where(scene.name, scene, twin, self.collection.would_remove([scene, twin]))
+            sprigs = self.collection.sprigs_going([scene.id, twin.id])
+            where = self._remove_where(scene.name, scene, twin, self.collection.would_remove([scene, twin]),
+                                       deleting=sprigs)
             if where is None:
                 return
             if where == "both":
                 gone.append(twin)
+        else:
+            sprigs = self.collection.sprigs_going([scene.id])
         question = f"Remove {scene.name!r}?"
         going = self.collection.would_remove(gone)
         if going:
             question += f"\n\nThese go with it (nothing else uses them): {', '.join(going)}."
+        question = tr(question) + self._deleting_note(sprigs)
         # (Maple, build 19 Mac: the title said "Remove Scene"; the app says bloom)
-        if twin is None and msgbox.question(self, tr("Remove Bloom"), tr(question), go=tt("Remove")) != QMessageBox.StandardButton.Yes:
+        if twin is None and msgbox.question(self, tr("Remove Bloom"), question, go=tt("Remove")) != QMessageBox.StandardButton.Yes:
             return
+        left = [self.collection.part_of(self.collection.source(i.source)) for one in gone for i in one.items
+                if any(c.id == i.source for c in self.collection.sources)]
         for one in gone:
             self._drop_bloom(one)
+        # (Dew G24; user 01-02 "Delete it, with Undo") as a removed sprig: sprigs this bloom held and no other bloom
+        # does go too, named in the question above, and one Undo brings the bloom and them back
+        self._drop_left_sprigs(left)
         self.selected_scene_id = self.collection.active_scenes.get(scene.canvas)
         self._changed()
         self._refresh_all()
@@ -13139,14 +13149,17 @@ class MainWindow(QMainWindow):
             twin = self._also_twin()[1]
             there = [i for i in twin.items if any(self._same_leaf(i.source, scene.items[at].source) for at in picked)] \
                 if twin else []
+            pairs = [(scene.id, at) for at in picked]
             if there:  # (Dew, build 11: five went, their three copies on Vertical stayed) as removing one asks
+                sprigs = self.collection.sprigs_going(items=pairs + [(twin.id, twin.items.index(t)) for t in there])
                 where = self._remove_where("", scene, twin, title=tr("Remove {count} Sprigs", count=len(names)),
-                                           note=listed)
+                                           note=listed, deleting=sprigs)
                 if where is None:
                     return
                 there = there if where == "both" else []
             elif msgbox.question(self, tr("Remove {count} Sprigs", count=len(names)),
-                                 tr("Remove these {count} sprigs?", count=len(names)) + "\n\n" + listed, go=tt("Remove")) \
+                                 tr("Remove these {count} sprigs?", count=len(names)) + "\n\n" + listed
+                                 + self._deleting_note(self.collection.sprigs_going(items=pairs)), go=tt("Remove")) \
                     != QMessageBox.StandardButton.Yes:
                 return
             had = self._capture_sounds()
@@ -13178,8 +13191,11 @@ class MainWindow(QMainWindow):
                                           canvas=" and ".join(elsewhere))
             twin = self._also_twin()[1]
             there = next((i for i in twin.items if self._same_leaf(i.source, source_id)), None) if twin else None
+            pairs = [(scene.id, index)] + ([(twin.id, twin.items.index(there))] if there is not None else [])
+            sprigs = self.collection.sprigs_going(items=pairs)
+            question += self._deleting_note(self.collection.sprigs_going(items=[(scene.id, index)]))
             if there is not None:  # (Dew, build 7: it took two removes, one for each canvas) both at once, or this one
-                where = self._remove_where(name, scene, twin)
+                where = self._remove_where(name, scene, twin, deleting=sprigs)
                 if where is None:
                     return
                 also = (twin, there) if where == "both" else None
@@ -13205,13 +13221,23 @@ class MainWindow(QMainWindow):
             if gone:
                 log.info("remove: %d sprig(s) in no bloom any more went with it", len(gone))
 
+    def _deleting_note(self, sprigs: list[str]) -> str:
+        """(Dew G24) the Remove question names the sprigs that go for good with it (they're in no other bloom)."""
+        if not sprigs:
+            return ""
+        log.info("remove: the question names %d sprig(s) that go with it: %s", len(sprigs), ", ".join(sprigs))
+        return "\n\n" + tr("In no other bloom, so deleted too (with their settings; Undo brings them back): {names}.",
+                            names=", ".join(sprigs))
+
     def _remove_where(self, name: str, scene: Scene, twin: Scene, going: list[str] = (), *, title: str = "",
-                      note: str = "") -> str | None:
+                      note: str = "", deleting: list[str] = ()) -> str | None:
         """A bloom or sprig (title and note: several) that is on both canvases: "both", "here", or None to keep it.
-        going: what only they use."""
+        going: what only they use; deleting: the sprigs that go for good if both go."""
         here, there = (canvas_tab_text(self.collection.canvas(s.canvas)) for s in (scene, twin))
         if going:
             note = tr("These go with it (nothing else uses them): {names}.", names=", ".join(going))
+        if deleting:
+            note = (note + self._deleting_note(list(deleting))).strip()
         at = popups.ask_choice(self, title or tr("Remove {value}?", value=repr(name)), tt("Remove From"),
                                [tr("Both {here} and {there}", here=here, there=there), tr("Only {here}", here=here)],
                                0, primary="Remove", note=note)

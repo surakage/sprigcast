@@ -211,3 +211,50 @@ def test_a_sound_left_in_a_sprig_no_bloom_shows_can_be_removed(tmp_path, monkeyp
         assert any(c.id == "vid" for c in w.collection.sources) and any(s.id == "part-30" for s in w.collection.scenes)
     finally:
         w.close()
+
+
+def test_sprigs_going_names_what_a_remove_would_delete():
+    """(Dew G24) the Remove question is told, before anything goes, which sprigs go for good with it."""
+    col = _garden()
+    before = col.model_dump_json()
+    assert col.sprigs_going(["b"]) == ["Game"]  # Main is Game's only bloom
+    assert col.sprigs_going(items=[("b", 0)]) == ["Game"]
+    assert col.model_dump_json() == before  # only tried on a copy
+
+
+def test_remove_bloom_names_its_sprigs_deletes_them_and_undo_brings_all_back(tmp_path, monkeypatch):
+    """(Dew G24: a bloom's removal deleted its plugin sprigs and their settings without a word) one rule with
+    Remove Sprig: the question names the sprigs in no other bloom, they go, and one Undo brings everything back."""
+    import keyring
+    from PySide6.QtCore import QCoreApplication, QSettings
+    from PySide6.QtWidgets import QApplication, QMessageBox
+
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(keyring, "get_password", lambda *a: None)
+    QCoreApplication.setOrganizationName("SprigCastTests")
+    QCoreApplication.setApplicationName("RemoveBloomRule")
+    QSettings().clear()
+    import sprigcast.app.main_window as mw
+
+    col = _garden()
+    col.scenes.append(Scene(id="b2", name="BRB", canvas=H))
+    asked = []
+
+    def question(_parent, _title, text, **_kw):
+        asked.append(text)
+        return QMessageBox.StandardButton.Yes
+
+    monkeypatch.setattr(mw.msgbox, "question", question)
+    w = mw.MainWindow(col, tmp_path / "s.json")
+    try:
+        monkeypatch.setattr(w, "_remove_where", lambda *a, **k: "here")
+        w._pick_bloom("b")
+        w._remove_scene()
+        assert "Game" in asked[-1] and "Undo" in asked[-1]
+        assert not any(s.id in ("b", "part-20") for s in w.collection.scenes)
+        assert not any(c.id == "cap" for c in w.collection.sources)
+        w.undo()
+        assert any(s.id == "b" for s in w.collection.scenes) and any(s.id == "part-20" for s in w.collection.scenes)
+        assert any(c.id == "cap" for c in w.collection.sources)
+    finally:
+        w.close()

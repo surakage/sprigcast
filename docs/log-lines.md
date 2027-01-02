@@ -624,3 +624,9 @@ number: SprigCast with its helpers, as Task Manager's Memory column counts it (i
 the main program's own, its `private` is memory set aside, always more. The full Python cleanup after a garden switch
 held a menu 288 ms: it waits until nobody is at the window (`at rest N min after a garden switch: looked through
 everything in N ms`; a `late tick ... python cleanup` over 100 ms with a menu or pop-up open is this fault again).
+G24 (Dew, overnight 01-02): Remove Bloom follows Remove Sprig's rule (user 01-02 "Delete it, with Undo"): sprigs the
+bloom held that no other bloom holds go with it, the question names them first ("In no other bloom, so deleted too
+(with their settings; Undo brings them back): …", from `SceneCollection.sprigs_going`, tried on a copy), Remove
+Sprig and Remove several say the same, and one Undo brings all of it back. Logged: `remove: the question names <n>
+sprig(s) that go with it: <names>` and, after, `remove: <n> sprig(s) in no bloom any more went with it`. (The Control
+API's bloom.remove is Root's.)
