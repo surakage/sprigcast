@@ -6208,6 +6208,7 @@ class MainWindow(QMainWindow):
             frame = mailbox.take()
             if frame is None:
                 continue
+            self.engine.preview_rate.shown(canvas_id)
             view = self.engine.staged if self.mode == "build" else {}
             for projector in self.projectors:
                 if projector.view is None and projector.canvas_id == canvas_id:
@@ -6218,6 +6219,8 @@ class MainWindow(QMainWindow):
             elif canvas_id.startswith("next:") and canvas_id[5:] in view:
                 self.previews[canvas_id[5:]].set_frame(frame.data, frame.width, frame.height, frame.canvas_size)
         part_frame = self.engine.part_frames.take()
+        if part_frame is not None:
+            self.engine.preview_rate.shown("part")
         if part_frame is not None and part_frame.canvas_id == self.part_preview.canvas_id:
             self.part_preview.set_frame(part_frame.data, part_frame.width, part_frame.height)
         elif part_frame is not None and self.in_place is not None and part_frame.canvas_id == f"part:{self.in_place[3]}":

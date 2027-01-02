@@ -3,6 +3,7 @@ thread hands over to it and takes back from it."""
 
 import sys
 import threading
+import time
 from types import SimpleNamespace
 
 import numpy as np
@@ -2014,3 +2015,25 @@ def test_the_engine_says_what_each_source_costs_its_frame_thread():
         assert not bridge.failed
     finally:
         bridge.close()
+
+
+def test_a_still_canvas_is_never_short_of_preview_pictures():
+    """The engine counts frames a preview was due a picture and the card was too busy; a still canvas gives few pictures
+    and misses none (core/picture_rate.py)."""
+    from sprigcast import sprigcore
+    from sprigcast.render import native_bridge
+
+    if not sprigcore.available():
+        pytest.skip("no native engine here")
+    bridge = native_bridge.NativeCanvases.__new__(native_bridge.NativeCanvases)
+    bridge.failed, bridge._slots, bridge.engine = False, {}, object()
+    assert bridge.missed("horizontal") == 0  # not a canvas it knows
+    bridge._slots = {"horizontal": 0}
+    assert bridge.missed("horizontal") == 0  # an older engine without the count
+    engine = sprigcore.Engine()
+    try:
+        engine.watch(0, 160, 90, 30)
+        time.sleep(0.3)
+        assert engine.missed(0) == 0
+    finally:
+        engine.close()
