@@ -453,7 +453,7 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
                 try {
                     EGL14.eglMakeCurrent(display, still, still, context)
                     lastDrawNs = now
-                    nextDrawNs = if (now - nextDrawNs > gap * 3) now + gap else nextDrawNs + gap
+                    nextDrawNs = if (now - nextDrawNs > gap * 3 + behindNs) now + gap else nextDrawNs + gap
                     toEncoder(now - behindNs)
                 } catch (e: Exception) {
                     AppLog.w(TAG, "still picture not sent: $e")
