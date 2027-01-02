@@ -409,7 +409,9 @@ def pending_video() -> dict[str, dict[str, Any]]:
 REOPEN_AT = "settings/reopen_at"  # the Settings page to open again after Apply reopened SprigCast for a new look
 SLEEP_SETTING = "general/sleep_sources"
 SLEEP_CHOICES = {
-    "not_cameras": "Pause (cameras after 30 s)",  # (a camera set to stay ready never pauses: the tooltip)
+    # (a camera set to stay ready never pauses: the tooltip) (Oak, 01-02) one needed again soon waits longer the next
+    # time, 60, 120, 240 s, at most 5 min, so it isn't opened and closed over and over
+    "not_cameras": "Pause (cameras after 30 s to 5 min)",
     "all": "Pause everything (lowest memory)",
     "off": "Keep running",
 }
@@ -1037,7 +1039,10 @@ class SettingsWindow(SimplePages, QDialog):
         self.search.setFocusPolicy(Qt.FocusPolicy.ClickFocus)  # not lit up the moment Settings opens
         self.search.addAction(icons.icon("search", theme.TEXT, 16), QLineEdit.ActionPosition.LeadingPosition)
         a11y.name_field(self.search)  # (Dew, trial 3) its search and clear buttons named for screen readers
-        completer = QCompleter(QStringListModel([tr(label) for label, _where, _x in searchable()]), self.search)
+        completer = QCompleter(self.search)
+        # (Dew, overnight 01-02: only Enter answered) the list's model kept by the completer: made without a parent, Python
+        # let it go at once and the list dropped down empty while typing
+        completer.setModel(QStringListModel([tr(label) for label, _where, _x in searchable()], completer))
         completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
         completer.setFilterMode(Qt.MatchFlag.MatchContains)
         completer.activated.connect(self.find)
@@ -1096,6 +1101,12 @@ class SettingsWindow(SimplePages, QDialog):
         top.setSpacing(16)
         top.addWidget(self.page_title)
         top.addStretch(1)
+        # (Dew, overnight 01-02: "zzqq" said nothing) the tip under the box went with the next key: a quiet line
+        # beside it says so instead, until the words change
+        self.search_none = QLabel(tr("Nothing found. Try another word."))
+        self.search_none.setStyleSheet(f"color: {theme.LABEL}; background: transparent;")
+        self.search_none.hide()
+        top.addWidget(self.search_none)
         self.search.setFixedWidth(280)
         top.addWidget(self.search)
         self.restart_note = QLabel("")
@@ -1296,13 +1307,10 @@ class SettingsWindow(SimplePages, QDialog):
 
     def _say_none(self, text: str) -> None:
         """A search that finds nothing says so under the box, where its list would drop down."""
-        from PySide6.QtWidgets import QToolTip
-
-        if len(text.strip()) >= 2 and not self._hits(text):
-            QToolTip.showText(self.search.mapToGlobal(QPoint(0, self.search.height() + 4)),
-                              tr("Nothing found. Try another word."), self.search)
-        else:
-            QToolTip.hideText()
+        none = len(text.strip()) >= 2 and not self._hits(text)
+        if none and self.search_none.isHidden():
+            log.info("settings: a search found nothing (%d letters)", len(text.strip()))
+        self.search_none.setVisible(none)
 
     def _enter_search(self) -> None:
         self._searched = True  # the same key then reaches the window: keyPressEvent lets it go (only that one)

@@ -6249,7 +6249,8 @@ class MainWindow(QMainWindow):
                     plugin_hooks.levels_heard(self.api, event.levels)
             elif isinstance(event, SourceInfo):
                 sized = set(event.sizes) != set(self.source_sizes)
-                self._say_resized(self.source_sizes, measured_sizes(event))
+                if not self.__dict__.pop("_sizes_from_other_garden", False):
+                    self._say_resized(self.source_sizes, measured_sizes(event))
                 self.source_sizes, self.source_statuses = event.sizes, event.statuses
                 self._say_picture_leaves()
                 # An empty chat counts as idle too: Build shows its sample lines (Dew, 0.6 test build 4)
@@ -17456,8 +17457,10 @@ class MainWindow(QMainWindow):
                 if not ok and all(s.settings.get("muted") for s in sources):
                     # Muted by the streamer on purpose: said as it is, never a bump (user 2026-12-03, "A few bumps"
                     # on a recording going fine). (Dew, 0.7 build 5 PC) its name says so too, not "Mic Heard"
-                    checks.append(("Mic muted" if kind == "audio_input" else label,
-                                   None, "Your mic is muted" if kind == "audio_input" else "Desktop sound is muted"))
+                    # (Dew, overnight 01-02) which mic: the doctor's row under it has Unmute
+                    checks.append(("Mic muted" if kind == "audio_input" else label, None,
+                                   tr("{names} is muted in the mixer", names=", ".join(str(getattr(s, "name", "") or tr("Mic")) for s in sources))
+                                   if kind == "audio_input" else "Desktop sound is muted"))
                     continue
                 # A quiet mic only matters on air, and only once it has been quiet a while: half a minute without
                 # talking made a clean recording read "A few bumps" (user 2026-12-03). Desktop sound is fine quiet.

@@ -471,3 +471,12 @@ gets the taskbar's own overlay on the main window's button (ITaskbarList3.SetOve
 HRESULT>)`. The waits for a pop-up say they are by design: `preview: sprig sizes waited for a menu (open <s> s), read
 as it closed`, `blooms list: a bloom's rows waited for a pop-up (open <s> s), made as it closed`. The TikTok place's
 Stream Key and Bitrate boxes and the Web Page card's link, globe, width, height and FPS boxes have names for screen readers; a control in a leaf card's row (the webcam's Mirror switch) takes the row's name unless it has its own.
+
+- **Dew's overnight check, area A** (user 2027-01-02: "whatever is found fix it and merge over night"):
+  Settings search's list was empty while typing (its model had no parent, so Python dropped it) and a search that
+  finds nothing now says so beside the box: `settings: a search found nothing (<n> letters)`. Ctrl+K puts a whole
+  word ("snap" → Snapping) before loose letters. A typed number past its largest becomes the largest and says so:
+  `settings: <name> took <typed> as its largest, <n>`. The doctor's muted mic has Unmute. The dB box is as wide as
+  "-60.0" in its own font. Shortcuts sits in the middle of the screen. A real camera is offered before a virtual
+  one in Get Started. A test run reads "Horizontal, bandwidth test" in Last streams. The first sizes after a garden
+  switch aren't compared with the other garden's (no false "box changed size by itself" line).
