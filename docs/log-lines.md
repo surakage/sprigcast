@@ -444,4 +444,4 @@ gets the taskbar's own overlay on the main window's button (ITaskbarList3.SetOve
 `taskbar: Windows took the red dot's overlay` / `removal`, or `taskbar: Windows said no to the red dot (<step and
 HRESULT>)`. The waits for a pop-up say they are by design: `preview: sprig sizes waited for a menu (open <s> s), read
 as it closed`, `blooms list: a bloom's rows waited for a pop-up (open <s> s), made as it closed`. The TikTok place's
-Stream Key and Bitrate boxes and the Web Page card's link box have names for screen readers.
+Stream Key and Bitrate boxes and the Web Page card's link, globe, width, height and FPS boxes have names for screen readers.

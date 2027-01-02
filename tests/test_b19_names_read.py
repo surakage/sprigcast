@@ -39,6 +39,7 @@ def test_the_tiktok_place_and_the_web_page_card_name_everything(monkeypatch):
                          primary="Add", canvas=(1920, 1080))
     page.show()
     QApplication.processEvents()
+    assert page.width_box.accessibleName() and page.height_box.accessibleName() and page.fps_box.accessibleName()
     try:
         assert _nameless(place) == [] and _nameless(page) == []
     finally:

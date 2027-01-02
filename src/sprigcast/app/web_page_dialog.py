@@ -361,6 +361,8 @@ class WebPageDialog(CardDialog):
         # (user 2026-12-16) the resolution is the streamer's to set, as in OBS: a new page starts at the canvas's size
         grid.addWidget(field_label("Resolution"), 0, 0)
         self.width_box, self.height_box = self._spin(int(s["width"]), 1, 7680), self._spin(int(s["height"]), 1, 7680)
+        self.width_box.setAccessibleName(tr("Width"))  # (Dew, build 18) a screen reader said nothing on them
+        self.height_box.setAccessibleName(tr("Height"))
         size = QHBoxLayout()
         size.setSpacing(10)
         size.addWidget(self.width_box)
@@ -397,6 +399,7 @@ class WebPageDialog(CardDialog):
         self.custom_fps = self._switch("custom_fps", fps != STANDARD_FPS or bool(settings.get("custom_fps")))
         rate.addWidget(self.custom_fps)
         self.fps_box = self._spin(fps if fps != STANDARD_FPS else int(s["fps"] or STANDARD_FPS), 1, 120)
+        self.fps_box.setAccessibleName(tr("FPS"))
         self.fps_note = _muted(f"Standard ({STANDARD_FPS})")
         rate.addWidget(self.fps_note)
         rate.addWidget(self.fps_box)
