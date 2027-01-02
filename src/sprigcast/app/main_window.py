@@ -10766,8 +10766,9 @@ class MainWindow(QMainWindow):
     def _inner_follows(self, main: Scene, old: str) -> None:
         """(user 2027-01-02 "even renaming the window capture the sound stays window capture 2") a sprig that holds
         one thing shows as that thing: the thing carrying the sprig's old name takes the new one too, so its Sound
-        strip and its own sound say it. A thing you named yourself keeps its name."""
-        from sprigcast.core.capture_sound import follow_capture
+        strip and its own sound say it. (user 2027-01-02 "if the sprig name changes the sound name should change as
+        well") whatever its own name was: a one-thing sprig shows as that thing, so its name is the sprig's."""
+        from sprigcast.core.capture_sound import capture_sound, follow_capture
 
         by_id = {c.id: c for c in self.collection.sources}
         for shape in self.collection.shapes(main):
@@ -10776,14 +10777,13 @@ class MainWindow(QMainWindow):
             thing = by_id.get(shape.items[0].source)
             if thing is None or thing.kind == PART_KIND:
                 continue
-            tall = self._tall_name(old, shape.canvas)
-            if thing.name.casefold() not in {old.casefold(), tall.casefold()}:
-                continue
             was = thing.name
-            wanted = main.name if was.casefold() == old.casefold() else self._tall_name(main.name, shape.canvas)
+            wanted = self._tall_name(main.name, shape.canvas) if was.casefold() == self._tall_name(
+                old, shape.canvas).casefold() != old.casefold() else main.name
             thing.name = self.collection.free_name(wanted, "leaf", thing)
             follow_capture(self.collection, thing)
-            log.info("rename: the one thing in sprig %s follows its new name (%s)", main.id, thing.kind)
+            log.info("rename: the one thing in sprig %s follows its new name (%s%s)", main.id, thing.kind,
+                     ", and its sound" if capture_sound(self.collection, thing.id) is not None else "")
 
     def _delete_key(self) -> None:
         """Build's Delete: in the Blooms / Sprigs list it's the list's (a bloom or sprig), elsewhere the leaf's."""

@@ -70,7 +70,20 @@ def test_renaming_a_sprig_renames_its_one_capture_and_its_sound(tmp_path, monkey
         assert col.source("cap").name == "Gameplay"  # the one thing that carried its name
         assert col.source("cap-sound").name == "Gameplay sound"
         w._name_scene(col.scene("part-30"), "Web")
-        assert col.source("named").name == "Firefox"  # a name of its own stays
+        assert col.source("named").name == "Web"  # (user 01-02) the sprig's name, whatever the thing was called
+        for kind, sound_kind in (("game_capture", "app_audio"), ("capture_card", "audio_input"), ("media", None),
+                                 ("browser", None)):
+            thing = SourceConfig(id=f"t-{kind}", kind=kind, name=f"Old {kind}")
+            col.sources.append(thing)
+            if sound_kind:
+                col.sources.append(SourceConfig(id=f"s-{kind}", kind=sound_kind, name=f"Old {kind} sound",
+                                                settings={"capture_of": thing.id}))
+            sprig = Scene(id=f"p-{kind}", name=f"Sprig {kind}", canvas=H, kind="part", items=[SceneItem(source=thing.id)])
+            col.scenes.append(sprig)
+            w._name_scene(sprig, f"New {kind}")
+            assert thing.name == f"New {kind}", kind
+            if sound_kind:
+                assert col.source(f"s-{kind}").name == f"New {kind} sound", kind
     finally:
         w.close()
 

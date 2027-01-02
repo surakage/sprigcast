@@ -450,9 +450,9 @@ once per closing. Android 11 and up.
 Names after 18, the user's "rogue capture" (2027-01-02, PC trial 6): a sprig no bloom holds any more (and what is in
 it) can't be found in Build, so it no longer keeps its name from a new one (`SceneCollection.parts_in_use`,
 `sources_left_out`), and it has no Sound strip: `sound: <n> sound(s) of things in no bloom left out of the strips`
-when that count changes. Renaming a sprig that holds one thing renames that thing too when it carried the sprig's old
-name, and its own sound with it: `rename: the one thing in sprig <id> follows its new name (<kind>)`. A thing you named
-yourself keeps its name. Then the user's "Delete it, with Undo" (03:41Z): Remove taking a sprig out of its last
+when that count changes. Renaming a sprig that holds one thing renames that thing too, whatever it was called (user 01-02: "if the sprig
+name changes the sound name should change as well"), and its own sound with it (window, game and capture card sound,
+media and web page strips): `rename: the one thing in sprig <id> follows its new name (<kind>, and its sound)`. Then the user's "Delete it, with Undo" (03:41Z): Remove taking a sprig out of its last
 bloom deletes it, its shapes and what only it used, in the same Undo step (`SceneCollection.drop_unused_part`):
 `remove: <n> sprig(s) in no bloom any more went with it`. Kept: a sprig in a folder, one with Live states, the
 Overlay, and one the garden names anywhere else. Old leftovers stay in Add a Sprig's "Not in a Bloom" (Delete there).
