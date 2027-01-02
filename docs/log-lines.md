@@ -84,6 +84,7 @@ issues in the future so that it can be as accurate as possible".
 | 3257 | Interact for a game page opened from its settings card closed with the card when the user clicked outside it; a sprig holding only a page had no Interact on right-click | **New:** `interact: <id> opened`, `interact: <id> closed`, `interact: <id> kept open after its settings card closed` |
 | 3258 | A window capture gave 51 to 55 new pictures a second on a 60 fps canvas (the user's PC, 2027-01-01): a picture looked at a moment late made the next one "too soon", and it was let go | `capture: <id>: the last N min, X new pictures a second ...` showed it; **new** in `capture: closed in N ms (...)`: `N shown, M let go as sooner than wanted` (many let go on a 60 Hz screen = this fault) |
 | (this PR) | Stream Details said "Kick didn't send your details" while Kick had sent the title (Dew, build 18) | **New:** `stream details: kick left out the <title / category> (filled from your last save: ...)`; the note names only what came from the last save |
+| 3269 | A filter slid off a quickly moving head (user, 2027-01-02): it was placed from a look older than the picture on screen | **New:** `engine: a camera's pictures wait N ms for their faces` as the wait starts and `engine: a camera's pictures no longer wait for their faces (N shown, M ms after they came, W wanted)` as it ends (M far over W: the camera or the card is behind). No start line with a filter on: nothing waits |
 
 Looks only, nothing for the log to say: 3098 and 3113 (Tier Board), 3105 (status pill), 3106 (Garden Check
 words), 3120 and 3121 (plugin settings, open).
@@ -233,7 +234,7 @@ but the service didn't name it: Control From Anywhere left off` (the code and th
 mode: Now / Away's words are wider than their half (N px)` (a language too long for the preview's pick), and `away mode:
 settings saved (N cameras to hide, N mics to mute, guard paused|left, bloom shown|none, hotkey set|none)` (no names).
 Away started or ended from the top bar, Your Phones or a hotkey says where.
-Build 18, Dew's build 17 live pauses (New Year's stream): `preview: sprig sizes read N ms late, after a menu closed`
+Build 18, Dew's build 17 live pauses (New Year's stream): `preview: sprig sizes waited for a menu (open N s), read as it closed`
 (while a right-click menu or other pop-up is up, the once-a-second sprig sizes wait; they held menus 355 and 686 ms);
 `stream: a quick pick's look took N ms to set (N choices)` (a pick no longer sets the same look again: 1,148 ms
 while the Stream window loaded); `inspector: its rows settled in N ms` (only the inspector's own layouts, not the
@@ -303,8 +304,8 @@ chat: YouTube left to the PC (no YouTube sign-in on the phone)`. Never a token, 
 Build 18, the user's build 17 note ("Remove 'Window Capture'?" had a green Remove, and held the window 357 ms): every
 pop-up whose main button removes or deletes (Remove, Delete, Clear, Forget, Uninstall) makes it red with Enter on
 Cancel, `pop-up: ChoiceDialog's Remove is red, and Enter keeps`; a green Yes for one still warns `asked … with a green
-Yes`. The open bloom's rows wait while a pop-up asks: `blooms list: a bloom's rows were made N ms late, after a pop-up
-closed` (at 500 ms or more); core.pacing's hold line should no longer point at ask_choice -> _refresh_kids.
+Yes`. The open bloom's rows wait while a pop-up asks: `blooms list: a bloom's rows waited for a pop-up (open N s), made as
+it closed` (at 500 ms or more); core.pacing's hold line should no longer point at ask_choice -> _refresh_kids.
 Build 18, Dew's trial 3 (a Settings button had no name for screen readers): the clear × and the magnifier in search
 boxes are named (a11y.name_field on every box that has them, test_button_names guards it). Each Settings page logs
 `screen reader: N button(s) on Settings' <page> page have no name (first: a <type> in a <parent>)` when it's made with
@@ -470,3 +471,11 @@ Phone Stand By, lock and dead zone card (Briar, 2027-01-02: coming back, a repea
 pause, or a dark one while the camera opened again). The card now stays until the camera's first new picture:
 `live: the camera's first new picture after the card, N ms after the pause ended`, after `live: camera back`. No such line
 means the card is still up because the camera sent nothing. A shared screen comes back at once.
+
+After build 18, Dew's PC window checks (2027-01-02): the taskbar's red dot never showed on Windows, though the log
+said "on": SprigCast's own app id makes a pinned button show its shortcut's icon, never the window's. Windows now
+gets the taskbar's own overlay on the main window's button (ITaskbarList3.SetOverlayIcon), and its answer is logged:
+`taskbar: Windows took the red dot's overlay` / `removal`, or `taskbar: Windows said no to the red dot (<step and
+HRESULT>)`. The waits for a pop-up say they are by design: `preview: sprig sizes waited for a menu (open <s> s), read
+as it closed`, `blooms list: a bloom's rows waited for a pop-up (open <s> s), made as it closed`. The TikTok place's
+Stream Key and Bitrate boxes and the Web Page card's link, globe, width, height and FPS boxes have names for screen readers; a control in a leaf card's row (the webcam's Mirror switch) takes the row's name unless it has its own.

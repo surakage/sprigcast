@@ -15,7 +15,8 @@ using FaceDraw = std::function<void(GLuint fbo, int width, int height)>;
 
 // As sc::face_snap (face_snap.h). The context must be current; the framebuffer is left unbound.
 void face_snap(sc_device &dev, uint64_t source, uint64_t scene, uint64_t parent, double quad_w, double quad_h,
-               const std::array<float, 8> &corners, uint64_t changed, const FaceDraw &draw);
+               const std::array<float, 8> &corners, uint64_t changed, double came,
+               const FaceDraw &draw);
 // As sc::face_collect. The context must be current.
 void face_collect(sc_device &dev);
 
