@@ -89,6 +89,7 @@ issues in the future so that it can be as accurate as possible".
 | 3266 | Stream Details said "Kick didn't send your details" while Kick had sent the title (Dew, build 18) | **New:** `stream details: kick left out the <title / category> (filled from your last save: ...)`; the note names only what came from the last save |
 | 3269 | A filter slid off a quickly moving head (user, 2027-01-02): it was placed from a look older than the picture on screen | **New:** `engine: a camera's pictures wait N ms for their faces` as the wait starts and `engine: a camera's pictures no longer wait for their faces (N shown, M ms after they came, W wanted)` as it ends (M far over W: the camera or the card is behind). No start line with a filter on: nothing waits |
 | (this PR) | A changed scam list held the window 440 ms while live as it was sorted (Maple, build 17, 24/7 Mac) | **Changed:** `scam sites: N domains loaded (fetched and sorted in N ms, N pieces)` |
+| 3314 | With the Settings search's words kept (3288), a search list that had dropped down crashed SprigCast as the closed Settings window was deleted (3314's CI, twice; 5 runs in 6 here) | **New:** `settings: the search list was open as Settings closed; closed with it`; Settings lets go of its search list first as it closes |
 
 Looks only, nothing for the log to say: 3098 and 3113 (Tier Board), 3105 (status pill), 3106 (Garden Check
 words), 3120 and 3121 (plugin settings, open).
