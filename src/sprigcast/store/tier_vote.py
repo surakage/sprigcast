@@ -75,7 +75,7 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 91, "adds": "Source",
+PLUGIN = {"id": "tier_vote", "name": "Tier Vote", "version": 92, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Chat on Twitch, YouTube and Kick",
           "about": "Chat ranks things into S to F tiers together, one item at a time, on your stream.",
@@ -2574,6 +2574,9 @@ def open_board(api) -> None:
 
     over_popup(window)  # (opened from its settings pop-up: takes clicks while that is open)
     window.show()
+
+
+open_board.over_plugins = True  # opened from its card in Tools > Plugins it stays over that window: Done goes back there
 
 
 def BoardWindow(api, width: int = 980):  # noqa: N802
