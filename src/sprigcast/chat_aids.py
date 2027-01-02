@@ -34,6 +34,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from sprigcast import chat_facts, community
+from sprigcast.core.heard import Heard
 
 log = logging.getLogger(__name__)
 
@@ -158,7 +159,7 @@ class Helpers:
         self._soon_for = 0.0  # the next_ad the "about a minute" line was said for
         self._note = ""
         self._modes: list[str] = []  # the go-live check's finds still on (MODE_NAMES keys)
-        self._watchers: list[Callable[[str], None]] = []
+        self._watchers = Heard()  # fn(words): a window's method is let go with its window
         self.run: Callable[..., Any] = _on_worker
         self.say: Callable[[str, str], None] = _say
         self.live: Callable[[], bool] = _live
