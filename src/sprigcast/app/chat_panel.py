@@ -2206,8 +2206,8 @@ class ChatPanel(QWidget):
         self._menu.create()
 
     def build_menu(self) -> QMenu:
-        """(Petal) Channels, Look, Add a Page Tab, Hide From Chat, Clear Chat, Pop Out, Close Chat, Chat Settings. A pasted
-        link has Your Channels, Change Link and Reload in place of Channels, Look and Clear Chat."""
+        """(Petal) Chat Settings, then Channels, Look, Add a Page Tab, Hide From Chat, Clear Chat, Pop Out, Close Chat. A
+        pasted link has Your Channels, Change Link and Reload in place of Channels, Look and Clear Chat."""
         from sprigcast.app import menu_look
 
         menu = V1Menu("", self)
@@ -2218,6 +2218,13 @@ class ChatPanel(QWidget):
             action.triggered.connect(lambda _=False: run())
             return action
 
+        def settings() -> None:
+            log.info("chat: Chat Settings opened from the chat panel's menu")
+            self._main("open_chat_bot", "home")
+
+        # (Dew, build 18, F8; Petal) Chat Settings sat last, under Close Chat: now it's first, as the other menus
+        entry("gear", "Chat Settings", settings)
+        menu.addSeparator()
         if kind == "link":
             entry("people", "Your Channels", self.use_chats)
             entry("link", "Change Link", self.ask_link)
@@ -2239,8 +2246,6 @@ class ChatPanel(QWidget):
         if self.on_pop is not None:  # in its card on Live or Build: the card's own two
             entry("out", "Pop Out", lambda: self.on_pop and self.on_pop())
             entry("close", "Close Chat", lambda: self.on_close and self.on_close())
-            menu.addSeparator()
-        entry("gear", "Chat Settings", lambda: self._main("open_chat_bot", "home"))
         return menu
 
     def _look_menu(self, menu: QMenu) -> None:

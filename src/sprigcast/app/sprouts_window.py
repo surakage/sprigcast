@@ -254,6 +254,13 @@ class SproutsWindow(QDialog):
             bar.addWidget(widget)
             bar.addSpacing(10)
         right.addWidget(self.head)
+        # (Dew, build 18, F6; Petal) a sprout that's on with no When and no Do said nothing about doing nothing
+        self.idle_note = QLabel()
+        self.idle_note.setObjectName("sproutIdle")  # (Petal) on the cards' well, amber that reads on it (sprout_look)
+        self.idle_note.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.idle_note.hide()
+        right.addWidget(self.idle_note)
+        self._idle_missing = ""
         self.page = Page(self.garden, parent)
         self.page.edited.connect(self.commit)
         self.page.wants_plugin.connect(self._add_plugin)
@@ -468,7 +475,25 @@ class SproutsWindow(QDialog):
         self.on_switch.setChecked(self.current["on"])
         self.on_switch.blockSignals(False)
         self.page.show_sprout(self.current)
+        self._say_idle()
         self._look(force=True)
+
+    def _say_idle(self) -> None:
+        """The amber "Does nothing yet" line while the open sprout is on and has no When or no Do."""
+        sprout = self.current
+        idle = bool(sprout and sprout.get("on") and (not sprout.get("when") or not sprout.get("do")))
+        if idle:  # (Petal) only what's missing
+            missing = ("When or Do" if not sprout.get("when") and not sprout.get("do")
+                       else "When" if not sprout.get("when") else "Do")
+            self.idle_note.setText({"When or Do": tr("Does nothing yet. Add a When and a Do."),
+                                    "When": tr("Does nothing yet. Add a When."),
+                                    "Do": tr("Does nothing yet. Add a Do.")}[missing])
+            if self.idle_note.isHidden() or self._idle_missing != missing:
+                log.info("sprouts: %s is on but has no %s yet", sprout.get("id"), missing)
+            self._idle_missing = missing
+        else:
+            self._idle_missing = ""
+        self.idle_note.setVisible(idle)
 
     def _add(self, raw: dict[str, Any]) -> dict[str, Any] | None:
         self.flush()
@@ -545,6 +570,7 @@ class SproutsWindow(QDialog):
         if pick is not None:  # (its icon follows its first step)
             pick.mark.show_icon(words.sprout_icon(sprout), 16, None if sprout["on"] else theme.mix(theme.MUTED, theme.PANE_FILL, 0.35))
         self.icon_button.setIcon(look.icon(words.sprout_icon(sprout), 19))
+        self._say_idle()
         return not problem
 
     def _fit_name(self) -> None:

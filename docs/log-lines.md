@@ -494,3 +494,14 @@ says so once: `lights: <light> reported <K> K, outside its <warm>-<cool> K; show
 The Filters window's two head bands are one height (44 px with no picture), and "Changes show here first." is gone;
 the foot's "Nothing changes on stream until you press Save." says it once. "Copied 3 sprigs." goes through tr (was
 "Copied 3 leaves.", English only).
+Dew's overnight sound and rest lists (2027-01-02, D6, D7, F1, F4, F6 to F8): `add sound: Plays In starts on Only <bloom>`
+only while the sound strip looks at that bloom (it started there from any page). `sprouts: <id> is on but has no When |
+Do | When or Do yet` with the amber "Does nothing yet" line. `brand kit: Pick Colors From My Logo is on | off (a logo is
+in | no logo yet)`. `chat: Chat Settings opened from the chat panel's menu` (now first there). `lights: opened from
+Tools > Lights`. `moderation: <mode> turned on | off from Quick Modes` and `moderation: Undo put <mode> back on | off`.
+`sound pop: Ducking Settings pressed, so the Sound window opens on Ducking`. The mic filter that lowers a sound while
+another plays is named "Lower This Sound" (kind `ducking` is unchanged, so saved gardens keep theirs).
+Quick Modes say "<mode> On" only once Twitch answers; a refusal logs `moderation: Twitch didn't change <mode> (<why>);
+its button is put back` and says "Twitch Didn't Change It". The sprout line names only what's missing (When, Do, or both).
+Tools gets its own Seeds line under Sprouts (`seeds: opened from Tools > Seeds`); Brand Kit is one line. Voices' green
+button says "Use on My Mic". The example seeds ask for a "Text Sprig".

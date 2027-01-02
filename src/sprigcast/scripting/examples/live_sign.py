@@ -1,7 +1,7 @@
 """Live Sign: changes a text when you go live and when you stop."""
 import seed
 
-seed.leaf("leaf", "Text leaf", kind="text")
+seed.leaf("leaf", "Text Sprig", kind="text")
 seed.text("live", "While live", "Live now")
 seed.text("off", "While off air", "Back soon")
 
