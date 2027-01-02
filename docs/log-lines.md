@@ -395,3 +395,7 @@ line read as if SprigCast weren't in its number; it is: `PC CPU N% for 5 s or mo
 Its own checks were in some of those pauses too: each asked Windows once for every thread on the PC (`_windows_thread_count`,
 `_windows_thread_times` in the "meanwhile" and "busy then" parts). They ask once now, so those names should be gone from
 them. `critter-strips at critter_models.py ... _read` there = a critter's film being read.
+Build 18, the user's "paste route" for TikTok (2027-01-02): a TikTok place has Paste beside its key; each press reads
+the clipboard once and puts an rtmp(s):// address in Server and a key in Stream Key (both when copied together). The
+log never holds what was copied: `place <id>: Paste put in the server` / `key` / `server and key`, or
+`place <id>: Paste found no server or key to put in`.
