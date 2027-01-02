@@ -120,6 +120,10 @@ Plugin settings, 2027-01-02: text boxes, drop-downs and colors take their settin
 controls have no name for screen readers` now counts them (it only looked at buttons and number boxes, so nine
 plugins' unnamed boxes never showed).
 
+Plugin settings tried before Save (Dew, build 18): `plugin <kind> <id>: settings tried on the canvas, not saved (keys)`
+while its pop-up is open, and `settings put back as saved (keys)` after Cancel. Both used to read `settings changed`, also
+when nothing was touched. `settings changed` now means the garden's own settings did.
+
 Still open when this was written: 3117 adds a pop-up's title to `pop-up <name> took N ms to come up` and timing lines
 for Sound strips. 3119's hold showed in the stall watch.
 

@@ -51,6 +51,7 @@ def test_a_press_just_beside_a_small_button_is_a_press_on_it():
     row = QWidget()
     line = QHBoxLayout(row)
     small, beside = QPushButton(), QPushButton()
+    small.setStyleSheet("min-height: 0; padding: 0;")  # (22 high also when a test before this left the app's look on)
     small.setFixedSize(22, 22)
     line.addWidget(small)
     line.addWidget(beside)
@@ -150,3 +151,71 @@ def test_the_small_buttons_have_32_px_to_press():
     dots = [s for s in d.findChildren(Swatch) if s.parentWidget().objectName() == "colorPill"]
     assert dots and all(s.press_room.room.width() >= 32 and s.press_room.room.height() >= 32 for s in dots)
     d.close()
+
+
+def test_a_pop_up_opened_and_left_alone_tries_nothing_on_the_canvas():
+    """(Dew, build 18) every default the garden never kept went to the running plugin as "changed"."""
+    from sprigcast.app.source_preview import CanvasDraft
+    from sprigcast.core.scene import SourceConfig
+
+    for name in ("chat_walkers", "punishments"):
+        d = _open(name)
+        config = SourceConfig(id="p", kind=d._cls.kind, name="P", settings={"text_scale": 120})
+        draft = CanvasDraft.__new__(CanvasDraft)
+        draft.config, draft.dialog = config, d
+        assert draft._choices() == {"text_scale": 120, **d.canvas_pick()}, name
+        if "text_scale" in d.fields:
+            d._set("text_scale", 140)
+            assert draft._choices()["text_scale"] == 140
+        d.close()
+
+
+def test_seventy_five_seconds_is_a_minute_and_fifteen():
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.settings_dialog import TimeBoxes
+
+    QApplication.instance() or QApplication([])
+    boxes = TimeBoxes(300)
+    boxes.boxes[2].lineEdit().setText("75")
+    boxes.boxes[2].interpretText()
+    assert boxes.value() == 375
+    boxes.boxes[2].editingFinished.emit()
+    assert [b.value() for b in boxes.boxes] == [0, 6, 15] and boxes.value() == 375
+    boxes.setValue(10 ** 9)
+    assert boxes.value() == 24 * 3600 + 59 * 60 + 59
+
+
+def test_the_shortest_clip_never_passes_the_longest():
+    d = _open("clip_player")
+    low, high = d.fields["shortest"], d.fields["longest"]
+    high.setValue(30)
+    low.setValue(45)
+    low.editingFinished.emit()
+    assert high.value() == 45
+    high.setValue(20)
+    high.editingFinished.emit()
+    assert low.value() == 20
+    d.close()
+
+
+def test_a_plugins_settings_are_named_as_its_card():
+    from types import SimpleNamespace as Made
+
+    from sprigcast.app.main_window import _plugin_title
+
+    cls = _plugin("ad_break").AdBreakSource
+    one, two = (Made(id=n, kind="ad_break", name=n, settings={}) for n in ("Ad Break", "Ads 2"))
+    tall = Made(id="t", kind="ad_break", name="T Ad", settings={"follows": "Ad Break"})
+    assert _plugin_title(cls, one, Made(sources=[one, tall])) == "Ad Break Countdown"
+    assert _plugin_title(cls, two, Made(sources=[one, two])) == "Ad Break Countdown · Ads 2"
+
+
+def test_goal_trackers_test_has_tiktok_for_goals_from_all_places():
+    """(Dew, build 18) TikTok follows and subs count through TikFinity, but Test left them out."""
+    gt = _plugin("goal_tracker")
+    ids = [sid for sid, _l, _p in gt.GoalTrackerSource.simulations({"goal_1": "follows", "goal_1_from": "all"})]
+    assert "tiktok:follow" in ids
+    row = gt.simulated_rows({**gt.GoalTrackerSource.defaults, "goal_1": "follows", "goal_1_from": "all",
+                             "goal_1_count": 4}, "tiktok:follow")[0]
+    assert row["count"] == 5

@@ -788,6 +788,19 @@ OVERLOAD_RESAY_S = 120  # an encoder still behind is said again this often
 RECORD_MISSED_SAY = 0.05  # this share of a recording's frames not drawn in time is said while recording
 
 
+def _draft_id(window) -> str:
+    """The plugin whose open settings are tried on the canvas now ("" = none), so the log says tried, not changed."""
+    return str(getattr(getattr(window, "_draft_leaf", None), "id", "") or "")
+
+
+def _plugin_title(cls, config, collection) -> str:
+    """A plugin's settings are named as its card is (Dew, build 18: "Ad Break" over Ad Break Countdown's); with two of
+    a kind, its sprig's own name too."""
+    label = tt(str(getattr(cls, "label", "") or "")) or config.name
+    twins = [s for s in collection.sources if s.kind == config.kind and not s.settings.get("follows")]
+    return f"{label} · {config.name}" if len(twins) > 1 and config.name != label else label
+
+
 def _with_draft(window, collection):
     """A pop-up's preview: the leaf it is drawing rides along to the engine, never in the garden itself
     (app/source_preview.py)."""
@@ -6388,7 +6401,8 @@ class MainWindow(QMainWindow):
     def _send_whole(self, another_garden: bool = False) -> None:
         hear_plugins(self.collection)
         self._engine_dump = None  # the next send is whole too: the engine's copy isn't the last one compared
-        self.engine.send(ReplaceCollection(_with_draft(self, self.collection.snapshot()), another_garden))
+        self.engine.send(ReplaceCollection(_with_draft(self, self.collection.snapshot()), another_garden,
+                                           _draft_id(self)))
 
     def _follow_inks(self, sizes: dict[str, tuple], samples: dict[str, tuple]) -> None:
         """What the picked leaf's border goes round (app/leaf_border.py): the solid part of each text and plugin card in
@@ -6703,7 +6717,8 @@ class MainWindow(QMainWindow):
                 and {**dump, "active_scenes": None} == {**last, "active_scenes": None}:
             self.engine.send(SwitchBlooms(dict(dump["active_scenes"])))
         else:
-            self.engine.send(ReplaceCollection(_with_draft(self, type(self.collection).model_validate(dump))))
+            self.engine.send(ReplaceCollection(_with_draft(self, type(self.collection).model_validate(dump)),
+                                               draft=_draft_id(self)))
         self._engine_dump = dump
 
     def _changed(self, save: bool = True, by_itself: bool = False, undo_later: bool = False) -> None:
@@ -13423,7 +13438,8 @@ class MainWindow(QMainWindow):
 
                 if _store_plugin(cls):
                     more["transitions"] = placements(self.collection, config.id)
-                dialog = SettingsDialog(config.name, defaults, config.settings, self, cls=cls,
+                title = _plugin_title(cls, config, self.collection) if _store_plugin(cls) else config.name
+                dialog = SettingsDialog(title, defaults, config.settings, self, cls=cls,
                                         collection=self.collection, **more)
                 if _store_plugin(cls):  # its leaf on the canvas shows the choices as they're made
                     from sprigcast.app.source_preview import CanvasDraft
