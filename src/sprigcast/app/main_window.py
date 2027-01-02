@@ -8444,6 +8444,8 @@ class MainWindow(QMainWindow):
         value = ""
         if kind in ("camera", "capture_card", "phone", "android_screen"):
             value = str(st.get("name", "") or "")
+            if not value and kind in ("camera", "capture_card"):  # (Dew C1) nothing is open until one is picked
+                value = tr("Choose a Device") if st.get("only") == "card" else tr("Choose a Camera")
         elif kind == "game_capture":
             value = str(st.get("title", "") or st.get("window", "") or tr("Any Full-Screen Game"))
         elif kind == "display_capture":
@@ -11308,11 +11310,16 @@ class MainWindow(QMainWindow):
         """+ Add → a kind → New…: the leaf goes in, then its picker opens (after the menu has closed), so you
         choose the screen, window, camera or file right away. Cancel takes the leaf out again."""
         before = {c.id for c in self.collection.sources}
-        self._add_blank(kind, label)
-        new = [c for c in self.collection.sources if c.id not in before and c.kind not in self.AUDIO_KINDS]
-        if not new or not new[0].settings.get("blank"):
+        self._add_blank(kind, label, say=False)
+        # The thing itself, not the one-thing sprig it's placed in: that sprig's source came first in a bloom, had
+        # no "blank", and so nothing opened while the Add window said "Opens its settings next" (Dew, build 18, C3)
+        new = [c for c in self.collection.sources if c.id not in before and c.kind not in self.AUDIO_KINDS
+               and c.settings.get("blank")]
+        if not new:
             return
         if new[0].settings.get("wayland"):
+            self.statusBar().showMessage(tr("{label} added. Double-click it in the list to choose what it shows.",
+                                            label=new[0].name), 6000)
             # Wayland: the system asks which screen or window as the leaf shows. Opening its picker here asked
             # "Share another screen?" by itself, and No took the new leaf out (Ubuntu test PC, build 47).
             return
@@ -11321,7 +11328,9 @@ class MainWindow(QMainWindow):
         def pick() -> None:
             item = self._item()
             if item is None or item.source != source_id:
+                log.info("add: %s is in, but it isn't the one picked now, so its settings don't open", source_id)
                 return
+            log.info("add: %s is in; its settings open", source_id)
             if not self._edit_source_settings():  # Cancel leaves nothing behind (PC test of #796)
                 item = self._item()
                 if item is not None and item.source == source_id:
@@ -11330,7 +11339,7 @@ class MainWindow(QMainWindow):
 
         QTimer.singleShot(0, pick)
 
-    def _add_blank(self, kind: str, label: str) -> None:
+    def _add_blank(self, kind: str, label: str, say: bool = True) -> None:
         """+ Add: the leaf goes in at once, named after the entry; double-click it to pick its screen, window,
         camera, device or file (user, 2026-11-20). Sounds go in Sound, ready to use with Windows' default."""
         if kind == "browser" and label == "Web Pages":
@@ -11407,7 +11416,9 @@ class MainWindow(QMainWindow):
             set_capture_sound(self.collection, config, APP)  # like OBS's Capture audio: the game's own sound
             self._changed()
             self._refresh_audio()
-        self.statusBar().showMessage(tr("{label} added. Double-click it in the list to choose what it shows.", label=label), 6000)
+        if say:  # + Add's New… opens the settings next, so it needs no "double-click it" (Petal, C3)
+            self.statusBar().showMessage(tr("{label} added. Double-click it in the list to choose what it shows.",
+                                            label=label), 6000)
 
     def _name_after_pick(self, config, label: str) -> None:
         """A leaf added from + Add keeps its entry's name until you first pick what it shows: then it's named

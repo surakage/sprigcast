@@ -475,3 +475,11 @@ gets the taskbar's own overlay on the main window's button (ITaskbarList3.SetOve
 HRESULT>)`. The waits for a pop-up say they are by design: `preview: sprig sizes waited for a menu (open <s> s), read
 as it closed`, `blooms list: a bloom's rows waited for a pop-up (open <s> s), made as it closed`. The TikTok place's
 Stream Key and Bitrate boxes and the Web Page card's link, globe, width, height and FPS boxes have names for screen readers; a control in a leaf card's row (the webcam's Mirror switch) takes the row's name unless it has its own.
+
+Dew's overnight list C, build 18 (2027-01-02): a Camera added from + Add showed the room while its panel said "no
+camera picked", and + Add opened no settings though the Add window says "Opens its settings next" (the new thing's
+one-thing sprig came first in the list of what was added, and it has no "blank"). A camera with neither name nor
+path now opens nothing and lists nothing: `<id>: no camera picked, so none is opened`, then `<id>: a camera was
+picked, so it opens now` once one is picked. + Add logs `add: <id> is in; its settings open`, or `add: <id> is in,
+but it isn't the one picked now, so its settings don't open` when something else took the selection. The panel's
+Device row says "Choose a Camera" (or "Choose a Device" for a capture card) while none is picked.
