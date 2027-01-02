@@ -13226,7 +13226,9 @@ class MainWindow(QMainWindow):
         if not sprigs:
             return ""
         log.info("remove: the question names %d sprig(s) that go with it: %s", len(sprigs), ", ".join(sprigs))
-        return "\n\n" + tr("In no other bloom, so deleted too (with their settings; Undo brings them back): {names}.",
+        if len(sprigs) == 1:  # (Petal) plain words, no brackets
+            return "\n\n" + tr("No other bloom has {name}, so it's deleted too. Undo brings it back.", name=sprigs[0])
+        return "\n\n" + tr("No other bloom has these, so they're deleted too: {names}. Undo brings them back.",
                             names=", ".join(sprigs))
 
     def _remove_where(self, name: str, scene: Scene, twin: Scene, going: list[str] = (), *, title: str = "",

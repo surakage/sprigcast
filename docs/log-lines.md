@@ -625,11 +625,11 @@ the main program's own, its `private` is memory set aside, always more. The full
 held a menu 288 ms: it waits until nobody is at the window (`at rest N min after a garden switch: looked through
 everything in N ms`; a `late tick ... python cleanup` over 100 ms with a menu or pop-up open is this fault again).
 G24 (Dew, overnight 01-02): Remove Bloom follows Remove Sprig's rule (user 01-02 "Delete it, with Undo"): sprigs the
-bloom held that no other bloom holds go with it, the question names them first ("In no other bloom, so deleted too
-(with their settings; Undo brings them back): …", from `SceneCollection.sprigs_going`, tried on a copy), Remove
+bloom held that no other bloom holds go with it, the question names them first ("No other bloom has these, so
+they're deleted too: …. Undo brings them back.", from `SceneCollection.sprigs_going`, tried on a copy), Remove
 Sprig and Remove several say the same, and one Undo brings all of it back. Logged: `remove: the question names <n>
 sprig(s) that go with it: <names>` and, after, `remove: <n> sprig(s) in no bloom any more went with it`. (The Control
 API's bloom.remove is Root's.)
-G22: Add a Sprig's Not in a Bloom chips are picked first (ringed; Add says the sprig's name, Enter or Add puts it in;
+G22: Add a Sprig's Not in a Bloom chips are picked first (ringed; Add says the sprig's name, cut at 22 letters with the whole name in its tip, Enter or Add puts it in;
 a kind tile picked after lets it go), no longer added on one click: `add a sprig: <name> picked from Not in a Bloom;
 Add puts it in`.

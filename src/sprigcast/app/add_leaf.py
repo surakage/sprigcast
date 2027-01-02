@@ -528,10 +528,15 @@ class AddLeafSheet(CardDialog):
                 if button.isCheckable():
                     button.setChecked(False)
         if tile is None and self._chip_picked is not None:
+            # (Petal) a long name cut at 22 letters on the button, whole in its tip; the ring and the button say it,
+            # so no line beside it
+            name = self._chip_picked.name
             self.add.setEnabled(True)
-            self.add.setText(f"{tt('Add')} {self._chip_picked.name}")
-            self.sum.setText(tr("Puts the sprig {name} in here", name=self._chip_picked.name) + ".")
+            self.add.setText(f"{tt('Add')} {name if len(name) <= 22 else name[:21].rstrip() + '…'}".replace("&", "&&"))
+            self.add.setToolTip(f"{tt('Add')} {name}")
+            self.sum.setText("")
             return
+        self.add.setToolTip("")
         phone = tile is not None and tile.kind.key == "browser:phone"
         if self.phone_row.isHidden() == phone:
             self.phone_row.setVisible(phone)
