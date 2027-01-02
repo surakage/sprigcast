@@ -46,6 +46,12 @@ on:
             "src/sprigcast/app/number_text.py", "tests/test_number_text.py",
             "packaging/unix/mac_screen.m"]
 
+# A newer push to the same pull request cancels its older run. Runs on main, by hand or for a release get a group of
+# their own (the run id), so nothing cancels them.
+concurrency:
+  group: native-engine-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     runs-on: windows-latest
