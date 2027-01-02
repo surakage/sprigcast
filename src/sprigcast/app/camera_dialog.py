@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from PySide6.QtCore import QObject, Qt, Signal
@@ -25,6 +26,7 @@ from sprigcast.sources.camera import (
 )
 from sprigcast.core.lang import tr, tt
 
+log = logging.getLogger(__name__)
 RATES = (60, 30, 15)
 
 
@@ -103,6 +105,10 @@ class CameraDialog(CardDialog):
         current = current or {}
 
         self.device = combo()
+        # (Petal row 11) with no camera the list was an empty box: it says so
+        self.device.setPlaceholderText(tr("No Capture Card Found") if self.only == "card" else tr("No Camera Found"))
+        if not cameras:
+            log.info("camera settings: no %s found to list", "capture card" if self.only == "card" else "camera")
         cam_icon = icon("camera", theme.TEXT, 16)
         for i, cam in enumerate(cameras):
             self.device.addItem(cam_icon, camera_label(cam.name), i)

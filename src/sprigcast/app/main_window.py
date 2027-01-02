@@ -566,7 +566,9 @@ BLANK_KINDS = {
     "Window Capture": "window_capture",
 }
 # (0.6) Video Capture became Camera and Capture Card: a blank leaf saved by an older build still gets its name
-BLANK_NAMES = {**BLANK_KINDS, "Video Capture": "camera", "Phone Screen": "android_screen", "Browser": "browser",
+# (Petal row 38) new ones are named as + Add's tiles say: Game, Picture, Video, Web Page
+BLANK_NAMES = {**BLANK_KINDS, "Game": "game_capture", "Picture": "image", "Video": "media:video",
+               "Video Capture": "camera", "Phone Screen": "android_screen", "Browser": "browser",
                "Web Page": "browser"}
 def kind_here(kind: str) -> bool:
     """Whether + Add offers this kind on this system (user 2026-11-29: only what works here is shown)."""

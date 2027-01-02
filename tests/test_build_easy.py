@@ -65,11 +65,11 @@ def test_starter_kit_makes_blooms_once_per_sound(tmp_path):
         monitor=(1, 2560, 1440), mic="default"))
     shows = [col.scene(sid) for sid in made]
     assert [s.name for s in shows if s.canvas == "horizontal"] == [
-        "Starting soon", "Just Chatting", "Gaming", "Be right back", "Ending"]
+        "Starting Soon", "Just Chatting", "Gaming", "Be Right Back", "Ending"]
     assert len([s for s in shows if s.canvas == "vertical"]) == 5
     assert all(s.linked_to for s in shows if s.canvas == "vertical")
     assert "starting" not in {s.id for s in col.scenes} and "bg-moss" not in {c.id for c in col.sources}
-    assert [p.name for p in col.parts()] == ["Webcam", "Starting soon", "Just Chatting", "Gaming", "Be right back",
+    assert [p.name for p in col.parts()] == ["Webcam", "Starting Soon", "Just Chatting", "Gaming", "Be Right Back",
                                              "Ending"]  # blooms hold sprigs only: one each, named after it
     assert all(len(s.items) == 1 and col.bloom_sprig(s) is not None for s in shows)
     assert all(col.bloom_sprig(s) is col.bloom_sprig(col.scene(s.linked_to)) for s in shows if s.linked_to)

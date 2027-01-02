@@ -535,3 +535,7 @@ wants <px> px, its screen has <px>; its parts fill what there is`; its pages' st
 starts with <n> ticked, from <n> picked rows (<n> sprigs, <n> groups)` (C15: only one stays ticked) and, after Undo
 or Redo, `undo|redo: the open bloom is a <kind> with <n> sprigs (<n> groups); text sprigs at <x>,<y> x<scale> bounds
 <b>` (C14: the bloom became a group; C6/G19: a Text box at the centre, full canvas).
+Rows 10, 11, 38, 39: a camera's settings with none plugged in say "No Camera Found" (or "No Capture Card Found") in
+the list and log `camera settings: no camera found to list`; More's summary shows whole names, then "…", never
+"Pause When Hid…"; new sprigs are named as + Add's tiles say (Game, Picture, Video, Web Page); Stream Details with one
+place has no bar holding only its logo.
