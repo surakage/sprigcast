@@ -22,6 +22,8 @@ from sprigcast.app.settings_parts import CardGrid, CardRow, PictureCard
 from sprigcast.core import lang
 from sprigcast.core.lang import tr, tt
 
+log = logging.getLogger(__name__)
+
 ORDER = ("stream", "picture", "recording", "sound", "look", "connections")  # across, then down
 
 
@@ -391,11 +393,42 @@ class SetupPage(QWidget):
         self._say()
 
     def _say_stream(self) -> None:
+        from sprigcast.output import keys
+
         shown = SimpleNamespace(outputs=self._outputs(), canvases=self.collection.canvases)
         ready, detail = stream_state(shown)
+        unknown = [o.key_ref for o in shown.outputs if o.type == "stream" and o.enabled and o.key_ref
+                   and not keys.key_known(o.key_ref)]
+        if ready and unknown and not getattr(self, "_keys_asked", False):
+            # (Petal, build 18 B2) "Ready to Stream" came from a guess while Live said "Needs a Stream Key": until
+            # the store answers, it says Checking, then what the store said
+            self._keys_asked = True
+            self._ask_keys(unknown)
+        if getattr(self, "_keys_asking", None) is not None:
+            self._put("stream", False, tr("Checking…"))
+            return
         self._put("stream", ready, detail, stream_line(shown) if ready else detail)
         if not shown.outputs:  # its one row has the green Add: one way in is enough
             self.cards["stream"].button.hide()
+
+    def _ask_keys(self, refs: list[str]) -> None:
+        from sprigcast.core import workers
+        from sprigcast.output import keys
+
+        log.info("my setup: asking the store about %d stream key(s) before saying Ready", len(refs))
+        asked = self._keys_asking = workers.run(lambda: keys.learn(refs), name="setup-stream-keys")
+
+        def look() -> None:
+            if asked is not self._keys_asking:
+                return
+            if not asked.done():
+                QTimer.singleShot(60, self, look)
+                return
+            self._keys_asking = None
+            self._say_stream()
+            self._say()
+
+        look()
 
     # Canvas --------------------------------------------------------------------------
 
@@ -826,5 +859,7 @@ class SetupPage(QWidget):
 
     def _say(self) -> None:
         checking = self._folder_word is None
+        keys_checking = getattr(self, "_keys_asking", None) is not None
         self.strip.show_state([tt(self._part[key].name) for key in ORDER if not self._part[key].ready
-                               and not (checking and key == "recording")], checking)
+                               and not (checking and key == "recording") and not (keys_checking and key == "stream")],
+                              checking or keys_checking)

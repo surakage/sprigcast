@@ -1037,6 +1037,7 @@ class MainWindow(QMainWindow):
     _phone_event = Signal(str, object)  # a phone-link event (phone server threads) for the Control API's apps
     _clip_written = Signal(list, list)  # a clip's files are written (files, problems), from the thread that wrote
     _marker_problem = Signal(str)  # a Twitch stream marker failed (from the worker that asked)
+    _keys_told = Signal()  # the store answered about the stream keys the header guessed at (from a worker)
     muted_talk_heard = Signal(str)  # a muted mic heard talking while on air: its name (the Live screen's amber note)
 
     def __init__(self, collection: SceneCollection, scenes_path: Path, plugins_dir: Path | None = None,
@@ -1383,6 +1384,7 @@ class MainWindow(QMainWindow):
 
         self._key_learned = lambda: QTimer.singleShot(0, self, self._keys_learned)
         keys.on_learned.append(self._key_learned)
+        self._keys_told.connect(self._keys_answered)
         from sprigcast.app.updates import Updater
 
         # New versions from GitHub Releases (app/updates.py); never shown or installed while live or recording.
@@ -4645,6 +4647,10 @@ class MainWindow(QMainWindow):
 
         workers.run(drop, name="old bloom pictures")
 
+    def _keys_answered(self) -> None:
+        self._keys_learning = False
+        self._keys_learned()
+
     def _keys_learned(self) -> None:
         if self.streaming is None:  # (live, the places' rows are drawn from the stream itself)
             self._live_destinations()
@@ -4678,8 +4684,26 @@ class MainWindow(QMainWindow):
             self._reach_key = key
             QTimer.singleShot(1500, self, self._check_reach)
         if self.streaming is None and hasattr(self, "mode_clock"):
+            from sprigcast.output import keys
+
             ready = sum(1 for p in places if p.on and p.note == "Ready")
-            self._set_header_clock(tr("Ready to go live") if ready else tr("Offline"), False)
+            # (Petal, build 18 B2) the pill said Ready from a guess while Garden Check read "Needs a Stream Key"
+            asked_once = getattr(self, "_keys_asked", set())
+            self._keys_asked = asked_once
+            unknown = [o.key_ref for o in streams if o.enabled and o.key_ref and not keys.key_known(o.key_ref)
+                       and (o.key_ref not in asked_once or getattr(self, "_keys_learning", False))]
+            if ready and unknown:  # (a store that couldn't answer is asked once: then the guess stands)
+                self._set_header_clock(tr("Checking…"), False)
+                if not getattr(self, "_keys_learning", False):
+                    self._keys_learning = True
+                    asked_once.update(unknown)
+                    log.info("header: asking the store about %d stream key(s) before saying Ready", len(unknown))
+                    from sprigcast.core import workers
+
+                    asked = workers.run(lambda: keys.learn(unknown), name="header-stream-keys")
+                    asked.add_done_callback(lambda _f: self._keys_told.emit())
+            else:
+                self._set_header_clock(tr("Ready to Go Live") if ready else tr("Offline"), False)
 
     def _build_view(self) -> dict[str, str]:
         """Build mode: canvas id -> the bloom being edited there when it isn't the one on air.

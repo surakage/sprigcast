@@ -109,6 +109,24 @@ def known_missing(key_ref: str) -> bool:
     return names is not None and key_ref not in names
 
 
+def key_known(key_ref: str | None) -> bool:
+    """Whether this run knows if the key is there (the store answered, or the saved list says it isn't), rather
+    than guessing (Petal, build 18 B2: My Setup said "Ready to Stream" from the guess while Live said "Needs a Stream
+    Key" from the store)."""
+    return not key_ref or key_ref in _present or known_missing(key_ref)
+
+
+def learn(key_refs) -> None:
+    """Ask the store about each key not known yet (on a worker: the store can be slow). Nothing is logged but
+    whether each was found; never the key."""
+    for ref in key_refs:
+        if ref and ref not in _present:
+            try:
+                get_key(ref)
+            except Exception as error:  # noqa: BLE001 - a store that can't be read stays a guess
+                log.info("keys: couldn't ask the store about %s (%s)", ref.split(":")[0], type(error).__name__)
+
+
 def probably_has_key(key_ref: str | None) -> bool:
     """Cheap guess for hints: an output only gets a key_ref when a key is saved for it."""
     if not key_ref:

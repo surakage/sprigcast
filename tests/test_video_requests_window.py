@@ -152,7 +152,7 @@ def test_over_its_own_settings_only_the_list_shows(vr):
 
 
 def test_settings_go_on_the_leaf(window):
-    assert not window.only_live.isChecked() and window.no_leaf.isHidden()
+    assert not window.only_live.isChecked() and window.no_leaf_row.isHidden()
     assert window.rewards["reward_id"].currentData() == "R"
     window.longest.setValue(5)
     window.who_skips.group.button(0).click()
@@ -167,7 +167,7 @@ def test_without_its_leaf_the_rules_wait(vr):
 
     host = SimpleNamespace(collection=SimpleNamespace(sources=[]))
     w = VideoRequestsWindow(None, host=host, run=lambda job, back: None, vr=vr)
-    assert not w.no_leaf.isHidden() and not w.longest.isEnabled()
+    assert not w.no_leaf_row.isHidden() and not w.longest.isEnabled()
     w._timer.stop()
     w.deleteLater()
 
@@ -205,3 +205,27 @@ def test_the_right_click_opens_the_window_through_the_real_api(vr, monkeypatch):
     opened[0]._timer.stop()
     opened[0].deleteLater()
     window.deleteLater()
+
+
+def test_no_sprig_yet_offers_add():
+    """(Petal, build 18 B4) "Add Video Requests first (+ beside Sprigs › Plugins)" named a way and gave none."""
+    from PySide6.QtWidgets import QApplication
+
+    from sprigcast.app.video_requests_window import KIND, VideoRequestsWindow
+
+    QApplication.instance() or QApplication([])
+    made = []
+
+    class Host:
+        collection = type("C", (), {"sources": []})()
+
+        def _add_from_class(self, kind, name, sprig=False):
+            made.append((kind, sprig))
+
+    host = Host()
+    w = VideoRequestsWindow(None, host=host)
+    assert not w.no_leaf_row.isHidden() and w.add_leaf.text() == "+ Add"
+    w.add_leaf.click()
+    for _ in range(3):
+        QApplication.processEvents()
+    assert made == [(KIND, True)]

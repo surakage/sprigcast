@@ -687,14 +687,28 @@ class VideoRequestsWindow(CardDialog):
         rows["youtube"] = self._place_row(box, "youtube", "YouTube", youtube)
         shown_places.show_mine(rows)
         self.fill_rewards()
-        self.no_leaf = QLabel(tr("Add Video Requests first (+ beside Sprigs › Plugins) to change these."))
+        # (Petal, build 18 B4) it named where to go and gave no way there: an Add button beside it
+        self.no_leaf = QLabel(tr("Add Video Requests first to change these."))
         self.no_leaf.setWordWrap(True)
-        self.no_leaf.setContentsMargins(EDGE, 8, EDGE, 0)
         self.no_leaf.setStyleSheet(f"color: {theme.WARN}; font-size: 13px; font-weight: 800; background: transparent;")
-        box.addWidget(self.no_leaf)
+        self.add_leaf = QPushButton(tt("+ Add"))
+        self.add_leaf.setStyleSheet(theme.button_style(14, "0px 14px") + theme.SAVE_COLORS
+                                    + "QPushButton { min-height: 26px; max-height: 26px; font-weight: 800; }")
+        self.add_leaf.setFixedHeight(28)
+        self.add_leaf.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.add_leaf.setAutoDefault(False)
+        self.add_leaf.clicked.connect(self._add_leaf)
+        self.no_leaf_row = QWidget()
+        self.no_leaf_row.setStyleSheet("background: transparent;")
+        line = QHBoxLayout(self.no_leaf_row)
+        line.setContentsMargins(EDGE, 8, EDGE, 10)  # (Petal) 10 px off the foot
+        line.setSpacing(12)
+        line.addWidget(self.no_leaf, 1)
+        line.addWidget(self.add_leaf)
+        box.addWidget(self.no_leaf_row)
         box.addStretch(1)
         placed = bool(self.sources())
-        self.no_leaf.setVisible(not placed)
+        self.no_leaf_row.setVisible(not placed)
         for widget in (self.only_live, self.longest, self.per_viewer, self.no_repeats, self.who_skips,
                        *self.rewards.values()):
             widget.setEnabled(placed)
@@ -750,6 +764,13 @@ class VideoRequestsWindow(CardDialog):
         return str(settings.get(key) or "")
 
     # The plugin's settings (on its leaf) -----------------------------------------------------------------------
+
+    def _add_leaf(self) -> None:
+        host = self.host
+        log.info("video requests: + Add pressed, so its sprig is made in Plugins")
+        self.reject()
+        if host is not None and hasattr(host, "_add_from_class"):
+            QTimer.singleShot(0, lambda: host._add_from_class(KIND, tr("Video Requests"), sprig=True))
 
     def sources(self) -> list:
         col = getattr(self.host, "collection", None)

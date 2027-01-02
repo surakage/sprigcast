@@ -568,3 +568,13 @@ On Live, a bloom keeps its light while its right-click menu is up (`live: <id>'s
 The Starter Kit lists real cameras first and turns a Desktop Sound type off until an output is picked (`starter: <type>
 has no output picked, so it starts off`, then `starter: <type>'s output picked, so it's on`). Web Panels' Remove goes
 quiet when there is nothing to remove (`web panels: none yet, so Remove is off`).
+Petal's window check B2 and B4 (2027-01-02): My Setup and the top pill said Ready from a guess that the stream key was
+saved (keys.probably_has_key) while Live and Garden Check read "Needs a Stream Key" from the store. Both now say
+Checking… until the store answers (`my setup: asking the store about N stream key(s) before saying Ready`, `header:
+asking the store about N stream key(s) before saying Ready`); a store that can't answer is asked once, then the guess
+stands (`keys: couldn't ask the store about <place> (<error type>)`). The pill reads "Ready to Go Live". Go Live sheet:
+`go live sheet: Sign In pressed, so Settings opens on Destinations`, `go live sheet: Fix pressed for place <id>, so it
+opens`; one place says "Go Live". `critter window: Get Critter Catch pressed, so the Plugin Store opens on it`;
+`video requests: + Add pressed, so its sprig is made in Plugins`.
+Empty Commands and Timed Messages get a green + Add where the rows go; Rewards signed out of Twitch gets a Sign In
+button (`rewards: Sign In pressed, so Settings opens on Destinations`).

@@ -267,3 +267,36 @@ def test_the_picture_card_lights_one_look_for_every_destination(app, tmp_path):
     quality.looks["balanced"].click()
     assert [key for key, ring in quality.looks.items() if ring.isChecked()] == ["balanced"]
     assert len({(o.fps, o.bitrate_kbps) for o in col.outputs}) == 1
+
+
+def test_ready_waits_for_the_password_store(app, tmp_path, monkeypatch):
+    """(Petal, build 18 B2) "Ready to Stream" came from a guess while Live said "Needs a Stream Key": it says
+    Checking until the store answers, then what the store said."""
+    import threading
+
+    import keyring
+
+    from sprigcast.output import keys
+
+    monkeypatch.setattr(keys, "probably_has_key", lambda ref: bool(ref) and keys._present.get(ref, True))
+    monkeypatch.setattr(keys, "_present", {})
+    monkeypatch.setattr(keys, "known_missing", lambda ref: False)
+    gate = threading.Event()
+
+    def slow(_svc, _ref):
+        gate.wait(5)
+        return None
+
+    monkeypatch.setattr(keyring, "get_password", slow)
+    col = _col("twitch")
+    col.outputs[0].key_ref = "k/new"
+    w = _open(app, col, tmp_path)
+    assert w.setup_page.strip.count.text() == "Checking…"
+    gate.set()
+    end = time.monotonic() + 5
+    while time.monotonic() < end and w.setup_page.strip.count.text() == "Checking…":
+        app.processEvents()
+        time.sleep(0.01)
+    assert w.setup_page.strip.count.text() != "Ready to Stream"
+    assert not w.setup_page._part["stream"].ready
+    w.close()
