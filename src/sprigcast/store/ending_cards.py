@@ -32,12 +32,13 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "ending_cards", "name": "Ending Cards", "version": 75, "adds": "Source",
+PLUGIN = {"id": "ending_cards", "name": "Ending Cards", "version": 76, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Break & End Guard's ending (ad, raid, offline)",
           "needs": ("The internet, to fetch the profile pictures",),
           "about": "Wrapping Up, the ad countdown, a Next Stop raid pop-up and See You Soon, in order, as you end.",
-          "new": "Each moment has its own step, and long words show whole. "
+          "new": "Test names each moment as its step does. "
+                 "Before: Each moment has its own step, and long words show whole. "
                  "Before: the small words were in one list under More."}
 
 KIND = "ending_cards"
@@ -381,7 +382,7 @@ class EndingCardsSource(Source):
 
 # Right-click > Preview (user 2026-12-22): this plugin's own moments ---------------------------------------------
 
-PREVIEWS = (("start", "The Wrap Up"), ("ad", "Ad Break"), ("raid", "Raid Countdown"), ("sent", "Raid Sent"),
+PREVIEWS = (("start", "Wrapping Up"), ("ad", "Ad Break"), ("raid", "Next Stop"), ("sent", "Raid Sent"),
             ("offline", "See You Soon"))
 
 

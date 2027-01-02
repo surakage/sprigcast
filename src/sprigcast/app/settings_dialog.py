@@ -91,7 +91,7 @@ LABELS = {
     "goodbye_bloom": "Goodbye Bloom",
     "end_bloom": "Ending Bloom",
     "auto_end": "Switch to Ending",
-    "go_offline": "Go Offline After",
+    "go_offline": "End the Stream by Itself",
     "break_ads": "Ads on Breaks",
     "end_ad": "Ad at the End",
     "ad_seconds": "Ad Length",
@@ -469,7 +469,7 @@ class TimeBoxes(QWidget):
     """(mockup 54, user 2026-12-02) one time as Hours : Minutes : Seconds, each in its own box with its name under it.
     value() is the whole time in seconds, as the countdown keeps it."""
 
-    PARTS = (("Hours", 24), ("Minutes", 59), ("Seconds", 59))
+    PARTS = (("Hours", 24), ("Minutes", 99), ("Seconds", 99))  # (75 seconds typed is 1 minute 15: _tidy)
 
     def __init__(self, seconds: Any, parent: QWidget | None = None):
         super().__init__(parent)
@@ -486,6 +486,7 @@ class TimeBoxes(QWidget):
             box.setFixedSize(64, 40)
             box.setAlignment(Qt.AlignmentFlag.AlignCenter)
             box.setAccessibleName(tt(name))
+            box.editingFinished.connect(self._tidy)
             self.boxes.append(box)
             grid.addWidget(box, 0, i * 2)
             caption = QLabel(tt(name))
@@ -499,7 +500,12 @@ class TimeBoxes(QWidget):
 
     def value(self) -> float:
         h, m, s = (box.value() for box in self.boxes)
-        return float(h * 3600 + m * 60 + s)
+        return float(min(h * 3600 + m * 60 + s, 24 * 3600 + 59 * 60 + 59))
+
+    def _tidy(self) -> None:
+        """(Dew, build 18: 75 typed in Seconds became 07) what's over 59 rolls over once the box is left."""
+        if any(box.value() > 59 for box in self.boxes[1:]):
+            self.setValue(self.value())
 
     def setValue(self, seconds: Any) -> None:  # noqa: N802
         try:
@@ -1312,6 +1318,8 @@ class SettingsDialog(CardDialog):
         if isinstance(text, (QLineEdit, QPlainTextEdit)) and not self.stepped:
             text.selectAll()
             text.setFocus()
+        for least, most in getattr(cls, "least_most", ()):  # (Dew, build 18) a shortest over its longest was accepted
+            self._keep_in_order(least, most)
         # (Dew, PC 0.7-3) what the form shows as it opens: Save says (and writes) only what was really changed
         self._shown_values = self.values()
         if getattr(self, "alerts_page", None) is not None:
@@ -1320,6 +1328,15 @@ class SettingsDialog(CardDialog):
             from sprigcast.app import plugin_steps as steps_page
 
             steps_page._mark_step(self, 0)
+
+    def _keep_in_order(self, least: str, most: str) -> None:
+        """Two numbers where one can't pass the other (`least_most`): the one left alone follows the one typed, once
+        its box is left."""
+        low, high = self.fields.get(least), self.fields.get(most)
+        if not isinstance(low, QAbstractSpinBox) or not isinstance(high, QAbstractSpinBox):
+            return
+        low.editingFinished.connect(lambda: low.value() > high.value() and high.setValue(low.value()))
+        high.editingFinished.connect(lambda: low.value() > high.value() and low.setValue(high.value()))
 
     def to_save(self, before: dict[str, Any]) -> dict[str, Any]:
         """The leaf's settings after Save: what it had, with every box the person changed, and the boxes it already
