@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (QComboBox, QFileDialog, QFrame, QGridLayout, QHBo
                                QPushButton, QScrollArea, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
 from sprigcast.app import theme
-from sprigcast.app.moderation_pages import CARD_GAP, Card, ModPage, button, logo, place_chip, words, mini_x
+from sprigcast.app.moderation_pages import CARD_GAP, Card, ModPage, button, logo, place_chip, words, wrapped, mini_x
 from sprigcast.core.lang import day_words, tr, tt
 
 log = logging.getLogger(__name__)
@@ -225,8 +225,8 @@ class LevelsTab(QWidget):
         disc.setStyleSheet(f"#levelDisc {{ border: 2px solid {theme.ACCENT}; border-radius: 16px; color: {theme.TEXT_BRIGHT};"
                            " font-size: 13px; font-weight: 900; background: transparent; }")
         lay.addWidget(disc)
-        name = words(row["title"], 15, 800, theme.TEXT_BRIGHT)
-        name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        name = wrapped(row["title"], 15, 800, theme.TEXT_BRIGHT)
+        name.setMinimumWidth(20)  # (a long word someone typed never widens the page)
         lay.addWidget(name, 1)
         for kind, tip, act in (("pencil", tr("Change {title}", title=row["title"]), lambda: self._edit_title(row)),
                                ("x", tr("Remove {title}", title=row["title"]), lambda: self._remove_title(row))):

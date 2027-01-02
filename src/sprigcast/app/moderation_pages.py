@@ -244,6 +244,29 @@ def words(text: str, size: int = 13, weight: int = 600, colour: str | None = Non
     return label
 
 
+class _Wraps(QLabel):
+    """One line while there's room, else a second one; never narrower than its longest word, so nothing is cut."""
+
+    def _wide(self, texts) -> int:
+        self.ensurePolished()
+        return max((self.fontMetrics().horizontalAdvance(t) for t in texts), default=0) + 2
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(self._wide([self.text()]), self.fontMetrics().height())
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return QSize(self._wide(self.text().split(" ")), self.fontMetrics().height())
+
+
+def wrapped(text: str, size: int = 13, weight: int = 600, colour: str | None = None) -> QLabel:
+    """words() that takes a second line where its card is narrow (Petal 01-02: cut at 1024 in Spanish and French)."""
+    label = _Wraps(text)
+    label.setWordWrap(True)
+    label.setStyleSheet(f"color: {colour or theme.TEXT}; font-size: {size}px; font-weight: {weight};"
+                        " background: transparent;")
+    return label
+
+
 def badge(n: int) -> QLabel:
     """(Petal) amber, only when something waits: never a 0."""
     chip = QLabel(str(n))

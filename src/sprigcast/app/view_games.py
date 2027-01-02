@@ -12,11 +12,11 @@ from __future__ import annotations
 import logging
 from typing import Any, Callable
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QSize, Qt, Signal
 from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from sprigcast.app import theme
-from sprigcast.app.moderation_pages import CARD_GAP, button, card_style, words
+from sprigcast.app.moderation_pages import CARD_GAP, button, card_style, words, wrapped
 from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
@@ -193,10 +193,11 @@ class GameCard(QFrame):
         self.mark = QLabel()
         self.mark.setStyleSheet("background: transparent;")
         line.addWidget(self.mark)
-        line.addWidget(words(tt(game_name(game)), 15, 800, theme.TEXT_BRIGHT))
+        line.addWidget(wrapped(tt(game_name(game)), 15, 800, theme.TEXT_BRIGHT))
         self.word = words("", 13, 600, theme.MUTED)
         self.word.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.word.setMinimumWidth(0)
+        self.word.installEventFilter(self)  # (its room changes with the name beside it, not only with the card)
         line.addWidget(self.word, 1)
         if one_line:
             pencil = QPushButton()
@@ -221,16 +222,17 @@ class GameCard(QFrame):
             foot.setStyleSheet("background: transparent;")
             low = QHBoxLayout(foot)
             low.setContentsMargins(0, 0, 0, 0)
-            self.number = words("", 14, 800, theme.TEXT_BRIGHT)
+            self.number = wrapped("", 14, 800, theme.TEXT_BRIGHT)
             low.addWidget(self.number, 1)
             more = button("Settings", height=30)
             more.clicked.connect(lambda: page.open_settings(game))
             low.addWidget(more)
             box.addWidget(foot)
 
-    def resizeEvent(self, event) -> None:  # noqa: N802
-        super().resizeEvent(event)
-        self._fit_word()
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if event.type() == QEvent.Type.Resize:
+            self._fit_word()
+        return False
 
     def _fit_word(self) -> None:
         """(Petal) the chat word shows whole or not at all, never cut ("!bigwir")."""

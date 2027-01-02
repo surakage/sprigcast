@@ -54,6 +54,7 @@ class AdbDownloadCard(CardDialog):
         self.progress.hide()
         box.addWidget(self.progress)
         self.go_flat(("phone", "slate"))  # (0.8 flat, Hemlock 12-25)
+        self.heading.setWordWrap(True)  # (Petal 01-02) Spanish's title was cut
         self.go = self.add_buttons(tr("Download"))
         self.go.clicked.disconnect()
         self.go.clicked.connect(self.start)
