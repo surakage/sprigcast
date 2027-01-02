@@ -1103,6 +1103,22 @@ Look leaf_of(const State &s, uint64_t source, uint64_t scene) {
 
 }  // namespace
 
+// How light the camera's room is, 0 to 1, from a few hundred points of its picture: the lightest fifth left out, so a
+// lamp or a screen in a dark room doesn't count as light.
+float room_light(const uint8_t *rgba, int width, int height, int stride) {
+    constexpr int ACROSS = 24, DOWN = 14, COUNT = ACROSS * DOWN, KEPT = COUNT * 4 / 5;
+    std::array<int, COUNT> lights;
+    for (int i = 0; i < COUNT; ++i) {
+        const uint8_t *p = rgba + size_t((2 * (i / ACROSS) + 1) * height / (2 * DOWN)) * stride +
+                           size_t((2 * (i % ACROSS) + 1) * width / (2 * ACROSS)) * 4;
+        lights[size_t(i)] = p[0] * 2 + p[1] * 5 + p[2];
+    }
+    std::nth_element(lights.begin(), lights.begin() + KEPT, lights.end());
+    int sum = 0;
+    for (int i = 0; i < KEPT; ++i) sum += lights[size_t(i)];
+    return static_cast<float>(sum) / (8.0f * 255.0f * KEPT);
+}
+
 bool faces_active() { return g_active_until.load(std::memory_order_relaxed) > now_seconds(); }
 
 void faces_place(uint64_t scene, uint64_t part, uint64_t parent, const std::array<float, 8> &corners) {

@@ -24,6 +24,7 @@ void say(const std::string &words) {
 constexpr double RATE = 15;           // looks a second, as Android
 constexpr int LOOK_SIDE = 480;        // the finder's copy, on its long side (the PC's faces_due)
 constexpr float DEEP_BELOW = 0.5f;    // the PC's: deep skin takes the "@deep" paints
+constexpr float LIGHT_ABOVE = 0.57f;  // ...until it's well past it, or whiskers go black and white by turns
 constexpr double SAY_EVERY_S = 3, LOST_S = 0.4;  // (a missed look or two isn't a lost face)
 
 struct Picture {
@@ -99,7 +100,7 @@ struct Slot {
 
     // On the graphics chip: the one for this skin, sent again only when it's another.
     void put(float skin) {
-        const bool d = deep.any() && skin < DEEP_BELOW;
+        const bool d = deep.any() && skin < (shows_deep ? LIGHT_ABOVE : DEEP_BELOW);
         if (!any()) {
             gone();
             changed = false;

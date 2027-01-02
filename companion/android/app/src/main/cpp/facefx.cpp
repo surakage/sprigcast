@@ -74,9 +74,21 @@ in vec2 v_uv;
 uniform sampler2D picture;
 uniform vec4 colour;   // the colour (premultiplied), or with use > 0 how much of the picture
 uniform float use;
+uniform float dim;     // how bright the picture is drawn, for the room
 out vec4 out_colour;
-void main() { out_colour = use > 0.5 ? texture(picture, v_uv) * colour.a : colour; }
+void main() { out_colour = use > 0.5 ? texture(picture, v_uv) * vec4(vec3(dim), 1.0) * colour.a : colour; }
 )";
+// The engine's fragment shader, with the paint drawn as dim as the room
+std::string dimming(std::string s) {
+    const auto put = [&](const std::string &from, const std::string &to) {
+        const auto at = s.find(from);
+        if (at != std::string::npos) s.replace(at, from.size(), to);
+    };
+    put("color = vec4(clamp(rgb, 0.0, 1.0), c.a * k[0].w);", "color = vec4(clamp(rgb, 0.0, 1.0) * dim, c.a * k[0].w);");
+    put("out vec4 color;", "out vec4 color;\nuniform float dim;");
+    return s;
+}
+
 constexpr double IDLE_S = 10;  // nothing offered this long: the models are let go
 
 double steady() {
@@ -123,7 +135,27 @@ constexpr double HEAD_TOP[3] = {0.0, -8.26, 5.5};
 // The PC's head_fit: the mesh's stiff points fitted to a level head as one turn, size and place (Horn's quaternion
 // way, the same best fit as the PC's SVD). The head's tilt in the picture and the middle of its top; false when
 // the points don't make a head.
-bool head_fit(const float *mesh, double &tilt, double &mid_x, double &mid_y) {
+struct Pose {  // where a spot of the level head (HEAD_IS's units) is in the picture (the PC's head_pose)
+    double R[3][3], size = 0, pm[3], mm[3], flip = 1;
+    void at(double x, double y, double z, double &out_x, double &out_y) const {
+        const double d[3] = {x * flip - mm[0], y - mm[1], z - mm[2]};
+        out_x = (size * (R[0][0] * d[0] + R[0][1] * d[1] + R[0][2] * d[2]) + pm[0]) * flip;
+        out_y = size * (R[1][0] * d[0] + R[1][1] * d[1] + R[1][2] * d[2]) + pm[1];
+    }
+};
+
+constexpr double MANE_Z = 1;  // how far back a mane goes round that head (its eyes are at -3.4)
+
+// Where ears grow on that head's skull, from a faces.json ear's spread and lift: the PC's ear_spot. Set into the head, not
+// on its outline, so a tilted or turned head shows no gap under them (user 2027-01-02: "the ears on mobile is not close").
+void ear_spot(double side, double spread, double lift, double wide, double &x, double &y, double &z) {
+    constexpr double TALL = 17.3, MIDDLE = -3.5, ACROSS = 7.8, UP = 7.0, INWARD = 0.7, SINK = 0.47;
+    const double lean = std::atan2(spread * TALL, MIDDLE - HEAD_TOP[1] + lift * TALL) * INWARD;
+    // (a wide ear's foot is hollow, more the further down the side it grows: lower, so its corners touch the head too)
+    x = side * ACROSS * std::sin(lean), y = MIDDLE - UP * std::cos(lean) + wide * TALL * SINK * std::pow(std::sin(lean), 2), z = 1.5;
+}
+
+bool head_fit(const float *mesh, double &tilt, double &mid_x, double &mid_y, Pose &pose) {
     double p[38][3], pm[3] = {0, 0, 0}, mm[3] = {0, 0, 0};
     const bool flip = mesh[454 * 3] < mesh[234 * 3];  // (a mirrored camera)
     for (int i = 0; i < 38; ++i)
@@ -165,6 +197,10 @@ bool head_fit(const float *mesh, double &tilt, double &mid_x, double &mid_y) {
         for (int b = 0; b < 3; ++b) tr += R[b][a] * S[a][b];
     const double size = tr / std::max(1e-9, var);
     if (!std::isfinite(size) || size <= 0) return false;
+    std::memcpy(pose.R, R, sizeof R);
+    std::memcpy(pose.pm, pm, sizeof pm);
+    std::memcpy(pose.mm, mm, sizeof mm);
+    pose.size = size, pose.flip = flip ? -1 : 1;
     double across[3] = {R[0][0], R[1][0], R[2][0]}, middle[3];
     for (int a = 0; a < 3; ++a) {
         middle[a] = pm[a];
@@ -219,7 +255,13 @@ struct Fx::State {
     std::vector<float> points;    // 468 x 3, the drawing's pixels, steadied and led
     GLuint program = 0, vao = 0, vbo = 0, ibo = 0;
     GLuint flat = 0, flat_vao = 0, flat_vbo = 0;
-    GLint flat_colour = -1, flat_use = -1;
+    GLint flat_colour = -1, flat_use = -1, flat_dim = -1, paint_dim = -1;
+    std::atomic<float> room{-1};  // how light the camera's picture is...
+    float dim = 1;                // ...and how bright what is drawn is for it: white ears in a dim room looked stuck on
+    void dim_to_room() {
+        const float light = room;
+        dim = light < 0 ? 1.0f : std::clamp(1.0f - (0.28f - light) * 2.0f, 0.58f, 1.0f);
+    }
     double roll_was = 0, roll_time = -1e9, ear_lag = 0;  // the ears' swing
     // the fruit picture shown (held until the head is clearly nearer the next one)
     const Fruit *held_fruit = nullptr;
@@ -268,7 +310,7 @@ struct Fx::State {
     bool ready_gl() {
         if (program || failed) return !failed;
         const GLuint vs = compile(GL_VERTEX_SHADER, es3(FACE_GLSL_VERTEX));
-        const GLuint fs = compile(GL_FRAGMENT_SHADER, es3(FACE_GLSL_FRAGMENT));
+        const GLuint fs = compile(GL_FRAGMENT_SHADER, dimming(es3(FACE_GLSL_FRAGMENT)));
         if (!vs || !fs) {
             failed = true;
             return false;
@@ -293,6 +335,7 @@ struct Fx::State {
         const char *names[4] = {"paint", "camera", "person_mask", "room"};
         for (int i = 0; i < 4; ++i) glUniform1i(glGetUniformLocation(program, names[i]), i);
         k = glGetUniformLocation(program, "k");
+        paint_dim = glGetUniformLocation(program, "dim");
         glGenVertexArrays(1, &vao);
         glGenBuffers(1, &vbo);
         glGenBuffers(1, &ibo);
@@ -331,6 +374,7 @@ struct Fx::State {
         glUniform1i(glGetUniformLocation(flat, "picture"), 0);
         flat_colour = glGetUniformLocation(flat, "colour");
         flat_use = glGetUniformLocation(flat, "use");
+        flat_dim = glGetUniformLocation(flat, "dim");
         glGenVertexArrays(1, &flat_vao);
         glGenBuffers(1, &flat_vbo);
         glBindVertexArray(flat_vao);
@@ -357,6 +401,7 @@ struct Fx::State {
         glUseProgram(flat);
         glUniform4fv(flat_colour, 1, colour);
         glUniform1f(flat_use, picture ? 1.0f : 0.0f);
+        glUniform1f(flat_dim, dim);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, picture);
         glBindVertexArray(flat_vao);
@@ -553,6 +598,8 @@ void Fx::offer(const uint8_t *rgba, int width, int height, int stride, double ti
             std::memcpy(s_->picture.data() + static_cast<size_t>(y) * width * 4, rgba + static_cast<size_t>(y) * stride,
                         static_cast<size_t>(width) * 4);
         s_->pw = width, s_->ph = height, s_->ptime = time;
+        const float light = sc::face::room_light(s_->picture.data(), width, height, width * 4), was = s_->room;
+        s_->room = was < 0 ? light : was + (light - was) * 0.1f;  // (a flash on a screen behind: hardly)
         s_->waiting = true;
         s_->offered = time;
         s_->offered_at = steady();
@@ -562,6 +609,7 @@ void Fx::offer(const uint8_t *rgba, int width, int height, int stride, double ti
 }
 
 float Fx::skin() const { return s_->skin; }
+float Fx::dim() const { return s_->dim; }
 
 double Fx::look_ms() const { return s_->ms; }
 
@@ -596,6 +644,7 @@ int Fx::draw(unsigned camera, int width, int height, const Look &look, double ti
     }
     if (s.x.empty()) return 0;
     const double fade = s.fade(now);
+    s.dim_to_room();
     if (fade <= 0) return 0;
     const bool touch = look.smooth > 0 || look.eyes > 0 || look.under > 0 || look.glow > 0;
     const Fruit *fruit = look.fruit && !look.fruit->pictures.empty() ? look.fruit : nullptr;
@@ -783,7 +832,7 @@ int Fx::draw(unsigned camera, int width, int height, const Look &look, double ti
         n.k[4][3] = 0;
         s.draw_shape(n, 0, camera);
     }
-    const auto paint = [&](unsigned texture, float opacity, float light) {
+    const auto paint = [&](unsigned texture, float opacity, float light, float dim) {
         f.kind = SC_FACE_PAINT;
         f.opacity = static_cast<float>(fade * std::clamp(opacity, 0.0f, 1.0f));
         f.light = light;
@@ -795,9 +844,11 @@ int Fx::draw(unsigned camera, int width, int height, const Look &look, double ti
         if (!to.ok) n.k[1][0] = 0;
         sc::face::paint_shape(f, to, s.shape);
         n.k[1][3] = look.premultiplied ? 1.0f : 0.0f;
+        glUseProgram(s.program);
+        glUniform1f(s.paint_dim, dim);
         s.draw_shape(n, texture, camera);
     };
-    if (look.makeup) paint(look.makeup, look.makeup_opacity, 0.4f);  // (the PC's touch_up: makeup at the look's amount)
+    if (look.makeup) paint(look.makeup, look.makeup_opacity, 0.4f, 1.0f);  // (the PC's touch_up: makeup at the look's amount)
     if (look.critter && s.ready_flat()) {
         // the PC's _ears and _prop for a critter: the head's pose from its stiff points, steadied once a look
         const Critter &cr = *look.critter;
@@ -825,7 +876,8 @@ int Fx::draw(unsigned camera, int width, int height, const Look &look, double ti
         // The pose comes straight from the face as it is placed in this picture: already steadied, and held to the head
         // (user 2027-01-01, trial 2679: ears floated off; 2027-01-02: "make sure the face filters are tightened up")
         double lv = roll, mx = 0, my = 0, back_x = 0, back_y = 0;
-        if (head_fit(p, lv, mx, my)) {
+        Pose pose;
+        if (head_fit(p, lv, mx, my, pose)) {
             const double fx = std::cos(lv), fy = std::sin(lv), ux = std::sin(lv), uy = -std::cos(lv);
             const double dx = mx - topx, dy = my - topy;
             const double along = dx * fx + dy * fy, up = (dx * ux + dy * uy) * 0.4;
@@ -859,6 +911,12 @@ int Fx::draw(unsigned camera, int width, int height, const Look &look, double ti
             const double crx = topx + (Rx * back_r + Ux * back_u * 0.6);
             const double cry = topy + (Ry * back_r + Uy * back_u * 0.6);
             const auto root = [&](const Critter::Ear &e, double &x, double &y) {
+                if (pose.size > 0) {
+                    double sx, sy, sz;
+                    ear_spot(e.side, e.spread, e.lift, e.size * e.w / std::max(1.0f, e.box_h), sx, sy, sz);
+                    pose.at(sx, sy, sz, x, y);
+                    return;
+                }
                 x = crx + (Rx * e.side * e.spread * turn + Ux * e.lift) * tall;
                 y = cry + (Ry * e.side * e.spread * turn + Uy * e.lift) * tall;
             };
@@ -886,17 +944,25 @@ int Fx::draw(unsigned camera, int width, int height, const Look &look, double ti
             const double t2 = std::cos(std::clamp(yaw, -55.0, 55.0) * M_PI / 180);
             double px = cr.mane_eye_x, py = cr.mane_eye_y;
             double k = gap / t2 / std::max(1e-3f, cr.mane_gap);
+            double away_x = 0, away_y = 0;  // it goes round the head behind the eyes: that far back as the head turns
+            if (pose.size > 0) {
+                double ex, ey;
+                pose.at(0, -2.6, MANE_Z, away_x, away_y);
+                pose.at(0, -2.6, -3.4, ex, ey);
+                away_x -= ex, away_y -= ey;
+            }
             if (cr.mane_snug != 1) {
                 const double mx = px, my = py + cr.mane_gap * 0.9;
                 px = mx + (px - mx) / cr.mane_snug, py = my + (py - my) / cr.mane_snug;
                 k *= cr.mane_snug;
             }
-            image_at(cr.mane, cr.mane_w, cr.mane_h, (e0x + e1x) / 2, (e0y + e1y) / 2, px, py, k, roll * 180 / M_PI, t2,
+            image_at(cr.mane, cr.mane_w, cr.mane_h, (e0x + e1x) / 2 + away_x, (e0y + e1y) / 2 + away_y, px,
+                     py, k, roll * 180 / M_PI, t2,
                      float(fade));
         }
         glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     }
-    if (look.paint) paint(look.paint, look.paint_opacity, look.light);
+    if (look.paint) paint(look.paint, look.paint_opacity, look.light, s.dim);
     glDisable(GL_BLEND);
     glUseProgram(0);
     glActiveTexture(GL_TEXTURE0);
