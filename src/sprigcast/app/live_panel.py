@@ -911,7 +911,9 @@ class LivePanel(QWidget):
         try:
             menu.exec(where)
         finally:
-            if tile is not None:
+            import shiboken6
+
+            if tile is not None and shiboken6.isValid(tile):  # (Petal) Rename or Remove may have made the tiles anew
                 tile.menu_open = False
                 tile.update()
         menu.deleteLater()  # a new menu each right-click: kept, each one held a window handle for good
