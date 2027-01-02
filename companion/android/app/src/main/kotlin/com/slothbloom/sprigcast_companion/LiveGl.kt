@@ -70,6 +70,7 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
     private class Input(val texture: Int, val st: SurfaceTexture, val surface: Surface) {
         val matrix = FloatArray(16)
         var fresh = false
+        var behindCard = false // its newest picture was taken while the stream showed the card
         var w = 0
         var h = 0
     }
@@ -122,7 +123,13 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
     private var behindNs = 0L // how far back the shown picture is while a face look holds pictures (FaceFx)
     private var sentNs = 0L // the last picture's time: the encoders only take times that go up
     private var keptNs = 0L
-    private var wasHidden = false // the stream had the plain picture at the last one drawn
+    private var wasPrivate = false // the dead zone copy had the card too at the last picture drawn
+
+    /** The stream shows the card, and keeps it after a pause until the camera's first new picture (never one taken
+     *  while paused, nor a dark picture while the camera opens again). A shared screen doesn't wait: a still one may
+     *  send nothing new for minutes. */
+    private var cardUp = false
+    private var cardOffNs = 0L // when the pause ended, as first drawn
 
     /** The Stand By card (a still 2D texture, drawn into the stream while paused; 0 = none yet). */
     private var card = 0
@@ -331,16 +338,26 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
             i.st.getTransformMatrix(i.matrix)
             i.fresh = true
             val now = System.nanoTime()
+            if (!paused) {
+                i.behindCard = false
+                if (i === camera && cardUp) {
+                    cardUp = false
+                    faces.forgetHeld()
+                    faceTex = 0
+                    nextDrawNs = now // this one is drawn, whatever the pace says
+                    AppLog.i(TAG, "live: the camera's first new picture after the card, ${if (cardOffNs == 0L) 0 else (now - cardOffNs) / 1_000_000} ms after the pause ended")
+                }
+            }
             val gap = 1_000_000_000L / drawFps
             if (now < nextDrawNs - gap / 4) return // at most drawFps pictures a second
             nextDrawNs = if (now - nextDrawNs > gap) now + gap else nextDrawNs + gap // late: start the clock again
             lastDrawNs = now
-            val hidden = paused || (keep != EGL14.EGL_NO_SURFACE && keepPrivate)
-            if (wasHidden && !hidden) { // nothing taken before the camera was shown again goes out after it
+            val hidden = keep != EGL14.EGL_NO_SURFACE && keepPrivate
+            if (wasPrivate && !hidden) { // the copy gets nothing taken while it was hidden either
                 faces.forgetHeld()
                 faceTex = 0
             }
-            wasHidden = hidden
+            wasPrivate = hidden
             faceFrame(i, now)
             toEncoder(now - behindNs)
             if (keep != EGL14.EGL_NO_SURFACE && now - behindNs > keptNs) {
@@ -520,12 +537,21 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         GLES20.glViewport(0, 0, w, h)
         GLES20.glClearColor(0.039f, 0.055f, 0.047f, 1f) // Night Canopy #0A0E0C
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
-        if (paused && stream) {
+        val s = screen
+        val c = camera
+        if (stream && paused) {
+            cardUp = true
+            cardOffNs = 0L
+            c?.behindCard = true
+            second?.behindCard = true
             drawCard(w, h)
             return
         }
-        val s = screen
-        val c = camera
+        if (stream && cardUp && s == null) {
+            if (cardOffNs == 0L) cardOffNs = System.nanoTime()
+            drawCard(w, h)
+            return
+        }
         if (s != null) {
             // the screen keeps its own shape, as big as fits (a tall app in a wide stream gets dark sides)
             val have = s.w.toFloat() / max(s.h, 1)
@@ -538,7 +564,7 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
             // Drawn only inside the bars (scissor), so it costs only those pixels.
             blurredBars(s, fw, fh, w, h, turn = 0, mirror = false, natural = false)
             draw(s, sx0, sy0, sx0 + fw, sy0 + fh, w, h, turn = 0, mirror = false, circle = false, natural = false)
-            if (c != null && bubbleOn && c.fresh && bubbleInStream()) {
+            if (c != null && bubbleOn && c.fresh && !(stream && c.behindCard) && bubbleInStream()) {
                 // the bubble sits on the shared picture (its spot and size follow the screen, not the stream's bars)
                 val side = bubbleSize * min(fw * w, fh * h)
                 val bw = side / w
@@ -561,7 +587,7 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
             if (faceTex != 0) drawFaceTex(x0, y0, x0 + fw, y0 + fh)
             else draw(c, x0, y0, x0 + fw, y0 + fh, w, h, cameraTurn, cameraMirror, circle = false, natural = cameraSensorSideways)
             val b = second
-            if (b != null && bubbleOn && b.fresh) {
+            if (b != null && bubbleOn && b.fresh && !(stream && b.behindCard)) {
                 // Two Cameras: the other camera in the round bubble, placed on the main camera's picture
                 val side = bubbleSize * min(fw * w, fh * h)
                 val bw = side / w
