@@ -459,7 +459,7 @@ for ...`, with the window's own thread among them. And each second the window wa
 (`fit_boxes`, `fit_tickers`, `shown_all` in the hold's line).
 
 Phone Go Live use (Briar, 2027-01-02: nothing said what a face filter costs the phone): each `live: minute N` line now
-ends with `app used N% of one core, battery draw N mA | charging | battery draw not given, face filter on N of N s`.
+ends with `app used N% of one core, battery draw N mA | charging | battery draw not given, memory N MB, face filter on N of N s`.
 Compare minutes of one stream with the filter off and on, unplugged, at the same fps and network rung. The draw is the
 whole phone's, screen and signal included; the processor figure is the app's own and leaves out the graphics chip.
 
@@ -468,9 +468,17 @@ filter on N of N pictures`. Apple gives apps no battery draw in mA, so its batte
 The iPhone writes the same `face:` lines as Android (shown N pictures back, on the face after N ms, no face seen, off).
 
 Phone restarts (Briar, 2027-01-02, from the S26's log: trial 2666 started again at 12:50:47 and nothing said why): after
-each start the phone logs `LastExit: the app last closed at HH:MM:SS: crash | freeze | Android needed the memory | closed
-by hand | closed itself | a permission changed | Android said it used too much | Android's reason N (<Android's words>)`,
-once per closing. Android 11 and up.
+each start the phone logs `LastExit: the app closed at MM-DD HH:MM:SS: crash | freeze | Android needed the memory | closed
+by hand | closed itself | a permission changed | Android said it used too much | Android's reason N (<Android's words>), on screen |
+streaming or sharing out of sight | partly in use | in the background, using N MB`,
+one line for each closing since the last start, then `last exit: telling the user (<kind>)` if a note is shown.
+Android 11 and up.
+
+Phone Stand By, lock and dead zone card (Briar, 2027-01-02: coming back, a repeat could send a picture taken during the
+pause, or a dark one while the camera opened again). The card now stays until the camera's first new picture:
+`live: the camera's first new picture after the card, N ms after the pause ended`, after `live: camera back`. No such line
+means the card is still up because the camera sent nothing. A shared screen comes back at once.
+
 After build 18, Dew's PC window checks (2027-01-02): the taskbar's red dot never showed on Windows, though the log
 said "on": SprigCast's own app id makes a pinned button show its shortcut's icon, never the window's. Windows now
 gets the taskbar's own overlay on the main window's button (ITaskbarList3.SetOverlayIcon), and its answer is logged:
