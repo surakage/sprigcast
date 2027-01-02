@@ -3,6 +3,65 @@
 // take_video_picture and just before its draw_frame.
 #pragma once
 
+// A camera's pictures stop waiting (face_behind.h): the newest shows, and the card gets the others back.
+void end_behind(sc_engine &e, uint64_t id, bool show, std::unordered_set<uint64_t> &changed) {
+    const auto found = e.behinds.find(id);
+    if (found == e.behinds.end()) return;
+    sc::face::Behind &b = found->second;
+    if (const int last = show ? b.newest() : -1; last >= 0) {
+        with_comp(e, [&](auto &comp) { std::swap(comp.sources[id], comp.sources[sc::face::behind_id(id, last)]); });
+        b.shown_came = b.came[last];
+        changed.insert(id);
+    }
+    for (int i = 0; i < sc::face::BEHIND_SLOTS; ++i) check(sc_source_forget(e.dev, sc::face::behind_id(id, i)));
+    with_comp(e, [&](auto &comp) {
+        const auto newest = comp.face_newest.find(id);
+        if (newest != comp.face_newest.end()) newest->second.source = 0;
+    });
+    sc::face::shows(id, b.shown_came);
+    if (b.shown)
+        log_line(SC_LOG_INFO, "engine: a camera's pictures no longer wait for their faces (" + std::to_string(b.shown) +
+                                  " shown, " + std::to_string(static_cast<int>(1000 * b.waited / static_cast<double>(b.shown))) +
+                                  " ms after they came, " + std::to_string(static_cast<int>(1000 * b.seconds)) + " wanted)");
+    e.behinds.erase(found);
+}
+
+// Source `id`'s player while a plugin draws on faces: a new picture waits in a hidden source and the one that has
+// waited long enough takes the camera's place. True when the new picture was taken here. `straight`: it must show at
+// once (turned, blank or laid out at another size).
+bool picture_waits(sc_engine &e, uint64_t id, const std::pair<double, double> *ask, bool picture, bool straight,
+                   const MediaDue &due, double t, std::unordered_set<uint64_t> &changed) {
+    if (!ask || ask->second <= t || straight) {
+        end_behind(e, id, !straight && !picture, changed);
+        return false;
+    }
+    sc::face::Behind &b = e.behinds[id];
+    if (b.seconds <= 0)
+        log_line(SC_LOG_INFO, "engine: a camera's pictures wait " + std::to_string(static_cast<int>(1000 * ask->first)) +
+                                  " ms for their faces (SPRIGCAST_NO_FACE_WAIT=1 shows them as they come)");
+    b.seconds = ask->first;
+    if (const int slot = b.take(t); slot >= 0) {
+        with_comp(e, [&](auto &comp) {
+            std::swap(comp.sources[id], comp.sources[sc::face::behind_id(id, slot)]);
+            const auto newest = comp.face_newest.find(id);
+            if (newest != comp.face_newest.end() && newest->second.source == sc::face::behind_id(id, slot))
+                newest->second.source = 0;
+        });
+        changed.insert(id);
+    }
+    const int slot = picture ? b.room() : -1;
+    if (slot >= 0 && take_waiting_picture(e, id, sc::face::behind_id(id, slot), due)) {
+        b.put(slot, t);
+        with_comp(e, [&](auto &comp) {
+            comp.face_newest[id] = {sc::face::behind_id(id, slot), t, ++e.face_pictures};
+        });
+        changed.insert(id);  // the finder's copy is made as the canvas is drawn
+    }
+    b.plan(t + static_cast<double>(e.frame_every) / static_cast<double>(qpf()));
+    sc::face::shows(id, b.next_came());
+    return picture;
+}
+
 // Videos, GIFs, sound files and audio visualizers: each one's newest picture.
 void take_videos(sc_engine &e, const std::vector<std::pair<uint64_t, std::shared_ptr<void>>> &medias,
                  const std::vector<std::pair<uint64_t, std::shared_ptr<void>>> &visuals,
@@ -32,12 +91,27 @@ void take_videos(sc_engine &e, const std::vector<std::pair<uint64_t, std::shared
         if (found->second.raw) check(sc_source_forget(e.dev, sc::turn_raw_id(found->first)));
         found = e.turn_draws.erase(found);
     }
+    std::unordered_map<uint64_t, std::pair<double, double>> behind_asks;
+    const double face_now = sc::face::now_seconds();
+    const bool faces = sc::face::faces_active();
+    {
+        std::lock_guard<std::mutex> lock(e.state);
+        for (auto ask = e.behind_asks.begin(); ask != e.behind_asks.end();)
+            ask = ask->second.second <= face_now ? e.behind_asks.erase(ask) : std::next(ask);
+        behind_asks = e.behind_asks;
+    }
+    for (auto found = e.behinds.begin(); found != e.behinds.end();) {  // its player went
+        const uint64_t id = (found++)->first;
+        if (std::none_of(medias.begin(), medias.end(), [&](const auto &m) { return m.first == id; }))
+            end_behind(e, id, false, changed);
+    }
     for (auto &[id, player] : medias) {
         auto &seen = e.media_seen[id];
         if (seen.first != player.get()) seen = {player.get(), 0};
         const auto sized = media_sizes.find(id);
         const std::pair<int, int> size = sized == media_sizes.end() ? std::pair<int, int>{0, 0} : sized->second;
         auto &has = e.media_sized[id];
+        const bool resized = has != size;
         if (has != size) {  // a new size: the picture it has is taken again, laid out at it
             has = size;
             seen.second = 0;
@@ -90,8 +164,24 @@ void take_videos(sc_engine &e, const std::vector<std::pair<uint64_t, std::shared
             due.how.layout_height = turned.pic_h;
         }
         const bool picture = due.what == SC_MEDIA_PICTURE && (due.data || due.texture);
-        if (picture || due.what == SC_MEDIA_BLANK) changed.insert(id);
-        if (picture) {
+        const auto ask = behind_asks.find(id);
+        const bool waits = (ask != behind_asks.end() || e.behinds.count(id)) &&
+                           picture_waits(e, id, ask == behind_asks.end() ? nullptr : &ask->second, picture,
+                                         resized || to_raw || turned.raw || due.what == SC_MEDIA_BLANK, due, face_now,
+                                         changed);
+        if (picture && !waits && faces) {  // shown as it comes: a look at it is at the time it came
+            const bool turns = to_raw || turned.raw;  // (drawn turned, it changes between pictures too)
+            with_comp(e, [&](auto &comp) {
+                if (turns) comp.face_newest.erase(id);
+                else comp.face_newest[id] = {0, face_now, ++e.face_pictures};
+            });
+            if (turns) sc::face::shows_forget(id);
+            else sc::face::shows(id, face_now);
+        }
+        if ((picture && !waits) || due.what == SC_MEDIA_BLANK) changed.insert(id);
+        if (waits) {
+            e.kept_sources.erase(id);
+        } else if (picture) {
             e.kept_sources.erase(id);
             take_video_picture(e, id, to, due);
         } else if (due.what == SC_MEDIA_BLANK) {

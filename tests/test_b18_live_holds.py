@@ -34,7 +34,7 @@ def test_sprig_sizes_wait_while_a_menu_is_up_and_come_after(monkeypatch, caplog)
     window._info_held_at -= 1.0
     caplog.set_level(logging.INFO)
     assert list(MainWindow._engine_events(window)) == [newest]  # only the newest, once the menu has gone
-    assert "read 1000 ms late" in caplog.text or "ms late, after a menu closed" in caplog.text
+    assert "waited for a menu (open 1.0 s), read as it closed" in caplog.text  # (Dew, build 18) not a fault
     assert list(MainWindow._engine_events(window)) == []
 
 

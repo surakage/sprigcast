@@ -530,6 +530,7 @@ class StreamPage(QWidget):
         key_row = QHBoxLayout(self.key_row)
         key_row.setContentsMargins(0, 0, 0, 0)
         self.key = QLineEdit()
+        self.key.setAccessibleName(tt("Stream key"))  # (Dew, build 18) in a row of its own: no label reads it out
         self.key.setEchoMode(QLineEdit.EchoMode.Password)
         self.key.textEdited.connect(self._edited)
         from sprigcast.app import icons
@@ -697,6 +698,7 @@ class StreamPage(QWidget):
         bl.addWidget(self.auto_bitrate)
         bl.addStretch(1)
         form.addRow(tt("Bitrate"), bitrate_row)
+        self.bitrate.setAccessibleName(tt("Bitrate"))  # (Dew, build 18) the row's label names the row, not the box
         # The sound this place sends (Root PR 1372, Game Awards co-stream): everything, or VOD-safe so YouTube's
         # live Content ID never hears the show. Hidden with Twitch Enhanced, which always sends everything.
         self.audio = QComboBox()
