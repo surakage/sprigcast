@@ -974,10 +974,10 @@ def _stops() -> list[Stop]:
              "game. A path is a set of places to stream to, like Weekdays or Events. Both are named up here; click to "
              "switch. Made a change you regret? Gardens › Restore Earlier Version puts back an earlier save."),
              _chip_or_menu(tr("Gardens"))),
-        # (0.8 Tools menu, PRs 2265/2308/2401; Petal build 16 row 28) three groups; what's in each said once, the rest at its own stop
+        # (0.8 Tools menu, PRs 2265/2308/2401; Petal build 16 row 28) three groups; what's in each said once, the rest at its own stop; Lights its own line (PR 3305)
         Stop(tr("Menus"), tr("Tools"), tr("{where} Tools, in three groups. Set Up has Get Started and Garden Check, which holds the Stream Doctor. "
              "Chat & Viewers has Chat, Sprouts, Twitch Extension and Phone & Guests. Look & Sound has Brand Kit, "
-             "with your colors, fonts, Seeds and Lights, then Sound, Voices and Plugins.", where=_menus_at())
+             "with your colors, fonts and Seeds, then Lights, Sound, Voices and Plugins.", where=_menus_at())
              + " " + tr("The Plugin Store adds overlays and games, like Alerts, Instant Replay, Word Bloom and Critter "
                         "Catch: search it or browse, and click a card to see everything about it."), _menu(tr("Tools")),
              opens=_menu_button_list, path=("Tools",), ring=("Plugins",)),
