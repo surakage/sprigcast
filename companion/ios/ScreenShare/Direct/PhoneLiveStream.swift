@@ -243,6 +243,8 @@ final class PhoneLiveStream {
     work.async { [weak self] in
       guard let self else { return }
       defer { self.busyEncoding = false }
+      // the encoder's times only go up: a face look going on (its pictures are a moment older) as a still picture ends
+      if time <= self.lastTime { return }
       if self.paused, let card = self.card {
         // Stand By: the card at the camera's own pace (players stay smooth), the phone's preview keeps the camera
         self.lastVideo = ProcessInfo.processInfo.systemUptime

@@ -309,6 +309,17 @@ final class PhoneFace {
   /// The app is about to leave the screen, or the stream ended: nothing may be drawn after this returns.
   func rest(_ on: Bool) { sc_faces_rest(faces, on ? 1 : 0) }
 
-  /// The camera's picture with the look on it, or as it came.
-  func run(_ picture: CVPixelBuffer) -> CVPixelBuffer { sc_faces_frame(faces, picture) ?? picture }
+  /// Another camera, or the phone turned: what was kept from before isn't shown.
+  func fresh() { sc_faces_fresh(faces) }
+
+  /// The picture to show now and when the camera took it: the one from a moment before with the look on it, or this one
+  /// as it came. nil: show nothing new (the first few pictures after a look goes on are still being kept).
+  func run(_ picture: CVPixelBuffer, time: Double) -> (picture: CVPixelBuffer, time: Double)? {
+    var made: CVPixelBuffer?
+    var at = time
+    let did = sc_faces_frame(faces, picture, time, &made, &at)
+    if did == Int32(SC_FACES_WAIT) { return nil }
+    if let made { return (made, at) }
+    return (picture, time)
+  }
 }

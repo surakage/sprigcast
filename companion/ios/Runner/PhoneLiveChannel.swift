@@ -640,6 +640,7 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
         self.videoInput = new
         self.pickMode(new)
         self.front.toggle()
+        self.face.fresh()
       } else {
         self.session.addInput(old)
       }
@@ -815,6 +816,7 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
     }
     if connection.videoOrientation != way {
       connection.videoOrientation = way
+      face.fresh()
       PhoneLog.write("go live: camera turned (\(held.isLandscape ? "sideways" : "upright"))")
     }
     if connection.isVideoMirroringSupported {
@@ -829,13 +831,15 @@ final class PhoneLiveCamera: NSObject, FlutterTexture, AVCaptureVideoDataOutputS
       return
     }
     guard let camera = CMSampleBufferGetImageBuffer(sample) else { return }
-    let pixels = face.run(camera)
+    // a face look shows the picture from a moment before, and its own time goes with it, so the sound stays in step
+    guard let (pixels, time) = face.run(camera, time: CMSampleBufferGetPresentationTimeStamp(sample).seconds)
+    else { return }
     previewLock.lock()
     preview = pixels
     let own = streamPreview != nil
     previewLock.unlock()
     if textureId >= 0, !own { textures?.textureFrameAvailable(textureId) }
-    stream.picture(pixels, orientation: .up, time: CMSampleBufferGetPresentationTimeStamp(sample).seconds)
+    stream.picture(pixels, orientation: .up, time: time)
   }
 
   func copyPixelBuffer() -> Unmanaged<CVPixelBuffer>? {
