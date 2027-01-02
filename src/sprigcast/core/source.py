@@ -49,6 +49,9 @@ class Source(ABC):
     # (user 2026-12-05 "see it in the canvas so you can move it around") a plugin that shows nothing until something
     # happens: True while its last picture was painted.clear_frame (set by the engine). Build then shows its sample.
     idle = False
+    # It never hands over a picture of its own (a sound, a sprig placed in a bloom): the render thread leaves it out of
+    # each frame's round instead of asking 15 to 60 times a second.
+    no_picture = False
 
     @classmethod
     def sample(cls, settings: dict[str, Any]) -> Any:
@@ -168,6 +171,9 @@ def known_kinds() -> list[str]:
 
 def source_class(kind: str):
     """The class registered for `kind`, or None. Lets the UI read a kind's `label` and `defaults`."""
-    import sprigcast.sources  # noqa: F401
+    found = _REGISTRY.get(kind)
+    if found is None:  # (asked for every source twice a second and more: an import each time holds Python's lock)
+        import sprigcast.sources  # noqa: F401
 
-    return _REGISTRY.get(kind)
+        found = _REGISTRY.get(kind)
+    return found

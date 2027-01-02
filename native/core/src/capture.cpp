@@ -19,6 +19,7 @@
 // build 48).
 #include "base.h"
 #include "capture_drift.h"
+#include "capture_pause.h"
 
 #include <algorithm>
 #include <atomic>
@@ -146,6 +147,9 @@ struct sc_capture {
     Converter converter;
     std::vector<float> converted;
     sc::sound::DriftMeter drift;  // evens out a device whose clock runs slow or fast (capture_drift.h)
+    sc::sound::PauseMeter pause;  // the reading thread's own; `paused` is what it last found, under `lock`
+    sc::sound::PauseMeter::Pause paused;
+    int64_t position = -1;        // the device's number of the samples push() is given next (Windows tells it)
     std::string drift_name;       // the device, for the log line when that starts
     std::mutex direct_lock;            // guards direct (a playback being closed waits for the push in hand)
     sc_playback *direct = nullptr;     // low delay: also handed straight to this playback (sc_capture_direct)
@@ -174,12 +178,18 @@ struct sc_capture {
             sc::log_line(SC_LOG_WARNING, "sound capture: " + error);
     }
 
+    static double seconds_now() {
+        return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
+
     void push(const float *frames, size_t count, int channels, int rate) {
         if (converter.channels != channels || converter.rate != rate) {
             converter.reset(channels, rate);
             drift.reset();
         }
-        const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        const double now = seconds_now();
+        const bool after_pause = pause.came(now, static_cast<int64_t>(count), rate, position);
+        position = -1;
         // Said when it starts, ends or moves by 0.5% or more since last said: a clock wandering by 0.1-0.3% (a
         // virtual machine's) logged a line every 20 s per device (L1-Ubuntu 0.6-5: 63 lines).
         const bool moved = drift.feed(count, rate, now);
@@ -205,6 +215,7 @@ struct sc_capture {
         stats.frames += static_cast<uint64_t>(n);
         stats.channels = channels;
         stats.rate = rate;
+        if (after_pause) paused = pause.last;
     }
 
     void wait(std::chrono::milliseconds how_long) {
@@ -622,6 +633,7 @@ struct sc_capture {
         }
         set_state(SC_CAPTURE_CAPTURING, "", name);
         drift.reset();  // a device opened again is measured afresh
+        pause.opened();
         converter.ratio = 1.0;
         drift_name = narrow(name);
         {
@@ -633,13 +645,15 @@ struct sc_capture {
         auto checked = std::chrono::steady_clock::now();
         bool going = true;
         while (!stop && going) {
+            pause.looked(seconds_now());
             UINT32 waiting = 0;
             hr = reader->GetNextPacketSize(&waiting);
             while (SUCCEEDED(hr) && waiting) {
                 BYTE *data = nullptr;
                 UINT32 frames = 0;
                 DWORD got = 0;
-                hr = reader->GetBuffer(&data, &frames, &got, nullptr, nullptr);
+                UINT64 at = 0;
+                hr = reader->GetBuffer(&data, &frames, &got, &at, nullptr);
                 if (FAILED(hr)) break;
                 const size_t samples = static_cast<size_t>(frames) * static_cast<size_t>(channels);
                 as_float.assign(samples, 0.0f);
@@ -659,6 +673,7 @@ struct sc_capture {
                     ++stats.gaps;
                 }
                 reader->ReleaseBuffer(frames);
+                position = static_cast<int64_t>(at);
                 push(as_float.data(), frames, channels, rate);
                 hr = reader->GetNextPacketSize(&waiting);
             }
@@ -1438,6 +1453,15 @@ SC_API int sc_capture_stats_get(sc_capture *capture, sc_capture_stats *out) {
         *out = capture->stats;
         return SC_OK;
     });
+}
+
+SC_API int sc_capture_pause(sc_capture *capture, double *seconds, double *late_s, double *lost_s) {
+    if (!capture || !seconds || !late_s || !lost_s) return 0;
+    std::lock_guard<std::mutex> hold(capture->lock);
+    *seconds = capture->paused.seconds;
+    *late_s = capture->paused.late_s;
+    *lost_s = capture->paused.lost_s;
+    return static_cast<int>(capture->paused.count);
 }
 
 SC_API void sc_capture_close(sc_capture *capture) {

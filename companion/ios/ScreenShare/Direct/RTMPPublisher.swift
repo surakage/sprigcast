@@ -303,7 +303,8 @@ final class RTMPPublisher {
         if code == "NetStream.Publish.Start" {
           started()
         } else if code.hasPrefix("NetStream.Publish.") || code.hasPrefix("NetConnection.Connect.Rejected") {
-          lost("\(name) said \(code)", refused: code.contains("BadName") || code.contains("Rejected"))
+          lost("\(name) said \(code)", refused: code.contains("BadName") || code.contains("Rejected")
+              || code.contains("Denied"))
         }
       default:
         break

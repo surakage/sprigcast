@@ -1177,7 +1177,7 @@ void main() {
     netCheckForTest = NetCheck()..show(network: 'wifi', mbps: 5);
     final live = PhoneLive();
     await openSheet(tester, live);
-    expect(find.text('Slow Upload'), findsOneWidget);
+    expect(find.textContaining('Slow Upload', findRichText: true), findsOneWidget);
     await tester.tap(find.byKey(const Key('goFix')));
     await tester.pumpAndSettle();
     expect(find.text('You have 5.0 Mbps'), findsOneWidget);

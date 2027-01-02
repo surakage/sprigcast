@@ -9,6 +9,7 @@ from sprigcast.core.source import Source, register
 @register(PART_KIND)
 class PartSource(Source):
     label = "Part"
+    no_picture = True
     defaults = {"scene": ""}
 
     def __init__(self, source_id, settings):

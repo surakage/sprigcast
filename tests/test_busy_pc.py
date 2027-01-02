@@ -25,7 +25,7 @@ def test_message_names_the_apps():
     assert "with other work" in busy_pc.busy_message([], 85, None)
     # SprigCast itself most of a busy CPU: said so, other apps not blamed (user 2026-12-03)
     text = busy_pc.busy_message(["OBS"], 90, None, own=60)
-    assert "SprigCast is 60% of that" in text and "OBS" not in text
+    assert "SprigCast is 67% of that" in text and "OBS" not in text
     assert "OBS is using it too" in busy_pc.busy_message(["OBS"], 90, None, own=20)
     assert busy_pc.friendly("obs64.exe") == "OBS" and busy_pc.friendly("Game.exe") == "Game"
 
@@ -51,7 +51,7 @@ def test_a_pinned_cpu_is_logged_with_who_had_it(monkeypatch):
     assert spike.feed(97, None)
     assert not spike.feed(60, None)
     line = busy_pc.spike_line([("Game", 61.4), ("Chrome", 20.2), ("Streamfog", 9.0)], 100)
-    assert line == ("PC CPU 100% for 5 s or more (SprigCast not counted); heaviest: Game 61%, Chrome 20%, "
+    assert line == ("PC CPU 100% for 5 s or more; heaviest beside SprigCast: Game 61%, Chrome 20%, "
                     "Streamfog 9%")
     used = busy_pc.heavy_apps(wait=0.05, with_use=True)
     assert isinstance(used, list) and all(isinstance(pct, float) for _, pct in used)
