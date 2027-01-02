@@ -193,10 +193,10 @@ class GoLiveSheet(CardDialog):
         self.reject()
         self.window_._open_settings("Going Live/Destinations")
 
-    def _fix_place(self, output_id: str) -> None:
-        log.info("go live sheet: Fix pressed for place %s, so it opens", output_id)
+    def _fix_place(self, output_id: str, key: bool = False) -> None:
+        log.info("go live sheet: Fix pressed for place %s, so it opens%s", output_id, " on its key" if key else "")
         self.reject()
-        self.window_._open_place(output_id)
+        self.window_._open_place(output_id, key_open=key)
 
     def _loaded(self, details, error) -> None:
         if error is not None or details is None:
@@ -237,7 +237,8 @@ class GoLiveSheet(CardDialog):
                 place = next((o for o in self.outputs if tr(SERVICES.get(o.service or "custom",
                                                                           SERVICES["custom"]).label) == tr(name)
                               and o.canvas.capitalize() == detail), None)
-                fix = (lambda _=False, oid=place.id: self._fix_place(oid)) if place is not None else None
+                key = "Key" in word or "Server" in word  # (Petal pick 1) its folded key boxes open
+                fix = (lambda _=False, oid=place.id, k=key: self._fix_place(oid, k)) if place is not None else None
                 rows.append((f"{tr(name)}: {tr(word)}", False, "", fix))
         if not rows:
             rows.append((tr("Nothing to Check Yet"), None, "", None))

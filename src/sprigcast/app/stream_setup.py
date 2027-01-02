@@ -570,7 +570,8 @@ class StreamSetup(CardDialog):
     def open_channel(self, service: str, output) -> None:
         """Today's pop-up for that destination: key, server and the rest. One that isn't there yet is made first."""
         if output is not None:
-            self.host._open_place(output.id, None if self.key_ready(service, output) else "stream", self)
+            ready = self.key_ready(service, output)
+            self.host._open_place(output.id, None if ready else "stream", self, key_open=not ready)
         else:
             made = self.host._new_destination(service)
             if made is not None:
@@ -588,6 +589,14 @@ class StreamSetup(CardDialog):
         self.go(self.step)
 
     def _add_menu(self) -> None:
+        """+ Add: the Add a Destination window (user 01-02, Petal pick 1), as on Live and in Settings."""
+        if hasattr(self.host, "_new_destination") and hasattr(self.host, "_open_place"):
+            from sprigcast.app.add_destination import open_add_destination
+
+            log.info("stream setup: + Add opens Add a Destination")
+            open_add_destination(self.host, self)
+            self._after_change()
+            return
         from sprigcast.app.menu_look import V1Menu
 
         menu = V1Menu("", self)
@@ -1000,7 +1009,7 @@ class StreamSetup(CardDialog):
         self.hand_menu = menu
 
     def _open_by_hand(self, output) -> None:
-        if self.host._open_place(output.id, "stream", self):
+        if self.host._open_place(output.id, "stream", self, key_open=True):
             self.picked = None  # what was set by hand stays
         self._after_change()
 

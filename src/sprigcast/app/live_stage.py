@@ -1261,7 +1261,7 @@ class LiveSide(QWidget):
                  on_mic_first: Callable[[bool], None] | None = None,
                  on_camera: Callable[[], None] | None = None,
                  on_camera_settings: Callable[[], None] | None = None):
-        """on_destination(id): open a place's pop-up (None: the first; "setup": Stream Setup, to add one).
+        """on_destination(id): open a place's pop-up (None: the first; "add": the Add a Destination window; "setup": Stream Setup).
         on_place(id, action): Edit mode's quick changes: "remove", "shape", "test"; and the order: "up",
         "down", or "to:N" (dragged to position N)."""
         super().__init__()
@@ -1436,8 +1436,8 @@ class LiveSide(QWidget):
         self.add_place.setCursor(Qt.CursorShape.PointingHandCursor)
         self.add_place.setToolTip(tr("Add another place to stream"))
         # a turn later: a window opened inside the click had nothing for screen readers to read (PC, 2026-11-20)
-        self._add = lambda: QTimer.singleShot(0, self, lambda: on_destination("setup"))
-        self.add_place.clicked.connect(lambda _=False: self._add())  # Stream Setup: every platform is there
+        self._add = lambda: QTimer.singleShot(0, self, lambda: on_destination("add"))
+        self.add_place.clicked.connect(lambda _=False: self._add())  # (Petal pick 1) Add a Destination
         # (user 2026-12-04: "a proper icon for details") its own tile beside Edit and +, as they are: an info mark
         # on blue; the word is its tooltip and its name for screen readers.
         self.details = QPushButton()

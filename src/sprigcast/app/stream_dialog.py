@@ -91,8 +91,6 @@ CONNECTED_CHIP = ("QLabel { background: " + theme.pearl_fill("#5fdd97") + ";"  #
 # (Dew, build 18) connected once, but Twitch turned down renewing it: an amber chip and Reconnect, never a green tick
 EXPIRED_CHIP = ("QLabel { background: " + theme.pearl_fill(theme.WARN) + ";"
                 " color: #2b2209; border: 1px solid #a8892c; border-radius: 15px; padding: 5px 14px; }")
-_GO_PILL = ("QPushButton { border-radius: 15px; padding: 5px 16px; min-height: 20px; font-weight: 800; }"
-            + theme.SAVE_COLORS)
 
 ACCOUNT_LETTERS = 26  # a longer account name is shortened in its chip (the tooltip has it whole)
 
@@ -564,7 +562,7 @@ class StreamPage(QWidget):
         key_row.addWidget(self.paste_button)
         # (user 2027-01-02) Get Key opens TikTok's page; for a few minutes after, copying the Server URL or Stream
         # Key there fills its box here, so no Paste press is needed
-        self.get_key_button = _pill("Get Key")
+        self.get_key_button = _pill("Get Key", theme.APPLY_COLORS)  # (Petal pick 1) Get Key is sky everywhere
         self.get_key_button.setToolTip(tr("Open TikTok's page with your Server URL and Stream Key"))
         self.get_key_button.setAccessibleName(tr("Get Key"))
         self.get_key_button.clicked.connect(self._get_key_clicked)
@@ -633,6 +631,21 @@ class StreamPage(QWidget):
         self.help.setWordWrap(True)
         self.help.setObjectName("streamMuted")
         form.addRow("", self.help)
+        # (user 01-02 "Yes to all", Petal pick 1) a place you sign in to: Server and Stream Key fold under one row, open
+        # by themselves for a typed key, a place with no sign-in, or the key that Fix or Get Key brought you to
+        self.key_fold = QPushButton(tt("Use a Stream Key Instead"))
+        self.key_fold.setObjectName("keyFold")
+        self.key_fold.setCheckable(True)
+        self.key_fold.setAutoDefault(False)
+        self.key_fold.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.key_fold.setLayoutDirection(Qt.LayoutDirection.RightToLeft)  # the arrow at the far right
+        self.key_fold.setStyleSheet(f"QPushButton#keyFold {{ background: transparent; border: none; padding: 0px;"
+                                    f" color: {theme.TEXT_BRIGHT}; font-weight: 700; text-align: right; }}"
+                                    f"QPushButton#keyFold:hover {{ background: {theme.RAISED}; }}")
+        self.key_fold.toggled.connect(self._key_folded)
+        self.key_open_ids: set[str] = set()  # places whose key boxes are open (Fix, Get Key, or pressed)
+        self._fold_said: dict[str, bool] = {}
+        self._account_form.addRow(self.key_fold)  # (Petal) a row like Account's: same edge, spacing and height
         self._connection.layout().addWidget(self._key_section)
 
         # Picture: what this place gets from its canvas.
@@ -1256,7 +1269,8 @@ class StreamPage(QWidget):
             self.signin_state.setVisible(bool(name) and not (central and self.chip_in_head))  # (user 2026-12-02: no "Not signed in" words; the Sign In button says it)
             # (user 01-02 "Yes to all", Petal pick 2: replaces the red of 12-02) Sign In is green on every page, as
             # Twitch's; signed in shows a check and the name in words, so the state is never by colour alone
-            self.sign_in_button.setStyleSheet(_GO_PILL if central else theme.SMALL_PILL_STYLE + theme.SAVE_COLORS)
+            # (Petal pick 1) signed in it's Get Key: sky, as everywhere
+            self.sign_in_button.setStyleSheet(theme.SMALL_PILL_STYLE + (theme.APPLY_COLORS if central else theme.SAVE_COLORS))
             if not central and not getattr(self, "_said_green", False):
                 self._said_green = True
                 log.info("place: %s's Sign In is green, as Twitch's", output.service)
@@ -1291,6 +1305,58 @@ class StreamPage(QWidget):
             self.twitch_button.setVisible(not account)
             self.twitch_sign_out.setVisible(bool(account))
             self.twitch_reconnect.setVisible(bool(account))
+        # (TikTok's sign-in names the account only: its key is always pasted, so its boxes never fold)
+        fills = is_twitch or can_sign_in and (output.service or "") in service_signin.GIVES_KEY
+        self._show_fold(output, fills, account if is_twitch else central if fills else "")
+
+    def _show_fold(self, output: Output, signs: bool, signed_in: str) -> None:
+        """Server and Stream Key, folded under "Use a Stream Key Instead" for a place you sign in to. Open by itself
+        for a key typed while not signed in, a place with no sign-in, or one Fix or Get Key opened on the key.
+        Folding only hides: it never clears a key."""
+        if not hasattr(self, "key_fold"):
+            return
+        typed = bool(self.key.text()) and not signed_in
+        opened = not signs or typed or output.id in self.key_open_ids
+        why = "no sign-in" if not signs else "a typed key" if typed else "opened on the key" if opened else "signed in" \
+            if signed_in else "sign in first"
+        self._account_form.setRowVisible(self.key_fold, signs)
+        self.key_fold.blockSignals(True)
+        self.key_fold.setChecked(opened)
+        self.key_fold.blockSignals(False)
+        self._fold_arrow(opened)
+        self._key_section.setVisible(opened)
+        if self._fold_said.get(output.id) != opened:
+            self._fold_said[output.id] = opened
+            log.info("place: %s's Server and Stream Key %s (%s)", output.service, "open" if opened else "folded", why)
+
+    def _fold_arrow(self, opened: bool) -> None:
+        from sprigcast.app import icons
+
+        self.key_fold.setIcon(icons.icon("chevron-down" if opened else "chevron-right", theme.LABEL, 14))
+
+    def open_key(self, output_id: str, why: str) -> None:
+        """Fix or Get Key brought you here for the key: its boxes open."""
+        self.key_open_ids.add(output_id)
+        output = self._current()
+        if output is not None and output.id == output_id and hasattr(self, "key_fold") and not self.key_fold.isHidden():
+            self.key_fold.blockSignals(True)
+            self.key_fold.setChecked(True)
+            self.key_fold.blockSignals(False)
+            self._fold_arrow(True)
+            self._key_section.setVisible(True)
+            self._fold_said[output_id] = True
+            log.info("place: %s's Server and Stream Key open (%s)", output.service, why)
+
+    def _key_folded(self, opened: bool) -> None:
+        output = self._current()
+        if output is None:
+            return
+        (self.key_open_ids.add if opened else self.key_open_ids.discard)(output.id)
+        self._fold_arrow(opened)
+        self._key_section.setVisible(opened)
+        self._fold_said[output.id] = opened
+        log.info("place: %s's Server and Stream Key %s by hand", output.service, "opened" if opened else "folded")
+        self.window().adjustSize() if self.window() is not self else None
 
     chip_in_head = False  # the place's own window shows whose account it is beside its name (place_dialog)
 

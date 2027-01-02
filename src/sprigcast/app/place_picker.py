@@ -6,7 +6,8 @@ are found. One column that never scrolls sideways; type to narrow it, Enter or a
 
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QEvent, QSize, Qt, Signal
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QAbstractItemView, QLineEdit, QListWidget, QListWidgetItem, QVBoxLayout, QWidget
 
 from sprigcast.app import a11y
@@ -25,17 +26,16 @@ LIST_STYLE = (f"QListWidget {{ background: {theme.SECTION}; border: 1px solid {t
               f"QListWidget::item:selected {{ background: {theme.SELECT_BG}; color: {theme.SELECT_TEXT}; }}")
 
 
-class PlacePicker(PopUp):
-    """picked: the service key chosen, or None when closed without one."""
+class PlaceList(QWidget):
+    """Search over every place A to Z (Places to stream, and Add a Destination's More Places). chosen(key) on
+    Enter or a double click; ready(bool) when there is a place to take."""
+
+    chosen = Signal(str)
+    ready = Signal(bool)
 
     def __init__(self, parent: QWidget | None = None):
-        super().__init__("Places to stream", parent)
-        self.picked: str | None = None
-        self.done_button.setText(tr("Add"))
-        self.done_button.clicked.disconnect()
-        self.done_button.clicked.connect(self._pick)
-        page = QWidget()
-        box = QVBoxLayout(page)
+        super().__init__(parent)
+        box = QVBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(12)
         self.search = QLineEdit()
@@ -45,7 +45,8 @@ class PlacePicker(PopUp):
         a11y.name_field(self.search)  # (Dew, trial 3) its search and clear buttons named for screen readers
         self.search.setStyleSheet(FIELD_STYLE)
         self.search.textChanged.connect(self._filter)
-        self.search.returnPressed.connect(self._pick)
+        self.search.returnPressed.connect(self.take)
+        self.search.installEventFilter(self)
         box.addWidget(self.search)
         self.list = QListWidget()
         self.list.setAccessibleName(tr("Places"))
@@ -55,17 +56,24 @@ class PlacePicker(PopUp):
         self.list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.list.setIconSize(QSize(24, 24))
         for key, label in all_services():
-            item = QListWidgetItem(platform_logos.icon(key, 24, label[:2]), tr(label))
+            logo = platform_logos.icon(key, 24, label[:2])
+            for size in logo.availableSizes() or [QSize(24, 24)]:  # (Petal) picked, a logo keeps its colour
+                logo.addPixmap(logo.pixmap(size), QIcon.Mode.Selected)
+            item = QListWidgetItem(logo, tr(label))
             item.setData(Qt.ItemDataRole.UserRole, key)
             self.list.addItem(item)
-        self.list.itemDoubleClicked.connect(lambda _item: self._pick())
+        self.list.itemDoubleClicked.connect(lambda _item: self.take())
         self.list.itemSelectionChanged.connect(self._show_ready)
         box.addWidget(self.list, 1)
-        self.stack.addWidget(page)
-        self.setMinimumSize(380, 420)
-        self.resize(420, 560)
-        self._show_ready()
-        self.search.setFocus()
+
+    def current(self) -> str | None:
+        item = self.list.currentItem()
+        return None if item is None or item.isHidden() else item.data(Qt.ItemDataRole.UserRole)
+
+    def take(self) -> None:
+        key = self.current()
+        if key:
+            self.chosen.emit(key)
 
     def _filter(self, text: str) -> None:
         words = text.lower().split()
@@ -82,25 +90,48 @@ class PlacePicker(PopUp):
         self._show_ready()
 
     def _show_ready(self) -> None:
-        item = self.list.currentItem()
-        self.done_button.setEnabled(item is not None and not item.isHidden())
+        self.ready.emit(self.current() is not None)
 
-    def keyPressEvent(self, event) -> None:  # noqa: N802  arrows move the list while you type
-        if event.key() in (Qt.Key.Key_Down, Qt.Key.Key_Up) and self.search.hasFocus():
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802  arrows move the list while you type
+        if watched is self.search and event.type() == QEvent.Type.KeyPress \
+                and event.key() in (Qt.Key.Key_Down, Qt.Key.Key_Up):
             shown = [r for r in range(self.list.count()) if not self.list.item(r).isHidden()]
             if shown:
                 now = self.list.currentRow()
                 at = shown.index(now) if now in shown else -1
                 step = 1 if event.key() == Qt.Key.Key_Down else -1
                 self.list.setCurrentRow(shown[max(0, min(len(shown) - 1, at + step))])
-            return
-        super().keyPressEvent(event)
+            return True
+        return super().eventFilter(watched, event)
+
+
+class PlacePicker(PopUp):
+    """picked: the service key chosen, or None when closed without one."""
+
+    def __init__(self, parent: QWidget | None = None):
+        super().__init__("Places to stream", parent)
+        self.picked: str | None = None
+        self.done_button.setText(tr("Add"))
+        self.done_button.clicked.disconnect()
+        self.done_button.clicked.connect(self._pick)
+        self.places = PlaceList()
+        self.search, self.list = self.places.search, self.places.list
+        self.places.ready.connect(self.done_button.setEnabled)
+        self.places.chosen.connect(self._chosen)
+        self.stack.addWidget(self.places)
+        self.setMinimumSize(380, 420)
+        self.resize(420, 560)
+        self.places._show_ready()
+        self.search.setFocus()
+
+    def _filter(self, text: str) -> None:
+        self.places._filter(text)
 
     def _pick(self) -> None:
-        item = self.list.currentItem()
-        if item is None or item.isHidden():
-            return
-        self.picked = item.data(Qt.ItemDataRole.UserRole)
+        self.places.take()
+
+    def _chosen(self, key: str) -> None:
+        self.picked = key
         self.accept()
 
 

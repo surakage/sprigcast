@@ -4272,6 +4272,12 @@ class MainWindow(QMainWindow):
         if output_id == "details":  # Live's Destinations card: title, category and the rest
             self.open_stream_details()
             return
+        if output_id == "add":  # (user 01-02, Petal pick 1) Live's + Add: the one Add a Destination window
+            from sprigcast.app.add_destination import open_add_destination
+
+            log.info("live: + Add opens Add a Destination")
+            open_add_destination(self)
+            return
         output_id = output_id or next((o.id for o in self.collection.outputs if o.type == "stream"), "setup")
         if output_id == "setup":
             self.open_stream_setup()
@@ -4279,7 +4285,7 @@ class MainWindow(QMainWindow):
             self._open_place(output_id)
 
     def _open_place(self, output_id: str, tab: str | None = None, parent: QWidget | None = None, places=None,
-                    get_key: bool = False) -> bool:
+                    get_key: bool = False, key_open: bool = False) -> bool:
         """The gear on a Destinations row: that place's pop-up (app/place_dialog.py). True when it was saved.
         places: Settings' own list with what's changed there and not saved yet. get_key: opened from Go Live's
         used-key card, with Get Key pressed as it shows."""
@@ -4289,6 +4295,8 @@ class MainWindow(QMainWindow):
         gardens = getattr(self, "gardens", None)
         dialog = PlaceDialog(self.collection, output_id, parent or self, live_ids=self._sending_ids() if self.streaming else (),
                              other_paths_ids=gardens.taken_output_ids() if gardens is not None else (), tab=tab, places=places)
+        if get_key or key_open:  # (Petal pick 1) brought here for the key: its folded boxes open
+            dialog.page.open_key(output_id, "Get Key" if get_key else "Fix")
         if get_key:
             QTimer.singleShot(0, dialog, dialog.page.get_key_button.click)
         if not modal(dialog):
