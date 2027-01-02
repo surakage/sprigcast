@@ -381,6 +381,12 @@ Going live, `go live: youtube carries on in the PC's broadcast (live, private)`,
 is complete, making a new one` then `go live: youtube made a new broadcast (private)`. 30 s later `go live: youtube
 auto-stop back on (200)`; a move that doesn't happen puts it back too. A `made a new broadcast` after a move is this
 fault again.
+The PC on another YouTube key than the phone (Dew, trial 2689: the PC's YouTube place was the vertical one, with its own
+key, so the phone found nothing on its key and made a new broadcast). The phone now takes the stream the PC names in
+handoff.start and sends to that one's key for this one live, never kept: `hand-off: youtube the PC uses another key than
+this phone, this move goes to the PC's`, then at the start `go live: youtube sends to the PC's key for this move`. `the
+PC's key isn't on the signed-in channel (another channel?)` = the phone is signed in to another YouTube channel than
+the PC. Keys are never logged.
 The phone's screen darkened by itself while live (user 2027-01-01, S26 trial 2679). That was the app's own Dim After 1
 Minute (Look), on to start. It is now off to start and only on when the streamer turns it on; the screen keeps their own
 brightness. The phone's own screen timeout never applies while live (Keep Screen On). Nothing is logged per dim.
