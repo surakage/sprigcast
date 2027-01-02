@@ -452,6 +452,9 @@ sound stays in step. `face: on the face after N ms (look took … ms)` (info) is
 drawn on, N the real wait since the filter went on or the face was lost; before, it waited out a limit of a line in 3 s, so
 every filter read as 3 s late. `face: no face seen` at most every 3 s. `face: off, its pictures let go` (info) once when
 the last look goes off: with no such line after it, something still holds the pictures.
+Ears on the phone hung off the head (the user's recording, 2027-01-02: "the ears on mobile is not close"): they were set on
+the face's outline; now on the skull itself, which turns and tilts with the face. In a dim room the `on the face` line says
+`drawn N% bright for a dim room` (58 to 99), so a filter that looks too bright or too dark can be told from its room.
 
 The user's 8-core PC paused up to 1.1 s as pop-ups opened live (SC-CCX7DN, 2027-01-01). Two causes. Waiting threads
 asked for Python's lock without a pause while a window was made (a wait under 1 ms is none on Windows): it shows as

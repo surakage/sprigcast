@@ -121,6 +121,7 @@ JNIEXPORT void JNICALL FX(nativeCritter)(JNIEnv *env, jclass, jlong fx, jintArra
 }
 
 JNIEXPORT jfloat JNICALL FX(nativeSkin)(JNIEnv *, jclass, jlong fx) { return of(fx).fx.skin(); }
+JNIEXPORT jfloat JNICALL FX(nativeDim)(JNIEnv *, jclass, jlong fx) { return of(fx).fx.dim(); }
 
 JNIEXPORT jdouble JNICALL FX(nativeLookMs)(JNIEnv *, jclass, jlong fx) {
     return of(fx).fx.look_ms();
