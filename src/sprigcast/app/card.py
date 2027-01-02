@@ -520,7 +520,7 @@ class FitScroll(QScrollArea):
     def eventFilter(self, watched, event) -> bool:  # noqa: N802
         if watched is self.widget() and event.type() in (QEvent.Type.LayoutRequest, QEvent.Type.Resize):
             self._needed = None  # what's in it changed: measured again when next asked
-            if self.hosted and event.type() == QEvent.Type.LayoutRequest:
+            if (self.hosted or self.fills) and event.type() == QEvent.Type.LayoutRequest:
                 QTimer.singleShot(0, self, self._fit_hosted)
             self.updateGeometry()
             if not self._refit_queued:
@@ -534,7 +534,7 @@ class FitScroll(QScrollArea):
     def resizeEvent(self, event) -> None:  # noqa: N802
         self._needed = None
         super().resizeEvent(event)
-        if self.hosted:
+        if self.hosted or self.fills:
             self._fit_hosted()
 
     def _fit_hosted(self) -> None:
@@ -550,6 +550,11 @@ class FitScroll(QScrollArea):
         least = inner.minimumSizeHint().height()
         # as a resizable scroll area does it (its height-for-width, at least the room), except below
         need = inner.heightForWidth(room.width()) if inner.hasHeightForWidth() else least
+        if self.fills:
+            # (Petal B5 24) a pop-up that fills its screen: the height its parts can't go below, not the height they'd
+            # like (a page's height-for-width is its tallest); Chat Bot's Timed Actions scrolled 44 px with nothing
+            # more to show. Laid out at the room's height, wrapped words still get what they need from the stretch.
+            need = least
         if need > room.height():
             # a part that scrolls inside itself (Commands' editor) gives up what it can shrink by; nothing else does,
             # so wrapped words keep their whole height and this one scrolls (Ignore List's chips, Hemlock)
@@ -563,7 +568,7 @@ class FitScroll(QScrollArea):
         inner.resize(max(room.width(), inner.minimumSizeHint().width()), max(room.height(), need, least))
 
     def viewportEvent(self, event) -> bool:  # noqa: N802
-        if self.hosted and event.type() == QEvent.Type.Resize:  # a scroll bar coming or going changes the width
+        if (self.hosted or self.fills) and event.type() == QEvent.Type.Resize:  # a scroll bar coming or going: width
             QTimer.singleShot(0, self, self._fit_hosted)
         return super().viewportEvent(event)
 
@@ -606,12 +611,16 @@ class FitScroll(QScrollArea):
         self._refit_queued = False
         if self.widget() is None:
             return
-        fits = not self.hosted and self._need() <= self._room()
+        fits = not self.hosted and not self.fills and self._need() <= self._room()
         want = Qt.ScrollBarPolicy.ScrollBarAlwaysOff if fits else Qt.ScrollBarPolicy.ScrollBarAsNeeded
         if self.verticalScrollBarPolicy() != want:
             self.setVerticalScrollBarPolicy(want)
-        if not fits and not self.hosted:
+        if not fits and not self.hosted and not self.fills:
             QTimer.singleShot(0, self, self._room_for_bar)
+        if self.fills and not getattr(self, "_said_fills", False) and self._need() > self._room():
+            self._said_fills = True  # (Petal B5 24) once: this pop-up is taller than its screen, so its parts give
+            logging.getLogger(__name__).info("pop-up: %s wants %d px, its screen has %d; its parts fill what there is",
+                     type(self.window()).__name__, self._need(), self._room())
         self.updateGeometry()
         window = self.window()
         if window is not None and window.isVisible() and window.layout() is not None:
@@ -656,11 +665,22 @@ class FitScroll(QScrollArea):
         return QSize(inner.sizeHint().width(), max(60, min(self._need(), self._room())))
 
     hosted = False  # (One Chat) inside another window's page: it scrolls in whatever room the page gives it
+    # (Petal B5 24) a pop-up whose parts can give (Chat Bot): as tall as it wants up to its screen, and there what's
+    # in it fills the room as a hosted one does, scrolling only below its true minimum
+    fills = False
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
         if self.hosted:  # (Hemlock 12-25) asking for all of it made the Chat window taller than the screen
             return QSize(super().minimumSizeHint().width(), 60)
         return self.sizeHint()
+
+
+def unit_after(unit: str) -> QLabel:
+    """(Petal B5 21) a number box's unit in quiet words beside it, never inside the box ("ms", "s", "kbps")."""
+    words = QLabel(tr(unit))
+    words.setObjectName("unitAfter")
+    words.setStyleSheet(f"color: {theme.LABEL}; font-weight: 600; background: transparent;")
+    return words
 
 
 def takes_enter(widget) -> bool:
@@ -846,7 +866,7 @@ class CardDialog(QDialog):
     _flat = False
 
     def flat_shell(self, tile: tuple[str, str] | None = None) -> None:
-        """(0.8 flat, Petal pc-08 "Flat style everywhere") the pop-up's head is a bar with its coloured tile and
+        """(0.8 flat, Petal pc-08 "Flat style everywhere") the pop-up's head is a bar with its line icon and
         title over one hairline, and its buttons a foot bar over another; the body between is flat, no card in it.
         Call it before add_buttons."""
         from sprigcast.app import icons
@@ -869,10 +889,13 @@ class CardDialog(QDialog):
         line.setContentsMargins(24, 16, 20, 14)
         line.setSpacing(12)
         if tile is not None:
+            # (Petal B5 22, user 12-27 "simple line icons") the head's mark is the plain line drawing in the words' ink,
+            # not a coloured tile; the tile's colour is kept by callers for older looks only
             mark = QLabel()
-            mark.setPixmap(icons.tile_icon(*tile, 30).pixmap(30, 30))
+            mark.setPixmap(icons.icon("button:" + tile[0], None, 24).pixmap(24, 24))
             mark.setStyleSheet("background: transparent;")
             mark.setFixedSize(30, 30)
+            mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
             line.addWidget(mark)
         self.body.removeWidget(self.heading)
         self.heading.setWordWrap(False)

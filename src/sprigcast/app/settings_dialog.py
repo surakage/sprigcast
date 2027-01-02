@@ -932,7 +932,7 @@ TIPS = {  # (mockup 54) helper words as tooltips, not lines under the form
     "text": "{time}, {time12} and {date} show a live clock. A file's text replaces Text when set.",
     "file": "A local file is used instead of the URL when set.",
     "audio_to_mixer": "The page's sound gets its own volume, mute and ducking in the Sound card. Off: it plays on "
-                      "your desktop audio.",
+                      "your desktop sound.",
     "keep_running": "Keeps alerts connected while another bloom is on.",
     "hide_after": "0 keeps messages up.",
     "goodbye_minutes": "Minutes before the limit that your Goodbye bloom goes on, so you can say goodbye. 0 turns "

@@ -47,10 +47,10 @@ class Template:
 
 TEMPLATES = (
     Template("blank", "Blank", "", "", ()),
-    Template("starting", "Starting Soon", "#2b5a43", "", ("alerts",), "Starting soon"),
+    Template("starting", "Starting Soon", "#2b5a43", "", ("alerts",), "Starting Soon"),
     Template("chatting", "Just Chatting", "#2aa596", "chat", ("camera", "chat", "alerts")),
     Template("gameplay", "Gameplay", "#20385c", "camera", ("camera", "game", "chat", "alerts")),
-    Template("brb", "Be Right Back", "#48371a", "", ("alerts",), "Be right back"),
+    Template("brb", "Be Right Back", "#48371a", "", ("alerts",), "Be Right Back"),
     Template("ending", "Ending", "#4a1e2d", "", (), "Ending"),
 )
 BY_KEY = {t.key: t for t in TEMPLATES}

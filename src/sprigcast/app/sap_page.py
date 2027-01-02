@@ -288,7 +288,7 @@ class SapPage(QWidget):
 
         self.list = _scroller(inner)
         box.addWidget(self.list, 1)
-        self.hint = label(tr("Tap a field to copy it, like {sap:apex.rp}. Any command or timed message can use it. "
+        self.hint = label(tr("Click a field to copy it, like {sap:apex.rp}. Any command or timed message can use it. "
                              "A Sap only asks the website when a reply needs it."), WORDS, wrap=True)
         box.addWidget(self.hint)
         self.empty = QWidget()  # (Dew, build 12: an empty page didn't say what a Sap is) one line and the way to start
@@ -802,7 +802,7 @@ class AddSapDialog(CardDialog):
         look_row.addWidget(self.look)
         self.body.addLayout(look_row)
 
-        self.tap_step = self._step("3", "Tap a field")
+        self.tap_step = self._step("3", "Click a field")
         self.body.addWidget(self.tap_step)
         self.answer_card = card("sapAnswer")
         inside = QVBoxLayout(self.answer_card)

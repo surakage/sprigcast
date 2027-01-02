@@ -246,6 +246,10 @@ class SeedsWindow(CardDialog):
             widget = self._field(tr(entry), f)
             snug = isinstance(widget, (Switch, QDoubleSpinBox))
             row.addWidget(widget, 0 if snug else 1)
+            if isinstance(widget, QDoubleSpinBox) and f.get("unit"):
+                from sprigcast.app.card import unit_after
+
+                row.addWidget(unit_after(str(f["unit"])))  # (Petal B5 21) beside the box, not in it
             if snug:
                 row.addStretch(1)
             holder = QWidget()
@@ -282,8 +286,6 @@ class SeedsWindow(CardDialog):
                 box.setValue(float(value))
             except (TypeError, ValueError):
                 pass
-            if f.get("unit"):
-                box.setSuffix(f" {f['unit']}")
             box.setStyleSheet(SPIN_STYLE)
             box.setMinimumHeight(34)
             box.setAlignment(Qt.AlignmentFlag.AlignCenter)

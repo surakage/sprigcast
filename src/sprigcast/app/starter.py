@@ -39,12 +39,12 @@ from sprigcast.app.card import SAVE_PILL, CardDialog
 
 log = logging.getLogger(__name__)
 
-BLOOMS = ("Starting soon", "Just Chatting", "Gaming", "Be right back", "Ending")
-TITLES = {"Starting soon": "Starting Soon", "Be right back": "Be Right Back", "Ending": "Thanks For Watching!"}
+BLOOMS = ("Starting Soon", "Just Chatting", "Gaming", "Be Right Back", "Ending")
+TITLES = {"Starting Soon": "Starting Soon", "Be Right Back": "Be Right Back", "Ending": "Thanks For Watching!"}
 TITLE_FONT = "Nunito-ExtraBold.ttf"
 WITH_CAMERA = {"Just Chatting", "Gaming"}
 FULL_CAMERA = "Just Chatting"  # the camera fills this one; the others have it in a corner
-ART = {"Starting soon": "sloth-starting.png", "Be right back": "sloth-brb.png", "Ending": "sloth-ending.png"}
+ART = {"Starting Soon": "sloth-starting.png", "Be Right Back": "sloth-brb.png", "Ending": "sloth-ending.png"}
 BACKGROUND = "#16241dff"
 DEFAULT_IDS = {"starting", "starting-v", "brb", "brb-v"}  # the example blooms a fresh install starts with
 
@@ -577,7 +577,7 @@ class StarterDialog(CardDialog):
             pick.setProperty("snug", True)
             pick.setCursor(Qt.CursorShape.PointingHandCursor)
             pick.setToolTip(tr("Where this sound comes from: an output (like an Elgato Wave Link channel), or with "
-                               "Show desktop audio on, the usual apps or one app that's open now."))
+                               "Show Desktop Sound on, the usual apps or one app that's open now."))
             both = QHBoxLayout()
             both.setSpacing(14)
             both.addWidget(pick)
@@ -608,8 +608,8 @@ class StarterDialog(CardDialog):
         self.show_desktop = Switch()
         self.show_desktop.setCursor(Qt.CursorShape.PointingHandCursor)
         self.show_desktop.setChecked(not any(is_mixer_app_device(n) for n in speakers) or not speakers)
-        self._show_row = line("Show desktop audio", self.show_desktop,
-                              tip="Also list the usual apps and apps open now, caught out of desktop audio")
+        self._show_row = line("Show Desktop Sound", self.show_desktop,
+                              tip="Also list the usual apps and apps open now, caught out of desktop sound")
         card.add(self._show_row)
         self.show_desktop.toggled.connect(self._fill_type_picks)
         self._fill_type_picks()

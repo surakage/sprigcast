@@ -170,12 +170,12 @@ class PillGrid(QScrollArea):
 
 
 class DevicePicker(CardDialog):
-    """Audio Input or Audio Output: one of the mics (or outputs) this computer has. picked() is its index."""
+    """Microphone or Desktop Sound (Petal B5 19: as + Add says them): one of the mics (or outputs) this computer has. picked() is its index."""
 
     def __init__(self, kind: str, labels: list[str], current: int = 0, primary: str = "Save",
                  parent: QWidget | None = None):
         output = kind == "audio_output"
-        super().__init__("Audio Output" if output else "Audio Input", parent, width=WIDTH + 40)
+        super().__init__("Desktop Sound" if output else "Microphone", parent, width=WIDTH + 40)
         icon = "speaker" if output else "mic"
         self.add_close(icon, theme.ACCENT)
         self.search = search_field("Find an output" if output else "Find an input")

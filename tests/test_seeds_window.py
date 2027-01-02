@@ -6,7 +6,7 @@ import pytest
 
 pytest.importorskip("PySide6.QtWidgets")
 from PySide6.QtCore import QCoreApplication, QSettings  # noqa: E402
-from PySide6.QtWidgets import QApplication, QDoubleSpinBox  # noqa: E402
+from PySide6.QtWidgets import QApplication, QDoubleSpinBox, QLabel  # noqa: E402
 
 from sprigcast.scripting.host import ScriptHost  # noqa: E402
 from test_scripting_host import FakeControl  # noqa: E402
@@ -59,7 +59,8 @@ def test_planting_an_example_lists_it_off_with_its_name_and_switching_it_on_show
         _until(app, lambda: entry.fields and not w.fields_card.isHidden())
         assert entry.state == "growing" and STATES[entry.state] == "Growing"
         spin = w.fields_card.findChild(QDoubleSpinBox)
-        assert spin.suffix() == " seconds" and spin.value() == 30 and spin.decimals() == 0
+        assert spin.suffix() == "" and spin.value() == 30 and spin.decimals() == 0  # (Petal B5 21) unit beside it
+        assert any(label.text() == "seconds" for label in w.fields_card.findChildren(QLabel, "unitAfter"))
         spin.setValue(45)
         assert entry.values["every"] == 45 and isinstance(entry.values["every"], int)
         assert w._bloom_names() == ["Be Right Back", "Gameplay"] and w._leaf_names("text") == ["Timer Text"]

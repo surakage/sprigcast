@@ -45,11 +45,12 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "ad_break", "name": "Ad Break Countdown", "version": 73, "adds": "Source",
+PLUGIN = {"id": "ad_break", "name": "Ad Break Countdown", "version": 74, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "Twitch ad breaks",
           "about": "When a Twitch ad break is coming and how long it has left, in a small card on stream.",
-          "new": "Simpler settings: one Quick Start with what you set first, the rest under More."}
+          "new": "Quick Start has a row that opens Break & End Guard, which can start ads for you. "
+                 "Before: Simpler settings: one Quick Start with what you set first, the rest under More."}
 
 KIND = "ad_break"
 H = cards.H
@@ -327,6 +328,7 @@ class AdBreakSource(Source):
     # (user 2026-12-27 "Looks good" on Petal's plugins11) Quick Start holds what you set first; the rest is under More
     steps = (("Quick Start", ("lead", "before_text", "during_text")),
              ("Pick a Look", ("last_color",)))
+    see_also = {"Quick Start": ("Start Ads on Your Breaks", "break_guard", "Break & End Guard")}
     units = {"lead": "s before"}
     ranges = {"lead": (15, 300, 15, "s before")}
     number_only = ("lead",)  # (Petal's plugins11) a box to type in, no slider

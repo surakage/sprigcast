@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
 
 from sprigcast.app import theme
 from sprigcast.app.modal import modal
-from sprigcast.app.moderation_pages import AMBER, BAR_H, CARD_GAP, ModPage, automod, button, card_style, words
+from sprigcast.app.moderation_pages import AMBER, BAR_H, CARD_GAP, ModPage, automod, button, card_style, words, wrapped
 from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
@@ -159,7 +159,7 @@ class FilterCard(QFrame):
         self.switch.toggled.connect(lambda on: switched(rule, bool(on)))
         top.addWidget(self.switch)
         box.addLayout(top)
-        self.limit = words("", 14, 600, theme.MUTED)
+        self.limit = wrapped("", 14, 600, theme.MUTED)
         box.addWidget(self.limit)
         box.addStretch(1)
         foot = QWidget()  # (a button straight in the card frame was held to the window sheet's 20 px)
@@ -167,7 +167,11 @@ class FilterCard(QFrame):
         low = QHBoxLayout(foot)
         low.setContentsMargins(0, 0, 0, 0)
         low.setSpacing(8)
-        self.action = words("", 14, 800, theme.TEXT_BRIGHT)
+        self.action = wrapped("", 14, 800, theme.TEXT_BRIGHT)
+        for label in (self.limit, self.action):  # four columns of one width, whatever their words
+            policy = QSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+            policy.setHeightForWidth(True)
+            label.setSizePolicy(policy)
         low.addWidget(self.action, 1)
         self.settings_button = button("Settings", height=32)
         self.settings_button.clicked.connect(lambda: opened(rule))
@@ -291,15 +295,15 @@ class LadderCard(QFrame):
             action = str(step.get("action", ""))
             cell = QFrame()
             cell.setObjectName("ladderBan" if action == "ban" else "ladderStep")
-            cell.setFixedHeight(38)
+            cell.setMinimumHeight(38)
             inner = QHBoxLayout(cell)
             inner.setContentsMargins(10, 0, 10, 0)
             inner.setSpacing(8)
             inner.addStretch(1)
             inner.addWidget(words(_nth(i + 1), 14, 600, theme.MUTED))
             colour = theme.BAD if action == "ban" else theme.TEXT_BRIGHT
-            inner.addWidget(words(action_words(action, int(step.get("seconds") or 0)), 14, 800,
-                                  colour if on else theme.MUTED))
+            inner.addWidget(wrapped(action_words(action, int(step.get("seconds") or 0)), 14, 800,
+                                    colour if on else theme.MUTED))
             inner.addStretch(1)
             self.steps.addWidget(cell, 1)
 

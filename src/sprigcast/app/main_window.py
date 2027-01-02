@@ -567,7 +567,9 @@ BLANK_KINDS = {
     "Window Capture": "window_capture",
 }
 # (0.6) Video Capture became Camera and Capture Card: a blank leaf saved by an older build still gets its name
-BLANK_NAMES = {**BLANK_KINDS, "Video Capture": "camera", "Phone Screen": "android_screen", "Browser": "browser",
+# (Petal row 38) new ones are named as + Add's tiles say: Game, Picture, Video, Web Page
+BLANK_NAMES = {**BLANK_KINDS, "Game": "game_capture", "Picture": "image", "Video": "media:video",
+               "Video Capture": "camera", "Phone Screen": "android_screen", "Browser": "browser",
                "Web Page": "browser"}
 def kind_here(kind: str) -> bool:
     """Whether + Add offers this kind on this system (user 2026-11-29: only what works here is shown)."""
@@ -4793,6 +4795,25 @@ class MainWindow(QMainWindow):
         self._refresh_sources()
         self._show_part_editor()
 
+    def show_leaf_in_build(self, source_id: str, bloom_id: str) -> None:
+        """Build on this bloom, with the thing in it that shows the leaf picked: the leaf itself, or its sprig."""
+        bloom = next((s for s in self.collection.scenes if s.id == bloom_id), None)
+        if bloom is None:
+            return
+        self._edit_in_build(bloom_id)
+
+        def holds(item, seen=()) -> bool:
+            if item.source == source_id:
+                return True
+            config = self.collection.source(item.source)
+            part = self.collection.part_of(config) if config is not None else None
+            shape = self.collection.shape_for(part, bloom.canvas) if part is not None else None
+            return shape is not None and shape.id not in seen and any(holds(i, (*seen, shape.id)) for i in shape.items)
+
+        row = next((n for n, item in enumerate(reversed(bloom.items)) if holds(item)), None)
+        if row is not None:
+            self._refresh_sources(keep_row=row)
+
     # Modes -------------------------------------------------------------------------
 
     MODES = {"live": "Live", "build": "Build"}  # Live first: it's where the show runs
@@ -7035,6 +7056,7 @@ class MainWindow(QMainWindow):
             return
         self._keep_step(self._redo, self._undo_current)
         self._restore_state(self._unpacked(self._undo.pop()))
+        self._say_step("undo")
         self.statusBar().showMessage(tr("Undone. Ctrl+Y puts it back."), 3000)
 
     def redo(self) -> None:
@@ -7044,6 +7066,26 @@ class MainWindow(QMainWindow):
             return
         self._keep_step(self._undo, self._undo_current)
         self._restore_state(self._unpacked(self._redo.pop()))
+        self._say_step("redo")
+
+    def _say_step(self, which: str) -> None:
+        """(Dew C14: after Undo of a Group the bloom's row read "Group · 0 sprigs"; C6: after Redo a Text box was
+        1920x1080; neither seen off the PC) one line on what the open bloom holds after the step: its kind, how
+        many sprigs and groups, and each text sprig's place, scale and bounds. Kinds and counts only, never names."""
+        try:
+            open_id = self._open_bloom_id()
+            bloom = next((b for b in self.collection.scenes if b.id == open_id), None)
+            if bloom is None:
+                log.info("%s: no bloom open", which)
+                return
+            sources = {c.id: c for c in self.collection.sources}
+            kinds = [sources[it.source].kind if it.source in sources else "gone" for it in bloom.items]
+            texts = [f"at {it.x:.0f},{it.y:.0f} x{it.scale:.2f} bounds {it.bounds}" for it in bloom.items
+                     if sources.get(it.source) is not None and sources[it.source].kind == "text"]
+            log.info("%s: the open bloom is a %s with %d sprigs (%d groups)%s", which, bloom.kind, len(kinds),
+                     kinds.count(PART_KIND), f"; text sprigs {'; '.join(texts)}" if texts else "")
+        except Exception as exc:  # noqa: BLE001 (a log line never stops Undo)
+            log.info("%s: couldn't say what the bloom holds (%s)", which, type(exc).__name__)
 
     def _restore_state(self, text: str, saved: bool = True, another_garden: bool = False) -> None:
         """Put the whole collection back as it was (in place: everything holding it sees the change).
@@ -9879,6 +9921,11 @@ class MainWindow(QMainWindow):
         bloom_id = self._open_bloom_id()
         if not bloom_id:
             return
+        picked = self.scene_tree.selectedItems()
+        # (Dew C15 "only the last stays ticked", not seen off the PC) what was picked and what comes ticked, in counts
+        log.info("blooms list: Group starts with %d ticked, from %d picked rows (%d sprigs, %d groups)", len(ticked),
+                 len(picked), sum(1 for r in picked if r.data(0, ROLE_ROW) == "item" and not r.data(0, ROLE_GROUP)),
+                 sum(1 for r in picked if r.data(0, ROLE_GROUP)))
         self._grouping = {"bloom": bloom_id, "ticked": set(ticked)}
         self.scene_tree.clearSelection()
         self._refresh_kids()
@@ -16199,6 +16246,28 @@ class MainWindow(QMainWindow):
         Sprout step's Add Plugin)."""
         self.open_plugins("store", find)
 
+    def open_plugin_settings(self, plugin_id: str) -> None:
+        """Another plugin's settings, from a row in a pop-up: the one in the garden, else it's added (set up first),
+        else the Store on it."""
+        from sprigcast import plugin_store
+        from sprigcast.app.plugins_window import PluginsWindow, current_bloom, plugin_kind
+
+        kind = plugin_kind(plugin_id)
+        config = next((c for c in self.collection.sources if c.kind == kind), None) if kind else None
+        bloom = current_bloom(self.collection)
+        if config is not None:
+            self._edit_source_settings(config)
+        elif kind and bloom is not None:
+            self._add_plugin_to_bloom(kind, tt(source_class(kind).label), bloom)
+        else:
+            name = next((p.name for p in plugin_store.catalog() if p.id == plugin_id), "")
+            open_one = next((w for w in QApplication.topLevelWidgets() if isinstance(w, PluginsWindow) and w.isVisible()), None)
+            if open_one is None:
+                self.open_plugin_store(name)
+            else:  # (the pop-up was opened from its cards)
+                open_one.open_page("store")
+                open_one.search.setText(name)
+
     def _game_pictures(self) -> None:
         """The big pictures of the games already added, when this PC doesn't have them (app/art_fetch.py)."""
         from sprigcast import art_packs, plugin_store
@@ -17380,7 +17449,7 @@ class MainWindow(QMainWindow):
         log.info("stream setup: back to Settings, Destinations")
         QTimer.singleShot(0, self, lambda: self._open_settings("Going Live/Destinations"))
 
-    def open_stream_setup(self, step: str = "Channels", first: bool = False, record: bool = False) -> bool:
+    def open_stream_setup(self, step: str = "Destinations", first: bool = False, record: bool = False) -> bool:
         """Stream Setup (app/stream_setup.py): channels, title, picture and what's still missing. True when saved."""
         from sprigcast.app.stream_setup import STEPS, StreamSetup
 

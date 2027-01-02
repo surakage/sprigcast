@@ -27,10 +27,11 @@ from sprigcast.control.native import ApiError, register_action
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "voice_changer", "name": "Voice Changer", "version": 2, "adds": "Tool",
+PLUGIN = {"id": "voice_changer", "name": "Voice Changer", "version": 3, "adds": "Tool",
           "works_with": "Works on its own",
-          "new": "Voices opens from the mic it changes: right-click it in Sound.",
-          "about": "Change your voice on stream: pick the mic, flip one switch, and choose from 67 voices."}
+          "about": "Change your voice on stream: pick the mic, flip one switch, and choose from 67 voices.",
+          "new": "Its On switch is on its card and at the top of its settings. Voices opens from the mic it changes: "
+                 "right-click it in Sound. Before: it was a row inside them."}
 
 
 def _window():
@@ -79,6 +80,8 @@ class VoiceChanger:
 
     kind = "voice_changer"
     label = "Voice Changer"
+    on_key = "on"  # the switch on its card and in its pop-up's head (Petal 01-02: every plugin has one)
+    unshown = ("on",)
     defaults = {"on": False, "mic": ""}
     labels = {"on": "Voice Changer On", "mic": "Mic"}
     cards = (("Voice Changer", ("on", "mic")),)

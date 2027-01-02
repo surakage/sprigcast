@@ -1111,7 +1111,9 @@ class RewardsPage(QWidget):
 
         self.find_text.addAction(icons.icon("search", theme.MUTED, 16), _Line.ActionPosition.LeadingPosition)
         a11y.name_field(self.find_text)  # (Dew, trial 3) its search and clear buttons named for screen readers
-        self.find_text.setFixedSize(QSize(200, 32))
+        self.find_text.setFixedHeight(32)
+        self.find_text.setMinimumWidth(110)  # (Petal 01-02) it gives way first: French's tabs ran out of their bar
+        self.find_text.setMaximumWidth(200)
         from sprigcast.app.settings_dialog import FIELD_STYLE
 
         self.find_text.setStyleSheet(FIELD_STYLE.replace("padding: 6px 12px", "padding: 4px 8px"))
@@ -1134,6 +1136,7 @@ class RewardsPage(QWidget):
         self.tabs = Segmented([(k, tt(n)) for k, n in TABS], last if last in mine else mine[0])
         shown_places.show_mine(self.tabs.buttons, gone)
         self.tabs.picked.connect(self._picked)
+        self.tabs.setSizePolicy(QSizePolicy.Policy.Minimum, self.tabs.sizePolicy().verticalPolicy())
         head.addWidget(self.tabs)
         self.add = button("+ Add", "good", height=32)
         self.add.clicked.connect(self._add)

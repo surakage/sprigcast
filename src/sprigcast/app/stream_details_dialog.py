@@ -652,8 +652,10 @@ class StreamDetailsDialog(CardDialog):
             chip.clicked.connect(lambda _=False, p=pid: self.show_service(p))
             chips.addWidget(chip)
             self.chips[pid] = chip
-        if self.chips:
+        if len(self.chips) > 1:  # (Petal row 39) one place alone: no bar with only its logo in it
             self.body.addWidget(strip)
+        else:
+            strip.hide()
 
         self.panes: dict[str, Pane] = {}
         self.pane_box = QVBoxLayout()

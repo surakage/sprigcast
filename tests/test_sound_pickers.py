@@ -21,7 +21,7 @@ def test_the_device_picker_picks_one_and_finds_by_name(app):
     from sprigcast.app.sound_pickers import DevicePicker
 
     d = DevicePicker("audio_input", ["Default", "USB Mic", "Facecam MK.2"], 1)
-    assert d.picked() == 1 and d.heading.text() == "Audio Input"
+    assert d.picked() == 1 and d.heading.text() == "Microphone"  # (Petal B5 19) as + Add says it
     d.list.pills[2].click()
     assert d.picked() == 2 and not d.list.pills[1].isChecked()
     d.search.setText("usb")

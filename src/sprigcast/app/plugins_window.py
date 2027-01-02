@@ -16,11 +16,13 @@ import logging
 import time
 
 from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
                                QVBoxLayout, QWidget)
 
 from sprigcast.app import a11y
 from sprigcast.app import theme
+from sprigcast.app.list_cards import Short
 from sprigcast.app.rail_window import RailWindow
 from sprigcast.core.lang import tr, tt
 
@@ -32,6 +34,7 @@ MOST_ACROSS = 3  # (Petal: three across at the usual width; a wider window gives
 REVEAL_MS = 1500  # the window shows by then even if the store read is slow (its cards follow)
 CARDS_A_TICK = 3  # the cards below the first screen, one row a tick once the window shows
 ICON = 18
+BIN_W = 36  # Remove as its bin
 
 
 class PluginsWindow(RailWindow):
@@ -351,10 +354,13 @@ class PluginsWindow(RailWindow):
         at, page = len(self._cards), self._grid.parentWidget()
         self._cards += new
         columns = max(1, self._columns)
+        self._fit_trash(new, columns)
         for i, card in enumerate(new, at):
             card.setParent(page)  # (never a window of its own, see _lay_cards)
             self._grid.addWidget(card, i // columns, i % columns)
             card.setVisible(True)
+        if any(getattr(card, "least", 0) > CARD_W for card in new):  # one with longer buttons: fewer across, maybe
+            self._lay_cards()
 
     def _finish_cards(self) -> None:
         """Every card still to come, now: a search looks through all of them."""
@@ -368,7 +374,8 @@ class PluginsWindow(RailWindow):
         words = self.search.text().strip().lower() if hasattr(self, "search") else ""
         shown = [c for c in self._cards if not words or c.property("more") or words in c.property("words")]
         room = self.width() - 14  # (the window, less the scroll bar: the viewport isn't laid out yet on the first pass)
-        columns = max(1, min(MOST_ACROSS, (room - 2 * (GAP + 4) + GAP) // (CARD_W + GAP)))
+        least = max([CARD_W, *(getattr(c, "least", 0) for c in shown)])
+        columns = max(1, min(MOST_ACROSS, (room - 2 * (GAP + 4) + GAP) // (least + GAP)))
         while grid.count():
             grid.takeAt(0)
         # (Dew, build 7: a white blink on Tools > Plugins, some 25 card-sized windows for 0.7 s) a new card has no
@@ -378,6 +385,7 @@ class PluginsWindow(RailWindow):
             if card.parentWidget() is None and page is not None:
                 card.setParent(page)
             grid.addWidget(card, at // columns, at % columns)
+        self._fit_trash(shown, columns)
         for card in self._cards:
             if card.parentWidget() is not None or card not in shown:
                 card.setVisible(card in shown)
@@ -397,57 +405,90 @@ class PluginsWindow(RailWindow):
         tool = tool_class(plugin.id) if plugin.adds == "Tool" else None
         leaves = self.leaves_of(plugin.id) if plugin.adds == "Source" else []
         on = self._is_on(plugin, tool, leaves)
+        if on is None and self._wants_add(plugin, tool, leaves):
+            on = False  # (Petal 01-02) every card has the switch: turning this one on adds it
         card, foot = _card_frame(plugin_icon(plugin), tt(plugin.name), on,
                                  (lambda value, p=plugin, t=tool: self._switch(p, t, value)) if on is not None else None)
         card.setProperty("words", f"{tt(plugin.name)} {plugin.name}".lower())
         card.setProperty("plugin", plugin.id)
         card.say_state = lambda p=plugin, t=tool, c=leaves, o=on: self._state_line(p, t, c, o)
-        card.state.setText(card.say_state())
-        settings = _foot_button(tt("Settings"), "pluginSettings")
-        if tool is not None:
-            settings.clicked.connect(lambda _=False, p=plugin, t=tool: self._tool_settings(p, t))
-        elif leaves:
-            settings.clicked.connect(lambda _=False, c=leaves[0], p=plugin: self._settings(c, p))
-        elif plugin.adds == "Source" and plugin_kind(plugin.id):
-            # (user 12-27 "install, a few clicks, running", Petal) not on screen yet: it's set up and put in the bloom
-            # you're on, as + Add would, once this window has closed. So the button says Add (Dew, build 12)
-            settings.setText(tt("Add"))
-            settings.clicked.connect(lambda _=False, p=plugin: self._place(p))
-        else:  # an effect: set up in Filters, where it's used
-            settings.setEnabled(False)
-        foot.addWidget(settings)
+        self._say_state(card)
+        made = []
+        if tool is not None or leaves or plugin.adds == "Effect":
+            settings = _foot_button(tt("Settings"), "pluginSettings")
+            if tool is not None:
+                settings.clicked.connect(lambda _=False, p=plugin, t=tool: self._tool_settings(p, t))
+            elif leaves:
+                settings.clicked.connect(lambda _=False, c=leaves[0], p=plugin: self._settings(c, p))
+            else:  # an effect: set up in Filters, where it's used
+                settings.setEnabled(False)
+            made.append(settings)
+        if self._wants_add(plugin, tool, leaves):
+            # (user 12-27 "install, a few clicks, running", Petal) in no bloom yet: it goes in the bloom you're on, as
+            # + Add would (a new one is set up first). (Petal 01-02) green on every card that isn't in a bloom
+            add = _foot_button(tt("Add"), "pluginAdd")
+            add.setStyleSheet(theme.button_style(14, "5px 14px") + theme.SAVE_COLORS)
+            add.clicked.connect(lambda _=False, p=plugin: self._place(p))
+            made.append(add)
         for words, method in tuple(getattr(tool, "page_buttons", None) or ()):
             button = _foot_button(tt(words))
             button.clicked.connect(lambda _=False, m=method, t=tool: self._run_page_button(t, m))
-            foot.addWidget(button)
+            made.append(button)
         for label, fn in plugin_tools(plugin.id):  # (its old Tools › Plugins entry, now on its card)
             button = _foot_button(tt(label) if label != plugin.name else tt("Open"))
             button.clicked.connect(lambda _=False, f=fn: self._run_after(f))
+            made.append(button)
+        for button in made:
             foot.addWidget(button)
+        foot.addSpacing(theme.CLEAR_GAP - foot.spacing())
         foot.addStretch(1)
-        trash = QPushButton()
-        trash.setObjectName("removePlugin")
+        trash = _foot_button(tt("Remove"), "removePlugin")  # (Petal 01-02) red words in a red outline, set apart
         trash.setToolTip(tr("Remove {name}", name=tt(plugin.name)))
         trash.setAccessibleName(trash.toolTip())
-        from sprigcast.app.menu_look import line_icon
-
-        trash.setIcon(line_icon("trash", 16, theme.MUTED))
-        trash.setIconSize(QSize(16, 16))
-        trash.setFixedSize(28, 28)
-        trash.setCursor(Qt.CursorShape.PointingHandCursor)
-        trash.setAutoDefault(False)
-        trash.setStyleSheet(f"QPushButton {{ background: transparent; border: none; border-radius: 8px; }}"
-                            f"QPushButton:hover {{ background: {theme.RAISED}; }}")
+        trash.setStyleSheet(theme.CLEAR_LINE + "QPushButton { padding: 5px 12px; border-radius: 14px; }")
+        wide = sum(b.sizeHint().width() + foot.spacing() for b in made) + theme.CLEAR_GAP + trash.sizeHint().width()
+        card.trash, card.trash_wide, card.trash_word = trash, wide + 28, True
+        card.least = card.trash_wide - trash.sizeHint().width() + BIN_W  # (Spanish "Galería de filtros" was cut)
         trash.clicked.connect(lambda _=False, p=plugin: self._remove(p))
         foot.addWidget(trash)
         return card
 
+    def _fit_trash(self, cards: list, columns: int) -> None:
+        """Remove's word, or its bin in the same outline where a card's other buttons leave no room (Filter Gallery)."""
+        wide = (self.width() - 14 - 2 * (GAP + 4) - (columns - 1) * GAP) // columns
+        for card in cards:
+            trash = getattr(card, "trash", None)
+            if trash is None or card.trash_word == (wide >= card.trash_wide):
+                continue
+            card.trash_word = not card.trash_word
+            if card.trash_word:
+                trash.setIcon(QIcon())
+                trash.setText(tt("Remove"))
+            else:
+                from sprigcast.app import icons
+
+                trash.setText("")
+                trash.setIcon(icons.icon("pack:trash", theme.CLEAR_INK, 15))
+                trash.setIconSize(QSize(15, 15))
+            side = 12 if card.trash_word else 8
+            trash.setStyleSheet(theme.CLEAR_LINE + f"QPushButton {{ padding: 5px {side}px; border-radius: 14px; }}")
+
+    def _wants_add(self, plugin, tool, leaves) -> bool:
+        """A plugin that shows on stream and is in no bloom."""
+        if tool is not None or plugin.adds != "Source" or not plugin_kind(plugin.id):
+            return False
+        where = self._where_leaves()
+        return not any(c.id in where for c in leaves)
+
+    def _say_state(self, card) -> None:
+        words, go, warn = card.say_state()
+        card.state.say(words, go and (lambda: self._show_in_build(go)), warn)
+
     def _pictures_moved(self) -> None:
         """A game's big pictures are coming (app/art_fetch.py): its card's state line says how far."""
         for card in self._cards:
-            say = getattr(card, "say_state", None)
-            if say is not None and card.state.text() != (now := say()):
-                card.state.setText(now)
+            if getattr(card, "say_state", None) is not None and card.state.full != card.say_state()[0]:
+                self._say_state(card)
 
     def _own_cards(self) -> list:
         """Plugins you made yourself (.py files in the plugins folder): a card each, with no switch or trash."""
@@ -458,13 +499,13 @@ class PluginsWindow(RailWindow):
         cards = []
         for name in sorted(n for n in report.loaded if n not in store):
             card, foot = _card_frame("plugleaf", own_name(name), None, None)
-            card.state.setText(tt("Made by You"))
+            card.state.say(tt("Made by You"))
             card.setProperty("words", name.lower())
             foot.addStretch(1)
             cards.append(card)
         for name, error in sorted((n, e) for n, e in report.failed.items() if n not in store):
             card, foot = _card_frame("plugleaf", own_name(name), None, None)
-            card.state.setText(tr("Couldn't load: {error}", error=str(error)))
+            card.state.say(tr("Couldn't load: {error}", error=str(error)))
             card.state.setStyleSheet(f"color: {theme.BAD}; background: transparent;")
             card.state.setToolTip(str(error))
             card.setProperty("words", name.lower())
@@ -510,6 +551,9 @@ class PluginsWindow(RailWindow):
         return [item for i in ids for item in placed.get(i, ())]
 
     def _switch(self, plugin, tool, on: bool) -> None:
+        if tool is None and on and not self._items_of(self.leaves_of(plugin.id)):
+            QTimer.singleShot(0, self, lambda: self._place(plugin))  # (nothing to show yet) as its Add button
+            return
         if tool is not None:
             key = tool.on_key
             try:
@@ -518,6 +562,7 @@ class PluginsWindow(RailWindow):
                 values = {}
             values[key] = bool(on)
             tool.save_settings(values)
+            on = bool(self._is_on(plugin, tool, []))  # (the Voice Changer with no voice picked stays off)
         else:
             for item in self._items_of(self.leaves_of(plugin.id)):
                 item.visible = bool(on)
@@ -533,73 +578,117 @@ class PluginsWindow(RailWindow):
         if card is not None:
             leaves = self.leaves_of(plugin.id) if plugin.adds == "Source" else []
             card.say_state = lambda: self._state_line(plugin, tool, leaves, bool(on))
-            card.state.setText(card.say_state())
+            self._say_state(card)
             switch = getattr(card, "switch", None)
             if switch is not None and switch.isChecked() != bool(on):  # (switched from its pop-up's head)
                 switch.blockSignals(True)
                 switch.setChecked(bool(on))
                 switch.blockSignals(False)
 
-    _where = None  # leaf id -> the bloom it shows in, for every plugin's leaves: one walk of the garden a fill
+    _where = None  # leaf id -> where it shows, for every plugin's leaves: one walk of the garden a fill
 
     def _where_leaves(self) -> dict:
         """(Dew, build 6 on the user's big garden: the cards' lines walked every bloom once a card, 2.2 s) where
         every plugin leaf shows, walked once and kept until the cards are made again."""
         if self._where is None:
-            from sprigcast.app.phone_camera import blooms_of
             from sprigcast.core.source import known_kinds, source_class
 
             kinds = {k for k in known_kinds()
                      if str(getattr(source_class(k), "__module__", "")).startswith("sprigcast_plugin_")}
             col = getattr(self.window_, "collection", None)
             ids = [c.id for c in (getattr(col, "sources", None) or []) if c.kind in kinds]
-            self._where = blooms_of(col, ids) if ids and col is not None else {}
+            self._where = places_of(col, ids) if ids and col is not None else {}
         return self._where
 
-    def _state_line(self, plugin, tool, leaves, on) -> str:
-        """One quiet line: On or Off, then where it shows (its bloom) or what the plugin says of itself."""
+    def _state_line(self, plugin, tool, leaves, on) -> tuple:
+        """(the words, (leaf id, bloom id) they lead to in Build or None, amber). (Petal 01-02) one set of words on
+        every card: On in <bloom>, On, Not in a Bloom, or Off; what a tool is on comes from the tool itself."""
         from sprigcast.app import art_fetch
 
         fetcher = art_fetch.running()
         pictures = fetcher.status(plugin.id) if fetcher is not None else ""
         if pictures:
-            return pictures
-        parts = [] if on is None else [tt("On||state") if on else tt("Off||state")]
+            return pictures, None, False
+        if plugin.adds == "Effect":
+            return tt("Effect"), None, False
         if tool is not None:
-            say = getattr(tool, "state_line", None)
-            if say is not None:
-                try:
-                    values = {**(getattr(tool, "defaults", None) or {}), **(tool.load_settings() or {})}
-                    said = say(values)
-                except Exception:  # noqa: BLE001
-                    said = ""
-                if said:
-                    parts.append(str(said))
-        elif plugin.adds == "Effect":
-            parts.append(tt("Effect"))
-        elif not leaves:
-            parts.append(tt("Not on Screen"))
-        else:
-            where = self._where_leaves()
-            blooms = list(dict.fromkeys(where[s.id] for s in leaves if s.id in where))
-            if not blooms:
-                parts.append(tt("Not in a Bloom"))
-            else:
-                parts.append(blooms[0] + (f" +{len(blooms) - 1}" if len(blooms) > 1 else ""))
-        return " · ".join(parts)
+            if on is False:
+                return tt("Off||state"), None, False
+            camera = self._camera_of(tool)
+            if camera is None:
+                return tt("On||state") if on else "", None, False
+            leaf, name = camera
+            if not leaf:
+                return tr("On, No Camera"), None, True
+            places = places_of(self.window_.collection, [leaf]).get(leaf)
+            return tr("On {camera}", camera=name), (leaf, places[0][0].id) if places else None, False
+        where = self._where_leaves()
+        if not on:
+            return tt("Off||state") if self._items_of(leaves) else tt("Not in a Bloom"), None, False
+        places = [(leaf.id, bloom, seen) for leaf in leaves for bloom, seen in where.get(leaf.id, ())]
+        if not places:
+            return tr("On, Not in a Bloom"), None, True
+        seen = [p for p in places if p[2]]
+        leaf, bloom, _seen = (seen or places)[0]
+        if not seen:  # (its sprig is hidden there) on, and viewers don't see it
+            return tr("On, Hidden in {bloom}", bloom=bloom.name), (leaf, bloom.id), True
+        more = len(dict.fromkeys(b.name for _l, b, _s in seen)) - 1  # (a bloom's twin has its name: one place)
+        return tr("On in {bloom}", bloom=bloom.name) + (f" +{more}" if more else ""), (leaf, bloom.id), False
+
+    def _camera_of(self, tool) -> tuple[str, str] | None:
+        """(the camera leaf a tool is worn on, its name; "+1" for each other one), ("", "") with no camera in the
+        garden, None for a tool that isn't worn on one."""
+        keys = getattr(tool, "camera_keys", None)
+        col = getattr(self.window_, "collection", None)
+        if not keys or col is None:
+            return None
+        from sprigcast.app.cameras_pick import camera_names
+
+        picked = (tool.load_settings() or {}).get(next(iter(keys))) or []
+        cameras = [(i, name) for i, name in camera_names(col) if not picked or i in picked]
+        if not cameras:
+            return "", ""
+        more = f" +{len(cameras) - 1}" if len(cameras) > 1 else ""
+        return cameras[0][0], cameras[0][1] + more
+
+    def _show_in_build(self, go: tuple) -> None:
+        """A card's "On in Gaming": Build opens on that bloom with its sprig picked, once this window has closed."""
+        show = getattr(self.window_, "show_leaf_in_build", None)
+        if show is not None:
+            log.info("plugins: a card's link opened its sprig in Build")
+            self._after.append(lambda: show(*go))
+            self.accept()
 
     def _place(self, plugin) -> None:
         """Its settings pop-up over this window, as Settings opens, then its own sprig in the bloom you're on. Cancel
-        there: nothing is added and this window stays (Dew, build 16: it closed with the pop-up)."""
-        add = getattr(self.window_, "_add_plugin_to_bloom", None)
+        there: nothing is added and this window stays (Dew, build 16: it closed with the pop-up). One already set up,
+        in no bloom: that sprig goes in, never a second one."""
         bloom = current_bloom(getattr(self.window_, "collection", None))
-        if add is None or bloom is None:
-            return
-        before = len(self.leaves_of(plugin.id))
-        add(plugin_kind(plugin.id), tt(plugin.name), bloom)
-        if len(self.leaves_of(plugin.id)) != before:  # added: its card says where now, and offers Settings
+        leaves = self.leaves_of(plugin.id)
+        add = getattr(self.window_, "_add_plugin_to_bloom", None)
+        if bloom is not None and not (leaves and self._put_back(plugin, leaves[0], bloom)) and add is not None:
+            add(plugin_kind(plugin.id), tt(plugin.name), bloom)
+        if bloom is not None and ({c.id for c in self.leaves_of(plugin.id)} != {c.id for c in leaves}
+                                  or places_of(self.window_.collection, [c.id for c in leaves])):
             self.changed_any = True
-            self._refresh_card(plugin)
+            self._refresh_card(plugin)  # added: its card says where now, and offers Settings
+            return
+        card = next((c for c in self._cards if c.property("plugin") == plugin.id), None)
+        if card is not None and card.switch is not None and card.switch.isChecked() and not self._items_of(leaves):
+            card.switch.blockSignals(True)  # (cancelled) its switch goes back to off
+            card.switch.setChecked(False)
+            card.switch.blockSignals(False)
+
+    def _put_back(self, plugin, leaf, bloom: str) -> bool:
+        """Its own sprig, in no bloom, placed in this one."""
+        col = self.window_.collection
+        part = next((s for s in col.scenes if s.kind == "part" and any(i.source == leaf.id for i in s.items)), None)
+        put = getattr(self.window_, "_add_part_source", None)
+        if part is None or put is None:
+            return False
+        put(part.id, bloom)
+        log.info("plugins: %s's sprig was in no bloom, put in the one you're on", plugin.id)
+        return True
 
     def _refresh_card(self, plugin) -> None:
         """(Dew, build 17 PC: saving a new Random Clip Player held the window 441 ms making every card again) only
@@ -812,9 +901,7 @@ def _card_frame(icon: str, name: str, on, switched):
         switch.toggled.connect(switched)
         top.addWidget(switch)
     box.addLayout(top)
-    card.state = QLabel()
-    card.state.setObjectName("pluginState")
-    card.state.setStyleSheet(f"color: {theme.MUTED}; background: transparent; border: none;")
+    card.state = StateWords()
     box.addWidget(card.state)
     box.addStretch(1)
     foot = QHBoxLayout()
@@ -822,6 +909,66 @@ def _card_frame(icon: str, name: str, on, switched):
     box.addLayout(foot)
     title.setToolTip(name)
     return card, foot
+
+
+class StateWords(Short):
+    """A card's state: quiet words, amber when something's missing, or a link to where the plugin is."""
+
+    def __init__(self):
+        super().__init__("")
+        self.setObjectName("pluginState")
+        self._go = None
+        self.say("")
+
+    def say(self, words: str, go=None, warn: bool = False) -> None:
+        self.full, self._go = words, go
+        ink = theme.WARN if warn else theme.TEXT if go else theme.MUTED
+        line = f"QLabel:hover, QLabel:focus {{ color: {theme.TEXT_BRIGHT}; text-decoration: underline; }}" if go else ""
+        self.setStyleSheet(f"QLabel {{ color: {ink}; background: transparent; border: none; }}" + line)
+        self.setCursor(Qt.CursorShape.PointingHandCursor if go else Qt.CursorShape.ArrowCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus if go else Qt.FocusPolicy.NoFocus)
+        self.setAccessibleName(words)
+        self.setToolTip(tr("Show It in Build") if go else "")
+        room = self.width() if self.testAttribute(Qt.WidgetAttribute.WA_Resized) else 10000
+        self.setText(self.fontMetrics().elidedText(words, Qt.TextElideMode.ElideRight, room))
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        if self._go is not None and event.button() == Qt.MouseButton.LeftButton \
+                and self.rect().contains(event.position().toPoint()):
+            self._go()
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        if self._go is not None and event.key() in (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self._go()
+        else:
+            super().keyPressEvent(event)
+
+
+def places_of(col, source_ids) -> dict[str, list]:
+    """{leaf id: [(bloom, viewers see it there)]}: every bloom each leaf is in, however deep in sprigs, the ones on
+    air first. Not seen: the sprig it's in (or one round that) is hidden in that bloom. Each bloom is walked once."""
+    wanted = set(source_ids)
+    configs, scenes = {s.id: s for s in col.sources}, {s.id: s for s in col.scenes}
+    on_air = [scenes[i] for i in (col.active_scenes or {}).values() if i in scenes]
+    found: dict[str, list] = {}
+    for bloom in on_air + [s for s in col.scenes if s.kind == "show" and s not in on_air]:
+        here: dict[str, bool] = {}
+        stack, walked = [(bloom, True)], {}
+        while stack:
+            scene, seen = stack.pop()
+            if scene is None or walked.get(scene.id, False) or (scene.id in walked and not seen):
+                continue
+            walked[scene.id] = seen
+            for item in scene.items:
+                if item.source in wanted:  # (the leaf's own eye is its switch)
+                    here[item.source] = here.get(item.source, False) or seen
+                config = configs.get(item.source)
+                part = col.part_of(config) if config is not None else None
+                if part is not None:
+                    stack.append((col.shape_for(part, scene.canvas), seen and item.visible))
+        for leaf, seen in here.items():
+            found.setdefault(leaf, []).append((bloom, seen))
+    return found
 
 
 def _foot_button(words: str, name: str = "") -> QPushButton:
