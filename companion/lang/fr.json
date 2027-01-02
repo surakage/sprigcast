@@ -2370,5 +2370,9 @@
  "{0} · {1} fps · {2} an hour": "{0} · {1} fps · {2} par heure",
  "Your PC isn't connected. Tap This iPad to stream from it instead.": "Votre PC n'est pas connecté. Touchez Cet iPad pour streamer d'ici.",
  "Your PC isn't connected. Tap This Tablet to stream from it instead.": "Votre PC n'est pas connecté. Touchez Cette tablette pour streamer d'ici.",
- "Open SprigCast on your PC to bring the key over.": "Ouvrez SprigCast sur votre PC pour récupérer la clé."
+ "Open SprigCast on your PC to bring the key over.": "Ouvrez SprigCast sur votre PC pour récupérer la clé.",
+ "Same As iPad": "Auto",
+ "iPad's Language": "Langue de l'iPad",
+ "Your iPad Is Hot": "Votre iPad est très chaud",
+ "Your iPad Is Warm": "Votre iPad chauffe"
 }

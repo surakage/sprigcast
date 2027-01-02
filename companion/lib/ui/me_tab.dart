@@ -549,10 +549,12 @@ Future<void> showStreamFrom(BuildContext context, CompanionModel? m) => showKitS
   ),
 );
 
+String _sameAsDevice() => onDevice(t('Same As Phone'), ipad: t('Same As iPad'), tablet: t('Same As Tablet'));
+
 String lookName(String id) => switch (id) {
   'dark' => t('Dark'),
   'light' => t('Light|theme'),
-  _ => tabletScreen() ? t('Same As Tablet') : t('Same As Phone'),
+  _ => _sameAsDevice(),
 };
 
 /// Me > Look: the theme, text and motion, what happens while live, and the language.
@@ -560,15 +562,16 @@ class LookPage extends StatelessWidget {
   const LookPage({super.key});
 
   static List<(double?, String)> get sizes => [
-    (null, tabletScreen() ? t('Same As Tablet') : t('Same As Phone')),
+    (null, _sameAsDevice()),
     (0.9, t('Small')),
     (1.0, t('Normal|size')),
     (1.15, t('Large')),
     (1.3, t('Largest')),
   ];
 
-  static String _language(String pick) =>
-      pick == 'system' ? (tabletScreen() ? t("Tablet's Language") : t("Phone's Language")) : appLanguages[pick] ?? pick;
+  static String _language(String pick) => pick == 'system'
+      ? onDevice(t("Phone's Language"), ipad: t("iPad's Language"), tablet: t("Tablet's Language"))
+      : appLanguages[pick] ?? pick;
 
   static Future<void> _choose<T>(
     BuildContext context,

@@ -250,9 +250,9 @@ class StreamTabState extends State<StreamTab> with WidgetsBindingObserver {
       if (s.heatC >= 40) {
         return (
           Icons.device_thermostat_rounded,
-          tabletScreen()
-              ? (s.heatC >= 43 ? t('Your Tablet Is Hot') : t('Your Tablet Is Warm'))
-              : (s.heatC >= 43 ? t('Your Phone Is Hot') : t('Your Phone Is Warm')),
+          s.heatC >= 43
+              ? onDevice(t('Your Phone Is Hot'), ipad: t('Your iPad Is Hot'), tablet: t('Your Tablet Is Hot'))
+              : onDevice(t('Your Phone Is Warm'), ipad: t('Your iPad Is Warm'), tablet: t('Your Tablet Is Warm')),
           saver ? t('Battery Saver eases off sooner.') : t('Battery Saver keeps it cooler.'),
           saver ? t('Mode') : t('Use'),
           () => saver ? showPictureSheet(context) : goSetup.setStreamMode('saver'),
