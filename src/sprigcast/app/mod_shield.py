@@ -205,6 +205,9 @@ class ShieldCard(mp.HomePage):
             grid.addWidget(b, i // 3, i % 3)
             self.mode_buttons[key] = b
         modes_box.addLayout(grid)
+        said = self._mode_said_row()
+        said.layout().setContentsMargins(18, 0, 18, 12)
+        modes_box.addWidget(said)
 
         foot = QFrame()
         foot.setObjectName("shieldFoot")

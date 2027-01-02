@@ -3135,7 +3135,16 @@ class ChatBotWindow(CardDialog):
             places = chips.places() or _start()
             notes = [f"{dict(SAY_PLACES)[p]} {n}" for p, n, _over in summary_text(text.text().strip(),
                                                                                 entry.get("texts") or {}, places)]
-            text.setToolTip((tr("Different on each place: press Edit.") + "\n" if own else "") + "\n".join(notes))
+            # (Dew, build 18, F4; Petal) a long message was cut at the row's end with no way to read it: the tip
+            # holds the whole of it
+            import textwrap
+
+            whole = text.text().strip()
+            room = text.width() - 20 if text.width() > 100 else 300  # (not laid out yet: about a row's room)
+            cut = bool(whole) and text.fontMetrics().horizontalAdvance(whole) > room
+            head = (textwrap.fill(whole, 60) + "\n\n") if cut else ""
+            text.setToolTip(head + (tr("Different on each place: press Edit.") + "\n" if own else "")
+                            + "\n".join(notes))
 
         def changed() -> None:
             entry = next((i for i in self.data["timed"]["items"] if i["id"] == key), None)

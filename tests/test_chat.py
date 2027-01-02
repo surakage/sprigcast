@@ -161,7 +161,7 @@ def test_panel_switches_between_link_twitch_and_account(app, monkeypatch):
     twitch_auth._announce("")  # disconnecting with no names left falls back to the link
     assert panel.source()[0] == "link"
     texts = [a.text() for a in panel.build_menu().actions() if a.text()]
-    assert texts == ["Your Channels", "Change Link", "Add a Page Tab", "Hide From Chat", "Chat Settings"]
+    assert texts == ["Chat Settings", "Your Channels", "Change Link", "Add a Page Tab", "Hide From Chat"]
 
 
 def test_mixed_lines_carry_a_platform_mark_and_mods_clear_per_platform(app):

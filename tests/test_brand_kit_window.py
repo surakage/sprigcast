@@ -99,3 +99,21 @@ def test_used_by_counts_the_cards_whose_style_uses_the_kit():
     win = _window(cards=3)
     assert brand_users(win.collection, {"colors": {"moss": "#2f6b4f"}}) == 3
     assert brand_users(_window().collection, {"colors": {"moss": "#2f6b4f"}}) == 0
+
+
+def test_colours_from_logo_is_off_until_there_is_a_logo(app, tmp_path):
+    """(Dew, build 18, F8; Petal) the button stood bright with no logo."""
+    from sprigcast.app.brand_kit_window import BrandKitWindow
+
+    w = BrandKitWindow(_window(), "brand")
+    w.show()
+    _pump(app, 0.2)
+    kit = w._kit_card
+    assert not kit.from_logo.isEnabled()
+    logo = tmp_path / "logo.png"
+    logo.write_bytes(b"")
+    kit.pictures["logo"].set_path(str(logo))
+    assert kit.from_logo.isEnabled()
+    kit.pictures["logo"].set_path("")
+    assert not kit.from_logo.isEnabled()
+    w.close()

@@ -86,3 +86,20 @@ def test_card_sits_beside_chat(monkeypatch):
     finally:
         card.close()
         panel.close()
+
+
+def test_a_quick_mode_press_says_so_with_undo(monkeypatch):
+    """(Dew, build 18, F1; Petal) one press acts, says "Slow Mode On", and Undo turns it back off."""
+    mod = FakeMod()
+    monkeypatch.setattr(mp, "automod", lambda: mod)
+    monkeypatch.setattr(mp, "needs_rows", lambda: [])
+    monkeypatch.setattr(mp, "needs_store", lambda: None)
+    card = mod_shield.ShieldCard(lambda: None)
+    ran = []
+    card._run = lambda job, done=None: ran.append(job)
+    monkeypatch.setattr(card, "_twitch_channel", lambda: "moss")
+    card.mode_buttons["slow_mode"].click()
+    assert card.mode_buttons["slow_mode"].isChecked() and len(ran) == 1
+    assert not card.mode_said.isHidden() and card.mode_said_words.text() == "Slow Mode On"
+    card.mode_undo.click()
+    assert not card.mode_buttons["slow_mode"].isChecked() and len(ran) == 2 and card.mode_said.isHidden()

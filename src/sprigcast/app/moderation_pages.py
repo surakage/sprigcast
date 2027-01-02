@@ -678,7 +678,50 @@ class HomePage(ModPage):
             grid.addWidget(b, i // 3, i % 3)
             self.mode_buttons[key] = b
         card.body.addLayout(grid)
+        card.body.addWidget(self._mode_said_row())
         return card
+
+    def _mode_said_row(self) -> QWidget:
+        """(Dew, build 18, F1; Petal) one press still acts (a raid needs speed), and every press says what it did,
+        with Undo beside it for a few seconds."""
+        self.mode_said = QWidget()
+        self.mode_said.setStyleSheet("background: transparent;")
+        said = QHBoxLayout(self.mode_said)
+        said.setContentsMargins(0, 0, 0, 0)
+        said.setSpacing(10)
+        self.mode_said_words = words("", 14, 800, theme.TEXT_BRIGHT)
+        said.addWidget(self.mode_said_words, 1)
+        self.mode_undo = button("Undo", height=30)
+        self.mode_undo.clicked.connect(self._undo_mode)
+        said.addWidget(self.mode_undo)
+        self.mode_said.hide()
+        self._mode_last: tuple[str, bool] | None = None
+        self._mode_said_timer = QTimer(self, singleShot=True, interval=8000)
+        self._mode_said_timer.timeout.connect(self.mode_said.hide)
+        return self.mode_said
+
+    def _say_mode(self, key: str, on: bool) -> None:
+        name = next((n for k, n, _t in MODES if k == key), key)
+        name = {"Shield": "Shield Mode", "Slow": "Slow Mode"}.get(name, name)
+        self.mode_said_words.setText(tr("{mode} On", mode=tt(name)) if on else tr("{mode} Off", mode=tt(name)))
+        self._mode_last = (key, on)
+        self.mode_said.show()
+        self._mode_said_timer.start()
+
+    def _undo_mode(self) -> None:
+        if self._mode_last is None:
+            return
+        key, on = self._mode_last
+        self._mode_last = None
+        self._mode_said_timer.stop()
+        self.mode_said.hide()
+        log.info("moderation: Undo put %s back %s", key, "off" if on else "on")
+        b = self.mode_buttons.get(key)
+        if b is not None:
+            b.blockSignals(True)
+            b.setChecked(not on)
+            b.blockSignals(False)
+        self._mode_clicked(key, not on, say=False)
 
     def _live_check(self, on: bool) -> None:
         from sprigcast import chat_bot
@@ -726,11 +769,14 @@ class HomePage(ModPage):
             b.blockSignals(False)
         self.mode_buttons["lock"].setEnabled(not self.picked_channel())  # (Fir's lock: your own chat)
 
-    def _mode_clicked(self, key: str, on: bool) -> None:
+    def _mode_clicked(self, key: str, on: bool, say: bool = True) -> None:
         channel = self._twitch_channel()
         if not channel:
             self.mode_buttons[key].setChecked(not on)
             return
+        log.info("moderation: %s turned %s from Quick Modes", key, "on" if on else "off")
+        if say and getattr(self, "mode_said", None) is not None:
+            self._say_mode(key, on)
 
         def job():
             from sprigcast.output import twitch_auth

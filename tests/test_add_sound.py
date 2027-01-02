@@ -252,3 +252,19 @@ def test_every_bloom_stays_the_base(window):
         assert "blooms" not in window.collection.sources[-1].settings
     finally:
         sheet.done(0)
+
+
+def test_plays_in_starts_where_the_sound_strip_looks(window):
+    """(Dew, build 18, D7; Petal) the Sound strip on This Bloom: a sound added from a bloom starts on Only that bloom;
+    on All it starts on Every Bloom. The mic's note about meters is gone."""
+    from sprigcast.core.scene import Scene
+
+    window.collection.scenes.append(Scene(id="g", name="Gaming", canvas="horizontal"))
+    window.selected_scene_id = "g"
+    for showing, start in (("here", A.ONLY), ("all", A.EVERY)):
+        window.sound_strips.showing = showing
+        sheet = _sheet(window)
+        try:
+            assert sheet.where.value() == start and not sheet.note.isVisible()
+        finally:
+            sheet.done(0)

@@ -139,6 +139,7 @@ class FileChip(QWidget):
         self.types = types
         self.empty = empty
         self.after = after  # called with the new path (a font is copied into SprigCast's folder first)
+        self.on_change = None  # called with the path after it changes (the Brand Kit's logo wakes its colour button)
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(8)
@@ -177,6 +178,8 @@ class FileChip(QWidget):
         self.name.setText(shown)
         self.name.setToolTip(self.path)
         self.clear.setVisible(bool(self.path))
+        if self.on_change is not None:
+            self.on_change(self.path)
 
 
 class StyleExtras:
@@ -544,6 +547,9 @@ class BrandKitCard(CardDialog):
             chip = FileChip(str(kit.get(key) or ""), "Choose", PICTURE_FILES)
             pictures.addWidget(chip)
             self.pictures[key] = chip
+        # (Dew, build 18, F8; Petal) Pick Colors From My Logo stood bright with no logo: it's off until there is one
+        self.pictures["logo"].on_change = self._logo_changed
+        self._logo_changed(self.pictures["logo"].path)
         # share / load, then Save
         self.note = QLabel()
         self.note.setWordWrap(True)
@@ -656,6 +662,13 @@ class BrandKitCard(CardDialog):
             style._brand = before
             style.parse_look.cache_clear()
             style._resolve.cache_clear()
+
+    def _logo_changed(self, path: str) -> None:
+        if self.from_logo.isEnabled() != bool(path):
+            log.info("brand kit: Pick Colors From My Logo is %s (%s)", "on" if path else "off",
+                     "a logo is in" if path else "no logo yet")
+        self.from_logo.setEnabled(bool(path))
+        self.from_logo.setToolTip("" if path else tr("Add a logo under Pictures first."))
 
     def _colours_from_logo(self) -> None:
         logo = self.pictures["logo"].path
