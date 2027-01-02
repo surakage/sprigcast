@@ -923,6 +923,9 @@ def thumbnail_bytes(path: str) -> bytes:
 # Kick --------------------------------------------------------------------------------------------------
 
 
+KICK_FROM_LAST = {"all": "Kick didn't send your details, so these are what you last saved here.",
+                  "title": "Kick didn't send your title, so it's the one you last saved here.",
+                  "category": "Kick didn't send your category, so it's the one you last saved here."}
 KICK_LAST_SETTING = "kick/details_last"  # QSettings: what SprigCast last saved to Kick (title etc.). Not secret.
 
 
@@ -968,7 +971,7 @@ def _kick_last() -> Details | None:
     tags = [str(t) for t in last.get("tags") or [] if t]
     return Details(title=str(last.get("title") or ""), category=str(last.get("category") or ""),
                    category_id=str(last.get("category_id") or ""), tags=tags, old_tags=list(tags), from_last=True,
-                   note="Kick didn't send your details, so these are what you last saved here.")
+                   note=KICK_FROM_LAST["all"])
 
 
 def _kick_keep(details: Details) -> None:
@@ -997,13 +1000,22 @@ def _kick_load() -> Details:
             last = _kick_last()
             if not details.title and not details.tags:
                 details.unread = True  # Kick sends no tags offline either, so an empty box clears them
-            if last:
+            filled = [name for name, missing in (("title", not details.title and last and last.title),
+                                                 ("category", not details.category and last and last.category),
+                                                 ("tags", not details.tags and last and last.tags)) if missing]
+            log.info("stream details: kick left out the %s%s", " and ".join(
+                n for n, empty in (("title", not details.title), ("category", not details.category)) if empty),
+                f" (filled from your last save: {', '.join(filled)})" if filled else " (nothing saved here to fill in)")
+            if last and filled:
                 details.title = details.title or last.title
                 if not details.category:
                     details.category, details.category_id = last.category, last.category_id
                 if not details.tags:
                     details.tags, details.old_tags = list(last.tags), list(last.tags)
-                details.from_last, details.note = True, last.note
+                # says only what Kick left out (Dew, build 18: "didn't send your details" while the title had come)
+                details.from_last = True
+                details.note = (KICK_FROM_LAST["title"] if filled == ["title"] else
+                                KICK_FROM_LAST["category"] if filled == ["category"] else KICK_FROM_LAST["all"])
         return details
 
     return _with_token("kick", call)

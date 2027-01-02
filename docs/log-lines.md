@@ -83,6 +83,7 @@ issues in the future so that it can be as accurate as possible".
 | (this PR) | Hand-off looked up the horizontal YouTube key while only the vertical place was live, so the phone made a new broadcast (Briar 01-02) | **Changed:** `hand-off: the phone joins the PC's YouTube stream (the <canvas> place)`, with `; the <canvas> one ends with the PC` when both are live |
 | 3257 | Interact for a game page opened from its settings card closed with the card when the user clicked outside it; a sprig holding only a page had no Interact on right-click | **New:** `interact: <id> opened`, `interact: <id> closed`, `interact: <id> kept open after its settings card closed` |
 | 3258 | A window capture gave 51 to 55 new pictures a second on a 60 fps canvas (the user's PC, 2027-01-01): a picture looked at a moment late made the next one "too soon", and it was let go | `capture: <id>: the last N min, X new pictures a second ...` showed it; **new** in `capture: closed in N ms (...)`: `N shown, M let go as sooner than wanted` (many let go on a 60 Hz screen = this fault) |
+| (this PR) | Stream Details said "Kick didn't send your details" while Kick had sent the title (Dew, build 18) | **New:** `stream details: kick left out the <title / category> (filled from your last save: ...)`; the note names only what came from the last save |
 | 3271 | The window stood still for 0.3 to 1 s while setting up, not live (the user's PC, build 18): the sound thread looked at every silent web page on each block, and each picture for the face filters' gallery started a thread of its own | `the window didn't answer for ...` names it: sprigcast-audio at `native_mixer.py ... _settings` or `source_tracks`, or the window at `threading start < engine.py grab_source`; `Python was shared by many` gives sprigcast-audio's share |
 
 Looks only, nothing for the log to say: 3098 and 3113 (Tier Board), 3105 (status pill), 3106 (Garden Check
@@ -438,3 +439,13 @@ asked for Python's lock without a pause while a window was made (a wait under 1 
 `Python was shared by many: ... used N ms of CPU (most of N in the system itself)` right after `the window didn't answer
 for ...`, with the window's own thread among them. And each second the window walked the whole garden
 (`fit_boxes`, `fit_tickers`, `shown_all` in the hold's line).
+
+Phone Go Live use (Briar, 2027-01-02: nothing said what a face filter costs the phone): each `live: minute N` line now
+ends with `app used N% of one core, battery draw N mA | charging | battery draw not given, face filter on N of N s`.
+Compare minutes of one stream with the filter off and on, unplugged, at the same fps and network rung. The draw is the
+whole phone's, screen and signal included; the processor figure is the app's own and leaves out the graphics chip.
+
+Phone restarts (Briar, 2027-01-02, from the S26's log: trial 2666 started again at 12:50:47 and nothing said why): after
+each start the phone logs `LastExit: the app last closed at HH:MM:SS: crash | freeze | Android needed the memory | closed
+by hand | closed itself | a permission changed | Android said it used too much | Android's reason N (<Android's words>)`,
+once per closing. Android 11 and up.

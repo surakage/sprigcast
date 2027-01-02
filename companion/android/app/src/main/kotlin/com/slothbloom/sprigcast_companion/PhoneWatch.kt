@@ -269,6 +269,9 @@ object LastExit {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             if (exit.timestamp <= prefs.getLong("seen", 0L)) return null
             prefs.edit().putLong("seen", exit.timestamp).apply()
+            // every way of closing goes in the log (Dew, trial 2666: started again at 12:50:47 with no reason written)
+            val at = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date(exit.timestamp))
+            AppLog.i("LastExit", "the app last closed at $at: ${said(exit.reason)}${exit.description?.let { " (${it.take(80)})" } ?: ""}")
             val kind = when (exit.reason) {
                 android.app.ApplicationExitInfo.REASON_CRASH -> "crash"
                 android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> "crash"
@@ -280,5 +283,16 @@ object LastExit {
         } catch (e: Exception) {
             null
         }
+    }
+
+    private fun said(reason: Int): String = when (reason) {
+        android.app.ApplicationExitInfo.REASON_CRASH, android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> "crash"
+        android.app.ApplicationExitInfo.REASON_ANR -> "freeze"
+        android.app.ApplicationExitInfo.REASON_LOW_MEMORY -> "Android needed the memory"
+        android.app.ApplicationExitInfo.REASON_USER_REQUESTED -> "closed by hand"
+        android.app.ApplicationExitInfo.REASON_EXIT_SELF -> "closed itself"
+        android.app.ApplicationExitInfo.REASON_PERMISSION_CHANGE -> "a permission changed"
+        android.app.ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "Android said it used too much"
+        else -> "Android's reason $reason"
     }
 }
