@@ -52,11 +52,12 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 77, "adds": "Source",
+PLUGIN = {"id": "fan_crown", "name": "Fan Crown", "version": 79, "adds": "Source",
           "platforms": ("twitch", "kick"),
           "works_with": "Twitch channel points and Kick rewards",
           "about": "Viewers take a crown from each other with channel points; a monthly leaderboard picks a winner.",
-          "new": "The crown can be taken with a Kick reward too, at one price on both platforms. Before: The choice to play in chat only is now called Hide, Chat Only, as in the games. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas."}
+          "new": "Each number says what it counts. "
+                 "Before: points had no unit beside them."}
 
 KIND = "fan_crown"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)
@@ -257,9 +258,8 @@ def _winner(winner: dict | None, settings: dict[str, Any]) -> None:
     if winner:
         text = _words(str(settings.get("winner_words") or WINNER), name=winner["name"], points=winner["points"],
                       captures=winner["captures"], month=month_name(winner["month"]))
-        _say(text)
-        if KICK_REWARD.id:
-            _say(text, "kick")
+        if _SETTINGS.get("chat_says", True):
+            community.tell(("twitch", "kick") if KICK_REWARD.id else ("twitch",), text, "the winner")
         _rename(settings)
 
 
@@ -394,9 +394,9 @@ class FanCrownSource(Source):
                 "refund_words": REFUND, "winner_words": WINNER, "on_screen": showing.HIDE, "card_seconds": 20,
                 "text_color": "#ffffff", "card_color": "#201335f0", "accent_color": "#f4cc63", "font": "",
                 "text_scale": 100, "corners": "leaf", "show_badge": False, "custom_look": ""}
-    ranges = {**community.WAIT_RANGES, "base_cost": (1, 1_000_000, 50, ""), "each_capture_adds": (0, 100_000, 50, ""),
-              "highest_cost": (1, 1_000_000, 500, ""), "round_to": (1, 10_000, 1, ""), "cooldown": (0, 1440, 1, "min"),
-              "card_seconds": (0, 300, 1, "s"), "chat_points": (0, 100_000, 10, ""),
+    ranges = {**community.WAIT_RANGES, "base_cost": (1, 1_000_000, 50, "points"), "each_capture_adds": (0, 100_000, 50, "points"),
+              "highest_cost": (1, 1_000_000, 500, "points"), "round_to": (1, 10_000, 1, "points"), "cooldown": (0, 1440, 1, "min"),
+              "card_seconds": (0, 300, 1, "s"), "chat_points": (0, 100_000, 10, "points"),
               "multiply_by": (1.0, 10.0, 0.05, "×")}  # (user 2026-12-24) decimal sliders
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     # (user 2026-12-27) the price starts at the picked reward's own cost: no starting cost to set here

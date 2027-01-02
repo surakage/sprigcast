@@ -38,7 +38,7 @@ from sprigcast.app.moderation_pages import (  # noqa: I001
     logo,
     words,
 )
-from sprigcast.core.lang import tr, tt
+from sprigcast.core.lang import day_words, tr, tt
 
 log = logging.getLogger(__name__)
 LIST_ROW_H = 48
@@ -54,7 +54,7 @@ def when_words(epoch: float) -> str:
         return time.strftime("%H:%M", stamp)
     if time.localtime(time.time() - 86400)[:3] == stamp[:3]:
         return tr("Yesterday")
-    return time.strftime("%b %d", stamp).replace(" 0", " ")
+    return day_words(epoch)
 
 
 def add_link(text: str = "Add") -> QPushButton:

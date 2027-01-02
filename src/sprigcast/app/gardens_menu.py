@@ -298,6 +298,9 @@ class GardenControl:
         w = self.w
         if self.busy():
             return f"Stop streaming and recording to change {PROFILE}."
+        from sprigcast.core import memory_map
+
+        memory_map.switched()
         clips = w._clip_key()
         self.shelf.use_path(entry_id, w.collection)
         w._changed()
@@ -309,6 +312,9 @@ class GardenControl:
 
     def _switch_garden(self, entry_id: str) -> str | None:
         w = self.w
+        from sprigcast.core import memory_map
+
+        memory_map.switched()
         dock = getattr(w, "_dock_canvas", None)
         if dock is not None:  # a popped-out canvas belongs to the garden you're leaving
             dock()
@@ -671,7 +677,7 @@ class GardenControl:
         if at is None or at < 0:
             return
         entry = others[at]
-        answer = msgbox.question(self.w, tr("SprigCast"), tr("Remove {name}?", name=entry.name))
+        answer = msgbox.question(self.w, tr("SprigCast"), tr("Remove {name}?", name=entry.name), go=tt("Remove"))
         if answer == QMessageBox.StandardButton.Yes:
             self._report(self.do(kind, "remove", entry.id))
 
@@ -856,6 +862,7 @@ class MissingFiles(popups.CardDialog):
         close = QPushButton(tt("Done"))
         close.setStyleSheet(popups.PRIMARY_PILL + theme.CANCEL_COLORS)
         close.setDefault(True)
+        close.setProperty("enterPresses", True)  # (card.EnterRule: Enter presses it)
         close.clicked.connect(self.accept)
         self.look = QPushButton(tt("Look in a folder…"))
         self.look.setStyleSheet(theme.button_style(17, "9px 18px"))
@@ -1062,6 +1069,7 @@ class ImportNotes(popups.CardDialog):
         done = QPushButton(tt("Done"))
         done.setStyleSheet(popups.PRIMARY_PILL + theme.CANCEL_COLORS)
         done.setDefault(True)
+        done.setProperty("enterPresses", True)  # (card.EnterRule: Enter presses it)
         done.clicked.connect(self.accept)
         end = QHBoxLayout()
         end.addStretch(1)

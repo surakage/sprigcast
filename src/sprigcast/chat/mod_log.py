@@ -188,5 +188,25 @@ def one() -> ModLog:
 
 def note(action: str, place: str, *, by: str = "sprigcast", mod: str = "", user: str = "", why: str = "",
          seconds: int = 0) -> bool:
-    """The app's log: see ModLog.note."""
-    return one().note(action, place, by=by, mod=mod, user=user, why=why, seconds=seconds)
+    """The app's log: see ModLog.note. Then each listener (listen()) hears it."""
+    kept = one().note(action, place, by=by, mod=mod, user=user, why=why, seconds=seconds)
+    if kept:
+        row = {"action": str(action or ""), "place": str(place or ""), "by": by, "mod": str(mod or ""),
+               "user": str(user or ""), "why": str(why or ""), "seconds": int(seconds or 0)}
+        for fn in list(_LISTENERS):
+            try:
+                fn(dict(row))
+            except Exception:  # noqa: BLE001 (a listener never stops a moderation action)
+                log.warning("moderation log: a listener failed", exc_info=True)
+    return kept
+
+
+_LISTENERS: list = []
+
+
+def listen(fn) -> None:
+    """fn(row) for each action kept, from any thread ({action, place, by, mod, user, why, seconds}); keep it quick.
+    The Discord plugin's Mod Log posts them. A plugin loaded again replaces its own listener."""
+    key = (getattr(fn, "__module__", ""), getattr(fn, "__qualname__", ""))
+    _LISTENERS[:] = [f for f in _LISTENERS if (getattr(f, "__module__", ""), getattr(f, "__qualname__", "")) != key]
+    _LISTENERS.append(fn)

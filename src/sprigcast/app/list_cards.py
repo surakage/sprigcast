@@ -17,6 +17,7 @@ the file kept; without them the tiles are names only.
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +30,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QMenu,
     QPushButton,
     QSpinBox,
     QVBoxLayout,
@@ -39,6 +39,8 @@ from PySide6.QtWidgets import (
 from sprigcast.app import icons, theme
 from sprigcast.app.card import FIELD_STYLE
 from sprigcast.core.lang import tr, tt
+
+log = logging.getLogger(__name__)
 
 ACROSS = 3  # cards in a line
 CARD_H = 96  # a card with an icon over its words (Punishments)
@@ -595,7 +597,9 @@ class ListCards(QWidget):
         self._refit()
 
     def _menu(self, entry: Entry, where) -> None:
-        menu = QMenu(self)
+        from sprigcast.app.menu_look import V1Menu, danger
+
+        menu = V1Menu("", self)  # (Petal, build 16 row 22) the shared menu: line icons, a red Delete
         play = self.spec.get("play")
         if callable(play):
             menu.addAction(tt("Play Now"), lambda: play(entry.name))
@@ -606,7 +610,7 @@ class ListCards(QWidget):
             menu.addAction(tt("Move Earlier"), lambda: self.move(entry, -1))
         if good.index(entry) < len(good) - 1:
             menu.addAction(tt("Move Later"), lambda: self.move(entry, 1))
-        menu.addAction(tt("Delete"), lambda: self.delete(self.entries[at]))
+        danger(menu.addAction(tt("Delete"), lambda: self.delete(self.entries[at], ask=True)))
         menu.exec(where)
 
     def _free_name(self, wanted: str) -> str:
@@ -643,8 +647,15 @@ class ListCards(QWidget):
         self._changed()
         self._deal()
 
-    def delete(self, entry: Entry | bool | None = None) -> None:
+    def delete(self, entry: Entry | bool | None = None, ask: bool = False) -> None:
         entry = entry if isinstance(entry, Entry) else self.opened
+        if ask and entry is not None:  # (Petal, build 16 row 23) a whole list goes only once you say so
+            from sprigcast.app.message import confirm
+
+            if not confirm(self, tr("Delete List"), tr("Delete {name}? Its items go with it.", name=entry.name),
+                           tr("Delete"), tr("Keep")):
+                return
+            log.info("list cards: %r deleted", entry.name)
         if entry in self.entries:
             self.entries.remove(entry)
         self.opened = None

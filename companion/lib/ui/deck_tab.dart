@@ -11,10 +11,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../feel.dart';
 import '../api/client.dart';
+import '../api/anywhere_rules.dart';
 import '../api/model.dart';
 import '../deck/deck.dart';
 import 'deck_chat.dart';
 import 'form.dart';
+import 'away_ui.dart' show awayAmber;
 import 'kit.dart';
 import 'raised.dart';
 import 'theme.dart';
@@ -273,14 +275,14 @@ class _DeckTabState extends State<DeckTab> {
 
   Future<void> _run(String action, [Map<String, dynamic> data = const {}, String? anyway]) async {
     try {
-      final r = await m.client.ask(action, data);
+      final r = await m.client.ask(action, data, _held);
       final note = r['note'];
       if (note is String && note.isNotEmpty) _say(note);
     } on ApiError catch (e) {
       if (e.code == 'doctor_warnings' && anyway != null && mounted) {
         final warnings = ((e.extra['warnings'] as List?) ?? []).map((w) => w is Map ? '${w['message'] ?? w}' : '$w');
         if (await _confirm(t('Before You Start'), warnings.isEmpty ? e.message : warnings.join('\n\n'), anyway)) {
-          await m.client.ask(action, {...data, 'force': true}).catchError((Object e) {
+          await m.client.ask(action, {...data, 'force': true}, _held).catchError((Object e) {
             _say('$e');
             return <String, dynamic>{};
           });
@@ -321,10 +323,32 @@ class _DeckTabState extends State<DeckTab> {
     return answer ?? false;
   }
 
+  /// The key being pressed was held (its hold card), so the PC takes Go Live, End and the like from anywhere.
+  bool _held = false;
+
+  /// Keys pressed from anywhere say "Sending…" until the PC answers (Petal: never the new state before that).
+  final Set<DeckKey> _sending = {};
+
   Future<void> _press(DeckKey k) async {
     if (m.link != Link.connected) return _say(t('Not connected to SprigCast.'));
+    final (action, hotkey) = deckKeyAction(k, m);
+    final rule = m.ruleFor(action, hotkey: hotkey);
+    if (rule == AwayRule.homeOnly) return _say(t('That only works on your home network.'));
     Buzz.lightImpact();
-    if (k.holds && !await _hold(k)) return;
+    final needsHold = k.holds || rule == AwayRule.hold;
+    if (needsHold && !await _hold(k)) return;
+    _held = needsHold;
+    final away = m.viaAnywhere;
+    if (away) setState(() => _sending.add(k));
+    try {
+      await _pressNow(k);
+    } finally {
+      _held = false;
+      if (away && mounted) setState(() => _sending.remove(k));
+    }
+  }
+
+  Future<void> _pressNow(DeckKey k) async {
     switch (k.kind) {
       case KeyKind.live:
         await (m.live ? _run('stream.stop') : _run('stream.start', const {}, t('Go Live Anyway')));
@@ -371,7 +395,15 @@ class _DeckTabState extends State<DeckTab> {
         await m.client
             .ask(j.does, j.data)
             .then(
-              (r) => _say('${r['note'] ?? ''}'.isNotEmpty ? '${r['note']}' : t('{0}: done.', [k.title])),
+              // Away and Back: the amber bar coming or going says it worked, so only a failure shows (Petal)
+              (r) => j.id == 'away'
+                  ? null
+                  : _say(
+                      '${r['note'] ?? ''}'.isNotEmpty
+                          ? '${r['note']}'
+                          // Away and Back says which of the two happened (Poppy)
+                          : t('{0}: done.', [k.title]),
+                    ),
               onError: (Object e) => _say(_jobError(e, j)),
             );
     }
@@ -423,7 +455,11 @@ class _DeckTabState extends State<DeckTab> {
     final held = await showDialog<bool>(
       context: context,
       builder: (context) => _HoldCard(
-        title: k.kind == KeyKind.live ? (ending ? t('End Stream?') : t('Go Live?')) : '${k.title}?',
+        title: k.kind == KeyKind.live
+            ? (ending ? t('End Stream?') : t('Go Live?'))
+            : k.kind == KeyKind.record && m.recording
+            ? t('Stop Recording?')
+            : '${k.title}?',
         note: k.kind == KeyKind.live ? places : '',
         color: k.kind == KeyKind.live && !ending ? Canopy.save.fill : Canopy.remove.fill,
       ),
@@ -664,10 +700,16 @@ class _DeckTabState extends State<DeckTab> {
             )
           : null,
       child: pages[p].slots[i] == null
-          ? _EmptySlot(onTap: () => _open(p, i, add: true))
+          ? (m.viaAnywhere ? const SizedBox.shrink() : _EmptySlot(onTap: () => _open(p, i, add: true)))
+          // from anywhere a home-only key leaves its place empty, so the other keys never move (Petal)
+          : m.viaAnywhere &&
+                m.ruleFor(deckKeyAction(pages[p].slots[i]!, m).$1, hotkey: deckKeyAction(pages[p].slots[i]!, m).$2) ==
+                    AwayRule.homeOnly
+          ? const SizedBox.shrink()
           : _Key(
               model: m,
               deckKey: pages[p].slots[i]!,
+              sending: _sending.contains(pages[p].slots[i]!),
               onTap: () => _press(pages[p].slots[i]!),
               onLongPress: () => _open(p, i, add: false),
             ),
@@ -748,11 +790,13 @@ class _Key extends StatelessWidget {
     required this.onTap,
     required this.onLongPress,
     this.small = false,
+    this.sending = false,
   });
   final CompanionModel model;
   final DeckKey deckKey;
   final VoidCallback onTap, onLongPress;
   final bool small; // a tile in the Add a Button panel
+  final bool sending; // pressed from anywhere, the PC hasn't answered yet
 
   @override
   Widget build(BuildContext context) {
@@ -885,6 +929,7 @@ class _Key extends StatelessWidget {
           'timer' => (Icons.timer_outlined, Canopy.standBy),
           'timer-add' || 'countdown-add' => (Icons.more_time_rounded, Canopy.standBy),
           'countdown' => (Icons.hourglass_bottom_rounded, Canopy.standBy),
+          'away' => (Icons.bedtime_outlined, awayAmber),
           'break' => (Icons.coffee_outlined, Canopy.standBy),
           'break-end' => (Icons.play_circle_outline_rounded, Canopy.add),
           'end-stop' => (Icons.sensors_rounded, Canopy.add),
@@ -921,13 +966,25 @@ class _Key extends StatelessWidget {
           ring = const Color(0xFFE5343E);
           under = t('Paused');
         }
+        if (k.id == 'away' && m.awayMode) ring = awayAmber;
     }
     // an Add a Button tile is a choice, not the key at work: no running time or state line under its name, so the
     // name keeps both its lines (Hawthorn: "Iniciar dire…" while live at 86 px)
+    // a live key says what a press does now (Petal): End Stream while live, Recording while it records (a name of
+    // the streamer's own stays)
+    final name = k.kind == KeyKind.live && m.live && (k.title == t('Go Live') || k.title == 'Go Live')
+        ? t('End Stream')
+        : k.kind == KeyKind.record && m.recording && (k.title == t('Record') || k.title == 'Record')
+        ? t('Recording|deck key')
+        // Away and Back names what a tap does (Petal): Away, then Back while away
+        : k.kind == KeyKind.job && k.id == 'away' && k.label.isEmpty && !small
+        ? (m.awayMode ? t('Back|away') : t('Away|mode'))
+        : k.title;
+    if (sending) under = t('Sending…');
     if (small) under = null;
     return Semantics(
       button: true,
-      label: [k.title, ?under].join(', '),
+      label: [name, ?under].join(', '),
       hint: t('Long press for settings'),
       excludeSemantics: true,
       child: Raised(
@@ -951,8 +1008,8 @@ class _Key extends StatelessWidget {
                 final underSize = normal * 0.85;
                 final left = box.maxHeight - iconSize - 4 - (under != null ? underSize * 1.2 : 0);
                 final lines = (left / (normal * lineH * 1.08)).floor().clamp(1, 3);
-                var size = _bigName(context, k.title, normal * 1.25, box.maxWidth) ? normal * 1.25 : normal;
-                final word = _longest(context, k.title, size);
+                var size = _bigName(context, name, normal * 1.25, box.maxWidth) ? normal * 1.25 : normal;
+                final word = _longest(context, name, size);
                 if (word > box.maxWidth) size = max(7.0, size * box.maxWidth / word); // this name only
                 // a hair taller than the key (a font's own line gaps) shrinks a touch rather than spilling over
                 return FittedBox(
@@ -965,7 +1022,7 @@ class _Key extends StatelessWidget {
                         KitTile(icon!, tile, size: iconSize),
                         const SizedBox(height: 4),
                         Text(
-                          k.title,
+                          name,
                           textAlign: TextAlign.center,
                           maxLines: lines,
                           overflow: TextOverflow.ellipsis,
@@ -1585,12 +1642,20 @@ class _HoldCardState extends State<_HoldCard> with SingleTickerProviderStateMixi
 
   @override
   Widget build(BuildContext context) {
+    // a narrow phone (320 wide, long French words): the disc above the words, so no word breaks (Petal)
+    final narrow = MediaQuery.sizeOf(context).width < 380;
+    // the raised pop-up colour and a thin edge, so it never melts into the keys behind (Petal)
     return Dialog(
-      backgroundColor: Canopy.panel,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      backgroundColor: Canopy.card,
+      insetPadding: narrow ? const EdgeInsets.symmetric(horizontal: 20, vertical: 24) : null,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(24),
+        side: BorderSide(color: Canopy.sectionEdge),
+      ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 18, 24, 18),
-        child: Row(
+        child: Flex(
+          direction: narrow ? Axis.vertical : Axis.horizontal,
           mainAxisSize: MainAxisSize.min,
           children: [
             Semantics(
@@ -1629,14 +1694,16 @@ class _HoldCardState extends State<_HoldCard> with SingleTickerProviderStateMixi
                 ),
               ),
             ),
-            const SizedBox(width: 18),
+            const SizedBox(width: 18, height: 14),
             Flexible(
+              fit: FlexFit.loose,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: narrow ? CrossAxisAlignment.center : CrossAxisAlignment.start,
                 children: [
                   Text(
                     widget.title,
+                    textAlign: narrow ? TextAlign.center : TextAlign.start,
                     style: TextStyle(color: Canopy.bright, fontSize: 20, fontWeight: FontWeight.w800),
                   ),
                   const SizedBox(height: 4),
@@ -1644,6 +1711,7 @@ class _HoldCardState extends State<_HoldCard> with SingleTickerProviderStateMixi
                     animation: hold,
                     builder: (context, _) => Text(
                       hold.value > 0 ? t('Keep Holding… 1 s') : t('Hold the Button for 1 s'),
+                      textAlign: narrow ? TextAlign.center : TextAlign.start,
                       style: TextStyle(color: Canopy.muted, fontSize: 15, fontWeight: FontWeight.w800),
                     ),
                   ),
@@ -1651,12 +1719,17 @@ class _HoldCardState extends State<_HoldCard> with SingleTickerProviderStateMixi
                     const SizedBox(height: 4),
                     Text(
                       widget.note,
+                      textAlign: narrow ? TextAlign.center : TextAlign.start,
                       style: TextStyle(color: Canopy.muted, fontSize: 13, fontWeight: FontWeight.w700),
                     ),
                   ],
                   TextButton(
                     onPressed: () => Navigator.pop(context, false),
-                    style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                    style: TextButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      minimumSize: const Size(0, 40),
+                      alignment: narrow ? Alignment.center : Alignment.centerLeft,
+                    ),
                     child: Text(
                       t('Cancel'),
                       style: TextStyle(color: Canopy.muted, fontWeight: FontWeight.w800),
@@ -1715,3 +1788,21 @@ double _longest(BuildContext context, String words, double size) {
   p.dispose();
   return wide + 1;
 }
+
+/// The action a key asks of the PC (and its hotkey), as the away rules judge it.
+(String, String?) deckKeyAction(DeckKey k, CompanionModel m) => switch (k.kind) {
+  KeyKind.live => (m.live ? 'stream.stop' : 'stream.start', null),
+  KeyKind.record => (m.recording ? 'record.stop' : 'record.start', null),
+  KeyKind.clip => ('clip.save', null),
+  KeyKind.mark => (m.features.contains('stream.marker') ? 'stream.marker' : 'record.chapter', null),
+  KeyKind.bloom => ('bloom.show', null),
+  KeyKind.sound => (k.op == 'toggle' ? 'sound.toggle' : 'sound.volume', null),
+  KeyKind.item => ('item.toggle', null),
+  KeyKind.action => ('hotkey.run', k.id),
+  KeyKind.media => ('media.toggle', null),
+  KeyKind.light => ('lights.set', null),
+  KeyKind.garden => ('garden.switch', null),
+  KeyKind.path => ('path.switch', null),
+  KeyKind.place => ('place.start', null),
+  KeyKind.job => (deckJob(k.id)?.does ?? '', null),
+};

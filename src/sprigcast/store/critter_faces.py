@@ -90,15 +90,15 @@ from sprigcast.events import EVENTS
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 83, "adds": "Tool",
+PLUGIN = {"id": "critter_faces", "name": "Critter Faces", "version": 86, "adds": "Tool",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
+          "sign_in": False,  # (Petal 12-31) those are for viewer picks: the filters need only a webcam
           "works_with": "A webcam sprig (pick it in the settings)",
           "needs": ("A webcam", "SprigCast's new engine",
                     "Channel points, the Chat Bot's Leaves or TikTok gifts for viewer picks (optional)"),
           "about": "Face filters of our own that follow your face: critters, hats, shades, beauty looks and talking fruit.",
-          "new": "A Kick reward can put a filter on too: one to type a filter with, and one for each filter. "
-                 "Before: A TikTok gift can put a filter on, through the TikFinity app on Windows (pick it in Filter Rewards). "
-                 "Before: Now a tool linked to your webcam: no sprig to add, it stays inside the camera's frame and under your overlay."}
+          "new": "Ears, hats and horns stay on your head when you turn or tilt it. "
+                 "Before: they trailed behind and floated off."}
 
 KIND = "critter_faces"
 W, H = 1920, 1080
@@ -145,7 +145,7 @@ MOST_FACES = 2
 # Following a face: how much each look is steadied (One Euro: slowest cut-off in Hz, how much faster it lets go as
 # the face speeds up, the speed's own cut-off), and how far the face is led on by its speed: this share of the time
 # since the camera saw it, at most LEAD_MOST seconds
-STEADY = (3.0, 0.08, 5.0)
+STEADY = (3.0, 0.08, 8.0)
 LEAD, LEAD_MOST = 1.0, 0.1
 # (the user's first real camera test, 2026-12-27: on a fast move the mask "jumps off my face then blows up on the
 # screen") leading is for a steady move between two looks, never a guess at where a lost face went: the whole face is
@@ -156,8 +156,11 @@ LEAD, LEAD_MOST = 1.0, 0.1
 # (2026-12-28, measured on the user's webcam frames slid about at 15 and 30 looks a second: the filter sits about 40%
 # closer to a moving head than with 0.8, 0.06, a 2.5 Hz speed cut-off and 0.1, 0.1 here. At 15 looks a second a look is
 # often older than 0.1 s before the next one, so the lead was dropped and taken up again: the filter jumped back and
-# forth.) A face moving slower than LEAD_FROM of its width a second is led less, so holding still stays still.
+# forth.) (2027-01-01, a real face mesh tilted, turned and moved by a script, 15 and 30 looks a second: the speed's
+# cut-off up from 5 Hz, as a head that turns back was led on the old way.) A face moving slower than LEAD_FROM of its width a second is led less, so holding still stays still.
 LEAD_FAR, GONE_S, LEAD_FROM, SNAP, ODD = 0.3, 0.2, 0.3, 0.6, 1.35
+# (2027-01-01) and turned on by how fast it turns: by LEAD_TURN radians at most, less below SPIN_FROM radians a second
+LEAD_TURN, SPIN_FROM = 0.25, 0.5
 OLD_S = 0.2  # a face whose picture is older than this starts no filter
 TURN_MOST = {"banana": 20, "carrot": 35}  # degrees a fruit turns at most, where it has no room for a face further round
 FRUIT_SWAP_S = 0.0  # a fruit's next turn or nod is there at once: even a short fade showed as a second fruit (2026-12-27)
@@ -392,7 +395,7 @@ class OneEuro:
 
     def __init__(self, min_cut: float = 1.2, beta: float = 0.02, d_cut: float = 1.0):
         self.min_cut, self.beta, self.d_cut = min_cut, beta, d_cut
-        self.x = self.dx = None
+        self.x = self.dx = self.raw = None
         self.t = 0.0
 
     @staticmethod
@@ -403,11 +406,12 @@ class OneEuro:
     def __call__(self, x: np.ndarray, t: float) -> np.ndarray:
         x = np.asarray(x, np.float32)
         if self.x is None or self.x.shape != x.shape:
-            self.x, self.dx, self.t = x, np.zeros_like(x), t
+            self.x, self.dx, self.raw, self.t = x, np.zeros_like(x), x, t
             return x
         dt = max(1e-3, t - self.t)
         self.t = t
-        self.dx = self.dx + self._a(self.d_cut, dt) * ((x - self.x) / dt - self.dx)
+        self.dx = self.dx + self._a(self.d_cut, dt) * ((x - self.raw) / dt - self.dx)
+        self.raw = x  # (the speed from look to look: from the steadied place it read a third too fast)
         r = 2 * math.pi * (self.min_cut + self.beta * np.abs(self.dx)) * dt  # quicker the faster it moves
         self.x = self.x + (r / (r + 1)) * (x - self.x)
         return self.x
@@ -443,6 +447,7 @@ class Look:
         self.live: dict = {}  # the face for what's drawn with the camera's own picture: where it is now (see follow)
         self.roll_speed = 0.0
         self.ear_lag = 0.0
+        self.misses, self.told = [], None  # how far off a moving face was led, for the log
         self.face: dict = {}
         self.yaw = 0.0  # degrees, to the right of the picture
         self.bow = 0.0  # degrees, the head bent forward
@@ -483,6 +488,7 @@ class Look:
             self.at, self.wide = self._measure(face, raw, w, h)
             self.when = float(stamp) if timed and 0 <= now - stamp < 0.5 else now
             if raw is not None:
+                self._missed(raw, now)
                 self.mesh_f(raw, self.when)
                 self._lids(raw, now, fresh)
         face = self.face
@@ -491,12 +497,7 @@ class Look:
         since = now - self.when
         lead = 0.0 if since > GONE_S else max(0.0, min(LEAD_MOST, since)) * LEAD
         if meshed:
-            speed = np.median(self.mesh_f.dx, axis=0)
-            step = speed * lead * min(1.0, float(np.linalg.norm(speed[:2])) / (LEAD_FROM * max(1.0, self.wide)))
-            # (the whole face is led as one piece)
-            far = float(np.linalg.norm(step[:2]))
-            most = LEAD_FAR * max(1.0, self.wide)
-            m = self.mesh_f.x + (step * (most / far) if far > most else step)
+            m = _led(self.mesh_f.x, self.mesh_f.dx, lead, max(1.0, self.wide))  # (the whole face, as one piece)
             self.mesh = m
             # The engine takes a reshaped or touched-up face from the camera's newest picture. "local" says where in that
             # picture the face is: where it is now, as `m`, not where the finder saw it a look ago, or a moving head
@@ -569,9 +570,8 @@ class Look:
         roll = math.atan2(right[1], right[0])
         if level is None:
             level = roll
-        elif self.v:  # steadied like the rest, once a look
-            level = self.v["level"] + (level - self.v["level"]) * (0.5 if new else 0.0)
-            back = self.v["back"] + (back - self.v["back"]) * (0.5 if new else 0.0)
+        # (with a mesh the tilt and the top of the head are its own, steadied and led on with it. Steadied once more and
+        # held between looks, they left ears and hats behind a turning head: the user, 2027-01-01, "still float off")
         if self.v and new:
             self.roll_speed = (roll - self.v["roll"]) / max(1e-3, now - self.looked)
         if new:
@@ -587,10 +587,29 @@ class Look:
                   "roll": roll, "turn": max(0.55, min(1.0, width / (tall * 0.82))),
                   "open": old_open + (mouth_open - old_open) * (0.7 if new else 0.0),
                   "skin": float(face.get("skin", 0.6)), "level": level, "back": back,
-                  "broad": broad if not self.v else self.v["broad"] + (broad - self.v["broad"]) * (0.3 if new else 0.0)}
+                  "broad": broad if not self.v else self.v["broad"] + (broad - self.v["broad"]) * (0.6 if new else 0.0)}
         self._expressions(now)
         if new:  # (2026-12-27) seen when the finder last looked, not when this was last drawn: the same face handed over
             self.seen = now  # again and again after the finder lost it kept the mask up where the face had been
+
+    def _missed(self, raw: np.ndarray, now: float) -> None:
+        """For the log: how far from where the finder now sees a moving head it had been led to. A filter that floats
+        off shows here, at most once in five minutes."""
+        ahead = self.when - self.mesh_f.t
+        if self.mesh_f.x is None or not 0 < ahead <= GONE_S:
+            return
+        stiff, wide = list(HEAD_AT), max(1.0, self.wide)
+        if float(np.linalg.norm(np.median(self.mesh_f.dx[stiff], axis=0))) < LEAD_FROM * wide:
+            return
+        off = _led(self.mesh_f.x, self.mesh_f.dx, min(LEAD_MOST, ahead) * LEAD, wide)[stiff] - raw[stiff]
+        self.misses.append((float(np.linalg.norm(off[:, :2], axis=1).mean()) / wide * 100, ahead))
+        if len(self.misses) >= 150:  # (five seconds of moving, or more)
+            if self.told is None or now - self.told >= 300:
+                self.told = now
+                far, gaps = zip(*self.misses)
+                log.info("critter faces: on a moving head the filter was led to %.0f%% of its width off, %.0f%% at worst "
+                         "(%d looks, %.0f a second)", sum(far) / len(far), max(far), len(far), len(gaps) / sum(gaps))
+            self.misses.clear()
 
     @staticmethod
     def _in_picture(face: dict, m: np.ndarray, w: int, h: int) -> np.ndarray:
@@ -833,6 +852,31 @@ def _image_at(d, key: str, image, at, pivot, k: float, degrees: float, squash: f
     d.restore()
 
 
+def _led(points: np.ndarray, speeds: np.ndarray, lead: float, wide: float) -> np.ndarray:
+    """A face's points `lead` seconds on, moved and turned as one solid piece by the speeds of its stiff points (so a
+    talking mouth moves nothing else). A slow move is led less, so a head held still stays still."""
+    if lead <= 0:
+        return points.copy()
+    stiff = list(HEAD_AT)
+    p, v = points[stiff].astype(np.float64), speeds[stiff].astype(np.float64)
+    middle, speed = p.mean(0), v.mean(0)
+    arm = p - middle
+    inertia = np.eye(3) * (arm ** 2).sum() - arm.T @ arm
+    spin = np.linalg.solve(inertia + np.eye(3) * (1e-6 * wide * wide), np.cross(arm, v - speed).sum(0))  # radians a second
+    step = speed * lead * min(1.0, float(np.linalg.norm(speed[:2])) / (LEAD_FROM * wide))
+    far = float(np.linalg.norm(step[:2]))
+    if far > LEAD_FAR * wide:
+        step *= LEAD_FAR * wide / far
+    rate = float(np.linalg.norm(spin))
+    angle = min(LEAD_TURN, rate * lead * min(1.0, rate / SPIN_FROM))
+    out = points - middle
+    if angle > 1e-4:
+        x, y, z = spin / rate
+        k = np.array([[0.0, -z, y], [z, 0.0, -x], [-y, x, 0.0]])
+        out = out @ (np.eye(3) + math.sin(angle) * k + (1 - math.cos(angle)) * (k @ k)).T
+    return (out + middle + step).astype(np.float32)
+
+
 def head_fit(mesh) -> tuple[float, np.ndarray, tuple[float, float]] | None:
     """The head's tilt (radians, in the picture), where the middle of its top is, and how much of its width and height
     still shows (1 facing the camera, less turned or bowed), from the mesh's stiff points fitted to a level head as
@@ -892,7 +936,7 @@ def _ears(d, name: str, look: Look, t: float, size: float, extras: bool) -> None
     for ear in ears:
         reach = ear["size"] * v["tall"] * size * ear["pivot"][1] / max(1, ear["box"][3]) * 1.04
         whole = min(whole, max(0.2, (float(root(ear)[1]) - 4) / max(1.0, reach)))
-    look.ear_lag += (max(-0.35, min(0.35, -look.roll_speed * 0.12)) - look.ear_lag) * 0.25
+    look.ear_lag += (max(-0.15, min(0.15, -look.roll_speed * 0.06)) - look.ear_lag) * 0.25
     for ear in ears:
         image = ARTWORK.image(ear["file"])
         if image is None:
@@ -1459,8 +1503,10 @@ def gift(event, settings: dict[str, Any], now: float | None = None) -> str | Non
     """A TikTok gift a Filter Rewards row names puts that filter on (the first, when several name it), as a paid
     pick: nothing cuts it short, and one sent while another paid pick is on waits its turn (GIFTS_WAITING at most).
     A streak ("Rose ×10") is one pick. None: no row names that gift."""
-    sent = str(getattr(event, "reward", "") or "").rsplit(" ×", 1)[0].strip().lower()
-    names = [name for name, wanted in gift_rows(settings) if wanted == sent]
+    from sprigcast.chat import tikfinity
+
+    sent = tikfinity.gift_key(getattr(event, "reward", ""))
+    names = [name for name, wanted in gift_rows(settings) if tikfinity.gift_key(wanted) == sent]
     if not sent or not names:
         return None
     if community.ignored_event(event):

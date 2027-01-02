@@ -185,6 +185,37 @@ def test_chat_moderation_actions(moderated):
     assert later.then(future) == {"done": "ban"} and done[-1] == ("cleared", "twitch", "u1")
 
 
+def test_a_ban_can_be_undone(moderated, monkeypatch):
+    """Petal 01-01 (phone review, user "looks good"): "{name} Banned" gets Undo. chat.ban gives YouTube's ban id,
+    chat.unban lifts it."""
+    from concurrent.futures import Future
+
+    from sprigcast.chat import moderation
+
+    hub, calls, done = moderated
+    lifted = []
+    monkeypatch.setattr(moderation, "unban", lambda *a, **k: lifted.append((a, k)))
+    api = NativeApi(FakeHost(_collection()))
+    api.later_ok = True
+    later = api.run("chat.ban", {"platform": "twitch", "userId": "u1"})
+    future = Future()
+    future.set_result("yt-ban-7")  # what act() gives back on YouTube
+    assert later.then(future) == {"done": "ban", "banId": "yt-ban-7"}
+    later = api.run("chat.unban", {"platform": "twitch", "userId": "u1"})
+    later.job()
+    assert lifted[-1] == (("twitch", "mychannel"), {"user_id": "u1", "ban_id": ""})
+    future = Future()
+    future.set_result(None)
+    assert later.then(future) == {"undone": True}
+    api.run("chat.unban", {"platform": "youtube", "userId": "y1", "banId": "yt-ban-7"}).job()
+    assert lifted[-1][1]["ban_id"] == "yt-ban-7"
+    future = Future()
+    future.set_exception(moderation.ModerationError("YouTube didn't give that ban an id"))
+    with pytest.raises(ApiError):
+        api.run("chat.unban", {"platform": "youtube", "userId": "y1"}).then(future)
+    assert "chat.unban" in __import__("sprigcast.control.native", fromlist=["FEATURES"]).FEATURES
+
+
 def test_chat_moderation_says_why_not(moderated, monkeypatch):
     from concurrent.futures import Future
 
@@ -622,6 +653,21 @@ def test_thumb_is_a_small_jpeg():
     shot = screenshot.thumb(Engine(), "phone-1", 160)
     assert (shot["width"], shot["height"]) == (90, 160)
     assert base64.b64decode(shot["jpeg"])[:2] == b"\xff\xd8"  # JPEG
+
+
+def test_chat_status_names_each_channel_for_reading_away_from_home(wired):
+    """User 2027-01-01: chat on mobile data while the PC is live. chat.status names the public channel on each place,
+    so the phone can read it itself off home Wi-Fi; one chosen video isn't a channel, and TikTok has none."""
+    hub, apps, sent = wired
+    apps.wanted(True)
+    hub.names = lambda: {"twitch": "suraruisuh", "kick": "slothbloom", "youtube": "v:abcdefghijk"}
+    places = NativeApi(FakeHost(_collection())).run("chat.status", {})["places"]
+    assert places[0]["channel"] == "suraruisuh" and places[2]["channel"] == "slothbloom"
+    assert "channel" not in places[1]
+    hub.names = lambda: {"youtube": "@slothbloom"}
+    assert to_apps.state_of("youtube")["channel"] == "@slothbloom"
+    hub.names = lambda: (_ for _ in ()).throw(RuntimeError("settings busy"))
+    assert "channel" not in to_apps.state_of("twitch")
 
 
 def test_off_says_when_no_channel_is_named_and_check_now_looks_again(wired):

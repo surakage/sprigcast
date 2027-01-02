@@ -152,6 +152,18 @@ def test_redemption_cards_take_turns_with_a_gap():
     community.stage_clear()
 
 
+def test_a_chat_only_plugin_takes_no_turn_on_screen():
+    """User's live 2026-12-31: a Roll Call in Hide, Chat Only held the line 20 s for a card nobody saw."""
+    community.stage_clear()
+    unseen = {"on_screen": "chat"}
+    assert community.take_turn("roll_call", 20, unseen, now=1000.0) == (1000.0, 1000.0)
+    assert not community.stage_busy("punishments", {}, now=1001.0)
+    assert community.take_turn("fan_crown", 20, {}, now=1001.0) == (1001.0, 1021.0)  # at once
+    assert community.take_turn("roll_call", 20, unseen, now=1002.0) == (1002.0, 1002.0)
+    assert community.stage_busy("punishments", {}, now=1010.0)  # the card that does show still holds it
+    community.stage_clear()
+
+
 def test_simulate_waits_its_turn_in_the_queue(monkeypatch):
     """Dew (0.6 build 3): Simulate on Roll Call and Fan Crown together showed both cards at once; only real
     redemptions queued. A Simulate press now books its turn like a real one, but isn't counted as shown."""

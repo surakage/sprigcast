@@ -36,7 +36,9 @@
         android:usesCleartextTraffic="true"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher_round">
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules">
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -78,6 +80,22 @@
             android:name=".SignInService"
             android:exported="false"
             android:foregroundServiceType="shortService" />
+        <!-- The PC's alerts while the app is closed (Alerts.kt): Firebase's data messages from the away relay. Firebase
+             starts only when the streamer's phone turns alerts on (auto-init off), so a phone without Control From
+             Anywhere never talks to it. -->
+        <service
+            android:name=".AlertsService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <meta-data
+            android:name="firebase_messaging_auto_init_enabled"
+            android:value="false" />
+        <meta-data
+            android:name="firebase_analytics_collection_deactivated"
+            android:value="true" />
         <!-- Quick Settings tile "SprigCast Share" (ShareTile.kt) -->
         <service
             android:name=".ShareTile"

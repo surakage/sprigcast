@@ -70,15 +70,15 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_bingo", "name": "Critter Bingo", "version": 80, "adds": "Source",
+PLUGIN = {"id": "critter_bingo", "name": "Critter Bingo", "version": 82, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "The SprigCast Twitch extension, or chat on Twitch, YouTube and Kick",
           "needs": ("The SprigCast Twitch extension, for cards under the video (optional: cards also work in chat)",
                     "Chat Bot points (Leaves), for prizes (optional)",),
           "about": "Free critter bingo cards in the Twitch extension and in chat: SprigCast calls critters, the first "
                    "Bingo wins points.",
-          "new": "Test in the settings shows the board with a winner, where the picture went blank. "
-                 "Before: A Preview no longer starts a real game or says one in your chat."}
+          "new": "An empty Blocked Words box says how to fill it. "
+                 "Before: it was a bare box."}
 
 KIND = "critter_bingo"
 CHAT_READERS.add(KIND)
@@ -235,16 +235,18 @@ def prize_for(settings: dict[str, Any], place: int) -> int:
     return int(_n(settings, "prize", 500, 0, 10_000_000)) >> max(0, place - 1)
 
 
-def _say(text: str, places: tuple[str, ...] = ("twitch", "kick")) -> None:
+def _say(text: str, places: tuple[str, ...] | None = None) -> None:
     """A bot line (a helper thread). The game's own lines go to Twitch and Kick: YouTube's bot lines cost its daily
-    quota, so YouTube only gets the answers its own players asked for."""
-    places = tuple(p for p in places if _SETTINGS.get(f"play_{p}", True))  # only where chat plays (Quick Start)
+    quota, so YouTube only gets the answers its own players asked for. places: an answer's; else where you're live."""
+    own = places is None
+    places = tuple(p for p in places or ("twitch", "kick") if _SETTINGS.get(f"play_{p}", True))  # only where chat plays (Quick Start)
     if not text or not places:
         return
     try:
-        from sprigcast import chat_bot
+        from sprigcast import chat_bot, chat_extras
 
-        chat_bot.say(text, places, what="critter bingo")
+        chat_bot.say(text, chat_extras.still_live(places, "critter bingo's line") if own else places,
+                     what="critter bingo")
     except Exception:
         log.debug("critter bingo: nothing said", exc_info=True)
 
@@ -1003,6 +1005,7 @@ class CritterBingoSource(Source):
               "winners": (1, 20, 1, ""), "again_s": (15, 3600, 5, "s"), "sound_level": (0, 200, 5, "%")}
     choices = {"size": SIZES, "win": WINS, "deck": DECKS, "on_screen": showing.OVERLAY}
     long_text = ("squares",)
+    placeholders = {"blocked": "Words, split by commas"}  # (Petal 12-31) never a bare box
     labels = {"play_twitch": "Twitch", "play_youtube": "YouTube", "play_kick": "Kick", "command": "Chat Command",
               "deck": "On the Cards", "squares": "Your Squares", "folder": "Square Pictures",
               "chat_cards": "Cards in Chat", "viewer_squares": "Viewers Can Add Squares", "blocked": "Blocked Words",

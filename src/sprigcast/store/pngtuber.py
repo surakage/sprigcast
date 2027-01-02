@@ -69,11 +69,12 @@ from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import not_here, on_air, register_hotkeys, register_item_menu
 from sprigcast.core.lang import tr
 
-PLUGIN = {"id": "pngtuber", "name": "PNGtuber", "version": 73, "adds": "Source",
+PLUGIN = {"id": "pngtuber", "name": "PNGtuber", "version": 74, "adds": "Source",
           "works_with": "Your mic",
           "needs": ("A microphone",),
           "about": "Your avatar pictures talk when you do: blinks, a little bounce and expressions.",
-          "new": "Simpler settings: your pictures and mic in Quick Start, all six pictures on Moves."}
+          "new": "Voice and Motion are steps of their own. "
+                 "Before: ten settings sat under More."}
 
 log = logging.getLogger(__name__)
 
@@ -770,12 +771,12 @@ class PngtuberSource(Source):
                "sleep_after": ((0, "Never"), (30, "30 s"), (60, "1 min"), (120, "2 min"), (300, "5 min"), (600, "10 min"))}
     placeholders = {"folder": "Sloth (built in)"}  # an empty Folder is the sample sloth
     # (Petal's plugins12, user "Looks good" 2026-12-27) app/pngtuber_dialog.py fills these steps: the six pictures as a
-    # grid on Moves, More in panels
+    # grid on Moves; (Petal 12-31) Voice and Motion
     steps = (("Quick Start", ("folder", "listen_to")),
              ("Moves", ("expression_pictures", "idle_picture")),
-             ("More", ("talk_at", "yell_at", "hold", "sleep_after", "bounce_style", "bounce_strength", "sway", "shake",
-                       "blink", "outfits")))
-    step_bars = {"talk_at": "Voice", "bounce_style": "Motion", "outfits": "Outfits"}
+             ("Voice", ("talk_at", "yell_at", "hold", "sleep_after")),
+             ("Motion", ("bounce_style", "bounce_strength", "sway", "shake", "blink", "outfits")))
+    step_bars = {"outfits": "Outfits"}
     unshown = ("talk_picture", "half_picture", "yell_picture", "blink_picture", "sleep_picture", "bounce", "outfit")
     pick_pills = ("bounce_style",)
     number_only = ("talk_at", "yell_at", "hold")

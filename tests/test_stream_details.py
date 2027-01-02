@@ -344,7 +344,9 @@ def test_kick_reads_and_saves_title_and_category(monkeypatch):
     assert web.calls[-1]["body"] == {"stream_title": "New", "category_id": 15}  # no tags then, none sent
     details.tags = ["Cozy", "#Sloth facts", "cozy"]
     sd.save("kick", details)
-    assert web.calls[-1]["body"]["custom_tags"] == ["Cozy", "Sloth facts"]
+    patches = [c for c in web.calls if c["method"] == "PATCH"]
+    assert patches[-1]["body"]["custom_tags"] == ["Cozy", "Sloth facts"]
+    assert web.calls[-1]["method"] == "GET"  # tags sent: read back to see what Kick kept
     details.tags = []
     sd.save("kick", details)
     assert web.calls[-1]["body"]["custom_tags"] == []  # cleared on purpose
@@ -672,5 +674,46 @@ def test_the_youtube_card_has_a_latency_pick_that_saves(monkeypatch):
     dialog._save()
     assert _wait(dialog, lambda: calls)
     assert calls[0].latency == "ultraLow"
+    dialog.done(0)
+    dialog.deleteLater()
+
+
+def test_kick_has_a_tag_box_of_ten_and_an_untouched_empty_one_leaves_kicks_tags(monkeypatch):
+    """(Root PR 3231, the 24/7's Kick tags) Kick's page has Twitch's tag box, 10 tags with spaces allowed; when Kick
+    read nothing back, an empty box nobody touched keeps the tags set on Kick's site."""
+    from sprigcast.app import stream_details_dialog as sdd
+    from sprigcast.app.tag_field import TagBox
+
+    kick = TagBox("kick")
+    kick.setText("cozy games, #sloth facts")
+    assert kick.tags() == ["cozy games", "sloth facts"] and kick.count.text() == "2 / 10"
+    kick.setText(", ".join(f"t{i}" for i in range(10)))
+    assert not kick.box.isEnabled()  # full at 10
+    assert not kick.rules.isVisibleTo(kick)  # (Petal: "3 / 10" says it) no rules line on Kick or Twitch
+    assert not TagBox("twitch").rules.isVisibleTo(kick) and TagBox("youtube").rules.text()
+    kick.setText("x" * 90)
+    from PySide6.QtWidgets import QLabel
+
+    label = kick.chips[0].findChild(QLabel)
+    assert label.text() != "x" * 90 and label.toolTip() == "x" * 90  # shortened to fit, whole in its tooltip
+    assert kick.tags() == ["x" * 90]
+
+    calls = []
+    monkeypatch.setattr(sd, "account", lambda service: "sloth" if service == "kick" else "")
+    monkeypatch.setattr(sd, "load", lambda service, key=None, vertical=None: sd.Details(title="Hi", unread=True))
+    monkeypatch.setattr(sd, "save", lambda service, details, thumb, key: calls.append(details) or details)
+    dialog = sdd.StreamDetailsDialog(None, ["kick"])
+    pane = dialog.panes["kick"]
+    assert _wait(dialog, lambda: pane.loaded)
+    assert pane.tags is not None and pane.language is None  # tags, and no language (Twitch's alone)
+    pane.title.setText("New")
+    dialog._save()
+    assert _wait(dialog, lambda: calls)
+    assert calls[-1].keep_tags and calls[-1].tags == []
+    pane.tags.box.setText("cozy")
+    pane.tags._take()
+    dialog._save()
+    assert _wait(dialog, lambda: len(calls) == 2)
+    assert calls[-1].tags == ["cozy"] and not calls[-1].keep_tags
     dialog.done(0)
     dialog.deleteLater()

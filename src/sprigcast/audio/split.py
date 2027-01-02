@@ -18,7 +18,9 @@ import re
 from dataclasses import dataclass, field
 
 from sprigcast.audio.mixer import MONITOR_DB_RANGE, monitor_db
+from sprigcast.core import showing
 from sprigcast.core.scene import SceneCollection, SourceConfig
+from sprigcast.core.source import source_class
 from sprigcast.sources.app_audio import SOUND_TYPES, follows_game, plain_app, wanted_apps
 
 SOUND_KINDS = ("app_audio", "audio_input", "audio_output")
@@ -95,13 +97,21 @@ def plugin_sound(kind: str) -> bool:
     if kind in SOUND_KINDS or kind in ("media", "browser", "android_screen"):
         return False
     try:
-        from sprigcast.core.source import source_class
-
         cls = source_class(kind)
     except Exception:  # noqa: BLE001 (a plugin removed since)
         return False
     return str(getattr(cls, "__module__", "")).startswith("sprigcast_plugin_") and (
         bool(getattr(cls, "listed_sound", False)) or hasattr(cls, "read_block"))
+
+
+def plugin_heard(source: SourceConfig) -> bool:
+    """A plugin with a sound of its own (Text to Speech, Alerts...) that can play it: one set to Hide, Chat Only plays
+    in chat alone and makes no sound, so no mixer lists it (user's live 2026-12-31: Word Bloom's strip stayed open)."""
+    try:
+        own = bool(getattr(source_class(source.kind), "listed_sound", False)) or plugin_sound(source.kind)
+    except Exception:  # noqa: BLE001 (a plugin removed since)
+        return False
+    return own and not showing.chat_only(source.settings or {})
 
 
 def has_sound(collection: SceneCollection, source: SourceConfig) -> bool:
@@ -120,12 +130,7 @@ def has_sound(collection: SceneCollection, source: SourceConfig) -> bool:
         from sprigcast.sources.android_screen import sound_on
 
         return sound_on(source.settings)
-    try:
-        from sprigcast.core.source import source_class
-
-        return bool(getattr(source_class(source.kind), "listed_sound", False)) or plugin_sound(source.kind)
-    except Exception:  # noqa: BLE001 (a plugin removed since)
-        return False
+    return plugin_heard(source)
 
 
 def channel_of(source: SourceConfig) -> str:

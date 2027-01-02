@@ -19,6 +19,9 @@ from typing import Any
 log = logging.getLogger(__name__)
 
 REFRESH_S = 60.0
+# No broadcast found yet: read again this soon. YouTube shows a stream 10 to 30 s after it starts, so the first read
+# at the start found none, and the next came a minute later (Dew 01-01: no broadcasts 45 s in, Studio said Live).
+FIND_AGAIN_S = 15.0
 FAILED_AGAIN_S = 120.0  # after a failed read, the next try waits this long (the quota stays safe)
 
 _lock = threading.Lock()
@@ -42,7 +45,8 @@ def viewers(places: list[tuple[str, str | None]]) -> dict[str, Any]:
         if tuple(places) != _watched:  # live now, or a place joined or left: read at once
             _watched, _read_at = tuple(places), -1e9
             _answer = {"live": True, "viewers": None, "broadcasts": [], "updatedAt": None}
-        if not _reading and time.monotonic() - _read_at >= REFRESH_S:
+        wait = FIND_AGAIN_S if _answer.get("live") and not _answer.get("broadcasts") else REFRESH_S
+        if not _reading and time.monotonic() - _read_at >= wait:
             _reading = True
             threading.Thread(target=_read, args=(places,), name="youtube-viewers", daemon=True).start()
         return dict(_answer)
@@ -62,6 +66,8 @@ def _read(places: list[tuple[str, str | None]]) -> None:
         return
     with _lock:
         if _watched == tuple(places):  # still live on the same places
+            if answer.get("broadcasts") and not _answer.get("broadcasts"):
+                log.info("youtube viewers: YouTube shows the stream now")
             _answer = answer
         _read_at = time.monotonic()
         _reading = False

@@ -141,7 +141,14 @@ JOB_TILES: tuple[tuple[str, str, str], ...] = (
     ("copy", "copy", "blue"), ("duplicate", "layers", "blue"), ("paste", "copy", "blue"), ("share", "share", "teal"),
     ("split", "layers", "blue"), ("transform", "shapes", "orange"), ("order", "bars", "orange"),
     ("align", "grip", "orange"), ("fit", "shapes", "orange"), ("snapping", "thirds", "orange"),
-    ("crop", "shapes", "orange"), ("move", "drop", "orange"), ("swap", "refresh", "orange"),
+    ("crop", "shapes", "orange"), ("swap", "refresh", "orange"),
+    # (Petal, build 16 row 26) a fitting icon on every Transform row: Move wore a water drop, Remove Crop a bin
+    ("move to folder", "folder", "amber"), ("move", "grip", "orange"), ("remove crop", "shapes", "orange"),
+    ("fill", "shapes", "orange"), ("stretch", "shapes", "orange"), ("center", "target", "orange"),
+    ("start from", "copy", "blue"), ("reset", "refresh", "orange"), ("flip", "refresh", "orange"),
+    ("left edge", "grip", "orange"), ("right edge", "grip", "orange"), ("top edge", "grip", "orange"),
+    ("bottom edge", "grip", "orange"), ("middle", "grip", "orange"), ("bring", "layers", "orange"),
+    ("send", "layers", "orange"),
     ("zoom", "search", "slate"), ("sort", "bars", "slate"), ("fold", "folder", "amber"),
     ("hide", "eye-off", "cocoa"), ("show", "eye", "cocoa"), ("lock", "lock", "amber"), ("unlock", "unlock", "amber"),
     ("group", "folder", "lime"), ("new folder", "folder", "amber"), ("folder", "folder", "amber"),
@@ -410,7 +417,26 @@ class V1Menu(QMenu):
             self.setMaximumHeight(room.height())  # scrolls inside, as Qt's long menus do
             box = self.geometry()
         if box.bottom() > room.bottom() or box.top() < room.top():
-            self.move(box.x(), max(room.top(), room.bottom() - box.height() + 1))
+            self._keep_in(room, box)
+
+    def _keep_in(self, room, box) -> None:
+        """(Dew, build 17 trial 2: a plugin sprig's right-click menu opened at the window's top edge, not at the
+        pointer) a menu that doesn't fit where it was put opens above the pointer when it fits there, as Qt's own do;
+        only one taller than that goes to the screen's edge."""
+        from PySide6.QtGui import QCursor
+
+        pointer = QCursor.pos()
+        y = max(room.top(), min(box.y(), room.bottom() - box.height() + 1))
+        if room.contains(pointer) and getattr(self, "anchor_right", None) is None:
+            if pointer.y() + box.height() <= room.bottom() + 1:
+                y = pointer.y()  # (fits under the pointer after all: grown rows were measured late)
+            elif pointer.y() - box.height() >= room.top():
+                y = pointer.y() - box.height()  # above the pointer, its bottom at it
+        if y != box.y():
+            log.info("menu: moved to fit the screen, %d rows %d px tall, from y %d to %d (pointer at %d, room %d-%d)",
+                     len([a for a in self.actions() if a.isVisible()]), box.height(), box.y(), y, pointer.y(),
+                     room.top(), room.bottom())
+            self.move(box.x(), y)
 
     def _hang_under(self) -> None:
         """With anchor_right set (a button at a card's right, like Leaves' +): the menu hangs under it, right edges
@@ -445,7 +471,7 @@ class V1Menu(QMenu):
             self.setMaximumHeight(room.height())
             box = self.geometry()
         if box.top() < room.top() or box.bottom() > room.bottom():
-            self.move(box.x(), max(room.top(), min(box.y(), room.bottom() - box.height() + 1)))
+            self._keep_in(room, box)
 
     def paintEvent(self, event) -> None:  # noqa: N802
         up = self._time_up
@@ -705,3 +731,32 @@ def group_rows(menu: QMenu, groups: tuple[tuple[str, tuple[str, ...]], ...]) -> 
                     menu.heading(title, action)
                 break
         rows = menu.actions()
+
+
+def twin_names(scenes, main_canvas: str, always: bool = False) -> dict[str, str]:
+    """(Petal, build 16 row 24) each bloom or sprig's name as a menu row, {id: words}: "(vertical)" goes on only when
+    the name lacks it and two names would read the same (always: on every row off the main canvas, as Link With's
+    rows are all on the other canvas); two still alike on one canvas get "2", "3". Link With and
+    Projector > A Sprig showed "Starting soon (vertical) (vertical)" and two rows both saying "Be right back"."""
+    def mark(scene) -> str:
+        return "" if scene.canvas == main_canvas else f"({scene.canvas})"
+
+    counts: dict[str, int] = {}
+    for scene in scenes:
+        counts[scene.name.lower()] = counts.get(scene.name.lower(), 0) + 1
+    out: dict[str, str] = {}
+    for scene in scenes:
+        name, tag = scene.name, mark(scene)
+        if (always or counts[name.lower()] > 1) and tag and not name.lower().endswith(tag.lower()):
+            name = f"{name} {tag}"
+        out[scene.id] = name
+    seen: dict[str, int] = {}
+    for scene in scenes:
+        key = out[scene.id].lower()
+        seen[key] = seen.get(key, 0) + 1
+        if seen[key] > 1:
+            out[scene.id] = f"{out[scene.id]} {seen[key]}"
+    if len({v.lower() for v in out.values()}) < len(out):  # (never: but a menu of alike rows would show it)
+        log.warning("menus: rows still read alike: %s", sorted(out.values()))
+    return out
+

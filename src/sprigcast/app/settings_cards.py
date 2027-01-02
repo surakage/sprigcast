@@ -513,19 +513,32 @@ class PageCards(QWidget):
 
     @staticmethod
     def _height(card: SetCard, height: int) -> float:
-        return HEAD + FOOT + sum(max(int(height * r.units), r.minimumSizeHint().height())
+        # (a card whose head grew for a wrapped second line: Away Mode in Spanish) its own head's height
+        return getattr(card, "HEAD", HEAD) + FOOT + sum(max(int(height * r.units), r.minimumSizeHint().height())
                                  for r in card.rows if not hidden(r))
+
+    def _above(self) -> int:
+        """(Petal, Account's delete banner) what the page holds over its cards takes its room first: without this the
+        lines were laid for the whole view, grew to about 77 px and the last card was cut at the bottom."""
+        page = self.layout()
+        taken = 0
+        for i in range(page.indexOf(self.band)):
+            widget = page.itemAt(i).widget()
+            if widget is not None and not widget.isHidden():
+                taken += widget.sizeHint().height() + page.spacing()
+        return taken
 
     def _line(self, columns: list[list[SetCard]]) -> int:
         """How tall every line on the page is: as tall as the fullest column has room for."""
         if self.even:
             return self.most
         room = self._port.height() if self._port is not None and self.isVisible() else 0
+        room -= self._above()
         heights = [self.most]
         for column in columns:
             need = sum(card.lines() for card in column)
             if need:
-                fixed = sum(HEAD + FOOT + card.block() for card in column) + GAP * (len(column) - 1)
+                fixed = sum(getattr(card, "HEAD", HEAD) + FOOT + card.block() for card in column) + GAP * (len(column) - 1)
                 heights.append((room - fixed) / need)
         return int(max(ROW_LEAST, min(heights)))
 

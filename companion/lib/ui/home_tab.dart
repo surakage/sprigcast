@@ -8,32 +8,30 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/client.dart';
+import '../api/finder.dart';
+import '../api/anywhere_rules.dart';
 import '../api/model.dart';
 import '../feel.dart';
 import '../golive/go_sheet.dart';
-import '../golive/live_screens.dart' show saverName;
-import '../golive/net_check.dart';
-import '../golive/phone_details.dart';
 import '../golive/phone_live.dart';
 import '../golive/places_page.dart';
-import '../golive/setup.dart' show showKeySheet;
-import '../golive/sign_in_again.dart';
-import '../golive/place_sheets.dart' show showOwnSheet;
 import '../i18n.dart';
 import '../log.dart';
 import 'chat_tab.dart' show PlatformMark;
 import 'deck_tab.dart' show Dashed;
-import 'details_sheet.dart';
-import 'form.dart' show tabletScreen, thisDevice;
+import 'form.dart' show onDevice;
 import 'kit.dart';
 import 'me_tab.dart' show linkWords, showStreamFrom;
+import '../golive/stream_tab.dart' show StreamTab;
 import 'my_buttons.dart';
 import 'raised.dart';
+import 'away_ui.dart' show AwayBar;
+import 'anywhere_ui.dart';
 import 'theme.dart';
 import 'tour.dart';
 
 class HomeTab extends StatelessWidget {
-  const HomeTab({super.key, this.model, this.onChat, this.shown = true, this.tablet = false});
+  const HomeTab({super.key, this.model, this.onChat, this.shown = true, this.tablet = false, this.awayBar = true});
   final CompanionModel? model;
 
   /// Opens the Chat tab (null where Chat already has its own pane).
@@ -45,18 +43,26 @@ class HomeTab extends StatelessWidget {
   /// A tablet's side: every bloom, New Bloom, and On Air where it's tall.
   final bool tablet;
 
+  /// Away Mode's bar under the head (off where the two sides share one).
+  final bool awayBar;
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([goSetup, ?model]),
-    builder: (context, _) =>
-        pcRuns(model) ? _PcHome(model: model!, onChat: onChat, shown: shown, tablet: tablet) : PhoneHome(model: model),
+    // the phone's own stream is on the Stream tab now (Petal's layout 1): Home is the PC's
+    builder: (context, _) => model == null
+        ? const StreamTab()
+        : AnywhereStatePage.showsFor(model!)
+        ? AnywhereStatePage(model: model!)
+        : _PcHome(model: model!, onChat: onChat, shown: shown, tablet: tablet, awayBar: awayBar),
   );
 }
 
 /// The words at the top left: a small line and the big one under it.
 class _Head extends StatelessWidget {
-  const _Head({required this.small, required this.big, required this.children});
+  const _Head({required this.small, required this.big, required this.children, this.anywhere = false});
   final String small, big;
+  final bool anywhere; // the globe "Anywhere" takes the small line's place
   final List<Widget> children;
 
   @override
@@ -69,12 +75,16 @@ class _Head extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              OneLine(
-                small,
-                least: 0.75,
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: tight ? 12.5 : 14, color: Canopy.muted),
-              ),
-              OneLine(
+              if (anywhere)
+                AnywhereMark(size: tight ? 12.5 : 14)
+              else
+                OneLine(
+                  small,
+                  least: 0.75,
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: tight ? 12.5 : 14, color: Canopy.muted),
+                ),
+              // a long bloom name takes two lines, a little smaller, and is never cut (Petal)
+              FitName(
                 big,
                 least: 0.7,
                 style: TextStyle(
@@ -96,10 +106,10 @@ class _Head extends StatelessWidget {
 bool _tight(BuildContext context) => small(context);
 
 class _PcHome extends StatefulWidget {
-  const _PcHome({required this.model, this.onChat, required this.shown, required this.tablet});
+  const _PcHome({required this.model, this.onChat, required this.shown, required this.tablet, this.awayBar = true});
   final CompanionModel model;
   final VoidCallback? onChat;
-  final bool shown, tablet;
+  final bool shown, tablet, awayBar;
 
   @override
   State<_PcHome> createState() => _PcHomeState();
@@ -231,7 +241,8 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
           final tiles = m.blooms.length + (add ? 1 : 0);
           final across = widget.tablet ? max(3, min(tiles, min(6, wide ~/ 92))) : 3;
           final rows = box.maxHeight > 900 ? (tiles / across).ceil().clamp(1, widget.tablet ? 3 : 2) : 1;
-          final air = widget.tablet && connected && box.maxHeight > 1000;
+          // (also with the PC off: its card says so, and the gaps stay the ones the PC on has; Hawthorn's iPad)
+          final air = widget.tablet && box.maxHeight > 1000;
           // the height an upright tablet has over goes to the blooms, the card's rows and the mutes, so the gaps
           // between the parts stay the same small ones
           final lines = !air ? 0 : (m.live ? m.health.places.length + 1 : 2);
@@ -244,7 +255,10 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
           final fits = box.maxHeight >= least || cover && box.maxHeight >= least - 150;
           // edge to edge under the header; a tablet's keeps its margin and round corners
           final bleeds = !widget.tablet;
-          final most = (bleeds ? box.maxWidth : wide) * 9 / 16;
+          // Away's bar takes room under the head: on a small phone the picture gives it back, so the mics and
+          // buttons keep their gaps (Petal)
+          final barRoom = tight && m.awayMode && connected && widget.awayBar ? 68.0 : 0.0;
+          final most = (bleeds ? box.maxWidth : wide) * 9 / 16 - barRoom;
           final preview = _Preview(
             flat: bleeds,
             picture: connected ? picture : null,
@@ -252,6 +266,7 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
             other: m.shapes.length > 1,
             watching: m.live ? m.viewers : null,
             note: connected ? null : linkWords(m).$1,
+            off: connected ? null : _pcOff(),
             onTap: m.shapes.length > 1
                 ? () {
                     Buzz.selectionClick();
@@ -271,13 +286,14 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
               border: Border(bottom: BorderSide(color: Canopy.edge)),
             ),
             child: _Head(
+              anywhere: m.viaAnywhere,
               small: !connected
                   ? linkWords(m).$1
                   : m.live
                   ? t('Showing Now')
                   : t('Ready To Go'),
               big: bloom?.name ?? t('My PC'),
-              children: [if (m.live || m.recording) _air(), if (connected) _places()],
+              children: [if ((m.live || m.recording) && !m.pcUnsure) _air(), if (connected) _places()],
             ),
           );
           final all = [
@@ -294,7 +310,7 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
             else
               SizedBox(height: most, child: view),
             gap,
-            _blooms(connected, tight, rows, across, add, grown),
+            _blooms(connected, tight, rows, across, add, grown, roomy: fits && !cover),
             if (air) ...[gap, _onAirCard(56 + min(spare * 0.35 / lines, 34))],
             if (peek) ...[gap, _peek(side)],
             gap,
@@ -316,6 +332,8 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 head,
+                // Away Mode's amber bar, under the head as on Petal's board 2
+                if (m.awayMode && connected && widget.awayBar) AwayBar(m),
                 Expanded(child: fits ? inside : SingleChildScrollView(child: inside)),
               ],
             ),
@@ -360,18 +378,41 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
         icon: Icons.circle,
         iconColor: bad ? Canopy.warn : (n == 0 ? Canopy.muted : const Color(0xFF1FC469)),
         label: short ? '$n' : words,
-        onTap: () => m.live ? showOnAir(context, m) : openPage(context, PlacesPage(model: m)),
+        onTap: () => showGoLive(context, m),
       ),
     );
   }
 
-  Widget _blooms(bool connected, bool tight, int rows, int across, bool add, double grown) {
+  Widget _blooms(bool connected, bool tight, int rows, int across, bool add, double grown, {bool roomy = false}) {
     final blooms = m.blooms;
-    final tiles = [for (final b in blooms) _tile(b, connected), if (add) _NewBloomTile(onTap: _newBloom)];
+    // every tile's name gets the lines the longest one needs: pictures level, names lined up at the top (Petal)
+    return LayoutBuilder(
+      builder: (context, box) {
+        final lines = tileNameLines(context, blooms.map((b) => b.name), (box.maxWidth - 9 * (across - 1)) / across);
+        return _bloomPages(blooms, connected, tight, rows, across, add, grown, lines, roomy);
+      },
+    );
+  }
+
+  Widget _bloomPages(
+    List<Bloom> blooms,
+    bool connected,
+    bool tight,
+    int rows,
+    int across,
+    bool add,
+    double grown,
+    int lines,
+    bool roomy,
+  ) {
+    if (!roomy) lines = min(lines, 2); // no room to grow: the name takes it from the picture, as before
+    final tiles = [for (final b in blooms) _tile(b, connected, lines), if (add) _NewBloomTile(onTap: _newBloom)];
     final each = across * rows;
     final count = (tiles.length / each).ceil();
     final words = MediaQuery.textScalerOf(context).scale(13) * 1.25;
-    final tall = (tight ? 50.0 : 66.0 + grown) + 5 + words;
+    // the picture keeps one height whatever the names' length, the row grows for a wrapped name (Petal's review 9),
+    // where the preview above can give the room; on a cover screen or a phone held sideways the picture gives it
+    final tall = (tight ? 50.0 : 66.0 + grown) + 5 + words * (roomy ? lines : 1);
     return Column(
       key: tourKeys['blooms'],
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -483,14 +524,14 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
                     leading: Icon(Icons.desktop_windows_rounded, color: Canopy.text),
                     title: t('My PC'),
                     value: linkWords(m).$1,
-                    trailing: dot(good),
+                    trailing: dot(m.link == Link.connected ? good : Canopy.warn),
                   ),
                   KitRow(
                     leading: Icon(Icons.sensors_rounded, color: Canopy.text),
                     title: t('Places'),
                     value: places.isEmpty ? t('None') : '${places.length}',
                     trailing: dot(places.isEmpty ? Canopy.warn : good),
-                    onTap: () => openPage(context, PlacesPage(model: m)),
+                    onTap: () => showGoLive(context, m),
                   ),
                 ],
         ),
@@ -498,8 +539,9 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
     );
   }
 
-  Widget _tile(Bloom b, bool connected) => BloomTile(
+  Widget _tile(Bloom b, bool connected, int lines) => BloomTile(
     bloom: b,
+    nameLines: lines,
     picture: _tiles[b.id],
     live: m.live,
     onTap: connected && !busy
@@ -665,7 +707,10 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
               key: Key('mute-${s.id}'),
               sound: s,
               size: tight ? 50 : disc,
-              words: !tight,
+              // On and Muted on every upright phone, never colour alone (Petal's review 9); only a phone held sideways
+              // or a flip's cover screen has no height for them
+              words: !tight || MediaQuery.sizeOf(context).height >= 500,
+              known: !m.pcUnsure,
               onTap: connected
                   ? () {
                       Buzz.lightImpact(); // a mute is felt, not just seen
@@ -682,52 +727,163 @@ class _PcHomeState extends State<_PcHome> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buttons(bool connected, bool tight) => Row(
-    key: tourKeys['go'],
-    children: [
-      if (m.live) ...[
-        Expanded(
-          child: BigButton(
-            key: const Key('homeClip'),
-            icon: Icons.content_cut_rounded,
-            label: t('Clip'),
-            onTap: connected ? _clip : null,
-          ),
+  /// True when one of [labels] wouldn't fit its share of the row at full size with its picture.
+  bool _wouldShrink(List<String> labels, double wide, bool tight) {
+    if (labels.length < 2) return false;
+    final each = (wide - 10 * (labels.length - 1)) / labels.length - 32 - 30; // padding, picture + gap
+    final style = DefaultTextStyle.of(context).style
+        .merge(TextStyle(fontWeight: FontWeight.w800, fontSize: tight ? 17 : 18.5));
+    for (final l in labels) {
+      final p = TextPainter(
+        text: TextSpan(text: l, style: style),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+      )..layout();
+      final over = p.width > each;
+      p.dispose();
+      if (over) return true;
+    }
+    return false;
+  }
+
+  /// What the picture area says once the PC has had its first chance to answer (Petal's review 2): open
+  /// SprigCast, or join its Wi-Fi when this phone is off Wi-Fi and can't reach it from anywhere. While it
+  /// connects, and on the away pages, Pip and the link words stay.
+  Widget? _pcOff() {
+    final off = pcOffSays(m);
+    if (off == null) return null;
+    final blocked = off == PcOff.localNetwork;
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          key: const Key('homePcOff'),
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              off == PcOff.openSprigCast ? Icons.desktop_windows_outlined : Icons.wifi_rounded,
+              size: 46,
+              color: const Color(0xFFF7C868), // the area is dark in Light too (Petal)
+            ),
+            const SizedBox(height: 8),
+            Text(
+              switch (off) {
+                PcOff.joinWifi => t("Join Your PC's Wi-Fi"),
+                PcOff.localNetwork => t('Turn On Local Network'),
+                PcOff.openSprigCast => t('Open SprigCast On Your PC'),
+              },
+              // the picture area is dark in either look (Petal)
+              style: const TextStyle(color: Color(0xFFE9F2EC), fontWeight: FontWeight.w900, fontSize: 17),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              blocked
+                  ? onDevice(
+                      t('Your iPhone needs it to find SprigCast.'),
+                      ipad: t('Your iPad needs it to find SprigCast.'),
+                      tablet: t('Your iPad needs it to find SprigCast.'),
+                    )
+                  : onDevice(
+                      t('This phone connects by itself.'),
+                      ipad: t('This iPad connects by itself.'),
+                      tablet: t('This tablet connects by itself.'),
+                    ),
+              style: const TextStyle(color: Color(0xFFB4C7BC), fontSize: 13),
+            ),
+            if (blocked) ...[
+              const SizedBox(height: 12),
+              SmallButton(
+                key: const Key('homeOpenSettings'),
+                icon: Icons.settings_rounded,
+                label: t('Open Settings'),
+                onTap: PcFinder.openSettings,
+              ),
+            ] else if (GoSetup.supported) ...[
+              const SizedBox(height: 12),
+              SmallButton(
+                key: const Key('homeFromPhone'),
+                icon: Icons.smartphone_rounded,
+                label: onDevice(
+                  t('Go Live From This Phone'),
+                  ipad: t('Go Live From This iPad'),
+                  tablet: t('Go Live From This Tablet'),
+                ),
+                onTap: () => showStreamFrom(context, m),
+              ),
+            ],
+          ],
         ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: BigButton(
-            key: const Key('homeMark'),
-            icon: Icons.flag_rounded,
-            label: t('Mark'),
-            onTap: connected && (m.recording || m.features.contains('stream.marker')) ? () => markNow(m, _say) : null,
+      ),
+    );
+  }
+
+  Widget _buttons(bool connected, bool tight) =>
+      LayoutBuilder(builder: (context, box) => _buttonRow(connected, tight, box.maxWidth));
+
+  Widget _buttonRow(bool connected, bool tight, double wide) {
+    // three in a row on a small phone, or wherever one word would shrink: no icons, so all the words
+    // keep one size (Petal)
+    final clip = m.ruleFor('clip.save') != AwayRule.homeOnly, away = m.canAwayMode && !m.awayMode;
+    final three = m.live && clip && away;
+    final plain =
+        m.live &&
+        (three && tight || _wouldShrink([if (clip) t('Clip'), t('Mark'), if (away) t('Away|mode')], wide, tight));
+    return Row(
+      key: tourKeys['go'],
+      children: [
+        if (m.live) ...[
+          // Clip is home only from anywhere (the PC's away rules): Mark takes the whole row
+          if (m.ruleFor('clip.save') != AwayRule.homeOnly) ...[
+            Expanded(
+              child: BigButton(
+                key: const Key('homeClip'),
+                icon: plain ? null : Icons.content_cut_rounded,
+                narrow: plain,
+                label: t('Clip'),
+                onTap: connected ? _clip : null,
+              ),
+            ),
+            const SizedBox(width: 10),
+          ],
+          Expanded(
+            child: BigButton(
+              key: const Key('homeMark'),
+              icon: plain ? null : Icons.flag_rounded,
+              narrow: plain,
+              label: t('Mark'),
+              onTap: connected && (m.recording || m.features.contains('stream.marker')) ? () => markNow(m, _say) : null,
+            ),
           ),
-        ),
-      ] else ...[
-        Expanded(
-          flex: 2,
-          child: BigButton(
-            key: const Key('homeRecord'),
-            icon: m.recording ? Icons.stop_rounded : Icons.fiber_manual_record_rounded,
-            iconColor: const Color(0xFFE5343E),
-            label: m.recording ? t('Stop') : t('Record|disc'),
-            onTap: connected ? () => recordTap(context, m, _say) : null,
+          // Away Mode: one tap, as set on the PC; while away the amber bar has Back instead (Petal's board 2)
+          if (m.canAwayMode && !m.awayMode) ...[
+            const SizedBox(width: 10),
+            Expanded(
+              child: BigButton(
+                key: const Key('homeAway'),
+                icon: plain ? null : Icons.bedtime_outlined,
+                narrow: plain,
+                label: t('Away|mode'),
+                onTap: connected ? () => m.goAway().catchError((Object e) => _say('$e')) : null,
+              ),
+            ),
+          ],
+        ] else ...[
+          // Record moved to the Stream tab's options (Petal's layout 1): Go Live opens that tab
+          Expanded(
+            child: BigButton(
+              key: const Key('homeGo'),
+              icon: Icons.sensors_rounded,
+              label: t('Go Live'),
+              job: Canopy.save,
+              // dim until the PC answers, unless this phone streams by itself (Petal's review 2)
+              onTap: connected || !pcRuns(m) ? () => showGoLive(context, m) : null,
+            ),
           ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          flex: 3,
-          child: BigButton(
-            key: const Key('homeGo'),
-            icon: Icons.sensors_rounded,
-            label: t('Go Live'),
-            job: Canopy.save,
-            onTap: () => showGoLive(context, m),
-          ),
-        ),
+        ],
       ],
-    ],
-  );
+    );
+  }
 }
 
 /// Builds again each second, only its own words.
@@ -789,16 +945,27 @@ Future<void> recordTap(BuildContext context, CompanionModel m, void Function(Str
         leading: const KitTile(Icons.fiber_manual_record_rounded, Color(0xFFE5343E)),
         title: t('Stop Recording?'),
         sub: t('The file is saved and closed.'),
-        bottom: BigButton(
-          key: const Key('recordStop'),
-          label: t('Stop Recording'),
-          job: Canopy.remove,
-          onTap: () => Navigator.pop(context, true),
-        ),
+        // from anywhere a hold (Petal's link board): a stray tap never stops the recording from afar
+        bottom: m.viaAnywhere
+            ? HoldButton(
+                key: const Key('recordStop'),
+                label: t('Hold To Stop Recording'),
+                icon: Icons.stop_rounded,
+                job: Canopy.remove,
+                onHeld: () => Navigator.pop(context, true),
+              )
+            : BigButton(
+                key: const Key('recordStop'),
+                label: t('Stop Recording'),
+                job: Canopy.remove,
+                onTap: () => Navigator.pop(context, true),
+              ),
         children: const [],
       ),
     );
-    if (yes == true) await m.client.ask('record.stop').then((_) {}, onError: (Object e) => say('$e'));
+    if (yes == true) {
+      await m.client.ask('record.stop', const {}, m.viaAnywhere).then((_) {}, onError: (Object e) => say('$e'));
+    }
     return;
   }
   try {
@@ -827,7 +994,11 @@ class _Preview extends StatelessWidget {
     this.note,
     this.onTap,
     this.flat = false,
+    this.off,
   });
+
+  /// In place of Pip while the PC doesn't answer (Petal's review 2).
+  final Widget? off;
 
   /// Edge to edge: square corners and one line under it.
   final bool flat;
@@ -872,6 +1043,8 @@ class _Preview extends StatelessWidget {
           children: [
             if (picture != null)
               Image.memory(picture!, fit: BoxFit.contain, gaplessPlayback: true, filterQuality: FilterQuality.medium)
+            else if (off != null)
+              Center(child: off)
             else
               Center(
                 child: FittedBox(
@@ -994,9 +1167,50 @@ class _NewBloomSheetState extends State<_NewBloomSheet> {
   );
 }
 
+const tileNameStyle = TextStyle(fontWeight: FontWeight.w800, fontSize: 13, height: 1.25);
+
+/// How many lines the longest bloom name takes in a tile [width] wide: 1, 2, or 3 for one that shrinks to fit.
+int tileNameLines(BuildContext context, Iterable<String> names, double width) {
+  final base = DefaultTextStyle.of(context).style.merge(tileNameStyle);
+  var lines = 1;
+  for (final n in names) {
+    final p = TextPainter(
+      text: TextSpan(text: n, style: base),
+      maxLines: 1,
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout(maxWidth: width);
+    final over = p.didExceedMaxLines || p.width > width;
+    p.dispose();
+    if (!over) continue;
+    // two lines at full size, or three at the smallest (FitName's floor) for a very long one
+    final two = TextPainter(
+      text: TextSpan(text: n, style: base),
+      maxLines: 2,
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout(maxWidth: width);
+    final fits = !two.didExceedMaxLines;
+    two.dispose();
+    lines = max(lines, fits ? 2 : 3);
+  }
+  return lines;
+}
+
 class BloomTile extends StatelessWidget {
-  const BloomTile({super.key, required this.bloom, this.picture, required this.live, this.onTap, this.onHold});
+  const BloomTile({
+    super.key,
+    required this.bloom,
+    this.picture,
+    required this.live,
+    this.onTap,
+    this.onHold,
+    this.nameLines = 1,
+  });
   final Bloom bloom;
+
+  /// Lines the name gets, the same for every tile beside it, so the pictures stay level (Petal).
+  final int nameLines;
   final Uint8List? picture;
   final bool live;
   final VoidCallback? onTap, onHold;
@@ -1063,15 +1277,16 @@ class BloomTile extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 5),
-            Text(
-              bloom.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontWeight: FontWeight.w800,
-                fontSize: 13,
-                height: 1.25,
-                color: on ? Canopy.bright : Canopy.text,
+            ConstrainedBox(
+              constraints: BoxConstraints(minHeight: MediaQuery.textScalerOf(context).scale(13) * 1.25 * nameLines),
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: FitName(
+                  bloom.name,
+                  least: 1,
+                  align: TextAlign.center,
+                  style: tileNameStyle.copyWith(color: on ? Canopy.bright : Canopy.text),
+                ),
               ),
             ),
           ],
@@ -1088,12 +1303,16 @@ class MuteDisc extends StatefulWidget {
     required this.sound,
     required this.size,
     this.words = true,
+    this.known = true,
     required this.onTap,
     required this.onHold,
   });
   final Sound sound;
   final double size;
   final bool words;
+
+  /// False once the PC hasn't answered for a while: On / Muted would be a guess, so the line stays empty.
+  final bool known;
   final VoidCallback? onTap, onHold;
 
   static const heard = Color(0xFF1E9B58), silent = Color(0xFFD23A33);
@@ -1156,7 +1375,7 @@ class _MuteDiscState extends State<MuteDisc> {
             ),
             if (widget.words)
               Text(
-                widget.sound.muted ? t('Muted') : t('On'),
+                !widget.known ? ' ' : (widget.sound.muted ? t('Muted') : t('On')),
                 style: TextStyle(
                   fontWeight: FontWeight.w800,
                   fontSize: 13,
@@ -1496,79 +1715,9 @@ class _Steps extends CustomPainter {
   bool shouldRepaint(_Steps old) => old.level != level || old.off != off;
 }
 
-/// On Air (the timer, or the places while live): how each place is doing, the title, recording, and Hold To End.
-Future<void> showOnAir(BuildContext context, CompanionModel m) {
-  void say(String text) {
-    if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
-  }
-
-  return showKitSheet<void>(
-    context,
-    (context) => ListenableBuilder(
-      listenable: m,
-      builder: (context, _) {
-        return KitSheet(
-          title: m.live
-              ? t('On Air')
-              : m.recording
-              ? t('Recording')
-              : t('Stream Ended'),
-          sub: m.live && m.viewers != null ? t('{0} Watching', [shortCount(m.viewers!)]) : null,
-          closeLabel: t('Done'),
-          bottom: !m.live
-              ? null
-              : HoldButton(
-                  key: const Key('endHold'),
-                  label: t('Hold To End Stream'),
-                  icon: Icons.stop_rounded,
-                  job: Canopy.remove,
-                  onHeld: m.link != Link.connected
-                      ? null
-                      : () {
-                          Navigator.pop(context);
-                          m.client.ask('stream.stop').then((_) {}, onError: (Object e) => say('$e'));
-                        },
-                ),
-          children: [
-            if (m.live) ListCard(children: airRows(m)),
-            ListCard(
-              children: [
-                KitRow(
-                  key: const Key('openDetails'),
-                  leading: const KitTile(Icons.info_outline_rounded, Canopy.details, size: 34),
-                  title: t('Title And Category'),
-                  onTap: () {
-                    // through the PC's own sign-ins when it can, else the phone's (user 2026-12-11: any time)
-                    final viaPc = m.link == Link.connected && m.features.contains('details.edit');
-                    PhoneLog.add('details: opened (${viaPc ? 'through the PC' : "with the phone's sign-ins"})');
-                    showDetailsSheet(
-                      context,
-                      viaPc ? m.client.ask : PhoneDetails(goSetup).ask,
-                      // the phone's own sign-in ran out: made new right here
-                      fix: (p, again) => !viaPc && goSetup.ranOut.contains(p)
-                          ? SignInAgain(key: ValueKey('again-$p'), setup: goSetup, place: p, done: again)
-                          : null,
-                    );
-                  },
-                ),
-                KitRow(
-                  key: const Key('airRecord'),
-                  leading: const KitTile(Icons.fiber_manual_record_rounded, Color(0xFFE5343E), size: 34),
-                  title: m.recording ? t('Stop Recording') : t('Record|disc'),
-                  sub: m.recording && m.recordSince != null
-                      ? clock(DateTime.now().difference(m.recordSince!))
-                      : t('Saved on your PC'),
-                  onTap: m.link == Link.connected ? () => recordTap(context, m, say) : null,
-                ),
-              ],
-            ),
-          ],
-        );
-      },
-    ),
-  );
-}
+/// On Air (the timer, or the places while live): the Stream tab shows how each place is doing, the title, Record and
+/// Hold To End (Petal's layout 1: the On Air sheet went).
+Future<void> showOnAir(BuildContext context, CompanionModel m) => showGoLive(context, m);
 
 /// While live: how each place is doing, and the frames dropped on the way.
 List<Widget> airRows(CompanionModel m) {
@@ -1597,338 +1746,16 @@ String _state(String state) => switch (state) {
   _ => state,
 };
 
-/// Home when the phone streams by itself: what it shows, where, and the checks before Go Live.
-class PhoneHome extends StatefulWidget {
-  const PhoneHome({super.key, this.model, this.status, this.guided = true});
+enum PcOff { openSprigCast, joinWifi, localNetwork }
 
-  /// Pip's tour points at it (the Home tab only: this page can also open over Home).
-  final bool guided;
-  final CompanionModel? model;
-
-  /// Tests: battery and heat, instead of asking the phone.
-  final PhoneStatus? status;
-
-  @override
-  State<PhoneHome> createState() => _PhoneHomeState();
-}
-
-class _PhoneHomeState extends State<PhoneHome> with WidgetsBindingObserver {
-  late PhoneStatus? status = widget.status;
-
-  @override
-  void initState() {
-    super.initState();
-    HidePopups.load();
-    if (widget.status == null) {
-      netCheck.run();
-      _look();
-      // battery and heat change while the page stays open
-      _again = Timer.periodic(const Duration(minutes: 1), (_) {
-        if (!PhoneLog.away.value) _look();
-      });
-      WidgetsBinding.instance.addObserver(this);
-    }
-  }
-
-  Timer? _again;
-
-  void _look() => phoneLive.status().then((s) {
-    if (mounted) setState(() => status = s);
-  }, onError: (_) {});
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _look();
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _again?.cancel();
-    super.dispose();
-  }
-
-  static (IconData, String) source(String id) => switch (id) {
-    'screen' => (Icons.stay_current_portrait_rounded, t('Screen')),
-    'both' => (Icons.picture_in_picture_rounded, t('Screen And Face Bubble')),
-    'cameras' => (Icons.switch_camera_rounded, t('Both Cameras')),
-    _ => (Icons.videocam_rounded, t('Camera')),
-  };
-
-  /// Pip's light, on the one copy of this page he points at.
-  Key? _tour(String part) => widget.guided ? tourKeys[part] : null;
-
-  Widget _dot(Color color) => Icon(Icons.circle, size: 13, color: color);
-
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([goSetup, netCheck, HidePopups.on]),
-    builder: (context, _) => LayoutBuilder(
-      builder: (context, box) {
-        final tight = _tight(context);
-        final s = goSetup;
-        final q = goQuality(s.quality);
-        final need = needsMbps(q.kbps, s.picked.length);
-        final up = netCheck.mbps;
-        final st = status;
-        final (icon, name) = source(s.source);
-        final roomy = MediaQuery.sizeOf(context).height >= 780;
-        final side = MediaQuery.sizeOf(context).height >= upright;
-        const good = Color(0xFF1FC469);
-        final heatName = tabletScreen() ? t('Tablet Heat') : t('Phone Heat');
-        final upload = netCheck.running
-            ? t('Testing…')
-            : up == null
-            ? t('Not Tested')
-            : '${decimal(up, up >= 10 ? 0 : 1)} Mbps';
-        final uploadColor = up == null ? Canopy.muted : (up >= need ? good : Canopy.warn);
-        final hasBattery = st != null && (st.saver || st.battery >= 0);
-        final hasHeat = st != null && st.heatC > 0;
-        final heatColor = hasHeat && st.heatC >= 40 ? Canopy.warn : good;
-        final hides = !GoSetup.camerasOnly(s.source) && !GoSetup.iPhone;
-        // Every reading stays in sight over Go Live: with less room the picture shrinks, then the rows get lower, then
-        // the picture goes, and last the readings share one line (Hawthorn's iPhone 16 Pro picture, 2026-12-24).
-        final lines = 1 + (hasBattery ? 1 : 0) + (hasHeat ? 1 : 0) + (hides ? 1 : 0);
-        final bigger = MediaQuery.textScalerOf(context).scale(1) - 1;
-        final spare = box.maxHeight - (424 + 57 * lines + max(0, bigger) * 220);
-        final most = side ? MediaQuery.sizeOf(context).height * 0.31 : (roomy ? 156.0 : 116.0);
-        const least = 74.0, lowRow = 48.0;
-        final lower = (56 - lowRow) * lines;
-        final picture = side
-            ? most
-            : tight || spare + lower < least + 12
-            ? 0.0
-            : (spare - 12).clamp(least, most);
-        final rowHigh = side || tight ? null : 56 + min(0, spare - (picture > 0 ? picture + 12 : 0)) / lines;
-        final cover = MediaQuery.sizeOf(context).height < 440 || rowHigh != null && rowHigh < lowRow;
-        final low = st != null && (st.saver || (!st.charging && st.battery >= 0 && st.battery < 30));
-        return EvenPage(
-          rows: side ? roomyRows(context) : (cover ? null : rowHigh),
-          head: _Head(
-            small: t('Ready To Go'),
-            big: thisDevice(),
-            children: [
-              KeyedSubtree(
-                key: _tour('change'),
-                child: SmallButton(
-                  key: const Key('goFrom'),
-                  flat: true,
-                  label: t('Change'),
-                  icon: Icons.expand_more_rounded,
-                  iconAfter: true,
-                  onTap: () => showStreamFrom(context, widget.model),
-                ),
-              ),
-            ],
-          ),
-          bottom: KeyedSubtree(
-            key: _tour('go'),
-            child: Padding(
-              padding: EdgeInsets.only(top: cover ? 4 : 0),
-              child: BigButton(
-                key: const Key('homeGo'),
-                icon: Icons.sensors_rounded,
-                label: s.picked.isEmpty ? t('Pick A Place First') : t('Go Live'),
-                job: Canopy.save,
-                onTap: s.picked.isEmpty ? null : () => showGoLive(context, widget.model),
-              ),
-            ),
-          ),
-          children: [
-            // (a small phone goes straight to the pick, which says the same)
-            if (picture > 0)
-              Container(
-                height: picture,
-                decoration: BoxDecoration(
-                  color: Canopy.card,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Canopy.sectionEdge),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Image.asset(
-                      'assets/pip/${s.picked.isEmpty ? 'idle' : 'live'}.png',
-                      height: side ? 240 : picture - (picture < 100 ? 12 : 20),
-                    ),
-                    const SizedBox(width: 16),
-                    Flexible(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Icon(icon, color: Canopy.camera, size: picture < 100 ? 22 : 32),
-                          Text(
-                            name,
-                            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: Canopy.bright),
-                          ),
-                          Text(
-                            '${q.label} · ${q.fps} fps',
-                            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: Canopy.muted),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            Group(
-              key: _tour('source'),
-              label: t('Show Viewers'),
-              child: Picks<String>(
-                key: const Key('homeSource'),
-                items: [
-                  ('camera', t('Camera')),
-                  ('screen', t('Screen')),
-                  if (GoSetup.bothAllowed) ('both', t('Both')),
-                  if (GoSetup.twoCameras) ('cameras', t('Two Cams')),
-                ],
-                value: s.source,
-                onPick: s.setSource,
-              ),
-            ),
-            Group(
-              key: _tour('places'),
-              label: t('Go Live On'),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  for (final (i, p) in [...goPlaces, ownPlace].indexed) ...[
-                    if (i > 0) const SizedBox(width: 9),
-                    Expanded(child: _place(p, tight)),
-                  ],
-                ],
-              ),
-            ),
-            Group(
-              key: _tour('check'),
-              label: t('Before You Go'),
-              child: ListCard(
-                children: [
-                  // a Flip's cover screen: the readings on one line, so all of it fits over the button
-                  if (cover)
-                    Semantics(
-                      button: true,
-                      child: InkWell(
-                        key: const Key('checkUpload'),
-                        onTap: () => showSlowUpload(context, s),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Row(
-                              children: [
-                                for (final (i, (icon, said, value, color)) in [
-                                  (Icons.speed_rounded, t('Upload'), upload, _dot(uploadColor)),
-                                  if (hasBattery)
-                                    (
-                                      Icons.battery_full_rounded,
-                                      t('Battery'),
-                                      st.saver ? saverName : '${st.battery}%',
-                                      _dot(low ? Canopy.warn : good),
-                                    ),
-                                  if (hasHeat)
-                                    (Icons.device_thermostat_rounded, heatName, st.heatWord, _dot(heatColor)),
-                                ].indexed) ...[
-                                  if (i > 0) const SizedBox(width: 16),
-                                  Icon(icon, size: 20, color: Canopy.text, semanticLabel: said),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    value,
-                                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: Canopy.bright),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  color,
-                                ],
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    )
-                  else
-                    KitRow(
-                      key: const Key('checkUpload'),
-                      leading: Icon(Icons.speed_rounded, color: Canopy.text),
-                      title: t('Upload'),
-                      value: upload,
-                      trailing: _dot(uploadColor),
-                      onTap: () => showSlowUpload(context, s),
-                    ),
-                  // battery and heat only with a real reading (never "Unknown")
-                  if (hasBattery && !cover)
-                    KitRow(
-                      leading: Icon(Icons.battery_full_rounded, color: Canopy.text),
-                      title: t('Battery'),
-                      value: st.saver ? saverName : '${st.battery}%${st.charging ? ' · ${t('Charging')}' : ''}',
-                      trailing: _dot(low ? Canopy.warn : good),
-                    ),
-                  if (hasHeat && !cover)
-                    KitRow(
-                      leading: Icon(Icons.device_thermostat_rounded, color: Canopy.text),
-                      title: heatName,
-                      value: st.heatWord,
-                      trailing: _dot(heatColor),
-                    ),
-                  if (hides)
-                    SwitchRow(
-                      key: const Key('hidePopups'),
-                      leading: Icon(Icons.notifications_off_rounded, color: Canopy.text),
-                      title: t('Hide Pop-ups'),
-                      value: HidePopups.on.value,
-                      onChanged: HidePopups.set,
-                    ),
-                ],
-              ),
-            ),
-          ],
-        );
-      },
-    ),
-  );
-
-  Widget _place(GoPlace p, bool tight) {
-    final has = goSetup.keys.containsKey(p.id);
-    final on = has && goSetup.on.contains(p.id);
-    return Semantics(
-      button: true,
-      toggled: has ? on : null,
-      label: has ? p.name : t('{0}, Sign In', [p.name]),
-      excludeSemantics: true,
-      child: GestureDetector(
-        key: Key(has ? 'on-${p.id}' : 'add-${p.id}'),
-        onTap: () {
-          Buzz.selectionClick();
-          if (has) return goSetup.setOn(p.id, !on);
-          p.id == ownPlace.id ? showOwnSheet(context, goSetup) : showKeySheet(context, goSetup, p.id);
-        },
-        child: Container(
-          height: tight ? 52 : 62,
-          decoration: BoxDecoration(
-            color: Canopy.card,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: on ? Canopy.save.fill : Canopy.buttonEdge, width: on ? 2 : 1),
-          ),
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              Opacity(
-                opacity: on ? 1 : 0.55,
-                child: PlaceLogo(p.id, size: tight ? 28 : 34),
-              ),
-              Positioned(
-                right: 4,
-                top: 4,
-                child: on
-                    ? Icon(Icons.check_circle_rounded, size: 17, color: Canopy.accent)
-                    : has
-                    ? const SizedBox.shrink()
-                    : Icon(Icons.add_circle_rounded, size: 17, color: Canopy.add),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+/// What Home's picture area says while the PC doesn't answer (Petal's review 2), or null (connecting, or an away
+/// page says it): join the PC's Wi-Fi when this phone is off it (or on another network) and can't reach it from
+/// anywhere, else open SprigCast. Home then shows no link line over it, which would say the same.
+PcOff? pcOffSays(CompanionModel m) {
+  if (m.link == Link.needsWifi && !m.anywhereOn) return PcOff.joinWifi;
+  if (m.link != Link.reconnecting || m.pcOffline || m.anywhereSwitchedOff && m.awayFromPc) return null;
+  // iPhone with Local Network off: opening SprigCast won't help, so it offers Settings (Petal)
+  if (m.client.why == Why.blocked) return PcOff.localNetwork;
+  if (m.client.why == Why.elsewhere && !m.client.tryingAnywhere) return PcOff.joinWifi;
+  return PcOff.openSprigCast;
 }

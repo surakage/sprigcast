@@ -34,3 +34,27 @@ def test_a_still_window_and_a_new_capture(monkeypatch):
     quiet = CaptureRate("win", "captured by the engine", 60, now=0.0)
     quiet.feed(0, now=0.0)
     assert quiet.feed(6000, now=61.0) is None
+
+
+def test_a_screen_that_only_blinks_says_where(caplog):
+    """A text cursor blinking on a screen that looks still (Lichen, build 17 on Linux): the line says where."""
+    import numpy as np
+
+    from sprigcast.core.mailbox import FrameRing
+
+    caplog.set_level(logging.INFO)
+    ring, rate = FrameRing(), CaptureRate("screen", "shared by the desktop (Wayland)", 60, now=0.0)
+    still = np.zeros((720, 1280, 4), np.uint8)
+    blink = still.copy()
+    blink[199:220, 989] = 255
+    assert ring.changed(still) is None  # nothing before it
+    ring.put_new(still, 0.0)
+    assert ring.changed(still) is None and ring.changed(blink) == (989, 199, 1, 21)
+    assert ring.changed(still[:40]) is None  # another size
+    rate.feed(0, now=0.0)
+    assert not rate.wants_change(9.0) and rate.wants_change(10.0)
+    rate.changed((0, 0, 1280, 720), 1280, 720, now=10.0)
+    rate.changed(ring.changed(blink), 1280, 720, now=20.0)
+    line = rate.feed(120, now=60.0)
+    assert line.endswith("1 of 2 new ones looked at changed in one small spot only (the last 1x21 at 989,199)")
+    assert "small spot" not in rate.feed(240, now=700.0)  # counted anew

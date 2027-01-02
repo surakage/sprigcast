@@ -7,9 +7,10 @@ workers_dev = false
 # slothbloom.com's DNS is on Cloudflare: this makes https://account.slothbloom.com (SprigCast accounts, optional).
 routes = [{ pattern = "account.slothbloom.com", custom_domain = true }]
 
-# Once a day: wipe shown names and pictures of sign-ins not refreshed in 30 days (YouTube API policy III.E.4).
+# Hourly: deletes asked for a day ago, old phone codes and devices. At 09:17 UTC also: wipe shown names and
+# pictures of sign-ins not refreshed in 30 days (YouTube API policy III.E.4) and accounts unused for 2 years.
 [triggers]
-crons = ["17 9 * * *"]
+crons = ["17 * * * *"]
 
 # No Workers Logs at all (Cedar's rule 8): they would keep each request's address, country and headers. The
 # Worker writes no logs of its own either. The dashboard's request counts and CPU charts still work without them.

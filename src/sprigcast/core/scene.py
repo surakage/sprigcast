@@ -443,6 +443,8 @@ CARD_START_W, CARD_START_W_TALL = 480 / 1080, 508 / 1080  # shares of the canvas
 # picture as on the horizontal canvas). Chat Walkers' vertical twin grows its walkers by the same.
 PORTRAIT_GROW = 1.3
 PART_KIND = "scene"  # source kind that places a part inside another scene
+NESTED_FOLDER = "Nested Blooms"  # the folder of each bloom's own sprigs (Petal, build 16 row 31)
+OLD_NESTED = "Nested Scenes"  # its name before: renamed as a garden loads
 OVERLAY_SOURCE = "overlay~on~top"  # the Overlay's placement, only in the engine's copy (with_overlay)
 SOUND_KINDS = ("audio_input", "audio_output", "app_audio")  # sounds: global, in no bloom, both shapes
 
@@ -479,6 +481,9 @@ class Output(BaseModel):
     bitrate_kbps: int = 6000
     key_ref: str | None = None  # name of the secret in the OS keyring, never the key itself
     server: str = ""  # ingest URL for services without a fixed one (TikTok, Kick, custom)
+    # TikTok seems to give a new Stream Key for each live: when a live last went out on this place's key (0 = not yet);
+    # a new key puts it back to 0. Going live again on a used key says to get a fresh one (never the key itself)
+    key_used_at: float = 0.0
     enabled: bool = False  # included when you press Go live
     size: tuple[int, int] | None = None  # encoded size, e.g. (1280, 720); None = the canvas size
     fps: int | None = None  # None = the canvas fps
@@ -744,6 +749,7 @@ class TransitionRule(BaseModel):
 # no one used any more stayed (each edit sends the engine a copy, and its answers held on to it). Kept here, not on the model: a field or private attribute would count when two collections are
 # compared.
 _BY_ID: dict[int, tuple] = {}
+_SHAPES: dict[int, tuple] = {}  # collection -> (the scenes-by-id dict it was made for, main part id -> its other shapes)
 
 
 # (user 2026-12-22 "let it show the size it supposed to or what you set it, do not let it auto set to size anymore";
@@ -1094,7 +1100,7 @@ class SceneCollection(BaseModel):
         return [f for f in self.folders if f.canvas == canvas_id and f.holds == "show"]
 
     def part_folders(self) -> list[SceneFolder]:
-        """The sprig folders, like "Nested Scenes", "Audio Scenes" or "Browser Scenes"."""
+        """The sprig folders, like "Nested Blooms", "Audio Scenes" or "Browser Scenes"."""
         return [f for f in self.folders if f.holds == "part"]
 
     def folder(self, folder_id: str) -> SceneFolder:
@@ -1291,7 +1297,17 @@ class SceneCollection(BaseModel):
     def shapes(self, part: Scene) -> list[Scene]:
         """A part's layouts: the main one first, then one per other canvas."""
         part = self.main_part(part)
-        return [part] + [s for s in self.scenes if s.shape_of == part.id]
+        # (Dew, build 17 live: the preview poll and the render thread were caught in here in four window holds)
+        # looked up, not searched for: made again with _by_id's look-ups, whenever a scene comes or goes
+        by_scene = self._by_id()[1]
+        kept = _SHAPES.get(id(self))
+        if kept is None or kept[0] is not by_scene:
+            others: dict[str, list[Scene]] = {}
+            for s in self.scenes:
+                if s.shape_of is not None:
+                    others.setdefault(s.shape_of, []).append(s)
+            kept = _SHAPES[id(self)] = (by_scene, others)
+        return [part, *kept[1].get(part.id, ())]
 
     def shape_for(self, part: Scene, canvas_id: str) -> Scene:
         """The layout of a part to use on a canvas: its shape for that canvas, else its main layout."""
@@ -1658,11 +1674,15 @@ class SceneCollection(BaseModel):
         # A key on the sprig itself ("plugin:freeze:sprig:<id>", Flip's "...:sprig:<id>:sideways") works on `to` while
         # linked, which shows in its place; `to`'s own key wins. Its own stays as it was, for unlinking (Dew, build
         # 15: the vertical sprig's Freeze and Flip keys went from Hotkeys while linked).
+        lent_keys = 0
         for action, combo in list(keys.items()):
             lent = self._sprig_key(action, part.id, to.id)
             if lent is not None and lent not in keys:
                 keys[lent] = combo
+                lent_keys += 1
         self.hotkeys = keys
+        if lent_keys:
+            log.info("link: %s lends %d key(s) on itself to %s while linked", part.id, lent_keys, to.id)
 
     def live_hotkeys(self) -> dict[str, str]:
         """The keys to listen for: all but those on a linked vertical sprig itself, which rest while it's linked (its
@@ -1739,10 +1759,14 @@ class SceneCollection(BaseModel):
         main = self.linked_sprig(part)
         if main is None:
             return part
+        taken_back = 0
         for action, combo in list(self.hotkeys.items()):  # its own sprig keys are its again: the copies lent go
             lent = self._sprig_key(action, part.id, main.id)
             if lent is not None and self.hotkeys.get(lent) == combo:
                 del self.hotkeys[lent]
+                taken_back += 1
+        if taken_back:
+            log.info("unlink: %s takes back %d key(s) it lent to %s", part.id, taken_back, main.id)
         by_id = self._by_id()[0]
         made: dict[str, str] = {}  # a thing placed twice in a group gets one copy
         for item in part.items:
@@ -1755,6 +1779,7 @@ class SceneCollection(BaseModel):
             own = self._own_copy(thing, part.canvas)
             made[thing.id] = item.source = own.id
         part.shape_of = None
+        _BY_ID.pop(id(self), None)  # (shapes() looks its shapes up: no longer one of them)
         if part.own_name:  # (Dew, build 13) its own name back, as it was before linking
             old, part.name, part.own_name = part.name, part.own_name, None
         else:
@@ -1848,7 +1873,7 @@ class SceneCollection(BaseModel):
         by_source = {s.id: s for s in reversed(sources)}
         by_scene = {s.id: s for s in reversed(scenes)}
         key = id(self)
-        link = weakref.ref(self, lambda _gone: _BY_ID.pop(key, None))
+        link = weakref.ref(self, lambda _gone: (_BY_ID.pop(key, None), _SHAPES.pop(key, None)))
         _BY_ID[key] = ((list(sources), list(scenes)), by_source, by_scene, link)
         return by_source, by_scene
 
@@ -2508,7 +2533,7 @@ class SceneCollection(BaseModel):
     def wrap_blooms(self) -> list[Scene]:
         """Blooms hold sprigs only. A bloom with anything else in it gets one sprig named after it, holding
         everything it had, placed full canvas, so nothing changes on air. A bloom's vertical twin (linked_to)
-        becomes that sprig's vertical shape. New sprigs go in the Nested Scenes folder. Returns them."""
+        becomes that sprig's vertical shape. New sprigs go in the Nested Blooms folder. Returns them."""
         made: list[Scene] = []
         by_bloom: dict[str, Scene] = {}
         kinds = {c.id: c.kind for c in self.sources}
@@ -2530,8 +2555,8 @@ class SceneCollection(BaseModel):
             while name in taken:
                 name, n = f"{show.name} {n}", n + 1
             part, _placement = self.make_part(show, list(range(len(show.items))), name)
-            folder = next((f for f in self.part_folders() if f.name == "Nested Scenes"), None) \
-                or self.add_folder(show.canvas, "Nested Scenes", holds="part")
+            folder = next((f for f in self.part_folders() if f.name == NESTED_FOLDER), None) \
+                or self.add_folder(show.canvas, NESTED_FOLDER, holds="part")
             part.folder = folder.id
             by_bloom[show.id] = part
             made.append(part)
@@ -2786,7 +2811,8 @@ class SceneCollection(BaseModel):
         return (found, plugins) if shape.items else None
 
     def fit_box(self, config: SourceConfig, scene: Scene, sizes: dict[str, tuple[int, int]],
-                start: dict[str, tuple[int, int]] | None = None, configs: dict | None = None) -> bool:
+                start: dict[str, tuple[int, int]] | None = None, configs: dict | None = None,
+                no_fit: set[tuple[str, str]] | None = None) -> bool:
         """A sprig placed whole (its box is the canvas, what it draws a small part of it) is cropped to what's in it,
         and hugs it from then on (hug_cards). Nothing moves on the canvas. (user 2026-12-28 "the box to resize does
         not match the size of the overlay", "fix all that does the same thing": one added from + Add › Plugin Sprig
@@ -2800,6 +2826,10 @@ class SceneCollection(BaseModel):
         if (item is None or part is None or any(item.crop) or item.rotation or item.bounded
                 or item.flip_x or item.flip_y):
             return False
+        if no_fit is not None:  # the rest asks nothing of this place, only of what's inside: once for each canvas
+            if (config.id, scene.canvas) in no_fit:
+                return False
+            no_fit.add((config.id, scene.canvas))
         shape = self.shape_for(part, scene.canvas)
         known = self._inside_sizes(shape, sizes, start or {}, configs or {c.id: c for c in self.sources})
         if known is None:
@@ -2830,10 +2860,13 @@ class SceneCollection(BaseModel):
         changed = False
         for _ in range(4 if loose else 0):  # a sprig in a sprig first, then the one round it
             fitted = False
+            no_fit: set[tuple[str, str]] = set()
             for scene in self.scenes:
                 for item in scene.items:
-                    if item.source in loose and not any(item.crop):
-                        fitted = self.fit_box(configs[item.source], scene, sizes, start, configs) or fitted
+                    if (item.source in loose and not any(item.crop)
+                            and self.fit_box(configs[item.source], scene, sizes, start, configs, no_fit)):
+                        fitted = True
+                        no_fit.clear()  # what's round it may fit now
             changed = changed or fitted
             if not fitted:
                 break
@@ -2952,6 +2985,10 @@ class SceneCollection(BaseModel):
         sit). Turned or boxed (bounds) places are left as set. Returns whether anything changed."""
         changed = False
         shown: dict[str, dict] = {}  # canvas id: shown_all, walked once (nothing below moves a sprig)
+        # only the way to the layouts a ticker is in (asked every second: a garden of 86 blooms was walked whole)
+        tickers = {c.id for c in self.sources if c.kind == "chat" and c.settings.get("chat_look") == "ticker"}
+        layouts = {s.id for s in self.scenes if s.kind == "part" and any(i.source in tickers for i in s.items)
+                   } if tickers else set()
         for config in self.sources:
             if config.kind != "chat" or config.settings.get("chat_look") != "ticker":
                 continue
@@ -2959,9 +2996,10 @@ class SceneCollection(BaseModel):
                       if item.source == config.id and not item.rotation and not item.bounded]
             if not places:
                 continue
-            regions = [self.view_region(scene, shown.get(scene.canvas) if scene.canvas in shown
-                                        else shown.setdefault(scene.canvas, self.shown_all(scene.canvas)))
-                       for scene, _item in places]
+            for scene, _item in places:
+                if scene.kind == "part" and scene.canvas not in shown:
+                    shown[scene.canvas] = self.shown_all(scene.canvas, layouts)
+            regions = [self.view_region(scene, shown.get(scene.canvas)) for scene, _item in places]
             wide = max(120, round(max(r[5] for r in regions)))
             if int(config.settings.get("width", 0) or 0) != wide:
                 config.settings = {**config.settings, "width": wide}
@@ -3164,11 +3202,12 @@ class SceneCollection(BaseModel):
             return 1.0, 0.0, 0.0, None
         return self.shown_all(layout.canvas).get(layout.id, (1.0, 0.0, 0.0, None))
 
-    def shown_all(self, canvas_id: str) -> dict[str, tuple[float, float, float, tuple | None]]:
+    def shown_all(self, canvas_id: str, only: set[str] | None = None) -> dict[str, tuple[float, float, float, tuple | None]]:
         """_shown for every sprig layout on a canvas, from one walk of its blooms (Dew, build 6: Bottom Ticker
         fitting walked the whole garden again for each of a ticker's places, and part_of and shape_for searched it
         again for each placed sprig, so it held the window 2.2 s in a big garden). Layouts no bloom shows are left
-        out. Make it again after anything moves."""
+        out. Make it again after anything moves. only: the layouts asked about; what doesn't lead to one of them isn't
+        walked, and may be missing from the answer."""
         configs, by_scene = self._by_id()
         canvases = {c.id: (c.width, c.height) for c in self.canvases}
         shapes_of: dict[str, dict[str, Scene]] = {}
@@ -3185,13 +3224,28 @@ class SceneCollection(BaseModel):
             part = by_scene.get(config.settings.get("scene"))
             return part if part is not None and part.kind == "part" and part.shape_of is None else None
 
+        def shape_in(part: Scene, canvas: str) -> Scene:
+            return part if part.canvas == canvas else shapes_of.get(part.id, {}).get(canvas, part)
+
+        leads: dict[str, bool] = {}  # layout id: whether one of `only` is it or somewhere in it
+
+        def leads_there(layout: Scene) -> bool:
+            if layout.id not in leads:
+                leads[layout.id] = True  # (a sprig that holds itself: walked, as it always was)
+                leads[layout.id] = layout.id in only or any(
+                    (part := part_of(configs[i.source]) if i.source in configs else None) is not None
+                    and leads_there(shape_in(part, layout.canvas)) for i in layout.items)
+            return leads[layout.id]
+
         def walk(scene: Scene, k: float, x: float, y: float, path: tuple[str, ...], clip, live: bool) -> None:
             for placed in scene.items:
                 config = configs.get(placed.source)
                 part = part_of(config) if config is not None else None
                 if part is None or part.id in path or len(path) >= 16:
                     continue
-                shape = part if part.canvas == scene.canvas else shapes_of.get(part.id, {}).get(scene.canvas, part)
+                shape = shape_in(part, scene.canvas)
+                if only is not None and not leads_there(shape):
+                    continue
                 size = canvases.get(shape.canvas)
                 if not size:
                     continue
@@ -3420,7 +3474,7 @@ class SceneCollection(BaseModel):
         name, n = bloom.name, 2
         while name in taken:
             name, n = f"{bloom.name} {n}", n + 1
-        folder = next((f for f in self.part_folders() if f.name == "Nested Scenes"), None)
+        folder = next((f for f in self.part_folders() if f.name == NESTED_FOLDER), None)
         part = Scene(id=self.new_id("part"), name=name, canvas=family[0].canvas, kind="part",
                      folder=folder.id if folder is not None else None)
         self.scenes.append(part)
@@ -3687,7 +3741,9 @@ class SceneCollection(BaseModel):
         if self.overlay == self.main_part(part).id:
             self.overlay = None  # it was the Overlay: there is none now
         shapes = self.shapes(part)
-        before = {s.id: s.name for s in self.sources}
+        # Names of things that go, not of the sprigs placed in it: a placement is named after its sprig, which a
+        # bloom's own sprig shares with the bloom ("sources_removed": ["T Sound"] while that bloom stayed; Dew, b16)
+        before = {s.id: s.name for s in self.sources if s.kind != PART_KIND}
         configs = list(self.sources)
         self.scenes = [s for s in self.scenes if s not in shapes]
         self._drop_keys_of(shapes)
@@ -3706,7 +3762,26 @@ class SceneCollection(BaseModel):
         if not ids or not self.hotkeys:
             return
         aimed = re.compile(r":(?:sprig|item):(" + "|".join(map(re.escape, ids)) + r")(?=$|[:/])")
-        self.hotkeys = {action: combo for action, combo in self.hotkeys.items() if not aimed.search(action)}
+        kept = {action: combo for action, combo in self.hotkeys.items() if not aimed.search(action)}
+        if len(kept) != len(self.hotkeys):
+            log.info("remove: %d hotkey(s) on %s went with it", len(self.hotkeys) - len(kept), ", ".join(sorted(ids)))
+        self.hotkeys = kept
+
+    def keys_aimed_at_nothing(self) -> list[str]:
+        """Saved hotkeys on a sprig or a thing in it that the garden no longer has. They still take their combo, so
+        another key can't use it, and do nothing when pressed (Dew, build 15: part-43's two keys stayed after it was
+        removed). Read when the keys are applied, so the log says if such keys come back by another way."""
+        blooms = {s.id for s in self.scenes}
+        things = {c.id for c in self.sources}
+        out = []
+        for action in self.hotkeys:
+            found = re.search(r":(sprig|item):([^:/]+)(?:/([^:/]+))?", action)
+            if found is None:
+                continue
+            kind, where, thing = found.groups()
+            if where not in blooms or (kind == "item" and thing is not None and thing not in things):
+                out.append(action)
+        return out
 
     def _drop_unplaced_leaders(self, before: list[SourceConfig]) -> None:
         """A tall twin removed takes its leader (the source it follows) with it when nothing places the leader: a
@@ -3737,6 +3812,25 @@ class SceneCollection(BaseModel):
             self.sources = [s for s in self.sources
                             if s.id != source_id and s.settings.get("capture_of") != source_id]
 
+    def drop_unused_placements(self) -> int:
+        """Placed-sprig entries (kind "scene", one per place a sprig is put) that no bloom or sprig holds any more,
+        and that nothing else in the garden names, go. They draw nothing, and source.remove can't reach them (it
+        lists real sources only). The user's build 17 garden kept six after an app's item.remove (Dew, 12-31)."""
+        unused = [s for s in self.sources if s.kind == PART_KIND and s.id != OVERLAY_SOURCE]
+        if not unused:
+            return 0
+        held = {item.source for scene in self.scenes for item in scene.items}
+        unused = [s for s in unused if s.id not in held]
+        if not unused:
+            return 0
+        text = self.model_dump_json()
+        gone = {s.id for s in unused
+                if len(re.findall(r"(?<![\w-])" + re.escape(s.id) + r"(?![\w-])", text)) == 1}  # only its own id
+        if gone:
+            self.sources = [s for s in self.sources if s.id not in gone]
+            log.info("garden: %d placed-sprig entries nothing used were removed", len(gone))
+        return len(gone)
+
     # Files ---------------------------------------------------------------
 
     @classmethod
@@ -3751,6 +3845,11 @@ class SceneCollection(BaseModel):
         key = b'"sprigs_by_hand"' if isinstance(text, (bytes, bytearray)) else '"sprigs_by_hand"'
         if key not in text:
             collection.sprigs_by_hand = 0
+        collection.drop_unused_placements()
+        for folder in collection.folders:  # (Petal, build 16 row 31) SprigCast's word: a bloom, not a scene
+            if folder.name == OLD_NESTED:
+                folder.name = NESTED_FOLDER
+                log.info("garden: folder %r renamed %r", OLD_NESTED, NESTED_FOLDER)
         return collection
 
     def with_overlay(self) -> "SceneCollection":

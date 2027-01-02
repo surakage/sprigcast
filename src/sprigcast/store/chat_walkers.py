@@ -91,14 +91,15 @@ from sprigcast.plugin_hooks import live_for_viewers
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 97, "adds": "Source",
+PLUGIN = {"id": "chat_walkers", "name": "Chat Walkers", "version": 99, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick", "tiktok"),
           "works_with": "Twitch, YouTube and Kick chat, TikTok chat through TikFinity; Critter Catch for picking critters",
           "needs": ("Chat Bot Points, for duel stakes, royale pots, the Win Bonus and paid viewer royales (optional)",
                     "Critter Catch, for picking critters from your Field Journal (optional)",
                     "The SprigCast Twitch extension, for viewers to pick a critter or starter (optional)",),
           "about": "Everyone who chats walks along the bottom of your stream as a Village Critter.",
-          "new": "Chat bubbles are dark again, so their words are easy to read. Before: they were nearly see-through."}
+          "new": "Walkers move in even steps, also during and after a fight. "
+                 "Before: a walk or run could stutter on the 24/7 stream."}
 
 KIND = "chat_walkers"
 CHAT_READERS.add(KIND)  # a bloom with walkers keeps your chats read, as a Chat leaf does
@@ -135,6 +136,36 @@ def frame_rate(moving: bool) -> int:
     if WEAK[0]:
         return WEAK_FPS
     return FPS if moving else WALK_FPS
+
+
+def frames_apart(moving: bool, canvas_fps: float) -> int:
+    """Draw every this many of the canvas's frames: the nearest even share of the canvas's pace at or under
+    frame_rate (Maple, 24/7 Mac build 16: at 20 a second on a 30 fps canvas the walkers drew every 2nd frame, 15 a
+    second, and a frame asked a little early was skipped for one more, so steps came uneven)."""
+    fps = max(1.0, float(canvas_fps or FPS))
+    return max(1, math.ceil(fps / frame_rate(moving) - 0.01))
+
+
+class FrameClock:
+    """The canvas's frame times, as the stream shows them: evenly apart (Maple, 24/7 Mac build 16: walkers were
+    placed by the moment the plugin was asked, so a frame asked a few ms early or late moved them too little or too
+    far, as the News ticker did before PR 3125). Each asked moment goes to the nearest frame of an even row at the
+    canvas's pace. An ask a third of a frame or more off the row starts the row again from it, so a canvas whose
+    frames all come a little late (or whose clock drifts) still lines up, with one uneven step."""
+
+    def __init__(self) -> None:
+        self.origin: float | None = None
+        self.fps = float(FPS)
+
+    def at(self, now: float, fps: float) -> float:
+        fps = float(fps or FPS)
+        if self.origin is None or fps != self.fps or abs(now - self.origin) > 3600.0:
+            self.origin, self.fps = now, fps  # (a new pace, or an hour on: a fresh row, so sums stay exact)
+            return now
+        on = self.origin + round((now - self.origin) * fps) / fps
+        if abs(now - on) * fps >= 1 / 3:
+            self.origin = on = now
+        return on
 SPRITE = 72  # walker picture height, canvas pixels (at Size 100%), its see-through border cut off
 FLOOR = 18  # gap under the walkers' feet
 GREETINGS = ("hi chat!", "hello!", "hey hey", "o/", "just got here")  # Simulate: what each one says walking in
@@ -1255,6 +1286,7 @@ class ChatWalkersSource(Source):
     # Connect / Disconnect are gone from here: the extension pairs in Tools → Twitch Extension only
     unshown = _Unshown()  # TikTok Gift Cheers only while TikFinity is on (Windows); kept as saved while it's hidden
     placeholders = {"hidden_accounts": "Names, split by commas"}
+    canvas_fps = FPS  # the canvas's pace: the engine sets it (and again when it changes)
     ranges = {"most_walkers": (1, 100, 1, ""), "idle_minutes": (1, 240, 1, "min"), "size": (40, 250, 5, "%"),
               "duel_max_stake": (0, 100000, 10, " points"), "royale_join_s": (10, 300, 5, "s"),
               "win_bonus": (0, 100000, 10, " points"), "viewer_royale_cost": (0, 100000, 10, " points"),
@@ -1288,14 +1320,14 @@ class ChatWalkersSource(Source):
     steps = (("Quick Start", ("who_walks", "command", "most_walkers", "idle_minutes", "play_twitch", "play_youtube",
                               "play_kick", "play_tiktok")),
              ("Walkers", ("only_caught", "starters", "show_levels", "names", "bubbles", "chat_replies", "tiktok_cheer",
-                          "hide_bots", "hidden_accounts")),
+                          "hide_bots", "hidden_accounts",
+                          "house_walkers", "house_royale", "house_royale_min", "house_royale_max")),
              ("Fights", ("duels", "royale", "teams", "tourney", "viewer_royale", "duel_max_stake", "win_bonus",
                          "royale_join_s", "viewer_royale_cost", "viewer_royale_wait")),
-             ("House Walkers", ("house_walkers", "house_royale", "house_royale_min", "house_royale_max")),
              ("Leaderboard", ("monthly_reset",)),
              ("Pick a Look", ("size", "bubble_letters", "text_color", "card_color")))
-    step_bars = {"play_twitch": "Chat Plays", "hide_bots": "Hidden", "duel_max_stake": "Stakes",
-                 "royale_join_s": "Battle Royale"}
+    step_bars = {"play_twitch": "Chat Plays", "hide_bots": "Hidden", "house_walkers": "House Walkers",
+                 "duel_max_stake": "Stakes", "royale_join_s": "Battle Royale"}
     place_cards = ("play_twitch", "play_youtube", "play_kick", "play_tiktok")
     # (user 2026-12-30) who walks: 1. house walkers walk with the viewers who join, 2. only viewers active in chat,
     # 3. everyone in chat, lurkers too, until they leave (Twitch's chatter list; walker_lurkers.py). User 03:33Z "make
@@ -1310,10 +1342,10 @@ class ChatWalkersSource(Source):
                     "teams": "people", "tourney": "flag", "viewer_royale": "play",
                     "tiktok_cheer": "gift"}  # (Petal: the crown is Fan Crown's)
     number_pairs = {"house_royale_min": ("house_royale_max", "to")}
-    step_tabs = {"Quick Start": "Start", "Walkers": "Walkers", "Fights": "Fights", "House Walkers": "House",
+    step_tabs = {"Quick Start": "Start", "Walkers": "Walkers", "Fights": "Fights",
                  "Leaderboard": "Board", "Pick a Look": "Look"}
     tab_samples = {"Quick Start": "tab:walkers", "Walkers": "tab:walkers", "Fights": "tab:fights",
-                   "House Walkers": "tab:house", "Leaderboard": "tab:fights", "Pick a Look": "tab:look"}
+                   "Leaderboard": "tab:fights", "Pick a Look": "tab:look"}
     # (Petal's card drawing, user OK 12-27) Only Caught Critters is a card with no pairing line: the extension pairs in
     # Tools → Twitch Extension only (user 2026-12-16 "so that it can stay in one location")
     sleeps = True
@@ -1448,6 +1480,7 @@ class ChatWalkersSource(Source):
         self._empty_sent = False
         self._still = None  # what a hill where nothing moves looked like when last drawn
         self._drew_at = 0.0
+        self._clock = FrameClock()
         self._followed = -1.0  # the leader's crowd.last when this twin last drew
         self.status = "waiting for chat (while you're live)"
         if not self.follows:
@@ -1521,7 +1554,7 @@ class ChatWalkersSource(Source):
             log.info("chat walkers: a viewer picked a walker in the Twitch extension")
 
     def video_frame(self) -> np.ndarray | drawn.Drawn | None:
-        now = time.monotonic()
+        now = self._clock.at(time.monotonic(), self.canvas_fps)
         if self.follows:
             return self._follow(now)
         return self._lead(now, W, H)
@@ -1530,7 +1563,7 @@ class ChatWalkersSource(Source):
         """Read chat, walk the crowd (laid out 1920 wide) and draw it on a width x height picture."""
         quick = walker_arena.ARENA.busy() or any(w.state not in STILL_STATES + ("walk",) or growing(w, now)
                                                   for w in self.crowd.walkers.values())
-        if now - self.crowd.last < 1.0 / frame_rate(quick) - 0.002:
+        if self.crowd.last and (now - self.crowd.last) * self._clock.fps < frames_apart(quick, self._clock.fps) - 0.5:
             return None
         dt = min(0.25, now - self.crowd.last) if self.crowd.last else 0.0
         self.crowd.last = now
@@ -1587,7 +1620,7 @@ class ChatWalkersSource(Source):
         leader = _LEADERS.get(self.follows)
         if leader is None:
             return self._lead(now, TALL_W, TALL_H, TALL_W / W)
-        if now - self._drew_at < 1.0 / frame_rate(True) - 0.002:
+        if (now - self._drew_at) * self._clock.fps < frames_apart(True, self._clock.fps) - 0.5:
             return None
         stepped = leader.crowd.last
         if stepped == self._followed and now - stepped < LEADER_QUIET_S:

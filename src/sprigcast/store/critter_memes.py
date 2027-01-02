@@ -55,15 +55,15 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_memes", "name": "Critter Memes", "version": 83, "adds": "Source",
+PLUGIN = {"id": "critter_memes", "name": "Critter Memes", "version": 85, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "The SprigCast Twitch extension, and !meme in Twitch, YouTube and Kick chat",
           "needs": ("The SprigCast Twitch extension, for viewers to make memes with pictures (optional)",
                     "The Chat Bot with Points on, for !meme in chat (optional)",
                     "A camera on stream, for Snap the Streamer (optional)",),
           "about": "Viewers caption our critters, your own pictures or your webcam; you say yes, it pops up on stream.",
-          "new": "A Preview no longer says its sample meme in your chat, or keeps it on the Meme Wall. "
-                 "Before: Added twice? One that's muted or off air no longer keeps the other one silent."}
+          "new": "An empty Blocked Words box says how to fill it. "
+                 "Before: it was a bare box."}
 
 KIND = "critter_memes"
 W, H = 1920, 1080
@@ -958,6 +958,7 @@ class CritterMemesSource(Source):
              ("Meme Wall", ("wall", "wall_folder")), ("Safety", ("blocked",)))
     # (user 2026-12-27 "looks better", Petal's card drawing pc-08/memes-settings) three short steps: Quick Start gets
     # memes going, Pictures has what viewers caption as cards, On Screen is how a meme looks and sounds.
+    placeholders = {"blocked": "Words, split by commas"}  # (Petal 12-31) never a bare box
     steps = (("Quick Start", ("chat", "ask_first", "cost", "wait_s", "blocked")),
              ("Pictures", ("critters", "poses", "templates", "animate", "folder", "webcam", "snap_bits")),
              ("On Screen", ("look", "show_s", "where", "size", "sound", "sound_level", "say_chat", "wall",
@@ -1086,7 +1087,7 @@ class CritterMemesSource(Source):
         if settings.get("say_chat", True):
             from sprigcast import community
 
-            community.say(f"A meme from {meme['name']} is on screen!" if meme.get("name") else "A new meme is on screen!")
+            community.tell(("twitch",), f"A meme from {meme['name']} is on screen!" if meme.get("name") else "A new meme is on screen!", "a meme's line")
         if str(meme.get("id") or "").startswith(("my:", "t:")) and settings.get("animate", True):  # it may move: its cards, then the wall
             from sprigcast.core import workers
 

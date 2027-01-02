@@ -50,8 +50,19 @@ final goPlaces = [
   GoPlace('kick', 'Kick', 'rtmps://fa723fc1b171.global-contribute.live-video.net:443/app/'),
 ];
 
-GoPlace goPlace(String id) =>
-    id == ownPlace.id ? ownPlace : goPlaces.firstWhere((p) => p.id == id, orElse: () => goPlaces.first);
+/// TikTok on the phone (Petal's board 9, user 2027-01-01 "its hard to type it on the phone so if we could carry it
+/// over"): its own place with a server link and key, brought over from the PC by Get From My PC. TikTok has no fixed
+/// address, so nothing is filled in; a phone stream stays one landscape box there too (user: "leave it the way it is").
+final tiktokPlace = GoPlace('tiktok', 'TikTok', '');
+
+/// Every place the phone can stream to, in the order they show.
+List<GoPlace> get phonePlaces => [...goPlaces, tiktokPlace, ownPlace];
+
+GoPlace goPlace(String id) => id == ownPlace.id
+    ? ownPlace
+    : id == tiktokPlace.id
+    ? tiktokPlace
+    : goPlaces.firstWhere((p) => p.id == id, orElse: () => goPlaces.first);
 
 /// A stream size and speed. The long side follows how the phone is held when you go live.
 class GoQuality {
@@ -116,6 +127,9 @@ class GoSetup extends ChangeNotifier {
 
   /// Null until picked in Stream Details: a new YouTube stream is Public, a waiting one keeps YouTube's own.
   String? ytPrivacy;
+
+  /// Move to This Phone: the PC's live YouTube broadcast, kept open for this phone to carry on in (not saved).
+  YoutubeJoin? youtubeJoin;
   String ytCategory = '';
   List<String> ytTags = [];
 
@@ -269,12 +283,14 @@ class GoSetup extends ChangeNotifier {
       ownPlace.name = own.isEmpty ? ownPlaceName : own;
       sameTitle = all['golive.same'] != 'off';
       sameCards = all['golive.cards.same'] == 'on';
-      for (final p in [...goPlaces, ownPlace]) {
+      for (final p in phonePlaces) {
         final k = all['golive.key.${p.id}'];
         if (k != null && k.isNotEmpty) keys[p.id] = k;
         final s = all['golive.server.${p.id}'];
         if (s != null && s.isNotEmpty) servers[p.id] = s;
         if (all['golive.on.${p.id}'] == 'on' && keys.containsKey(p.id)) on.add(p.id);
+        if (all['golive.frompc.${p.id}'] == 'yes') fromPc.add(p.id);
+        if (all['golive.refused.${p.id}'] == 'yes' && keys.containsKey(p.id)) refused.add(p.id);
         final c = all['golive.chat.${p.id}'];
         if (c != null && c.isNotEmpty) chatNames[p.id] = c;
       }
@@ -304,6 +320,7 @@ class GoSetup extends ChangeNotifier {
 
   void _keep(String key, String? value) {
     (value == null ? _store.delete(key: key) : _store.write(key: key, value: value)).catchError((_) {});
+    goSetupChanged?.call(key);
   }
 
   /// Screen and Both show the "viewers see your whole screen" sheet before each start, until Don't Show Again.
@@ -315,6 +332,7 @@ class GoSetup extends ChangeNotifier {
   }
 
   void setMode(String m) {
+    if (m != mode) PhoneLog.add('stream from: ${m == 'phone' ? 'this phone only' : 'my pc'}');
     mode = m;
     _keep('golive.mode', m);
     notifyListeners();
@@ -344,6 +362,32 @@ class GoSetup extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Stream Mode (user 2027-01-01 "add modes for perfomance, battery saver, and optimized", Petal's layout 1): one
+  /// pick in place of Light / Balanced / Sharp and Long Stream. Each mode is a size plus Long Stream, so what was
+  /// saved before keeps working; any other mix is a size from More Picture Settings ([streamMode] is null).
+  static const streamModes = [
+    ('performance', '1080p30', false),
+    ('optimized', '720p30', false),
+    ('saver', '480p30', true),
+  ];
+
+  String? get streamMode {
+    for (final (id, q, long) in streamModes) {
+      if (q == quality && long == longStream) return id;
+    }
+    return null;
+  }
+
+  void setStreamMode(String id) {
+    final (_, q, long) = streamModes.firstWhere((m) => m.$1 == id);
+    if (id != streamMode) PhoneLog.add('stream mode: $id ($q${long ? ', long stream' : ''})');
+    quality = q;
+    longStream = long;
+    _keep('golive.quality', q);
+    _keep('golive.long', long ? 'on' : 'off');
+    notifyListeners();
+  }
+
   void setOn(String place, bool yes) {
     if (yes && !keys.containsKey(place)) return;
     yes ? on.add(place) : on.remove(place);
@@ -364,10 +408,13 @@ class GoSetup extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// The places whose chat a phone stream reads: picked, with a channel.
+  /// The places whose chat a phone stream reads: picked, with a channel (YouTube: signed in, its own live chat).
   Map<String, String> get chatToRead => {
     for (final p in picked)
-      if ((chatNames[p.id] ?? '').isNotEmpty) p.id: chatNames[p.id]!,
+      if ((chatNames[p.id] ?? '').isNotEmpty)
+        p.id: chatNames[p.id]!
+      else if (p.id == 'youtube' && youtubeSignIn != null)
+        p.id: 'mine',
   };
 
   /// Keep (or with null forget) YouTube's sign-in for Go Live.
@@ -380,6 +427,8 @@ class GoSetup extends ChangeNotifier {
   /// Save a key (and the server, null = the place's own). A new key turns the place on.
   void saveKey(String place, String key, String? server) {
     final k = key.trim();
+    // a new key or link gets a fresh try; the same ones again are still refused
+    if (k != keys[place] || (server?.trim() ?? '') != (servers[place] ?? '')) setRefused(place, false);
     // another key: the sign-in went with the old one
     if (k != keys[place] && signInFor(place) != null) keepSignIn(place, null);
     if (k.isEmpty) {
@@ -418,20 +467,50 @@ class GoSetup extends ChangeNotifier {
       if (p is! Map) continue;
       final id = '${p['service'] ?? ''}'.toLowerCase();
       final key = '${p['key'] ?? ''}'.trim();
-      if (key.isEmpty || !goPlaces.any((g) => g.id == id) || !taken.add(id)) continue;
+      if (key.isEmpty || !goPlaces.any((g) => g.id == id) && id != tiktokPlace.id || !taken.add(id)) continue;
       var server = '${p['server'] ?? ''}'.trim();
+      // TikTok gives its link with the key: without one there's nowhere to send it
+      if (id == tiktokPlace.id && server.isEmpty) continue;
       // the PC's plain Twitch default: use the phone's encrypted one instead
       if (server.startsWith('rtmp://live.twitch.tv')) server = '';
       saveKey(id, key, server.isEmpty ? null : server);
+      if (id == tiktokPlace.id) setFromPc(id);
       got++;
     }
     return got;
   }
 
   List<GoPlace> get picked => [
-    for (final p in [...goPlaces, ownPlace])
-      if (on.contains(p.id) && keys.containsKey(p.id)) p,
+    for (final p in phonePlaces)
+      if (on.contains(p.id) && keys.containsKey(p.id) && serverFor(p.id).isNotEmpty && (only?.contains(p.id) ?? true))
+        p,
   ];
+
+  /// Places whose link and key came from the PC (Get From My PC), so TikTok's sheet can say so. Kept.
+  final Set<String> fromPc = {};
+
+  void setFromPc(String place, [bool yes = true]) {
+    yes ? fromPc.add(place) : fromPc.remove(place);
+    _keep('golive.frompc.$place', yes ? 'yes' : null);
+    notifyListeners();
+  }
+
+  /// Places that turned their key away the last time it was tried (New Key Needed), until another key or a good start.
+  final Set<String> refused = {};
+
+  void setRefused(String place, [bool yes = true]) {
+    if (!(yes ? refused.add(place) : refused.remove(place))) return;
+    _keep('golive.refused.$place', yes ? 'yes' : null);
+    PhoneLog.add('go live: $place ${yes ? 'refused its key, a new one is needed' : 'key trouble over'}');
+    notifyListeners();
+  }
+
+  /// A hand-off's stream goes only where the PC was live (handoff.dart): never a new stream somewhere else. Not
+  /// kept; the next Go Live from the phone's own sheet clears it.
+  Set<String>? only;
+
+  /// The stream running now came from the PC (Move to This Phone): Stream From goes back to My PC when it ends.
+  bool handedOff = false;
 
   /// One title and category for every place, or each place its own (Places > Same On Every Place).
   bool sameTitle = true;
@@ -460,7 +539,26 @@ class GoSetup extends ChangeNotifier {
   }
 
   String serverFor(String place) => servers[place] ?? goPlace(place).server;
+
+  /// Twitch's own test mode (?bandwidthtest=true on the key): Twitch takes the stream but shows it to nobody. Like
+  /// the PC's hidden "Test Only" place; offered in trial builds only (the hand-off test, 2027-01-01). Never kept.
+  bool twitchTest = false;
+  void setTwitchTest(bool on) {
+    twitchTest = on;
+    notifyListeners();
+  }
+
+  /// The key a place is sent, with Twitch's test mark when [twitchTest] is on.
+  String keyToSend(String place) {
+    final key = keys[place]!;
+    if (place != 'twitch' || !twitchTest || key.contains('bandwidthtest')) return key;
+    return '$key${key.contains('?') ? '&' : '?'}bandwidthtest=true';
+  }
 }
+
+/// A trial build (flutter build ... --dart-define=SPRIGCAST_TRIAL=true): shows the hand-off's test run and Twitch's
+/// test mode, for Dew's private tests.
+const trialBuild = bool.fromEnvironment('SPRIGCAST_TRIAL');
 
 /// One place while live: its state from the phone's sender.
 class PlaceNow {
@@ -603,6 +701,11 @@ class PhoneLive extends ChangeNotifier {
         p.state = '${e['state']}';
         p.words = '${e['words'] ?? p.state}';
         if (p.state == 'live') p.wasLive = true;
+        // TikTok's keys run out: its place asks for a new one (Petal's board 9)
+        if (name == tiktokPlace.name) {
+          if (e['refused'] == true) goSetup.setRefused(tiktokPlace.id);
+          if (p.state == 'live') goSetup.setRefused(tiktokPlace.id, false);
+        }
       case 'stats':
         seconds = (e['seconds'] as num?)?.toInt() ?? seconds;
         kbps = (e['kbps'] as num?)?.toInt() ?? kbps;
@@ -663,6 +766,9 @@ class PhoneLive extends ChangeNotifier {
         if (next != lighter) PhoneLog.add('go live: ${next.isEmpty ? 'full quality again' : 'lighter ($next)'}');
         lighter = next;
         lighterFps = next == 'hot' ? (e['fps'] as num?)?.toInt() ?? 0 : 0;
+      case 'face':
+        fun.onFace(e);
+        return;
       case 'sound':
         fun.onSound(e);
         return;
@@ -780,6 +886,10 @@ class PhoneLive extends ChangeNotifier {
         ].join(', ')}',
       );
       final youtube = await _youtubeReady(setup);
+      // a private or unlisted YouTube stream that couldn't be set up stays off: its bare key would go live on the
+      // channel's default stream, maybe public (Dew, 2027-01-01)
+      final ytOff = _ytHidden && setup.picked.any((p) => p.id == 'youtube');
+      if (ytOff) PhoneLog.add('go live: youtube left off, it is ${setup.ytPrivacy} and couldn\'t be set up');
       places
         ..clear()
         ..addAll({for (final p in setup.picked) p.name: PlaceNow(p.name)});
@@ -795,7 +905,13 @@ class PhoneLive extends ChangeNotifier {
         'keepDeadZones': setup.keepDeadZones,
         'line': t('Live on {0}', [setup.picked.map((p) => p.name).join(', ')]),
         'places': [
-          for (final p in setup.picked) {'name': p.name, 'server': setup.serverFor(p.id), 'key': setup.keys[p.id]!},
+          for (final p in setup.picked)
+            if (!(ytOff && p.id == 'youtube'))
+              if (p.id == 'youtube' && _ytKey != null && _ytKey != setup.keys['youtube'])
+                // a move on the PC's own key: YouTube's usual server, not one typed for this phone's key
+                {'name': p.name, 'server': goPlace(p.id).server, 'key': _ytKey}
+              else
+                {'name': p.name, 'server': setup.serverFor(p.id), 'key': setup.keyToSend(p.id)},
         ],
       });
       textureId = (r?['textureId'] as num?)?.toInt() ?? -1;
@@ -822,7 +938,12 @@ class PhoneLive extends ChangeNotifier {
       _away?.dispose();
       _away = AppLifecycleListener(onHide: () => appAway(true), onShow: () => appAway(false));
       // the phone never sleeps while live (user 2026-12-11: "The phone sleeps when live")
-      KeepAwake.want(KeepAwake.phoneLive, true, screen: !GoSetup.camerasOnly(setup.source));
+      KeepAwake.want(
+        KeepAwake.phoneLive,
+        true,
+        screen: !GoSetup.camerasOnly(setup.source),
+        saver: setup.streamMode == 'saver',
+      );
       seconds = 0;
       dropped = 0;
       lighter = '';
@@ -852,15 +973,28 @@ class PhoneLive extends ChangeNotifier {
     }
   }
 
+  bool _ytHidden = false;
+
+  /// YouTube's key for this stream: this phone's, or the PC's own on a move. Never logged or kept.
+  String? _ytKey;
+
   /// YouTube on and signed in on the phone: a YouTube stream waits on the key before the video starts, so YouTube
   /// goes live without Studio open (user 2026-12-10). Never stops Go Live: answers a note for the live screen, or null.
   Future<String?> _youtubeReady(GoSetup setup) async {
+    _ytHidden = false;
+    _ytKey = null;
     final signIn = setup.youtubeSignIn;
-    final key = setup.keys['youtube'];
-    if (signIn == null || key == null || !setup.picked.any((p) => p.id == 'youtube')) return null;
+    final own = setup.keys['youtube'];
+    if (signIn == null || own == null || !setup.picked.any((p) => p.id == 'youtube')) return null;
+    final join = setup.youtubeJoin;
+    setup.youtubeJoin = null;
+    // a move goes to the key the PC's broadcast is fed by, for this stream only; everything below is set up on it
+    final key = _ytKey = join?.key ?? own;
+    if (key != own) PhoneLog.add('go live: youtube sends to the PC\'s key for this move');
     try {
       final did = await _signIn()
           .youtubeReady(
+            join: join?.id,
             refresh: signIn,
             key: key,
             title: setup.title,
@@ -874,9 +1008,31 @@ class PhoneLive extends ChangeNotifier {
           )
           .timeout(const Duration(seconds: 20));
       PhoneLog.add('go live: youtube $did');
+      if (did == 'joined' && join != null) {
+        // once this phone's picture is arriving, the broadcast ends by itself again when this phone stops
+        unawaited(
+          Future<void>.delayed(const Duration(seconds: 30), () async {
+            try {
+              await _signIn().youtubeAutoStopOn(refresh: signIn, id: join.id);
+            } catch (e) {
+              PhoneLog.add('go live: youtube auto-stop not turned back on: $e');
+            }
+          }),
+        );
+      }
       return did == 'made' ? t('YouTube Stream Set Up') : null;
     } catch (e) {
       PhoneLog.add('go live: youtube not set up: $e');
+      final hidden = setup.ytPrivacy != null && setup.ytPrivacy != 'public';
+      if (hidden) {
+        _ytHidden = true;
+        return t('YouTube Stayed Off: It Couldn\'t Be Kept {0}', [
+          (setup.ytPrivacy == 'private' ? t('Private') : t('Unlisted')).replaceAll(
+            ' ',
+            '\u00a0',
+          ), // the setting's name stays on one line
+        ]);
+      }
       if (e is SignInRanOut && setup.youtubeSignIn == signIn) setup.setRanOut('youtube');
       return e is SignInProblem ? t('YouTube: {0}', [e]) : t('YouTube Didn\'t Answer: Check Studio If It Stays Off');
     }
@@ -898,6 +1054,14 @@ class PhoneLive extends ChangeNotifier {
     fun.ended();
     PhoneLog.add('go live: ended after $seconds s, dropped $dropped, ${s.isEmpty ? 'no summary' : s}');
     live = false;
+    // a stream moved here from the PC: once it ends the phone is the PC's remote again (Honeysuckle, 2027-01-01)
+    final moved = _setup;
+    if (moved != null && moved.handedOff) {
+      moved.handedOff = false;
+      moved.only = null;
+      moved.setMode('pc');
+      PhoneLog.add('hand-off: the moved stream ended, Stream From is My PC again');
+    }
     // the places' own goodbyes can come after this (or never, when the phone stops first): the stream is over, so
     // none is left showing live (iPhone + S25 2026-12-11: places still said live after Hold to End)
     for (final p in places.values) {
@@ -1324,6 +1488,10 @@ Future<double?> uploadMbps({Duration limit = const Duration(seconds: 8)}) async 
 }
 
 GoSetup? _setup;
+
+/// Told of each saved Go Live setting (the account's phone backup follows them).
+void Function(String key)? goSetupChanged;
+
 PhoneLive? _live;
 
 /// The one setup and the one live stream the app has (the screens share them).

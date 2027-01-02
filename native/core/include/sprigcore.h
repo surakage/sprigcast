@@ -1294,6 +1294,10 @@ typedef struct sc_capture_stats {
 } sc_capture_stats;
 SC_API int sc_capture_open(sc_mixer *mixer, int source, const wchar_t *device, int loopback, sc_capture **out);
 SC_API int sc_capture_stats_get(sc_capture *capture, sc_capture_stats *out);
+/* How many times the device gave nothing for a second or more, and about the last time: its length, the longest the
+ * engine's reader went without looking during it, and how much the device recorded meanwhile that never came (both in
+ * seconds, -1 where not known). Looked up by name. */
+SC_API int sc_capture_pause(sc_capture *capture, double *seconds, double *late_s, double *lost_s);
 /* loopback 3: which apps, by process id, from now on (none: silence). Opened, and closed, on the capture's thread. */
 SC_API int sc_capture_set_apps(sc_capture *capture, const uint32_t *pids, int count);
 SC_API void sc_capture_close(sc_capture *capture);
@@ -1426,6 +1430,16 @@ SC_API int sc_faces_info(sc_faces_status *out);
 SC_API double sc_faces_clock(void);
 /* Stops looking and lets go of the models now (the off switch; sc_faces_want starts it again). */
 SC_API int sc_faces_stop(void);
+
+/* Who held everything up, for the log's "everything waited" line (stall_look.cpp, core/pacing.py). sc_stall_watch names
+ * Python's threads by the system's own numbers and starts the look (once; called again when the threads change).
+ * sc_stall_beat is called again and again by a thread that needs Python's lock. sc_stall_read, called after a long wait
+ * and before the next beat, fills facts[4]: ms the look was itself kept from running, ms since the CPU was noted (0: it
+ * wasn't), and the CPU ms the whole of SprigCast used since then, in all and in the system itself (-1: not known); then
+ * up to `room` threads with the same two each. Returns how many. Looked up by name (no interface bump). */
+SC_API int sc_stall_watch(const uint64_t *threads, int count);
+SC_API void sc_stall_beat(void);
+SC_API int sc_stall_read(double *facts, uint64_t *threads, double *cpu, double *system, int room);
 
 #ifndef _WIN32
 /* Mac and Linux: sc_freeze_beat is called again and again by a thread that needs Python's lock. Once it hasn't been for

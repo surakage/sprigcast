@@ -95,7 +95,7 @@ void main() {
         });
         final pc = FakeSprigCast()
           ..answers['app.info'] = {
-            'features': ['chat.parts', 'chat.moderate', 'chat.pin', 'chat.status', 'viewers.counts'],
+            'features': ['chat.parts', 'chat.moderate', 'chat.pin', 'chat.status', 'viewers.counts', 'chat.unban'],
           }
           ..answers['stream.status'] = {'on': true, 'seconds': 5051}
           ..answers['viewers.counts'] = {
@@ -240,6 +240,20 @@ void main() {
         await tester.pumpAndSettle();
         final ban = pc.got.where((m) => m['do'] == 'chat.ban').single['data'] as Map;
         expect(ban, {'platform': 'twitch', 'userId': 'u3'});
+        // Petal's review 16: Undo for 8 seconds, where the PC can unban
+        await settle(() => find.text('cozy_newbie Banned').evaluate().isNotEmpty);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('cozy_newbie Banned'), findsOneWidget);
+        expect(find.byKey(const Key('banNote')), findsOneWidget, reason: 'its own row above the quick replies');
+        expect(find.byKey(const Key('banUndo')), findsOneWidget, reason: 'Undo is a raised button');
+        await shot('chatbanundo');
+        await tester.tap(find.byKey(const Key('banUndo')));
+        await settle(() => find.text('cozy_newbie Unbanned').evaluate().isNotEmpty);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(pc.got.where((m) => m['do'] == 'chat.unban').single['data'], {'platform': 'twitch', 'userId': 'u3'});
+        expect(find.text('cozy_newbie Unbanned'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 5));
+        expect(find.byKey(const Key('banNote')), findsNothing, reason: 'gone after its few seconds');
 
         // Events Only
         await tester.tap(find.bySemanticsLabel('Events Only'));
@@ -248,8 +262,8 @@ void main() {
         await tester.tap(find.bySemanticsLabel('Events Only'));
         await tester.pump();
 
-        // Chat Look: Big Text, Done keeps it
-        await tester.tap(find.bySemanticsLabel('Chat Look'));
+        // Chat Look (from Chat's gear in the header): Big Text, Done keeps it
+        openChatLook!();
         await tester.pumpAndSettle();
         await shot('chatlook');
         await tester.tap(find.bySemanticsLabel('Big Text'));

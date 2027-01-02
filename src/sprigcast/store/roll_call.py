@@ -38,11 +38,12 @@ from sprigcast.plugin_hooks import register_hotkeys, register_item_menu
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 76, "adds": "Source",
+PLUGIN = {"id": "roll_call", "name": "Roll Call", "version": 78, "adds": "Source",
           "platforms": ("twitch", "kick"),
           "works_with": "Twitch channel points and Kick rewards",
           "about": "A daily check-in for your viewers with channel points, and a monthly leaderboard.",
-          "new": "Viewers can check in with a Kick reward too: pick it beside the Twitch one. Before: The choice to play in chat only is now called Hide, Chat Only, as in the games. Before: On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas."}
+          "new": "Each number says what it counts. "
+                 "Before: points had no unit beside them."}
 
 KIND = "roll_call"
 TURNS = community.Turns()  # the card's booked turns on screen (one redemption card at a time)
@@ -123,9 +124,7 @@ def _winner(winner: dict | None, settings: dict[str, Any]) -> None:
         text = community.words(str(settings.get("winner_words") or WINNER), name=winner["name"],
                                count=winner["count"], checkins=_checkins(winner["count"]),
                                month=community.month_name(winner["month"]))
-        community.say(text)
-        if KICK_REWARD.id:
-            community.say_on("kick", text)
+        community.tell(("twitch", "kick") if KICK_REWARD.id else ("twitch",), text, "the winner")
 
 
 def heard(event: StreamEvent, now: float | None = None) -> str | None:
@@ -239,7 +238,7 @@ class RollCallSource(Source):
               "monthly_reset": "Reset Each Month", "names_on_card": "Names on the Card",
               "checked_words": "Checked-In Words"}
     ranges = {**community.WAIT_RANGES, "cost": (1, 1_000_000, 25, ""), "names_on_card": (1, 10, 1, ""), "card_seconds": (0, 300, 1, "s"),
-              "chat_points": (0, 100_000, 10, "")}
+              "chat_points": (0, 100_000, 10, "points")}
     # (user 2026-12-05 "all plugins need a v1 makeover") titled cards on Settings, units beside the boxes
     # (user 2026-12-27 "only allow it to select the correct reward") the cost is set where the reward is made:
     # Tools > Rewards. The old setting stays saved, unused

@@ -279,8 +279,12 @@ def _note_kept(kinds: list[type], now: float | None = None) -> str | None:
     """Count the kinds of the objects about to be frozen; once an hour, log what piled up. Returns the line."""
     global _kept_since
     now = time.monotonic() if now is None else now
-    for kind in kinds:
-        _kept_kinds[kind] = _kept_kinds.get(kind, 0) + 1
+    # Counted in C (Counter's own loop): a Python loop over every object held the window 427 ms at rest after a
+    # python cleanup on the PC (Dew, build 16 trial 4: pacing._note_kept <- tidy <- housekeeping)
+    from collections import Counter
+
+    for kind, n in Counter(kinds).items():
+        _kept_kinds[kind] = _kept_kinds.get(kind, 0) + n
     count = gc.get_freeze_count()
     if _kept_since is None:
         _kept_since = (now, count)
@@ -313,7 +317,7 @@ _frame_at = 0.0  # perf_counter time of the last frame
 # the window's thread: when the frame's end didn't come in time (the new engine's render tick, a busy moment), the
 # window stood still the whole 50 ms and then did its work on top (71 ms as Settings opened, PC 2026-11-19).
 FRAME_WAIT_S = 0.02
-HOUSEKEEPING_SLOW_MS = 16.0  # a frame at 60 fps (5 ms wrote 2,264 lines in two days on the PC, Dew 2026-12-12)
+HOUSEKEEPING_SLOW_MS = 50.0  # three frames at 60 fps: 16 ms wrote "tidy took" 918 times in a day (Dew, build 16)
 _housekeeping_logged = float("-inf")
 
 
@@ -501,40 +505,13 @@ def thread_census() -> tuple[int, dict[str, int]]:
 
 
 def _windows_thread_count() -> int | None:
-    """This process's threads, counted from a snapshot of the PC's threads, or None when Windows won't say.
-
-    psutil's count asks Windows for every process and thread on the PC in one call and keeps Python's lock while
-    it waits. On a worker that still stopped every Python thread: a hitch on the same second of each minute, 0.15
-    to 1.6 s on the user's PC at 91-98% CPU, before any camera was open (build 34 log, 2026-12-02). Each call here
-    lets go of Python's lock while Windows works, so the window, the render pacing and the sound carry on."""
-    import ctypes
-    from ctypes import wintypes
-
-    class Entry(ctypes.Structure):
-        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ThreadID", wintypes.DWORD),
-                    ("th32OwnerProcessID", wintypes.DWORD), ("tpBasePri", wintypes.LONG),
-                    ("tpDeltaPri", wintypes.LONG), ("dwFlags", wintypes.DWORD)]
+    """This process's threads from one call to Windows, or None when it won't say. psutil's count keeps Python's lock
+    while it waits for Windows: a hitch on the same second of each minute, 0.15 to 1.6 s on the user's PC at 91-98%
+    CPU (build 34 log, 2026-12-02)."""
+    from sprigcast.core import processes
 
     try:
-        k32 = ctypes.WinDLL("kernel32")
-        k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
-        k32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
-        k32.Thread32First.argtypes = k32.Thread32Next.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
-        k32.CloseHandle.argtypes = [wintypes.HANDLE]
-        snapshot = k32.CreateToolhelp32Snapshot(0x00000004, 0)  # TH32CS_SNAPTHREAD
-        if not snapshot or snapshot == wintypes.HANDLE(-1).value:
-            return None
-        try:
-            me, count = os.getpid(), 0
-            entry = Entry(dwSize=ctypes.sizeof(Entry))
-            more = k32.Thread32First(snapshot, ctypes.byref(entry))
-            while more:
-                if entry.th32OwnerProcessID == me:
-                    count += 1
-                more = k32.Thread32Next(snapshot, ctypes.byref(entry))
-            return count or None
-        finally:
-            k32.CloseHandle(snapshot)
+        return len(processes.own_threads())
     except (OSError, AttributeError):
         return None
 
@@ -889,36 +866,15 @@ def process_kind(proc, top: bool = False) -> str:
 
 
 def windows_descendants(pid: int) -> list[int]:
-    """Every process started by `pid`, and by those, from one Toolhelp snapshot (ctypes lets go of Python's lock
-    for each call; psutil's own walk holds it the whole time)."""
-    import ctypes
-    from ctypes import wintypes
+    """Every process started by `pid`, and by those, from one call to Windows."""
+    from sprigcast.core import processes
 
-    class Entry(ctypes.Structure):  # PROCESSENTRY32W
-        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
-                    ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
-                    ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
-                    ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
-                    ("szExeFile", ctypes.c_wchar * 260)]
-
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
-    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
-    kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
-    kernel32.Process32FirstW.argtypes = kernel32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
-    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-    snap = kernel32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
-    if not snap or snap == wintypes.HANDLE(-1).value:
-        return []
     parents: dict[int, list[int]] = {}
     try:
-        entry = Entry()
-        entry.dwSize = ctypes.sizeof(Entry)
-        more = kernel32.Process32FirstW(snap, ctypes.byref(entry))
-        while more:
-            parents.setdefault(int(entry.th32ParentProcessID), []).append(int(entry.th32ProcessID))
-            more = kernel32.Process32NextW(snap, ctypes.byref(entry))
-    finally:
-        kernel32.CloseHandle(snap)
+        for one in processes.snapshot():
+            parents.setdefault(one.parent, []).append(one.pid)
+    except OSError:
+        return []
     return descendants(pid, parents)
 
 
@@ -994,7 +950,9 @@ STALL_EVERY_S = 10.0
 # SprigCast is ending anyway. (thread_stacks holds the lock while the lines are written: no thread runs Python then.)
 STALL_DUMPS_ENV = ("SPRIGCAST_STALL_DUMPS", "SPRIGCAST_STALL_DUMP_MS")  # no longer read: said once at start
 _IDLE_CALLS = {"_write_lines",  # (the stream report's writer waiting for a line: it was in every stall line)
-               "wait", "sleep", "get", "select", "_wait_for_tstate_lock", "join", "acquire", "run_forever",
+               "wait", "sleep", "get", "select",
+               "_select",  # (a local page only listening, on Windows: Video Requests' was named in 16 waits, 12-31)
+               "_wait_for_tstate_lock", "join", "acquire", "run_forever",
                "_run_once", "_poll", "accept", "recv", "read", "readinto", "wait_for", "exec", "_worker",
                "_next_chunk",  # (Linux sound's reader waiting on parec / pw-record, sources/pulse.py)
                "_x11_packets"}  # (X11 screen capture waiting for its next picture, sources/capture.py)
@@ -1097,6 +1055,88 @@ def note_freezes(file, lib=None, seconds: int = FREEZE_S) -> bool:
     return True
 
 
+# "Everything waited" with no name: the stacks are read after the wait, when the thread that held Python's lock has
+# moved on (three switches to Main on the PC, 471 to 748 ms, build 17, 2026-12-31). The engine's own thread, which needs
+# no lock, notes each Python thread's CPU while it lasts (native/core/src/stall_look.cpp), so the line can say whether
+# only Python waited or the whole of SprigCast did, and who worked. SPRIGCAST_NO_STALL_LOOK=1 turns it off.
+LOOK_ROOM = 128  # threads asked about at most
+
+
+class _StallLook:
+    def __init__(self, lib):
+        import ctypes
+
+        self.lib, self.told = lib, ()
+        ids, ms = ctypes.POINTER(ctypes.c_uint64), ctypes.POINTER(ctypes.c_double)
+        lib.sc_stall_watch.restype, lib.sc_stall_watch.argtypes = ctypes.c_int, [ids, ctypes.c_int]
+        lib.sc_stall_beat.restype, lib.sc_stall_beat.argtypes = None, []
+        lib.sc_stall_read.restype, lib.sc_stall_read.argtypes = ctypes.c_int, [ms, ids, ms, ms, ctypes.c_int]
+
+    def beat(self) -> None:
+        import ctypes
+
+        ids = tuple(t.native_id for t in threading.enumerate() if t.native_id)[:LOOK_ROOM]
+        if ids != self.told:
+            self.told = ids
+            self.lib.sc_stall_watch((ctypes.c_uint64 * len(ids))(*ids), len(ids))
+        self.lib.sc_stall_beat()
+
+    def words(self, late_ms: float) -> str:
+        import ctypes
+
+        facts, ids = (ctypes.c_double * 4)(), (ctypes.c_uint64 * LOOK_ROOM)()
+        cpu, system = (ctypes.c_double * LOOK_ROOM)(), (ctypes.c_double * LOOK_ROOM)()
+        n = self.lib.sc_stall_read(facts, ids, cpu, system, LOOK_ROOM)
+        if n < 0:
+            return ""
+        threads = {t.native_id: t for t in threading.enumerate()}
+        used = [(cpu[i], system[i], threads.get(ids[i])) for i in range(n)]
+        return look_words(late_ms, list(facts), [(ms, in_system, t.name if t else "a thread that has ended",
+                                                  t.ident if t else None) for ms, in_system, t in used])
+
+
+def look_words(late_ms: float, facts, used) -> str:
+    """"; only Python waited: in its last 430 ms MainThread used 410 ms of CPU (300 in the system itself), now at ...".
+    facts and used: as sc_stall_read fills them, used with each thread's name and ident."""
+    kept, looked, whole, _whole_system = facts
+    if kept >= late_ms / 2:
+        return f"; the whole of SprigCast was kept from running for {kept:.0f} ms of it, not only Python"
+    if looked <= 0:
+        return "; only Python waited"
+    busy = sorted((u for u in used if u[0] >= looked / 5), key=lambda u: -u[0])[:2]
+    if not busy:
+        if whole >= looked / 2:  # one just started, or the engine's own: the numbers can't say that it was Python's
+            return (f"; only Python waited, and in its last {looked:.0f} ms none of Python's known threads worked, "
+                    f"though all of SprigCast used {whole:.0f} ms of CPU")
+        rest = f" (all of SprigCast: {whole:.0f} ms)" if whole >= 0 else ""
+        return (f"; only Python waited, and in its last {looked:.0f} ms no Python thread worked{rest}: one held "
+                "Python's lock while it waited for something else")
+    stacks = thread_stacks()
+    parts = []
+    for ms, in_system, name, ident in busy:
+        inside = f" ({in_system:.0f} in the system itself)" if in_system >= 0 else ""
+        place = _told(stacks.get(ident) or [], 3)
+        parts.append(f"{name} used {ms:.0f} ms of CPU{inside}" + (f", now at {place}" if place else ""))
+    return f"; only Python waited: in its last {looked:.0f} ms " + "; ".join(parts)
+
+
+def stall_look():
+    """The engine's look at who holds everything up, or None (an older engine, switched off)."""
+    if os.environ.get("SPRIGCAST_NO_STALL_LOOK"):
+        return None
+    try:
+        from sprigcast import sprigcore
+
+        lib = sprigcore._media_lib()
+        return _StallLook(lib) if lib is not None and hasattr(lib, "sc_stall_read") else None
+    except Exception as exc:  # noqa: BLE001 (a diagnostic: never in the way)
+        log.info("the log won't say who held everything up: %s", exc)
+        return None
+
+
+SHARED_MS = 250.0  # the watch's own work taking this long is said: many threads took turns, no one held Python
+
+
 def watch_stalls(clock=time.perf_counter, interval: float = 0.05) -> None:
     """Start the stall watch (once). Logs at most one line every STALL_EVERY_S."""
     import threading
@@ -1110,25 +1150,40 @@ def watch_stalls(clock=time.perf_counter, interval: float = 0.05) -> None:
         me = {threading.get_ident()}
         thread_stacks()  # its file made now, not in the middle of the first stall
         logged = float("-inf")
-        last = clock()
-        failed_at = float("-inf")
+        shared_at = failed_at = float("-inf")
+        look = stall_look()
         while True:
+            # From here, not from the last look: what this thread does itself (every thread's stack for "the window
+            # didn't answer", the log) takes long while many threads share Python, and was told as a wait of
+            # everything's. The three switches to Main on the PC (build 17, 2026-12-31: 571, 748 and 472 ms) each came
+            # right after such a line, and the window wrote two lines of its own during the last one.
+            last = clock()
             time.sleep(interval)
             try:  # nothing here may ever stop the watch
                 if _freeze_beat[0] is not None:
                     _freeze_beat[0]()
                 now = clock()
                 late = 1000 * (now - last - interval)
-                last = now
+                worked = time.thread_time()
                 if late >= LONG_WAIT_MS:
                     note_stall(late)
                 if late >= STALL_MS and now - logged >= STALL_EVERY_S:
                     logged = now
-                    log.info("everything waited %.0f ms; busy then: %s%s%s%s", late, busy_stacks(me),
+                    who = look.words(late) if look is not None else ""
+                    log.info("everything waited %.0f ms%s; busy then: %s%s%s%s", late, who, busy_stacks(me),
                              memory_pressure(), work_meanwhile(now) if late >= LONG_WAIT_MS else "", screens_note())
                 note_work(now)
                 _check_window(now)
                 _check_busy(now)
+                took = 1000 * (clock() - now)
+                if took >= SHARED_MS and now - max(shared_at, logged) >= STALL_EVERY_S:
+                    shared_at = now
+                    _only, who, rest = (look.words(took) if look is not None else "").partition("; only Python waited: in")
+                    who = f"; in{rest}" if who else ""
+                    log.info("Python was shared by many: this watch's own %.0f ms of work took %.0f ms%s",
+                             1000 * (time.thread_time() - worked), took, who)
+                if look is not None:
+                    look.beat()
             except Exception:  # noqa: BLE001
                 if time.monotonic() - failed_at >= STALL_EVERY_S:  # said once in a while, never a flood
                     failed_at = time.monotonic()
@@ -1435,18 +1490,17 @@ def _where(stack, depth: int = 12) -> str:
 
 
 QUICK_SWITCH_S = 0.0001  # Python's lock handed over this often while a window is made (app/theme.py ui_burst)
-SPIN_CORES = 8
 
 
-def quick_switch_s(cores: int | None = None) -> float:
+def quick_switch_s() -> float:
     """How often waiting threads may ask for Python's lock while a window is made. On Windows, Python cuts the wait
-    down to whole milliseconds (condvar.h: us/1000), so under 1 ms each waiting thread asks again without any pause
-    and fills a core. With few cores, the threads that run ahead of the window's (raise_thread_priority: the render
-    thread, the encoder's, the stream's) then kept the thread holding the lock from running at all: a 4-core PC
-    stopped for up to 10 s as pop-ups opened live, and Twitch dropped (Mikedog151, report SC-UAMXJJ, 2026-12-29).
-    SPRIGCAST_QUICK_SWITCH=1: 0.1 ms everywhere, as before."""
-    cores = cores or os.cpu_count() or 1
-    if sys.platform == "win32" and cores < SPIN_CORES and not os.environ.get("SPRIGCAST_QUICK_SWITCH"):
+    down to whole milliseconds (condvar.h: us/1000), so under 1 ms each waiting thread asks again without any pause:
+    it fills a core, and takes the lock back from the window's thread after next to no work. A 4-core PC stopped for
+    up to 10 s as pop-ups opened live, and Twitch dropped (Mikedog151, report SC-UAMXJJ, 2026-12-29); PCs with 8
+    cores or more kept the quick pace until the user's own paused up to 1.1 s the same way (SC-CCX7DN, 2027-01-01).
+    Measured on Windows with a core free for each thread: the same work on the window's thread took 6.0 s at 0.1 ms
+    and 0.27 s at 1 ms, and the other threads were later too. SPRIGCAST_QUICK_SWITCH=1: 0.1 ms, as before."""
+    if sys.platform == "win32" and not os.environ.get("SPRIGCAST_QUICK_SWITCH"):
         return 0.001
     return QUICK_SWITCH_S
 

@@ -129,7 +129,25 @@ def test_interact_from_the_page_card_closes_with_it(app):
     window = opened[-1][1]
     assert window.isVisible()
     d.done(0)
-    assert not window.isVisible()  # the page goes back off screen with the card
+    # It stays open after the card goes, until it's closed itself (user 2027-01-01: a keyboard game closed with
+    # the card when they clicked outside it); SprigCast's window takes it over (main_window._keep_interact)
+    assert window.isVisible()
+    window.close()
+
+
+def test_a_sprig_holding_only_a_web_page_offers_refresh_and_interact():
+    """User 2027-01-01: a game page in its own sprig had no Interact on right-click: the menu only looked at the
+    sprig, not the one page it shows."""
+    from types import SimpleNamespace as NS
+
+    from sprigcast.app.main_window import MainWindow
+
+    page, sprig, cam = NS(id="p", kind="browser"), NS(id="s", kind="part"), NS(id="c", kind="camera")
+    things = {"p": page, "s": sprig, "c": cam}
+    me = NS(collection=NS(source=things.get), _only_thing=lambda c: page if c is sprig else None)
+    assert MainWindow._page_of(me, NS(source="p")) is page  # the page itself
+    assert MainWindow._page_of(me, NS(source="s")) is page  # a sprig showing only that page
+    assert MainWindow._page_of(me, NS(source="c")) is None
 
 
 def test_a_page_loads_again_when_its_leaf_is_shown_again():
@@ -212,3 +230,30 @@ def test_common_sizes_follow_the_canvas_the_page_goes_on():
     assert wide["Vertical canvas"] == (1080, 1920)
     tall = dict((name, (w, h)) for name, w, h in sizes_for((720, 1280)))
     assert tall["Whole canvas"] == (720, 1280) and "Vertical canvas" not in tall
+
+
+def test_interact_stays_open_when_its_settings_card_goes(qapp, caplog):
+    """User 2027-01-01: Interact opened from a page's settings card closed with the card. SprigCast's window takes
+    it over instead, and it stays open until it's closed itself."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QDialog, QWidget
+
+    from sprigcast.app.main_window import MainWindow
+
+    main = QWidget()
+    card = QDialog(main)
+    card.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+    window = QWidget(card, Qt.WindowType.Window)
+    window.source_id = "browser-3"
+    card.finished.connect(lambda *_: MainWindow._keep_interact(main, window))
+    card.show()
+    window.show()
+    import logging
+
+    with caplog.at_level(logging.INFO, logger="sprigcast.app.main_window"):
+        card.done(0)
+        qapp.processEvents()
+    assert window.parent() is main and window.isVisible()
+    assert "interact: browser-3 kept open after its settings card closed" in caplog.text
+    window.close()
+    main.close()

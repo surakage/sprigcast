@@ -1,4 +1,5 @@
 import threading
+import logging
 import time
 
 import pytest
@@ -83,7 +84,7 @@ def test_the_stall_watch_logs_a_long_wait(caplog):
     import time
 
     caplog.set_level(logging.INFO, logger="sprigcast.core.pacing")
-    ticks = iter([0.0, 0.01, 0.02, 0.48])  # the third wake comes 450 ms late
+    ticks = iter([0.0, 0.001, 0.001, 0.02, 0.48])  # asleep from 0.02: woken 450 ms late
     real = time.perf_counter
 
     def clock():
@@ -95,6 +96,33 @@ def test_the_stall_watch_logs_a_long_wait(caplog):
             break
         time.sleep(0.01)
     assert "everything waited 450 ms" in caplog.text
+
+
+def test_the_watchs_own_slow_work_isnt_told_as_a_wait_of_everything(caplog, monkeypatch):
+    """Three switches to Main on the PC said "everything waited 571, 748 and 472 ms" right after "the window didn't
+    answer" (build 17, 2026-12-31): the watch had read every thread's stack for that line while many threads shared
+    Python, and counted its own slow work as a wait."""
+    import logging
+    import re
+    import time
+
+    caplog.set_level(logging.INFO, logger="sprigcast.core.pacing")
+    slow = []
+
+    def look(_now):
+        if not slow:
+            slow.append(1)
+            time.sleep(0.45)
+    monkeypatch.setattr(pacing, "_check_window", look)
+    monkeypatch.setattr(pacing, "SHARED_MS", 400.0)
+    pacing.watch_stalls(interval=0.01)
+    for _ in range(200):
+        if "Python was shared" in caplog.text:
+            break
+        time.sleep(0.01)
+    time.sleep(0.1)
+    assert re.search(r"Python was shared by many: this watch's own \d+ ms of work took [4-9]\d\d ms", caplog.text)
+    assert "everything waited" not in caplog.text
 
 
 def test_picture_conversion_starts_no_threads():
@@ -347,7 +375,7 @@ def test_housekeeping_waits_for_the_end_of_a_frame_and_says_when_it_was_slow(mon
         time.sleep(0.03)
         order.clear()
         with caplog.at_level(logging.INFO, logger="sprigcast.core.pacing"):
-            pacing.housekeeping("tidy", lambda: (order.append("work"), time.sleep(0.02)))
+            pacing.housekeeping("tidy", lambda: (order.append("work"), time.sleep(0.06)))  # over 50 ms
     finally:
         stop.set()
         thread.join(1)
@@ -511,6 +539,30 @@ def test_the_stream_reports_writer_waiting_for_a_line_is_not_called_busy():
     assert "_write_lines" in pacing._IDLE_CALLS
 
 
+def test_a_local_page_only_listening_is_not_called_busy():
+    """On Windows a page server's wait ends in selectors.py's own _select, so Video Requests' page was named in 16
+    waits it had no part in (Dew's PC, 2026-12-31)."""
+    import time
+
+    from sprigcast.core import pacing
+
+    done = threading.Event()
+
+    def _select():  # as selectors.SelectSelector's on Windows: a Python step round a C wait
+        while not done.is_set():
+            time.sleep(0.01)
+    # the C wait itself has no Python frame, so the newest one is _select's
+    assert "_select" in pacing._IDLE_CALLS
+    page = threading.Thread(target=_select, name="video-requests-page", daemon=True)
+    page.start()
+    try:
+        stacks = pacing.thread_stacks()
+        assert stacks[page.ident][0][2] in pacing._IDLE_CALLS
+    finally:
+        done.set()
+        page.join()
+
+
 def test_a_helpers_processes_are_found_without_psutils_walk():
     """PC, build 43: psutil's children() held Python's lock 155-168 ms every 10 minutes and the engine woke that
     late. The processes under a helper come from a parent -> children map now (Windows' snapshot)."""
@@ -568,3 +620,13 @@ def test_the_full_look_says_how_much_was_only_cycles(caplog):
     with caplog.at_level("INFO"):
         pacing.settle()
     assert "were left in cycles and are freed" in caplog.text
+
+
+def test_a_quick_housekeeping_step_is_not_logged(caplog, monkeypatch):
+    """(Dew, build 16 PC log) "housekeeping: tidy took" 918 times in a day at 16 ms: only a step over 50 ms is said."""
+    monkeypatch.setattr(pacing, "_quiet_until", 0.0)
+    monkeypatch.setattr(pacing, "_housekeeping_logged", -1e9)
+    monkeypatch.setattr(pacing, "at_frame_end", lambda: None)
+    with caplog.at_level(logging.INFO, logger="sprigcast.core.pacing"):
+        pacing.housekeeping("tidy", lambda: time.sleep(0.02))
+    assert "housekeeping:" not in caplog.text

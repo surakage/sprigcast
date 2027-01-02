@@ -193,6 +193,9 @@ Future<void> _signInPage(HttpRequest req, bool ok) async {
   await req.response.close();
 }
 
+/// The PC's YouTube broadcast a move carries on in, and the stream key it's fed by (never logged or kept).
+typedef YoutubeJoin = ({String id, String key});
+
 class KeySignIn {
   KeySignIn({HttpClient Function()? client, OpenPage? open, Future<bool?> Function()? pageOpen})
     : _client = client ?? HttpClient.new,
@@ -714,6 +717,126 @@ class KeySignIn {
     return token;
   }
 
+  /// Move to This Phone, YouTube: while the PC is still live, finds the live broadcast on [key] and turns its auto-stop
+  /// off, so the PC's end doesn't close it and the phone carries on in the same one, with the same viewers and link
+  /// (Dew, trial 2679: the phone made a new broadcast and viewers were left on Be Right Back). Answers the broadcast's
+  /// id and the key it takes, or null when none is live. Logs what it found, never a key. Throws [SignInProblem].
+  ///
+  /// [stream]: the liveStreams id the PC sends to (handoff.start "youtube"). A PC whose YouTube place is the vertical
+  /// one has its own key ("SprigCast Vertical"), another than this phone's [key]: this one move goes to the PC's.
+  /// (Dew, trial 2689: the phone looked on its own key, found nothing and made a new broadcast.)
+  Future<YoutubeJoin?> youtubeHoldOpen({
+    required String refresh,
+    required String key,
+    String? known,
+    String? stream,
+  }) async {
+    final token = await access('youtube', refresh);
+    const api = 'https://www.googleapis.com/youtube/v3';
+    Future<Map<String, dynamic>> yt(String method, String path, [Object? body]) async {
+      final a = await send(method, Uri.parse('$api/$path'), token: token, json: body, who: 'YouTube');
+      if ((a['_status'] as int? ?? 0) >= 300) throw SignInProblem(t('YouTube said: {0}.', [_said(a)]));
+      return a;
+    }
+
+    List<Map> items(Map<String, dynamic> a) => (a['items'] as List? ?? const []).whereType<Map>().toList();
+    final streams = items(await yt('GET', 'liveStreams?part=id,cdn&mine=true&maxResults=50'));
+    String keyOf(Map s) => '${((s['cdn'] as Map?)?['ingestionInfo'] as Map?)?['streamName'] ?? ''}';
+    final own = streams.where((s) => keyOf(s) == key).firstOrNull;
+    final pcs = stream == null ? null : streams.where((s) => '${s['id']}' == stream && keyOf(s).isNotEmpty).firstOrNull;
+    if (stream != null && pcs == null) {
+      PhoneLog.add(
+        'hand-off: youtube the PC\'s key isn\'t on the signed-in channel (another channel?), trying this phone\'s',
+      );
+    } else if (pcs != null && '${pcs['id']}' != '${own?['id']}') {
+      PhoneLog.add('hand-off: youtube the PC uses another key than this phone, this move goes to the PC\'s');
+    }
+    final on = pcs ?? own;
+    final id = on == null ? null : '${on['id']}';
+    if (on == null) {
+      PhoneLog.add('hand-off: youtube key not on the signed-in channel, a new broadcast will be made');
+      return null;
+    }
+    final bs = items(
+      await yt(
+        'GET',
+        // the PC names its live broadcast in handoff.start ("youtube": {"broadcastId"}, PR 3241); else look for it
+        known != null
+            ? 'liveBroadcasts?part=id,status,contentDetails&id=$known'
+            : 'liveBroadcasts?part=id,status,contentDetails&broadcastStatus=active&broadcastType=all&maxResults=50',
+      ),
+    );
+    final b = bs.where((b) => '${(b['contentDetails'] as Map?)?['boundStreamId'] ?? ''}' == id).firstOrNull;
+    if (b == null) {
+      PhoneLog.add('hand-off: youtube no live broadcast on the key while the PC is live, a new one will be made');
+      return null;
+    }
+    final status = (b['status'] as Map?) ?? const {}, cd = (b['contentDetails'] as Map?) ?? const {};
+    final auto = cd['enableAutoStop'] == true;
+    PhoneLog.add(
+      'hand-off: youtube broadcast found while the PC is live (${status['lifeCycleStatus']}, '
+      '${status['privacyStatus']}, auto-stop ${auto ? 'on' : 'off'})',
+    );
+    if (auto) {
+      try {
+        await yt('PUT', 'liveBroadcasts?part=contentDetails', {
+          'id': b['id'],
+          'contentDetails': {
+            'monitorStream': Map<String, dynamic>.from(
+              cd['monitorStream'] as Map? ?? const {'enableMonitorStream': false},
+            ),
+            'enableAutoStart': cd['enableAutoStart'] ?? true,
+            'enableAutoStop': false,
+            if (cd['enableDvr'] != null) 'enableDvr': cd['enableDvr'],
+            if (cd['latencyPreference'] != null) 'latencyPreference': cd['latencyPreference'],
+            if (cd['enableEmbed'] != null) 'enableEmbed': cd['enableEmbed'],
+            if (cd['recordFromStart'] != null) 'recordFromStart': cd['recordFromStart'],
+          },
+        });
+        PhoneLog.add('hand-off: youtube auto-stop off for the move');
+      } on SignInProblem catch (e) {
+        PhoneLog.add('hand-off: youtube auto-stop not turned off: $e');
+      }
+    }
+    return (id: '${b['id']}', key: keyOf(on));
+  }
+
+  /// After a move: the joined broadcast ends by itself again when this phone stops sending.
+  Future<void> youtubeAutoStopOn({required String refresh, required String id}) async {
+    final token = await access('youtube', refresh);
+    const api = 'https://www.googleapis.com/youtube/v3';
+    final got = await send(
+      'GET',
+      Uri.parse('$api/liveBroadcasts?part=id,contentDetails&id=$id'),
+      token: token,
+      who: 'YouTube',
+    );
+    final b = (got['items'] as List? ?? const []).whereType<Map>().firstOrNull;
+    final cd = (b?['contentDetails'] as Map?) ?? const {};
+    if (b == null || cd['enableAutoStop'] == true) return;
+    final a = await send(
+      'PUT',
+      Uri.parse('$api/liveBroadcasts?part=contentDetails'),
+      token: token,
+      who: 'YouTube',
+      json: {
+        'id': id,
+        'contentDetails': {
+          'monitorStream': Map<String, dynamic>.from(
+            cd['monitorStream'] as Map? ?? const {'enableMonitorStream': false},
+          ),
+          'enableAutoStart': cd['enableAutoStart'] ?? true,
+          'enableAutoStop': true,
+          if (cd['enableDvr'] != null) 'enableDvr': cd['enableDvr'],
+          if (cd['latencyPreference'] != null) 'latencyPreference': cd['latencyPreference'],
+          if (cd['enableEmbed'] != null) 'enableEmbed': cd['enableEmbed'],
+          if (cd['recordFromStart'] != null) 'recordFromStart': cd['recordFromStart'],
+        },
+      },
+    );
+    PhoneLog.add('go live: youtube auto-stop back on (${a['_status']})');
+  }
+
   /// Go Live, YouTube: makes sure a YouTube stream waits on [key], so YouTube goes live without Studio open. A live,
   /// upcoming or Stream-now broadcast already on the key: 'waiting'. Else, like the PC's Stream Details save
   /// (output/stream_details._youtube_save): a new broadcast (title: [title], else your last stream's, else "Live";
@@ -731,6 +854,7 @@ class KeySignIn {
     String? latency,
     bool? dvr,
     bool make = true,
+    String? join,
   }) async {
     final token = await access('youtube', refresh);
     const api = 'https://www.googleapis.com/youtube/v3';
@@ -819,6 +943,20 @@ class KeySignIn {
       }
     }
 
+    // a move: the broadcast the PC was live in, kept open by youtubeHoldOpen, is the one to carry on in
+    if (join != null) {
+      final b = items(await yt('GET', 'liveBroadcasts?part=id,status,contentDetails&id=$join')).firstOrNull;
+      final st = (b?['status'] as Map?) ?? const {};
+      final bound = '${(b?['contentDetails'] as Map?)?['boundStreamId'] ?? ''}' == id;
+      final state = '${st['lifeCycleStatus'] ?? 'gone'}';
+      if (b != null && bound && const {'live', 'liveStarting', 'ready', 'testing', 'testStarting'}.contains(state)) {
+        PhoneLog.add('go live: youtube carries on in the PC\'s broadcast ($state, ${st['privacyStatus']})');
+        return 'joined';
+      }
+      PhoneLog.add(
+        'go live: youtube the PC\'s broadcast is $state${bound ? '' : ', not on this key'}, making a new one',
+      );
+    }
     for (final q in [
       'broadcastStatus=active&broadcastType=all',
       'broadcastStatus=upcoming&broadcastType=all',
@@ -881,6 +1019,7 @@ class KeySignIn {
     if (newId.isEmpty) throw SignInProblem(t("YouTube didn't make the stream."));
     await yt('POST', 'liveBroadcasts/bind?id=$newId&part=id&streamId=$id');
     await video(newId);
+    PhoneLog.add('go live: youtube made a new broadcast (${picked ?? 'public'})');
     return 'made';
   }
 

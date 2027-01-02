@@ -352,11 +352,12 @@ class GoLiveSheet(CardDialog):
         """The pencil: this place's own Stream Details. Saved there, it keeps its own title from then on; the pencil
         of a place with its own title also offers the shared one back."""
         from PySide6.QtGui import QCursor
-        from PySide6.QtWidgets import QMenu
 
         service = sd.base_service(output.service or "")
         if own_title(service):
-            menu = QMenu(self)
+            from sprigcast.app.menu_look import V1Menu
+
+            menu = V1Menu("", self)  # (Petal, build 16 row 22) the shared menu
             edit = menu.addAction(tr("Edit Its Details…"))
             same = menu.addAction(tr("Use the Same Title"))
             picked = menu.exec(QCursor.pos())

@@ -46,15 +46,15 @@ from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "doodle_patch", "name": "Doodle Patch", "version": 5, "adds": "Source",
+PLUGIN = {"id": "doodle_patch", "name": "Doodle Patch", "version": 7, "adds": "Source",
           "platforms": ("twitch",),
           "works_with": "The SprigCast Twitch extension (Play › Draw)",
           "needs": ("The SprigCast Twitch extension, for viewers to draw",
                     "The Chat Bot with Points on, for Small Corner (optional)",
                     "Bits turned on for your channel, for Big Card and Spotlight (optional)"),
           "about": "Viewers draw a picture in the Twitch extension; you say yes, it shows on stream with their name.",
-          "new": "Test in the settings shows the drawing you pick, at its own size and place, with its chime. "
-                 "Before: A Preview no longer says its sample drawing in your chat."}
+          "new": "Each drawing size is one card with its switch and its price. "
+                 "Before: they were six lines."}
 
 KIND = "doodle_patch"
 W, H = 1920, 1080
@@ -566,8 +566,8 @@ class DoodlePatchSource(Source):
     typed = {"corner_cost": (1, CORNER_MOST, 50), "wait_s": (0, 600, 5), "sound_level": (0, 200, 5)}
     units = {"corner_cost": "points", "wait_s": "s", "sound_level": "%"}
     choices = {"corner": CORNERS, "card_bits": BITS_PRICES, "spotlight_bits": BITS_PRICES}
-    labels = {"corner_on": "Small Corner", "corner_cost": "Small Corner Price", "card_on": "Big Card",
-              "card_bits": "Big Card Price", "spotlight_on": "Spotlight", "spotlight_bits": "Spotlight Price",
+    labels = {"corner_on": "Viewers Can Send It", "corner_cost": "Price", "card_on": "Viewers Can Send It",
+              "card_bits": "Price", "spotlight_on": "Viewers Can Send It", "spotlight_bits": "Price",
               "wait_s": "Small Corner Wait Per Viewer", "corner": "Small Corner Spot",
               "say_chat": "Say Each Drawing in Chat", "sound": "Big Card and Spotlight Chime",
               "sound_level": "Chime Volume"}
@@ -582,7 +582,9 @@ class DoodlePatchSource(Source):
     step_tabs = {"Quick Start": "Start", "On Stream": "Stream"}
     steps = (("Quick Start", ("corner_on", "corner_cost", "card_on", "card_bits", "spotlight_on", "spotlight_bits")),
              ("On Stream", ("corner", "wait_s", "say_chat", "sound", "sound_level")))
-    step_bars = {"corner": "Drawings", "sound": "Sounds"}  # On Stream's two panels
+    # (Petal 12-31) a card for each size: its switch and its price
+    step_bars = {"corner_on": "Small Corner", "card_on": "Big Card", "spotlight_on": "Spotlight",
+                 "corner": "Drawings", "sound": "Sounds"}  # On Stream's two panels
     shows_when = {"sound_level": ("sound", (True,)), "corner_cost": ("corner_on", (True,)),
                   "card_bits": ("card_on", (True,)), "spotlight_bits": ("spotlight_on", (True,))}
     sleeps = True
@@ -692,7 +694,8 @@ class DoodlePatchSource(Source):
         if self.settings.get("say_chat", True) and not row.get("made_up"):  # a Preview's never reaches the real chat
             from sprigcast import community
 
-            community.say(f"{row['name']}'s drawing is on screen!" if row.get("name") else "A viewer's drawing is on screen!")
+            community.tell(("twitch",), f"{row['name']}'s drawing is on screen!" if row.get("name") else "A viewer's drawing is on screen!",
+                           "a drawing's line")
 
     # Sound (mixer thread): a soft two-note chime as a Big Card or Spotlight shows ---------------------------------
 

@@ -34,6 +34,7 @@ FIELD_TYPES: dict[str, dict[str, Any]] = {
     "queue": {"type": "string", "accepts": "queue name"},
     "face": {"type": "string", "accepts": "a Critter Faces filter (faces.wear)"},
     "name": {"type": "string"},
+    "banId": {"type": "string", "accepts": "chat.ban's banId (YouTube)"},
     "answer": {"type": "string", "accepts": "what a viewer typed (Canopy Quiz)"},
     "column": {"type": "integer", "accepts": "1 = the first column"},
     "row": {"type": "integer", "accepts": "1 = the cheapest tile"},
@@ -172,7 +173,8 @@ EVENT_FIELD_TYPES: dict[str, Any] = {
         "time", "volumeDb", "duration", "length", "position", "breakLeft", "nextBreakIn", "endIn", "amount")},
     **{name: "integer" for name in (
         "reconnects", "months", "streakMonths", "totalGifted", "level", "progress", "goal", "total", "votes",
-        "secondsLeft", "redeemedThisStream", "redeemedTotal", "queued", "behindMs", "soundBehindMs")},
+        "secondsLeft", "redeemedThisStream", "redeemedTotal", "queued", "behindMs", "soundBehindMs", "skipped")},
+    "events": "array",
     **{name: "boolean" for name in (
         "applied", "done", "dropped", "loop", "onAir", "onBreak", "paused", "playing", "restart", "running", "removed",
         "test", "gifted", "firstTime", "mine", "vodSafe", "action", "notice", "usb", "musicMode")},
@@ -400,6 +402,10 @@ EVENTS: dict[str, dict[str, Any]] = {
     "chat.deleted": {"group": "chat", "about": "A moderator deleted one line.", "fields": ["platform", "id"]},
     "chat.cleared": {"group": "chat", "about": "A chatter's lines were removed (a timeout or ban), or the whole chat "
                      "when userId is empty.", "fields": ["platform", "userId"]},
+    "chat.batch": {"group": "chat", "about": "A phone linked from away from home gets every chat event in these, never one "
+                   "by one: events is the events in order, each just as it would have come alone; skipped is how "
+                   "many older lines a flood left out. At most one about every 1.5 seconds.",
+                   "fields": ["events", "skipped"]},
     "chat.status": {"group": "chat", "about": "How reading chat is going changed: places has {platform, state, why?} "
                     "for twitch, youtube and kick; state is connected, connecting, failed or off.",
                     "fields": ["places"]},
@@ -561,7 +567,7 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
                     ("category", "object", "{id, name}, or null when none (Twitch, Kick)"),
                     ("tags", "array", "the tags (Twitch, YouTube)"),
                     ("canCategory", "boolean", "details.categories works here (Twitch, Kick)"),
-                    ("canTags", "boolean", "tags can be set here (Twitch, YouTube; Kick has none)"),
+                    ("canTags", "boolean", "tags can be set here (Twitch, YouTube and Kick)"),
                     ("limits", "object", ("{title, tags, tagLength, tagLetters}: most letters in a title, most "
                                           "tags and letters per tag (Twitch), letters of all tags together "
                                           "(YouTube); null where none")),
@@ -625,7 +631,10 @@ ANSWERS: dict[str, list[tuple[str, str, str]]] = {
     "chat.timeout": [("done", "string", "timeout: the place did it"),
                   ("queued", "string", "timeout: sent on (in a batch, where the answer can't wait)")],
     "chat.ban": [("done", "string", "ban: the place did it"),
+                  ("banId", "string", "YouTube only: the ban's id, for chat.unban"),
                   ("queued", "string", "ban: sent on (in a batch, where the answer can't wait)")],
+    "chat.unban": [("undone", "boolean", "the place lifted the ban"),
+                   ("queued", "boolean", "sent on (in a batch, where the answer can't wait)")],
     "chat.pin": [("platform", "string", "the line's platform"), ("id", "string", "the line's id"),
                  ("until", "number", "when it comes down (seconds since 1970), or null until unpinned")],
     "chat.unpin": [("platform", "string", "the line that was pinned (empty if none)"),

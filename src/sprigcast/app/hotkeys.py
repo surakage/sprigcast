@@ -28,6 +28,7 @@ SAVE_REPLAY = "save_replay"  # save the replay buffer's last seconds as clips
 SCREENSHOT = "screenshot"  # a PNG of each shape on air, in the recordings folder
 TOGGLE_CLIPS = "toggle_clips"  # keep clips ready (replay buffer) on / off
 TOGGLE_MODE = "toggle_mode"  # switch between Build and Live
+AWAY_TOGGLE = "away_toggle"  # Away mode on, or Back (sprigcast/away_mode.py, Petal pc-08/link)
 MUTE_ALL = "mute_all"  # mute every sound, or unmute them all when everything is muted
 SCENE_PREFIX = "scene:"
 SOUND_PREFIX = "sound:"  # "sound:<source id>:<toggle|mute|unmute>"
@@ -124,7 +125,7 @@ def sections(collection: SceneCollection,
     groups.append(("Lights", key_lights.hotkey_actions()))  # none (no group) until a light is added
     groups.append(("Plugins", plugin_hooks.hotkey_actions(collection, owners)))
     groups.append(("Gardens and paths", shelf_actions()))
-    groups.append(("SprigCast", [(TOGGLE_MODE, "Switch Build / Live")]))
+    groups.append(("SprigCast", [(TOGGLE_MODE, "Switch Build / Live"), (AWAY_TOGGLE, "Away / Back")]))
     return [(title, items) for title, items in groups if items]
 
 
@@ -275,10 +276,25 @@ class Hotkeys(QObject):
         self._last_fired = ("", "", 0.0)
         self._making: threading.Thread | None = None  # Windows: an empty listener being made off the window's thread
         self._pending: dict[str, str] | None = None  # keys that came while it was being made
+        self._clashes: frozenset = frozenset()  # combos set for more than one key, as last logged
         self._again.connect(self.apply)
+
+    def _log_clashes(self, hotkeys: dict[str, str], bindings: dict[str, str]) -> None:
+        """One line when the combos set twice change, naming the key that fires and the ones that don't (no names:
+        keys are plugin and sprig ids)."""
+        found = clashes(hotkeys)
+        now = frozenset(found)
+        if now == self._clashes:
+            return
+        self._clashes = now
+        for combo, actions in found.items():
+            fires = bindings.get(combo)
+            quiet = ", ".join(a for a in actions if a != fires)
+            log.warning("hotkeys: %s is set for %d keys; only %s fires, not %s", combo, len(actions), fires, quiet)
 
     def apply(self, hotkeys: dict[str, str]) -> None:
         bindings = {combo: action for action, combo in hotkeys.items() if combo}
+        self._log_clashes(hotkeys, bindings)
         # Windows: a garden with no hotkeys keeps the listener too, with nothing to listen for, so the next garden
         # with some doesn't make a new one on the window's thread (Dew, build 13: 409-812 ms on Test Garden -> Main).
         if sys.platform == "win32":
@@ -422,6 +438,17 @@ class Hotkeys(QObject):
             shortcut.deleteLater()
         self._shortcuts = []
         self.mode = "off"
+
+
+def clashes(hotkeys: dict[str, str]) -> dict[str, list[str]]:
+    """{combo: its keys} for every combo set for more than one key. The listener takes one key per combo, so only the
+    last one in the file fires (Dew, build 16: a linked vertical sprig's Freeze key and the one lent to its partner
+    had one combo, and the old one won)."""
+    by_combo: dict[str, list[str]] = {}
+    for action, combo in hotkeys.items():
+        if combo:
+            by_combo.setdefault(combo, []).append(action)
+    return {combo: actions for combo, actions in by_combo.items() if len(actions) > 1}
 
 
 class PushKey:

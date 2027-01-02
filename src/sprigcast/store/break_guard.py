@@ -12,7 +12,7 @@ stream):
     Halfway on: one break at the halfway point of your stream limit instead.
     Ads on breaks on: a Twitch ad (Ad length, 180 s) runs as the break starts, so viewers get the ad while you rest.
     Stream limit minutes (240) after going live: End warning minutes (15) before it, a note offers One more hour
-    and the card says "Ending in 1:00". Goodbye minutes (3) before the limit, your Goodbye bloom goes on air (empty
+    and the card says "Stream ends in 1:00". Goodbye minutes (3) before the limit, your Goodbye bloom goes on air (empty
     finds one with "just chatting", "chatting" or "goodbye" in its name; none found or 0: nothing changes), so you
     can say your goodbyes. At the limit, with Switch to ending on, your Ending bloom goes on air (put
     the Random Clip Player there and your clips play). Then, with Go offline on:
@@ -37,7 +37,7 @@ stream):
     Twitch's own clip player. Your Random Clip Player stops for it and goes on after.
     TikTok: the guard never stops or starts TikTok (user, 2026-12-11); TikTok stays on whatever
     bloom shows, like every other place. Older TikTok settings are kept but do nothing.
-    The note at the limit has Stop: SprigCast stays live and nothing more happens.
+    The note at the limit has Stay Live: SprigCast stays live and nothing more happens.
     A break that would run into the end warning is skipped. Going off air ends everything (a break too).
     Ads, raids and raid picks need Twitch's channel:edit:commercial, channel:manage:raids, user:read:follows and
     channel:manage:redemptions permissions: if you connected Twitch before SprigCast asked for them, connect Twitch
@@ -84,7 +84,7 @@ from sprigcast.core.scene import CARD_START
 from sprigcast.core.cards import clock_text
 from sprigcast.core.source import Source, register
 from sprigcast.plugin_hooks import live_for_viewers, output_since, register_hotkeys, register_item_menu
-from sprigcast.core.lang import tr
+from sprigcast.core.lang import tr, tt
 
 log = logging.getLogger(__name__)
 
@@ -92,10 +92,10 @@ log = logging.getLogger(__name__)
 # stops or starts TikTok, even where an older setting asked it to.
 TIKTOK_ACTIONS = False
 
-PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 74, "adds": "Source",
+PLUGIN = {"id": "break_guard", "name": "Break & End Guard", "version": 77, "adds": "Source",
           "works_with": "Any place you go live",
           "about": "Breaks while you're live (your Break bloom, then back), and a heads-up before your stream limit.",
-          "new": "Simpler settings: one Quick Start with what you set first, the rest under More."}
+          "new": "A phone linked from anywhere buzzes when the stream is about to end by itself. Before: only the PC showed it."}
 
 KIND = "break_guard"
 H = cards.H
@@ -436,7 +436,7 @@ def card_words(s: dict[str, Any], what: str, left: float, length: float) -> card
         return cards.Words(big, str(s.get("label", "") or "").strip(), badge="cup", vine=max(0.0, min(1.0, share)),
                            eyebrow="Break", chip="On Break")  # (user 2026-12-06, plugin looks redesign) top line
     if what == "end":
-        return cards.Words(f"Ending in {shown}", "Thanks for hanging out", badge="cup", eyebrow="Ending",
+        return cards.Words(f"Stream ends in {shown}", "Thanks for hanging out", badge="cup", eyebrow="Stream Ending",
                            chip="Last Minute" if left <= 60 else "Soon",
                            share=max(0.0, min(1.0, left / (60.0 if left <= 60 else 300.0))))
     if what == "raid":  # (user 2026-12-20, a cut-off raid card) the countdown on the top line, the game on its own
@@ -454,7 +454,7 @@ def paint_fitted(words: cards.Words, settings: dict[str, Any], detail: float = 1
         words = replace(words, small=f"{words.small} · {words.eyebrow.lower()}")
     if family.wanted(look):  # (173) the mockup's card: a ring timer, the time, the line, a bar
         soon = family.AMBER if words.chip == "Soon" else family.LEAF
-        accent = family.TWITCH if raid else family.RED if words.eyebrow == "Ending" else soon
+        accent = family.TWITCH if raid else family.RED if words.eyebrow == "Stream Ending" else soon
         share = words.vine if words.vine is not None else words.share if words.share is not None else 1.0
         head, _, clock = words.big.rpartition(" ")
         timed = ":" in clock and not raid
@@ -502,15 +502,19 @@ class BreakGuardSource(Source):
              ("Card Words", ("label", "text", "card_times")))
     # (user 2026-12-22, Petal's step pages) the same settings as the cards, as numbered steps
     # (user 2026-12-27 "Looks good" on Petal's plugins12) Quick Start holds what you set first; the rest is under More
-    labels = {"every": "Break Every", "limit": "Stream Length"}
+    short_text = ("text",)  # (Petal 12-31) two words don't need a tall box
+    labels = {"every": "Break Every", "limit": "Stream Length", "text": "Words Before the Time",
+              "label": "Small Words Under It"}
     off_at_zero = {"every": ("Break Reminders", 60), "limit": ("Stream Limit", 240)}
     steps = (("Quick Start", ("every", "limit")),
              ("Breaks", ("warn", "break_minutes", "break_bloom", "back_to", "auto_break", "halfway", "show_break_in")),
              ("Ending", ("end_warn", "goodbye_minutes", "goodbye_bloom", "end_bloom", "auto_end", "show_end_in",
                          "go_offline", "stop_recording", "end_chat", "end_message")),
-             ("Raid", ("ad_seconds", "break_ads", "end_ad", "no_ad_wait", "raid_to", "raid_followed", "raid_category",
-                       "raid_clip", "raid_message", "viewer_raid_picks", "raid_pick_cost")))
-    step_platforms = {"Raid": "twitch"}  # greyed with Sign In until Twitch is signed in
+             ("Ads", ("ad_seconds", "break_ads", "end_ad", "no_ad_wait")),
+             ("Raid", ("raid_to", "raid_followed", "raid_category", "raid_clip", "raid_message", "viewer_raid_picks",
+                       "raid_pick_cost")),
+             ("The Card", ("card_times", "text", "label")))
+    step_platforms = {"Raid": "twitch", "Ads": "twitch"}  # greyed with Sign In until Twitch is signed in
     long_text = ("end_message", "raid_message")  # whole chat messages show (Petal)
     # (user 2026-12-10 "remove tiktok from the list") no TikTok tab; its settings keep what was saved
     unshown = ("start_bloom", "tiktok_after_starting", "tiktok_breaks", "tiktok_off_at_ending")
@@ -628,14 +632,61 @@ def _put_back(api, keep: dict[str, str]) -> None:
     api.host.commit("program")
 
 
+_last_note = {"title": ""}
+
+
 def _note(api, title: str, detail: str = "", link: str = "", on_click=None, ms: int = 15000) -> None:
+    """A note over the window. It always says who it's from (user's live 2026-12-31: the stream limit's notice was
+    taken for Streamer Punishments')."""
     say = getattr(api.host, "_saved_note", None)
     if say is None:
         return
+    who = tr("Break & End Guard")
+    _last_note["title"] = title
     try:
-        say(title, None, detail=detail, link=link, on_click=on_click, ms=ms, kind="warn")
+        say(title, None, detail=tr("{name}: {value}", name=who, value=tr(detail)) if detail else who,
+            link=tt(link) if link else "", on_click=on_click, ms=ms, kind="warn")
     except Exception:  # noqa: BLE001
         log.debug("break guard: couldn't show the note", exc_info=True)
+
+
+def _let_go_note(api) -> None:
+    """Fade our last note out, if it's still up: what it said is over."""
+    note = getattr(api.host, "saved_note", None)
+    if note is not None and _last_note["title"]:
+        note.let_go(_last_note["title"])
+    _last_note["title"] = ""
+
+
+def clock_at(seconds: float) -> str:
+    """The time of day `seconds` from now, as this computer writes it ("10:31 PM", "22:31")."""
+    from PySide6.QtCore import QLocale, QTime
+
+    then = time.localtime(time.time() + max(0.0, seconds))
+    return QLocale().toString(QTime(then.tm_hour, then.tm_min), QLocale.FormatType.ShortFormat)
+
+
+def one_more_hour(api) -> None:
+    GUARD.later(3600, time.monotonic(), end=True)
+    left = GUARD.answer(time.monotonic())["endIn"]
+    log.info("break guard: One More Hour pressed on the note; the stream limit is now in %s s", left)
+
+
+def not_now(api) -> None:
+    GUARD.later(ASK_AGAIN_S, time.monotonic())
+    log.info("break guard: Not Now pressed on the note; the break waits %d min", ASK_AGAIN_S // 60)
+
+
+def end_break_now(api, settings: dict[str, Any]) -> None:
+    if GUARD.stop(time.monotonic()):
+        log.info("break guard: End the Break pressed on the note")
+        finish_break(api, settings)
+
+
+def ending_s(api, settings: dict[str, Any]) -> float:
+    """How long the ending takes: its ad, or the No-ad wait (the raid runs inside it)."""
+    ad = settings.get("end_ad", True) and _twitch_live(api)
+    return float(ad_s(settings)) if ad else no_ad_wait_s(settings)
 
 
 def _event(api, name: str, data: dict) -> None:
@@ -692,7 +743,7 @@ def run_ad(api, settings: dict[str, Any], on: str, then=None) -> None:
             if "ads" not in _said_missing:
                 _said_missing.add("ads")
                 _note_later(api, tr("Twitch ads need one more permission"),
-                            "Connect Twitch again once in Settings › Going Live › Destinations, then Break & End Guard can run ads.")
+                            "Connect Twitch again once in Settings › Going Live › Destinations, then it can run ads.")
             log.info("break guard: no ad: Twitch was connected before SprigCast asked to run ads")
         except Exception as exc:  # noqa: BLE001 (not Affiliate, cooling down, offline)
             log.info("break guard: Twitch didn't run the ad: %s", _twitch_reason(exc))
@@ -772,7 +823,7 @@ def begin_raid(api, settings: dict[str, Any]) -> None:
                 went = twitch_auth.start_raid(target)
         except twitch_auth.MissingScope:
             _note_later(api, tr("Twitch raids need one more permission"),
-                        "Connect Twitch again once in Settings › Going Live › Destinations, then Break & End Guard can raid.")
+                        "Connect Twitch again once in Settings › Going Live › Destinations, then it can raid.")
         except Exception as exc:  # noqa: BLE001
             log.info("break guard: the raid didn't start: %s", _twitch_reason(exc))
             _note_later(api, tr("The raid didn't start"), _twitch_reason(exc))
@@ -973,6 +1024,7 @@ def go_offline(api, settings: dict[str, Any] | None = None) -> None:
     if output_since("stream") is None:
         return
     log.info("break guard: the stream ends now (every place)")
+    _let_go_note(api)  # its Stay Live would do nothing any more
     try:
         api.host.stop_stream()
     except Exception:  # noqa: BLE001
@@ -996,34 +1048,48 @@ def stop_ending(api) -> None:
         _event(api, "end.changed", {"step": "stopped", "seconds": 0})
 
 
-def begin_break(api, settings: dict[str, Any], minutes: float | None = None) -> None:
+def begin_break(api, settings: dict[str, Any], minutes: float | None = None, by_itself: bool = False) -> None:
     now = time.monotonic()
     GUARD.start(settings, now, None if minutes is None else minutes * 60.0)
     bloom = find_bloom(api, settings.get("break_bloom", ""), BREAK_WORDS)
+    ad = bool(settings.get("break_ads", True)) and _twitch_live(api)
+    length = break_s(settings) if minutes is None else minutes * 60.0
+    log.info("break guard: a break started (%s), %d s, %s, %s", "its time came" if by_itself else "by hand",
+             round(length), "no Break bloom found" if bloom is None else "the Break bloom goes on air",
+             "with a Twitch ad" if ad else "no ad")
     if bloom is None:
-        _note(api, tr("Break started"), "Name your Break bloom in Break & End Guard to switch to it.")
+        _note(api, tr("Break started"), "Pick your Break bloom in its settings to switch to it.")
     else:
         # What to go back to: never the Break bloom itself. A shape already on it keeps what it had before (user
         # 2026-12-07: "did not go back to the scene it switched from it just switched back to the be right back",
         # a second start while on the break remembered the break).
         _remember(api, _back, bloom)
         api.bloom_show({"bloom": bloom.id})
-    log.info("break guard: a break started")
+    if by_itself and bloom is not None:  # the picture changed with nobody pressing anything: say why
+        words = {"name": bloom.name, "time": clock_at(length)}
+        _note(api, tr("Your break started"),
+              tr("{name} is on until {time}, and Twitch is asked for an ad.", **words) if ad
+              else tr("{name} is on until {time}.", **words),
+              "End the break", lambda: end_break_now(api, _settings(api) or settings), ms=round(length * 1000))
     if TIKTOK_ACTIONS and settings.get("tiktok_breaks", False):
         tiktok_off(api, "break")
     _event(api, "break.started", GUARD.answer(now))
-    if settings.get("break_ads", True) and _twitch_live(api):
+    if ad:
         run_ad(api, settings, "break")
 
 
 def finish_break(api, settings: dict[str, Any], put_back: bool = True) -> None:
     if put_back:
         back = find_bloom(api, settings.get("back_to", ""), ()) if str(settings.get("back_to", "")).strip() else None
+        log.info("break guard: the break is over; %s", "the Back To bloom goes on air" if back is not None
+                 else "what was on before goes back on air" if _back else "no bloom to go back to")
         if back is not None:
             api.bloom_show({"bloom": back.id})
         elif _back:
             _put_back(api, _back)
     _back.clear()
+    if _last_note["title"] == tr("Your break started"):
+        _let_go_note(api)
     tiktok_back(api, "break")
     log.info("break guard: the break ended")
     _event(api, "break.ended", GUARD.answer(time.monotonic()))
@@ -1223,9 +1289,11 @@ def say_goodbye(api, settings: dict[str, Any]) -> bool:
         return False
     log.info("break guard: %d min to the limit: the Goodbye bloom goes on air", round(goodbye_s(settings) / 60))
     api.bloom_show({"bloom": bloom.id})
-    _note(api, tr("Time for goodbyes"), f"Your {bloom.name} bloom is on. The ending starts in "
-          f"{round(goodbye_s(settings) / 60)} minutes.", "One more hour",
-          lambda: GUARD.later(3600, time.monotonic(), end=True), ms=30000)
+    left = GUARD.answer(time.monotonic())["endIn"]
+    left = goodbye_s(settings) if left is None else left
+    _note(api, tr("Time for goodbyes"),
+          tr("{name} is on. Your stream limit is at {time}.", name=bloom.name, time=clock_at(left)),
+          "One more hour", lambda: one_more_hour(api), ms=max(30000, round(left * 1000)))
     return True
 
 
@@ -1257,20 +1325,23 @@ def look_now(api) -> None:
             if what == "break_soon":
                 _note(api, tr("A break starts in {value} minutes", value=round(event[1] / 60)),
                       "Your Break bloom goes on air, then SprigCast puts things back.", "Not now",
-                      lambda: GUARD.later(ASK_AGAIN_S, time.monotonic()))
+                      lambda: not_now(api))
             elif what == "ask_break":
-                _note(api, tr("Time for a break?"), f"{round(break_s(settings) / 60)} minutes on your Break bloom.",
+                _note(api, tr("Time for a break?"), tr("{value} minutes on your Break bloom.", value=round(break_s(settings) / 60)),
                       "Take a break", lambda: begin_break(api, _settings(api) or settings))
             elif what == "break_start":
-                begin_break(api, settings, break_s(settings) / 60)
+                begin_break(api, settings, break_s(settings) / 60, by_itself=True)
             elif what == "break_end":
                 finish_break(api, settings)
             elif what == "break_over":
                 finish_break(api, settings, put_back=False)
             elif what == "end_soon":
-                log.info("break guard: the stream limit is in %d s", round(event[1]))
-                _note(api, tr("Almost time to end"), f"Your stream limit is in {round(event[1] / 60)} minutes.",
-                      "One more hour", lambda: GUARD.later(3600, time.monotonic(), end=True), ms=30000)
+                ends = bool(settings.get("go_offline", True))
+                log.info("break guard: the stream limit is in %d s (then %s); a note offers One More Hour",
+                         round(event[1]), "the stream ends by itself" if ends else "a note asks")
+                _note(api, tr("Your stream limit is at {time}", time=clock_at(event[1])),
+                      "Your stream then ends by itself, everywhere." if ends else "Nothing ends by itself.",
+                      "One more hour", lambda: one_more_hour(api), ms=60000)
             elif what == "goodbye":
                 say_goodbye(api, settings)
             elif what == "end":
@@ -1280,19 +1351,21 @@ def look_now(api) -> None:
                 bloom = find_bloom(api, settings.get("end_bloom", ""), ("end", "outro")) \
                     if settings.get("auto_end", False) else None
                 if bloom is not None and bloom.id not in api.col.active_scenes.values():
+                    log.info("break guard: the Ending bloom goes on air")
                     _end_back.clear()
                     _remember(api, _end_back, bloom)
                     api.bloom_show({"bloom": bloom.id})
                 if TIKTOK_ACTIONS and settings.get("tiktok_off_at_ending", True):
                     tiktok_off(api, "end")
                 if settings.get("go_offline", True):
+                    length = ending_s(api, settings)
                     _note(api, tr("Your stream is ending"),
-                          "An ad, a raid, then every place ends together.", "Stop", lambda: stop_ending(api),
-                          ms=120000)
+                          tr("Every place goes offline at about {time}.", time=clock_at(length)), "Stay Live",
+                          lambda: stop_ending(api), ms=max(30000, round(length * 1000)))
                     begin_ending(api, settings)
                 else:
                     _note(api, tr("Time to end the stream"), "You reached your stream limit.", "One more hour",
-                          lambda: GUARD.later(3600, time.monotonic(), end=True), ms=60000)
+                          lambda: one_more_hour(api), ms=60000)
             elif what == "finish_next":
                 if event[1] in ("ad", "wait"):
                     begin_raid(api, settings)

@@ -168,3 +168,21 @@ def test_a_refused_swap_is_tried_again(monkeypatch, tmp_path):
     monkeypatch.setattr(Path, "replace", flaky)
     community.save_json(tmp_path / "x.json", {"a": 1})
     assert refused and community.load_json(tmp_path / "x.json") == {"a": 1}
+
+
+def test_the_sign_in_is_read_once_in_a_while_and_at_once_after_a_change(monkeypatch):
+    """User's live 2026-12-31: Streamer Punishments read it once per reward each second on the window's thread, and
+    one read held the window 460 ms."""
+    from sprigcast import community
+    from sprigcast.output import twitch_auth
+
+    reads, now = [], [100.0]
+    login = ["one"]
+    monkeypatch.setattr(twitch_auth, "remembered_login", lambda: reads.append(1) or login[0])
+    monkeypatch.setattr(community.time, "monotonic", lambda: now[0])
+    assert [community._account() for _ in range(20)] == ["one"] * 20 and len(reads) == 1
+    login[0] = "two"
+    monkeypatch.setattr(twitch_auth, "login_changes", twitch_auth.login_changes + 1)  # as a sign-in does
+    assert community._account() == "two" and len(reads) == 2
+    now[0] += 6
+    assert community._account() == "two" and len(reads) == 3

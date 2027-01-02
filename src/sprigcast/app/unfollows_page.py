@@ -225,7 +225,7 @@ class UnfollowsPage(QWidget):
 
             from sprigcast.app import message as msgbox
 
-            if msgbox.question(self, tr("Clear All"), tr("Clear every line from the Unfollows list?")) \
+            if msgbox.question(self, tr("Clear All"), tr("Clear every line from the Unfollows list?"), go=tt("Clear All")) \
                     != QMessageBox.StandardButton.Yes:
                 return
         _back().forget(user_id)

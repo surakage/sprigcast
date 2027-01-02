@@ -70,11 +70,12 @@ void main() {
   );
 
   void noPcRows() {
-    for (final k in ['meFriend', 'meLook', 'meUpdates', 'meHelp']) {
+    for (final k in ['meLook', 'menuLanguage', 'meUpdates', 'meHelp']) {
       expect(find.byKey(Key(k)), findsOneWidget, reason: k);
     }
     expect(find.byKey(const Key('meBot')), findsNothing);
-    expect(find.text(t('No PC Paired')), findsOneWidget);
+    expect(find.byKey(const Key('meAlerts')), findsNothing, reason: 'alerts come from a paired PC');
+    expect(find.text(t('Pair A PC')), findsOneWidget);
   }
 
   Future<void> openHelp(WidgetTester tester) async {

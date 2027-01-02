@@ -135,3 +135,46 @@ def test_a_rows_words_open_it_too(window, monkeypatch):
     QTest.mouseClick(window.windowHandle(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, at)
     _settle()
     assert opened == ["filters"]
+
+
+def test_a_slow_switch_between_screens_is_logged_part_by_part(window, qapp, monkeypatch, caplog):
+    """(Dew, build 16: the switch to Main held 342 and 922 ms, with no line saying where) a slow switch names its
+    parts and how long the window took to lay out and draw after."""
+    import logging
+
+    from sprigcast.app import main_window
+
+    monkeypatch.setattr(main_window, "MODE_SLOW_MS", 0)
+    with caplog.at_level(logging.INFO, logger="sprigcast.app.main_window"):
+        window._set_mode("live")
+        import time
+
+        end = time.time() + 2.5
+        while time.time() < end and not any(r.getMessage().startswith("mode:") for r in caplog.records):
+            qapp.processEvents()
+            time.sleep(0.01)
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("mode: the switch to")]
+    assert len(lines) == 1, lines
+    assert lines[0].startswith("mode: the switch to Live held")
+    assert "panels" in lines[0] and "canvas view" in lines[0] and "laying out and drawing" in lines[0]
+
+
+def test_no_text_box_takes_the_keyboard_on_the_way_to_build(window):
+    """The bloom's name had a blinking text cursor after a switch to Build (Lichen, build 17): typing would have
+    renamed it, and a Display Capture of the window was drawn again for each blink."""
+    from PySide6.QtWidgets import QLineEdit, QPushButton, QWidget
+
+    w = window
+    w._set_mode("live")
+    w.activateWindow()
+    _settle()
+    # Qt hands it on to the next one in the Tab order as a part hides: here straight to the name
+    hides = next(b for b in w.findChildren(QPushButton) if b.isVisible() and b.isEnabled() and b.text() == "Both")
+    QWidget.setTabOrder(hides, w.prop_name)
+    hides.setFocus()
+    w._set_mode("build")
+    _settle()
+    assert w.prop_name.isVisible() and not isinstance(QApplication.focusWidget(), QLineEdit)
+    w.prop_name.setFocus()  # asked for: it stays
+    w._set_mode("build")
+    assert w.prop_name.hasFocus()

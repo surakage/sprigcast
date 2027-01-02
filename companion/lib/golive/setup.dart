@@ -9,7 +9,8 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../feel.dart';
-import '../api/client.dart' show ApiError;
+import '../api/client.dart' show ApiError, Link;
+import '../api/model.dart' show CompanionModel;
 import '../log.dart';
 import '../ui/kit.dart';
 import '../ui/scanner_error.dart';
@@ -79,11 +80,27 @@ class GoPick extends StatelessWidget {
   }
 }
 
+/// Whether to offer Get Keys From My PC: on the home link (the PC never sends keys through the room), the PC can send
+/// them, this phone can go live by itself, and it lacks a Twitch, YouTube or Kick key.
+bool offerKeysFromPc(CompanionModel? m, [GoSetup? setup]) =>
+    m != null &&
+    GoSetup.supported &&
+    m.link == Link.connected &&
+    !m.viaAnywhere &&
+    m.features.contains('phone.streamKeys') &&
+    goPlaces.any((p) => !(setup ?? goSetup).keys.containsKey(p.id));
+
 /// Get Keys From My PC: the PC shows "Send your stream keys?" and answers with the keys of its places.
 class KeysFromPc extends StatefulWidget {
-  const KeysFromPc({super.key, required this.setup, required this.ask});
+  const KeysFromPc({super.key, required this.setup, required this.ask, this.again = false, this.quiet = false});
   final GoSetup setup;
   final Future<Map<String, dynamic>> Function() ask;
+
+  /// A small Get Again for a row, once keys are in (Get Ready, Petal).
+  final bool again;
+
+  /// No note once saved: the page shows the keys itself (Get Ready, Petal). Problems still say so.
+  final bool quiet;
 
   @override
   State<KeysFromPc> createState() => KeysFromPcState();
@@ -93,7 +110,10 @@ class KeysFromPcState extends State<KeysFromPc> {
   bool waiting = false;
 
   Future<void> _get() async {
-    setState(() => waiting = true);
+    setState(() {
+      waiting = true;
+      saved = false;
+    });
     String said;
     try {
       // the PC asks "Send Your Stream Keys?" and answers {waiting: true} until the streamer picks (Linden: poll every
@@ -112,6 +132,7 @@ class KeysFromPcState extends State<KeysFromPc> {
           ? t('1 Key Saved')
           : t('{0} Keys Saved', [got]);
       if (got > 0) Buzz.mediumImpact();
+      saved = got > 0;
     } on ApiError catch (e) {
       said = e.code == 'declined' ? t('Not Sent') : e.message;
     } catch (e) {
@@ -119,11 +140,17 @@ class KeysFromPcState extends State<KeysFromPc> {
     }
     if (!mounted) return;
     setState(() => waiting = false);
+    if (widget.quiet && saved) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(said)));
   }
 
+  bool saved = false;
+
   @override
   Widget build(BuildContext context) {
+    if (widget.again) {
+      return SmallButton(label: waiting ? t('Answer on Your PC') : t('Get Again'), onTap: waiting ? null : _get);
+    }
     return CanopyButton.job(
       Canopy.apply,
       icon: Icons.computer_rounded,
@@ -636,7 +663,10 @@ String cardJoke(String card) => switch (card) {
 /// Read Chat Aloud before going live: rows for Me > Look > While Live (while live it's a chip on the live screen).
 /// Test Voice (S26 2026-12-13: nothing was heard all stream): one line said now, before going live.
 class ReadAloudSwitch extends StatefulWidget {
-  const ReadAloudSwitch({super.key});
+  const ReadAloudSwitch({super.key, this.leading});
+
+  /// An icon before the switch, where the rows around it have one (Chat's gear).
+  final Widget? leading;
 
   @override
   State<ReadAloudSwitch> createState() => _ReadAloudSwitchState();
@@ -688,6 +718,7 @@ class _ReadAloudSwitchState extends State<ReadAloudSwitch> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SwitchRow(
+            leading: widget.leading,
             title: t('Read Chat Aloud'),
             sub: note,
             subColor: warn ? Canopy.warn : null,

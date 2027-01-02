@@ -67,6 +67,7 @@ FULL_EVERY = 6  # every this many watches (3 s) the settings are written out and
 # SPRIGCAST_LOG_CONTROL=1: every LOG_EVERY_S, one line per app with what it asked (how often, and the ms spent
 # answering) and one with the time spent looking for changes, to see what a connected app costs while live.
 CONTROL_LOG = os.environ.get("SPRIGCAST_LOG_CONTROL", "") == "1"
+SLOW_ANSWER_MS = 150.0  # a request answered this slowly held the window: said with the app's name
 LOG_EVERY_S = 10.0
 WATCH_MS = 500  # how often stream and record states are compared while an app is connected
 
@@ -173,6 +174,60 @@ def _outcome(out: dict | None) -> str | dict | None:
     return None
 
 
+_SLOW_INSIDE_SAID: dict[str, float] = {}
+
+
+def caller_outside_api() -> str:
+    """Who in SprigCast called the API (a plugin's api.source_set): "plugin video_requests (_keep_player)", or the
+    file and function for the rest of SprigCast. Never an app: those come over the socket."""
+    frame = sys._getframe(1)
+    skip = (f"{os.sep}control{os.sep}", "control_server.py", "main_window.py", "contextlib.py")
+    while frame is not None and any(part in frame.f_code.co_filename for part in skip):
+        frame = frame.f_back
+    if frame is None:
+        return "SprigCast"
+    path = Path(frame.f_code.co_filename)
+    if path.parent.name == "store" or "plugins" in path.parts:
+        return f"plugin {path.stem} ({frame.f_code.co_name})"
+    return f"{path.name} {frame.f_code.co_name}"
+
+
+def _say_slow_inside(what: str, ms: float) -> None:
+    """A change made inside SprigCast through the API (a plugin) that held the window (Dew, build 17: Video
+    Requests' player address after a switch to Main, 396 ms). Once a minute per caller."""
+    who = caller_outside_api()
+    now = time.monotonic()
+    if now - _SLOW_INSIDE_SAID.get(who, -1e9) < 60.0:
+        return
+    _SLOW_INSIDE_SAID[who] = now
+    log.info("control: %s changed %s through the API and held the window %.0f ms", who, what, ms)
+
+
+def _countdown(card, seconds: int) -> None:
+    """A quiet "Closes by itself in 42 s" line on a phone's question card (Dew 01-01: the 60 s keys card was easy to
+    miss and ran out unseen). Ticks once a second; stops with the card."""
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QLabel
+
+    from sprigcast.app import theme
+    from sprigcast.core.lang import tr
+
+    left = [seconds]
+    line = QLabel(tr("Closes by itself in {n} s", n=left[0]), card)
+    line.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
+    card.add_widget(line)
+    tick = QTimer(card)
+
+    def step() -> None:
+        left[0] = max(0, left[0] - 1)
+        line.setText(tr("Closes by itself in {n} s", n=left[0]))
+        if not left[0]:
+            tick.stop()
+
+    tick.timeout.connect(step)
+    tick.start(1000)
+
+
 class WindowHost:
     """ControlApi's view of the main window (see control/api.py Host)."""
 
@@ -193,9 +248,22 @@ class WindowHost:
         self.w._settings_changed(sources)
 
     def commit(self, what: str) -> None:
+        began = time.perf_counter()
+        try:
+            self._commit(what)
+        finally:
+            ms = 1000 * (time.perf_counter() - began)
+            if ms >= SLOW_ANSWER_MS:
+                from sprigcast.control import who
+
+                if not who._asking:  # an app over the socket is said by _say_slow, with its name
+                    _say_slow_inside(what, ms)
+
+    def _commit(self, what: str) -> None:
         w = self.w
         before = dict(getattr(w, "_audio_on_air", None) or {})  # on air before this change (the last Sound refresh)
-        w._changed()
+        own_step, self._own_step = getattr(self, "_own_step", False), False
+        w._changed(undo_later=not own_step)  # a batch's own step is taken at once: an app may undo it next
         if what == "program":
             self._follow_program(before)
         elif what == "items":
@@ -334,12 +402,13 @@ class WindowHost:
         from sprigcast.core.lang import tr
 
         card = MessageCard(tr("Send Your Stream Keys?"),
-                           tr("{device} asks for the Twitch, YouTube and Kick stream keys saved in SprigCast, to go "
+                           tr("{device} asks for the Twitch, YouTube, Kick and TikTok stream keys saved in SprigCast, to go "
                               "live from the phone. Send them only to your own phone.", device=device),
                            self.w, "ask")
         no = card.add_button("Don't Send")
         yes = card.add_button("Send", primary=True)
         card.set_default(no)
+        _countdown(card, 60)
         told = []
 
         def finished(*_):
@@ -358,6 +427,47 @@ class WindowHost:
 
         QTimer.singleShot(60_000, too_late)
         log.info("control: a paired device asked for the stream keys")
+        card.show()
+        card.raise_()
+        card.activateWindow()
+        return card
+
+    def ask_anywhere_on(self, device: str, answer):
+        """phone.anywhere {"on": true} (the phone's setup page): "Control From Anywhere?" on the PC, not waiting.
+        answer(True) only for Turn On; Not Now, Esc, closing it or 60 s unanswered is answer(False). Enter is Not
+        Now's, so a stray key never turns it on."""
+        from PySide6.QtCore import QTimer
+
+        from sprigcast.app.message import MessageCard
+        from sprigcast.core.lang import tr
+
+        card = MessageCard(tr("Control From Anywhere?"),
+                           tr("{device} asks to control SprigCast when it's away from your home network. Turn it on "
+                              "only for your own phone.", device=device),
+                           self.w, "ask")
+        no = card.add_button("Not Now")
+        yes = card.add_button("Turn On", primary=True)
+        card.set_default(no)
+        _countdown(card, 60)
+        told = []
+
+        def finished(*_):
+            if not told:
+                told.append(True)
+                answer(card.clicked is yes)
+                card.deleteLater()
+
+        card.finished.connect(finished)
+
+        def too_late():
+            if not told:
+                try:
+                    card.reject()
+                except RuntimeError:  # gone with its window
+                    pass
+
+        QTimer.singleShot(60_000, too_late)
+        log.info("anywhere: a paired phone asked to turn on Control From Anywhere")
         card.show()
         card.raise_()
         card.activateWindow()
@@ -464,9 +574,14 @@ class WindowHost:
         after an undo."""
         self.w._refresh_all()
 
+    def undo_now(self) -> None:
+        """An earlier change still waiting for its Undo step (an app's) gets it now, before a batch changes things."""
+        self.w._undo_now()
+
     def new_undo_step(self) -> None:
         """The next change is an undo step of its own, however soon after the last (a batch from an app)."""
         self.w._undo_at = 0.0
+        self._own_step = True
 
     def bloom_screenshot(self, scene_id: str, name: str, width: int | None, save: bool,
                          as_data: bool) -> dict[str, Any] | None:
@@ -867,6 +982,19 @@ class ControlServer(QObject):
     def _devices_changed(self) -> None:
         """A device was paired or removed here: saved at once, merged with the saved list."""
         self.sync_devices(save=True)
+        links = getattr(self, "anywhere", None)
+        if links is not None:
+            links.sync()  # a removed phone's Control From Anywhere ends with it (its room and secret go)
+
+    def start_anywhere(self) -> None:
+        """Control From Anywhere (app/anywhere_link.py): a link for each phone with its switch on. Nothing runs, and
+        nothing is reached, while every switch is off."""
+        from sprigcast.app.anywhere_link import Links, register_actions
+
+        if getattr(self, "anywhere", None) is None:
+            self.anywhere = Links(self)
+            register_actions(self.anywhere)
+        self.anywhere.sync()
 
     def keep_devices(self) -> None:
         """Settings → Save and closing: what's paired is saved (and anything another copy saved is kept)."""
@@ -943,8 +1071,9 @@ class ControlServer(QObject):
                 if socket.peerAddress().isLoopback():
                     continue
                 if self._unheard.get(socket, 0) >= PINGS_MISSED:
-                    log.info("control: %s doesn't answer any more (it left the network or went to sleep): "
-                             "connection let go", self._who(socket))
+                    link = "from anywhere" if getattr(socket, "link", None) is not None else "on the home network"
+                    log.info("control: %s (%s) doesn't answer any more (it left the network or went to sleep): "
+                             "connection let go", self._who(socket), link)
                     socket.abort()
                     continue
                 self._unheard[socket] = self._unheard.get(socket, 0) + 1
@@ -1031,6 +1160,10 @@ class ControlServer(QObject):
 
     def stop(self) -> None:
         self.keep_devices()  # closing or restarting: what's paired now is what the next start finds
+        links = self.__dict__.get("anywhere")
+        if links is not None:
+            links.stop()  # the rooms stay: the phones find them again at the next start
+            self.anywhere = None
         if self.server is None:
             return
         self.home_look.stop()
@@ -1202,6 +1335,26 @@ class ControlServer(QObject):
                 log.info("control: taking a new connection took %.0f ms (%s)", took, ", ".join(
                     f"{name} {1000 * (at - marks[i][1]):.0f}" for i, (name, at) in enumerate(marks[1:])))
 
+    def adopt_anywhere(self, peer, device) -> None:
+        """A phone linked from anywhere (app/anywhere_link.py): its sealed stream, a session like any app's, with
+        the away allow-list and its own paired key as the only way in."""
+        from sprigcast.app.anywhere_link import make_session
+
+        session = make_session(self.native, self.pairing, device, peer)
+        self.sessions[peer] = session
+        peer.textMessageReceived.connect(lambda text, s=peer: self._arrived(s, text))
+        peer.disconnected.connect(lambda s=peer: self._gone(s))
+        # Its pings are answered by the Peer itself (the relay room checks the phone): without this every link from
+        # anywhere was let go ~100 s in, the phone unaware (Dew 01-01 run C, the hand-off's stream ended unheard).
+        peer.pong.connect(lambda _ms, _data, s=peer: self._unheard.pop(s, None))
+        peer.sendTextMessage(session.hello())
+        self._labels[peer] = (f"{device.name} from anywhere", time.monotonic())
+        log.info("control: %s connected from anywhere", device.name)
+        if self.ready and len(self._natives()) == 1:
+            self.native.changes()
+        self.watch.start()
+        self.on_clients_changed(len(self.sessions))
+
     def _mark_seen(self, session, leaving: bool = False) -> None:
         """A paired device's key signed in (once per connection) or its connection closed: its last_seen is now."""
         key = getattr(session, "key", "")
@@ -1224,6 +1377,7 @@ class ControlServer(QObject):
         gone = self.sessions.get(socket)
         if gone is not None:
             self._mark_seen(gone, leaving=True)
+            gone.left = True  # a hand-off asked on it doesn't end the PC's stream (phone_actions._end)
         label, since = self._labels.pop(socket, ("an unnamed app", time.monotonic()))
         if gone is not None and (getattr(gone, "key", "") or getattr(gone, "name", "")):
             # Signed in with a key: its paired name says more than what it sent as it connected (Streamer.bot
@@ -1316,15 +1470,30 @@ class ControlServer(QObject):
             self.__dict__.setdefault("_held", []).append((socket, text))  # asked before the window was there: answered once it is
             return
         if session is not None:
-            began = time.perf_counter() if CONTROL_LOG else 0.0
+            began = time.perf_counter()
             self._pump(socket, session.receive(text))
+            ms = 1000 * (time.perf_counter() - began)
             if CONTROL_LOG:
-                self._count_asked(socket, session, 1000 * (time.perf_counter() - began))
+                self._count_asked(socket, session, ms)
+            if ms >= SLOW_ANSWER_MS:
+                self._say_slow(socket, session, ms)
             self._mark_seen(session)
             if '"events"' in text:
                 self._check_chat()
             if getattr(session, "may_change", True):
                 self.soon()  # a request may have changed something: tell everyone (and the asker) once it settles
+
+    def _say_slow(self, socket: QWebSocket, session, ms: float) -> None:
+        """A request that held the window, by the app that asked and what it asked (Dew, build 17: a source.set held
+        a switch to Main 396 ms and the log couldn't say which app sent it). Once a minute per app at most."""
+        who = self._who(socket)
+        said = self.__dict__.setdefault("_slow_said", {})
+        now = time.monotonic()
+        if now - said.get(who, -1e9) < 60.0:
+            return
+        said[who] = now
+        kinds = ", ".join(getattr(session, "asked", None) or ["(no request)"])
+        log.info("control: %s asked %s and held the window %.0f ms", who, kinds, ms)
 
     def _count_asked(self, socket: QWebSocket, session, ms: float) -> None:
         """The control log (CONTROL_LOG): what each app asked and the time its answers took, added up."""

@@ -185,6 +185,32 @@ class SlowDevice:
         self.reopens += 1
         self.samples.clear()  # judged afresh once it's open again
         return "reopen"
+def pause_why(pause, seconds: float) -> tuple[float, str | None]:
+    """How long a device gave nothing and whose doing that was, from the engine's own reader (SoundCapture.pause), for
+    the log; None when nothing was missing. Mike's mic and capture card stopped together for 1.6 s while live (E2-7110,
+    0.7 build 17) and the log said only "its sound system paused", whoever held it up."""
+    try:
+        said = pause() if pause is not None else None
+    except Exception:  # noqa: BLE001 (only for the log)
+        said = None
+    if said is None:
+        return seconds, "its sound system paused"
+    new, length, late, lost = said
+    if not new:
+        return seconds, None
+    if late >= length * 0.5:
+        why = f"this computer was too busy: SprigCast's reader got no turn for {late:.1f} s"
+    elif late >= 0:
+        why = f"{SYSTEM_NAME} passed on no sound; SprigCast looked all the while, at most {late * 1000:.0f} ms apart"
+    else:
+        why = "its sound system paused"
+    if lost >= 0.05:
+        why += f"; {lost:.1f} s it recorded meanwhile never came"
+    elif lost >= 0 and 0 <= late < length * 0.5:
+        why += "; the device itself recorded nothing meanwhile"
+    return length, why
+
+
 PY_CUSHION = BLOCK * 2  # a sound Python pushes keeps about 43 ms queued ahead in the engine
 # A web page's sound keeps more: switching to a bloom full of pages holds Python up for 50 to 100 ms a few times,
 # and with two blocks a clips page ran dry 5 to 7 times in its first 30 s on air, every time (the user's stream,
@@ -341,6 +367,7 @@ class LevelLog:
         self.since = time.monotonic() if now is None else now
         self.inputs = inputs  # sound id -> its device's name, for the microphones and cards the engine has open
         self._silent: dict[str, int] = {}  # minutes in a row an input gave nothing (-1 once said)
+        self._silent_said: set[str] = set()  # inputs whose silence was said: once a run each
         self.off_air: Callable[[], frozenset] = frozenset  # sounds left out of the mix in this bloom (bloom_out)
         self._clipped: dict[str, float] = {}  # when a sound going over 0 dB was last said
         self._hot: dict[str, int] = {}  # an input's hot minutes (up one each hot minute, down one each other)
@@ -466,8 +493,12 @@ class LevelLog:
             self._silent[sid] = minutes + 1
             if minutes + 1 >= self.SILENT_MINUTES:
                 self._silent[sid] = -1
+                if sid in self._silent_said:
+                    continue  # once a run: a console that's off is silent after every bloom switch (Dew: 13 a day)
+                self._silent_said.add(sid)
                 blocked = microphone_blocked()
-                normal = not blocked and "nvidia broadcast" in (device or "").lower()  # its usual silence: INFO
+                # its usual silence is INFO: NVIDIA Broadcast with no voice, a capture card while the console is off
+                normal = not blocked and ("nvidia broadcast" in (device or "").lower() or _card_sound(device))
                 log.log(logging.INFO if normal else logging.WARNING,
                         "sound %s: only silence from %s for %d min, though the device is open. %s", sid,
                             device or "the default recording device", minutes + 1,
@@ -973,6 +1004,7 @@ class NativeMixer:
                 settings["monitor"] = False  # heard with low delay on its own: not twice through the monitor mix
             if sound is None:
                 sound = self._known[key] = _Sound(source, self._engine.add_source(**settings))
+                self._ids_kept = None
                 sound.settings = tuple(settings.items())
             elif sound.settings != tuple(settings.items()):
                 self._engine.set_source(sound.id, **settings)
@@ -989,6 +1021,7 @@ class NativeMixer:
             out.append((source, sound))
         for key in [k for k in self._known if k not in alive]:
             sound = self._known.pop(key)
+            self._ids_kept = None
             self._end_capture(sound, hand_back=False)  # it's leaving: Python would open its device just to close it
             if sound.page is not None:
                 sound.page.feed(None)
@@ -1054,7 +1087,12 @@ class NativeMixer:
 
     def _engine_ids(self, pushed: bool = True) -> dict:
         """Source id -> its sound in the engine (a ducking filter follows it there). pushed=False: only the
-        sounds the engine reads itself (its own capture or player), not those Python pushes."""
+        sounds the engine reads itself (its own capture or player), not those Python pushes. Kept until a sound comes
+        or goes: made again for each filter chain at each look, it took a sixth of this thread's Python on a garden
+        with 50 sounds, while the window waited for its turn."""
+        kept = self.__dict__.get("_ids_kept") if pushed else None
+        if kept is not None:
+            return kept
         ids = {}
         for sound in self._known.values():
             if not pushed and sound.capture is None and sound.media is None:
@@ -1062,6 +1100,8 @@ class NativeMixer:
             sid = getattr(sound.obj, "id", None)
             if sid is not None:
                 ids[str(sid)] = sound.id
+        if pushed:
+            self._ids_kept = ids
         return ids
 
     def _link(self, source, sound: _Sound, heard: dict) -> None:
@@ -1307,9 +1347,13 @@ class NativeMixer:
             # 655 during a test stream, said only as INFO)
             gone, sound.was_gone = sound.was_gone, False
             # Mikedog151's mic, build 19: unplugged for 169.5 s was put down to "its sound system paused"
+            seconds, why = watch.paused_s, "its device was gone, then came back"
+            if not gone:
+                seconds, why = pause_why(getattr(sound.capture, "pause", None), seconds)
+            if why is None:
+                return False  # only this look was late: the engine had its sound all the while
             (log.warning if awake.held() else log.info)(
-                "sound %s: %s gave nothing for %.1f s, then went on (%s)", sid, device, watch.paused_s,
-                "its device was gone, then came back" if gone else "its sound system paused")
+                "sound %s: %s gave nothing for %.1f s, then went on (%s)", sid, device, seconds, why)
         elif said == "steady":
             log.info("sound %s: %s delivers a steady %s, opened again or not; left as it is (the engine evens a "
                      "steady rate out)", sid, device, delivered)

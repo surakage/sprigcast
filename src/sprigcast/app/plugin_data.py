@@ -15,7 +15,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QPushButton
 
 from sprigcast.app import theme
-from sprigcast.core.lang import tr, tt
+from sprigcast.core.lang import day_words, tr, tt
 
 
 def board_of(cls):
@@ -103,9 +103,10 @@ def _when(stem: str) -> str:
     from datetime import datetime
 
     try:
-        return datetime.strptime(stem[:19], "%Y-%m-%d %H-%M-%S").strftime("%b %d, %Y, %H:%M") + stem[19:]
+        at = datetime.strptime(stem[:19], "%Y-%m-%d %H-%M-%S")
     except ValueError:
         return stem
+    return f"{day_words(at, year=True)}, {at:%H:%M}{stem[19:]}"
 
 
 def clear_now(parent, board, ask: bool = True) -> bool:
@@ -116,6 +117,6 @@ def clear_now(parent, board, ask: bool = True) -> bool:
 
     if ask and message.question(parent, tr("Clear Data"),
                                 tr("Clear everything this plugin keeps? It's backed up first, so Restore can undo it."),
-                                ) != QMessageBox.StandardButton.Yes:
+                                go=tt("Clear Data")) != QMessageBox.StandardButton.Yes:
         return False
     return bool(community.clear_data(board))

@@ -102,7 +102,7 @@ from sprigcast import (community, critter_battle, critter_growth, critter_move_f
 from sprigcast.chat.feed import CHAT_READERS, FEED
 from sprigcast.community import number
 from sprigcast.control.native import ApiError, register_action, send_event
-from sprigcast.core import cards, drawn, painted
+from sprigcast.core import cards, drawn, painted, system_fonts
 from sprigcast.core import motion
 from sprigcast.core import showing as on_screen
 from sprigcast.core.source import Source, register
@@ -111,7 +111,7 @@ from sprigcast.plugin_hooks import live_for_viewers, register_hotkeys, register_
 
 log = logging.getLogger(__name__)
 
-PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 109, "adds": "Source",
+PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 113, "adds": "Source",
           "platforms": ("twitch", "youtube", "kick"),
           "works_with": "Twitch and Kick channel rewards, and YouTube, Kick and TikTok chat",
           "needs": ("Twitch channel points for the Basket rewards (Affiliate or Partner); YouTube viewers type !catch, Kick uses its channel rewards",
@@ -120,19 +120,11 @@ PLUGIN = {"id": "critter_catch", "name": "Critter Catch", "version": 109, "adds"
                     "Chat Bot Points turned on, for Leaves on a catch and Field Journal milestones (optional)",
                     "TikFinity on Windows with Send TikTok Chat on, for catching from TikTok chat (optional)",),
           "about": "Wild Village Critters wander onto your stream; viewers throw Baskets to fill their Field Journal.",
-          "new": "Lighter on your computer: the graphics card draws the critters. Before: One !catch now does both: your partner attacks first, then your Basket is thrown by itself. "
-                 "Slower computer? Set Overlay to Hide, Chat Only: nothing is drawn or played, and chat answers right away. "
-                 "With no channel point reward picked, Twitch chat is told to type !catch, and it works there. "
-                 "Before: The day's free Baskets no longer make SprigCast pause when a viewer first chats, and catches are saved without holding up the window. "
-                 "On Build its card shows only while you right-click it and pick Show Sample, so it never covers the canvas. Before: Settings as cards: each Basket is a card with its picture that opens to its rewards, extras are switch cards, and the steps are short (Quick Start, Baskets, Catching, Visits, Rare Critters, Sound and Chat, Leaderboard). "
-                 "Tidier settings: Quick Start shows each chat with its logo, the chances and how often each rarity visits have a step of their own, the chat lines sit with Catching, and Glimmers and Guardians each have their own switch. "
-                 "The first critter of a stream no longer makes a slow PC pause while its data is read. Its settings fit the new plugin pop-up: Quick Start has only the command and which chats can type it, then Baskets, Catching, Visits and Leaderboard, with this month's board, Back Up, Restore and Clear Data. Clear Data empties the board and never a viewer's Field Journal. "
-                 "Critter Catch no longer changes the name or the cost of the channel point reward you pick for a Basket: both stay as you set them in Tools > Rewards. "
-                 "More to pick from in the shop: healing in four sizes (Dewdrop 25 health, Dewberry 50, Honeyberry 100, Sunpetal Tonic all of it), move items in four sizes (Zest Seed 2 uses on every move, Zest Sprig 4, Zestroot 6, Zest Bloom all of them) and one remedy for each status effect (new: Dry Moss for Soaked, Wakepepper for Drowsy). In chat the shop is listed a part at a time: !baskets shop, !baskets shop heal, !baskets shop moves, !baskets shop cures. Before: TikTok chat can catch too: with TikTok Chat Throws Too on (or Chat Bot Points counting on TikTok), TikTok viewers type the commands through TikFinity on Windows. TikTok takes few chat lines, so there Critter Catch says a line every few seconds at most and shows misses on the stream only. Before: Every move now looks like itself on the stage: a partner throws, swipes, sprays, drops, rushes or calls up a storm in its move's own colors, and moves its body with it. A status effect plays on the critter that has it, with a small sign beside the health bar. Before: Status effects: strong moves can leave a critter Singed, Chilled, Soaked, Tangled, Dazed, Drowsy or Spooked until it shakes it off or gets a remedy from the shop (!heal). Paid gifts give Baskets: Kicks, TikTok gift coins and YouTube Super Chats put a stated number in the viewer's bag. Kick chat can type the commands once Chat Bot Points count on Kick, or with Kick Chat Throws Too. Three new Baskets in the shop, each with its own look, catch light and perk: a Frost Basket (a critter that breaks out can't run off), an Ember Basket (breaking out still costs it health) and a Star Basket (3 times the chance on a Glimmer). Critters visit less often while chat is quiet (bots and your own accounts never count). Basket bag and shop: a starter comes with 10 Baskets, your first chat line each day gives 5 more, typed throws use them, and !baskets buys more with Chat Bot Points. A partner that is hit stays hurt and heals with time, or at once with a Dewberry or Sunpetal Tonic (!heal). Each move has its own number of uses (fewer for stronger ones) that come back with time, or with a Zestroot. !catch always answers: your first !catch sends your partner in to wear the critter down, the next one throws. A missed Basket is said in chat. The wild critter hits back every time, and chat shows your partner's health. Catching one you already have gives your partner XP by its level. A falling Basket fades in from the sky instead of showing cut at the top. Lighter: critters and Baskets are kept at the size your leaf shows them, so a visit uses far less "
-                 "memory. Viewers pick a starter critter (!starter) before they can catch, and everyone starts as new: "
-                 "Field Journals begin empty once with this update (a copy of the old one is kept). Send your partner critter in with !catch send: it wears the wild one down, so every Basket works better. "
-                 "A rebuilt critter stands, breathes and looks about smoothly while it waits, and turns to run when it bolts. Critters turn up at set levels. Stronger ones are harder to catch, so a Honey or Moon Basket helps. "
-                 "Each catch can walk with its viewer as their partner at the level it was caught."}
+          "new": "Critter names use SprigCast's own font, so a Mac or Linux computer no longer stops a moment to "
+                 "look for one it doesn't have. "
+                 "Before: A chat whose stream has ended is no longer told when a critter comes or leaves. "
+                 "Before: Each rarity shows its real chance, and Quick Start says how each chat plays. "
+                 "Before: chances were in parts."}
 
 KIND = "critter_catch"
 EVENT_READERS.add(KIND)
@@ -951,11 +943,12 @@ _SETTINGS: dict[str, Any] = {}
 _SEEN: list = [-1, None]  # chat FEED version and the time of the newest line read (None: not read yet)
 
 
-def _say_later(settings: dict[str, Any], at: float, text: str, place: str = "twitch") -> None:
+def _say_later(settings: dict[str, Any], at: float, text: str, place: str = "twitch", news: bool = False) -> None:
     """A throw's result, said once its Basket has played out on stream (user 2026-12-20 "chat said i caught before
-    animation ended"): viewers watch the stream a few seconds behind chat, so it's said at the end, never before."""
+    animation ended"): viewers watch the stream a few seconds behind chat, so it's said at the end, never before.
+    `news`: about the critter, not an answer to a viewer, so it's dropped if that stream has ended by then."""
     if settings.get("chat_replies", True):
-        STATE.later.append((at, text, place))
+        STATE.later.append((at, text, place, news))
 
 
 def say_due(settings: dict[str, Any], now: float) -> None:
@@ -964,8 +957,9 @@ def say_due(settings: dict[str, Any], now: float) -> None:
     if not due:
         return
     STATE.later = [line for line in STATE.later if line[0] > now]
-    for _, text, place in due:
-        _say(settings, text, place)
+    for _, text, place, news in due:
+        if not news or place in _news_places(settings):
+            _say(settings, text, place)
 
 
 def _say(settings: dict[str, Any], text: str, place: str = "twitch") -> None:
@@ -1050,6 +1044,27 @@ def _places(settings: dict[str, Any]) -> list[str]:
     return out
 
 
+def _live_here() -> set[str] | None:
+    """The chats whose stream is on now; None when that can't be told (no window yet, or a custom place, which may
+    be a service that passes the stream on to any of them)."""
+    from sprigcast import chat_bot, chat_extras
+
+    live = chat_extras.live_places()
+    if live is None or live & {"", "custom"}:
+        return None
+    return live | ({"tiktok"} if chat_bot._tiktok_live() else set())  # (live there from TikTok LIVE Studio)
+
+
+def _news_places(settings: dict[str, Any]) -> list[str]:
+    """Where a critter's comings and goings are told: the chats it can be caught from whose stream is on (the user's
+    New Year live: Kick's stream had ended, Twitch's went on, and Kick's chat was still told of each critter). What a
+    viewer did themselves is still answered in the chat they wrote in."""
+    if not STATE.live:  # (off air: chat isn't told; Maple 12-23)
+        return []
+    live = _live_here()
+    return [p for p in _places(settings) if live is None or p in live]
+
+
 def _word(settings: dict[str, Any]) -> str:
     return "!" + str(settings.get("command") or "catch").strip().lstrip("!")
 
@@ -1109,6 +1124,26 @@ def twitch_typed(settings: dict[str, Any]) -> bool:
     """Twitch chat can type !catch: when it's on, or when no Basket has a reward picked (user 2026-12-30 "shows
     redeem reward but it is not set, so leave it as !catch only so they use points the extension or mobile")."""
     return bool(settings.get("twitch_typed", False)) or (settings.get("jar_rewards", True) and not _picked())
+
+
+def _plays(key: str, settings: dict[str, Any]) -> str:
+    """How a place's viewers throw, by the settings on the form: "!catch", "By Rewards", or neither."""
+    word = "!" + (str(settings.get("command") or "catch").strip().lstrip("!") or "catch")
+    if key == "chat_throws":
+        return word if settings.get("chat_throws", True) else "Off"
+    if key == "tiktok_typed":
+        return word if tiktok_typed(settings) else "Off"  # (Violet) Points on TikTok turn it on too
+    twitch = key == "twitch_typed"
+    kept, on = (REWARDS, "jar_rewards") if twitch else (KICK_REWARDS, "kick_jars")
+    picked = False
+    for jar in JARS:
+        chosen = settings.get(f"{jar}_reward_id" if twitch else f"kick_{jar}_reward_id")
+        picked = picked or bool(getattr(kept.get(jar), "id", "") if chosen is None else chosen)
+    if twitch:  # (as twitch_typed: with no reward picked chat types it)
+        typed = bool(settings.get("twitch_typed", False)) or (settings.get("jar_rewards", True) and not picked)
+    else:
+        typed = kick_typed(settings)
+    return word if typed else "By Rewards" if picked and settings.get(on, True) else "Off"
 
 
 def _elsewhere(settings: dict[str, Any]) -> str:
@@ -1215,7 +1250,7 @@ def spawn(settings: dict[str, Any], now: float, wanted: Critter | None = None,
         odds = int(number(settings, "migration_odds", 10, 0, 1000))
         if odds > 0 and rng.randrange(odds) == 0:
             STATE.migration = MIGRATION_SIZE
-            for place in _places(settings) if STATE.live else ():  # (off air: chat isn't told; Maple 12-23)
+            for place in _news_places(settings):
                 _say(settings, community.words(MIGRATION, count=MIGRATION_SIZE), place)
     critter = wanted or pick(settings, JOURNAL.guardians, rng)
     if STATE.migration > 0:  # (counted after the pick, so every critter of it gets the better odds)
@@ -1240,7 +1275,7 @@ def spawn(settings: dict[str, Any], now: float, wanted: Critter | None = None,
             sfx(name)  # the mixer thread only plays them
     except Exception:  # noqa: BLE001 (a call that can't be made is only quiet)
         log.debug("critter catch: no call for %s", critter.name, exc_info=True)
-    for place in _places(settings) if STATE.live else ():  # (off air: chat isn't told; Maple 12-23)
+    for place in _news_places(settings):
         _say(settings, community.words(GLIMMER_SPAWN if glimmer else SPAWN, critter=critter.name,
                                        rarity=critter.rarity.title(), level=_lv(settings, STATE.visit, ", "),
                                        how=_how(settings, place)), place)
@@ -1257,7 +1292,7 @@ def end(settings: dict[str, Any], now: float, status: str = "left", announce: bo
     STATE.card = card_now(settings, now)
     plan(settings, now)
     if announce and status == "left" and not visit.caught_by:
-        for place in _places(settings) if STATE.live else ():  # (off air: chat isn't told; Maple 12-23)
+        for place in _news_places(settings):
             _say(settings, community.words(LEFT, critter=visit.critter.name), place)
 
 
@@ -1630,12 +1665,13 @@ def send_partner(settings: dict[str, Any], key: str, name: str, now: float, rng:
         until = lands + FIRST_S
         visit.first = (key, name, until)
         visit.ends = max(visit.ends, until)  # (it never wanders off inside their few seconds)
-        for where in _places(settings) if STATE.live else ():
-            _say_later(settings, lands, community.words(FIRST, name=name, partner=partner, seconds=int(FIRST_S)), where)
+        for where in _news_places(settings):
+            _say_later(settings, lands, community.words(FIRST, name=name, partner=partner, seconds=int(FIRST_S)), where,
+                       news=True)
     if is_worn and not visit.worn_said:
         visit.worn_said = True
-        for where in _places(settings) if STATE.live else ():
-            _say_later(settings, lands, community.words(WORN_OUT, critter=wild.name), where)
+        for where in _news_places(settings):
+            _say_later(settings, lands, community.words(WORN_OUT, critter=wild.name), where, news=True)
     return ("fumbled" if fumbled else "worn" if is_worn else "helped"), text
 
 
@@ -1818,6 +1854,8 @@ def _refund_line(settings: dict[str, Any], result: str, name: str, jar: str, pla
 
 
 def live(on: bool, settings: dict[str, Any], now: float) -> None:
+    if on and STATE.live:
+        STATE.session["aired"] = _live_here() or STATE.session.get("aired")
     if on == STATE.live:
         return
     STATE.live = on
@@ -1829,7 +1867,10 @@ def live(on: bool, settings: dict[str, Any], now: float) -> None:
         end(settings, now, "left", announce=False)
         STATE.next_at, STATE.migration = None, 0
         if settings.get("recap_chat", True) and STATE.session.get("caught"):  # (none caught: it stays quiet)
+            aired = STATE.session.get("aired")  # where it was on last: a place that ended earlier isn't told
             for place in ("twitch", "youtube", "kick"):
+                if aired and place not in aired:
+                    continue
                 if place in _places(settings) or place == "twitch" and _twitch_signed_in():
                     _say(settings, recap_line(), place)
 
@@ -2846,7 +2887,7 @@ def _font(px: float, weight: int, spacing: float = 0.0):
     from PySide6.QtGui import QFont
 
     f = QFont()
-    f.setFamilies(["Inter", "Nunito", "Segoe UI", "sans-serif"])
+    f.setFamilies(["Nunito", *system_fonts.sans()])
     f.setPixelSize(max(1, round(px)))
     f.setWeight(QFont.Weight(weight))
     if spacing:
@@ -3728,8 +3769,8 @@ class CritterCatchSource(Source):
               "honey_cost": (1, 1_000_000, 100, ""), "moon_cost": (1, 1_000_000, 100, ""),
               "wait_min": (1, 240, 1, "min"), "wait_max": (1, 240, 1, "min"), "catch_cap": (1, 100, 1, "%"),
               "guardian_cap": (1, 100, 1, "%"), "glimmer_odds": (2, 100000, 10, "visits"),
-              "common_share": (0, 1000, 1, "parts"), "uncommon_share": (0, 1000, 1, "parts"),
-              "rare_share": (0, 1000, 1, "parts"), "guardian_share": (0, 1000, 1, "parts"),
+              "common_share": (0, 1000, 1, "%"), "uncommon_share": (0, 1000, 1, "%"),
+              "rare_share": (0, 1000, 1, "%"), "guardian_share": (0, 1000, 1, "%"),
               "guardians_per_month": (1, 100, 1, "a month"),
               "sound_level": (0, 200, 5, "%"), "chat_points": (0, 100_000, 5, " points"),
               "migration_odds": (2, 1000, 1, "visits")}
@@ -3776,6 +3817,10 @@ class CritterCatchSource(Source):
     # their saved names, so the frame is told which place each is about
     row_places = {"twitch_typed": "twitch", "chat_throws": "youtube", "kick_typed": "kick", "tiktok_typed": "tiktok"}
     place_cards = ("twitch_typed", "chat_throws", "kick_typed", "tiktok_typed")
+    # (Petal 12-31) each card says how its viewers play as things are set: Twitch and Kick start with rewards, not typed
+    place_notes = {k: (lambda s, k=k: _plays(k, s)) for k in place_cards}
+    # (Petal 12-31) weights, not percents: beside each box the chance it really gives (settings: plugin_steps._chances)
+    chances = {"common_share": "", "uncommon_share": "", "rare_share": "", "guardian_share": "guardians"}
     # A card for each Basket with its own picture; it opens to that Basket's reward on Twitch and on Kick, and its
     # second line names the one that's picked. (A plugin only picks a reward: its name and cost stay the streamer's.)
     page_cards = {"jar_reward_id": tuple(

@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 )
 
 from sprigcast import rewards
+from sprigcast.app import a11y
 from sprigcast.app import icons, platform_logos, reward_folders, theme
 from sprigcast.app.card import FIELD_STYLE, CardDialog, flat_section, screen_room
 from sprigcast.app.leaf_pops import ColorPill, _number, field_label
@@ -823,6 +824,7 @@ class RewardsWindow(CardDialog):
         self.note.setWordWrap(False)
         self.button_row.insertWidget(0, self.note, 1)
         self.save_button.setDefault(True)  # Enter in a box saves
+        self.save_button.setProperty("enterPresses", True)  # (card.EnterRule: Enter presses it)
         self.show_place("twitch")
 
     # Building ---------------------------------------------------------------------------------------------
@@ -881,6 +883,7 @@ class RewardsWindow(CardDialog):
         self.find.setPlaceholderText(tt("Find a Reward"))
         self.find.setClearButtonEnabled(True)
         self.find.addAction(icons.icon("search", theme.MUTED, 16), QLineEdit.ActionPosition.LeadingPosition)
+        a11y.name_field(self.find)  # (Dew, trial 3) its search and clear buttons named for screen readers
         self.find.textChanged.connect(self._filter)
         find_box.addWidget(self.find)
         box.addWidget(find_row)

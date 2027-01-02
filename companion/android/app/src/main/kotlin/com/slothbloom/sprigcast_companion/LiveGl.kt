@@ -110,6 +110,16 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
     private var smallH = 0
     private var blitProgram = 0
 
+    /** Go Live's Face tab: beauty looks and face paint, drawn on the camera's picture (FaceFx). */
+    val faces = FaceFx()
+
+    /** The camera's picture with the face drawn on it, upright (0: none; the camera itself is drawn). */
+    private var faceTex = 0
+    /** A face filter is being drawn on the camera right now (the live minute's log line counts its seconds). */
+    val faceRunning: Boolean get() = faceTex != 0
+    private var faceTexW = 0
+    private var faceTexH = 0
+
     /** The Stand By card (a still 2D texture, drawn into the stream while paused; 0 = none yet). */
     private var card = 0
     private var cardWidth = 0
@@ -154,6 +164,7 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         )
         val pos = GLES20.glGetAttribLocation(cardProgram, "aPos")
         val uv = GLES20.glGetAttribLocation(cardProgram, "aUv")
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0) // vertices from the app's memory (FaceFx)
         GLES20.glEnableVertexAttribArray(pos)
         GLES20.glVertexAttribPointer(pos, 2, GLES20.GL_FLOAT, false, 0, quad)
         GLES20.glEnableVertexAttribArray(uv)
@@ -286,6 +297,12 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         if (released) return
         sync(quietWhenStopping = true) {
             released = true
+            try {
+                EGL14.eglMakeCurrent(display, still, still, context)
+                faces.release()
+            } catch (e: Exception) {
+                AppLog.w(TAG, "face drawing not let go: $e")
+            }
             EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
             for (s in listOf(encoder, preview, face, keep, still)) if (s != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, s)
             for (i in listOfNotNull(screen, camera, second)) {
@@ -314,6 +331,7 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
             if (now < nextDrawNs - gap / 4) return // at most drawFps pictures a second
             nextDrawNs = if (now - nextDrawNs > gap) now + gap else nextDrawNs + gap // late: start the clock again
             lastDrawNs = now
+            faceFrame(i)
             toEncoder(now)
             if (keep != EGL14.EGL_NO_SURFACE) {
                 drawAll(keep, keepWidth, keepHeight, stream = keepPrivate)
@@ -349,6 +367,42 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         } catch (e: Exception) {
             AppLog.w(TAG, "draw failed: $e")
         }
+    }
+
+    /** The face on the camera's new picture (Camera only: the Screen's bubble keeps the camera as it is). */
+    private fun faceFrame(i: Input) {
+        val c = camera
+        if (c == null || !c.fresh || screen != null || !faces.wanted) {
+            faceTex = 0
+            return
+        }
+        if (i !== c && faceTex != 0) return // (a picture from the other camera: the face drawn last still stands)
+        val sideways = (cameraTurn % 180 != 0) != cameraSensorSideways
+        val (fw, fh) = faces.sizeFor(if (sideways) c.h else c.w, if (sideways) c.w else c.h, max(width, height))
+        EGL14.eglMakeCurrent(display, still, still, context)
+        faceTex = faces.frame(fw, fh) {
+            GLES20.glClearColor(0f, 0f, 0f, 1f)
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+            draw(c, 0f, 0f, 1f, 1f, fw, fh, cameraTurn, cameraMirror, circle = false, natural = cameraSensorSideways, topFirst = true)
+        }
+        faceTexW = fw
+        faceTexH = fh
+    }
+
+    /** The face texture (its first row the picture's top) into the rectangle (x0,y0)-(x1,y1), top-left origin. */
+    private fun drawFaceTex(x0: Float, y0: Float, x1: Float, y1: Float) {
+        GLES20.glUseProgram(cardProgram)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, faceTex)
+        val quad = floats(x0 * 2 - 1, 1 - y1 * 2, x1 * 2 - 1, 1 - y1 * 2, x0 * 2 - 1, 1 - y0 * 2, x1 * 2 - 1, 1 - y0 * 2)
+        val pos = GLES20.glGetAttribLocation(cardProgram, "aPos")
+        val uv = GLES20.glGetAttribLocation(cardProgram, "aUv")
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0) // vertices from the app's memory (FaceFx)
+        GLES20.glEnableVertexAttribArray(pos)
+        GLES20.glVertexAttribPointer(pos, 2, GLES20.GL_FLOAT, false, 0, quad)
+        GLES20.glEnableVertexAttribArray(uv)
+        GLES20.glVertexAttribPointer(uv, 2, GLES20.GL_FLOAT, false, 0, UV)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
     }
 
     private fun toEncoder(now: Long) {
@@ -430,6 +484,7 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, smallTex)
         val pos = GLES20.glGetAttribLocation(blitProgram, "aPos")
         val uv = GLES20.glGetAttribLocation(blitProgram, "aUv")
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0) // vertices from the app's memory (FaceFx)
         GLES20.glEnableVertexAttribArray(pos)
         GLES20.glVertexAttribPointer(pos, 2, GLES20.GL_FLOAT, false, 0, FULL)
         GLES20.glEnableVertexAttribArray(uv)
@@ -481,7 +536,8 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
             blurredBars(c, fw, fh, w, h, cameraTurn, cameraMirror, cameraSensorSideways)
             val x0 = (1 - fw) / 2
             val y0 = (1 - fh) / 2
-            draw(c, x0, y0, x0 + fw, y0 + fh, w, h, cameraTurn, cameraMirror, circle = false, natural = cameraSensorSideways)
+            if (faceTex != 0) drawFaceTex(x0, y0, x0 + fw, y0 + fh)
+            else draw(c, x0, y0, x0 + fw, y0 + fh, w, h, cameraTurn, cameraMirror, circle = false, natural = cameraSensorSideways)
             val b = second
             if (b != null && bubbleOn && b.fresh) {
                 // Two Cameras: the other camera in the round bubble, placed on the main camera's picture
@@ -520,7 +576,7 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
      */
     private fun draw(
         i: Input, x0: Float, y0: Float, x1: Float, y1: Float, w: Int, h: Int, turn: Int, mirror: Boolean, circle: Boolean,
-        natural: Boolean, blur: Float = 0f,
+        natural: Boolean, blur: Float = 0f, topFirst: Boolean = false,
     ) {
         // the input's upright shape, and how much of it to keep so it fills the rectangle (centre crop)
         val sideways = (turn % 180 != 0) != natural
@@ -546,13 +602,17 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         GLES20.glUniform1f(loc("uCircle"), if (circle) 1f else 0f)
         GLES20.glUniform1f(loc("uBlur"), blur)
         GLES20.glUniform1f(loc("uRim"), if (circle) 3f / max(rw, 1f) else 0f) // a 3 px white rim
-        // NDC: y up; our rectangle has y down
-        val quad = floats(
+        // NDC: y up; our rectangle has y down. topFirst (FaceFx's textures): the picture's top in the first row
+        val quad = if (topFirst) floats(
+            x0 * 2 - 1, y1 * 2 - 1, x1 * 2 - 1, y1 * 2 - 1,
+            x0 * 2 - 1, y0 * 2 - 1, x1 * 2 - 1, y0 * 2 - 1,
+        ) else floats(
             x0 * 2 - 1, 1 - y1 * 2, x1 * 2 - 1, 1 - y1 * 2,
             x0 * 2 - 1, 1 - y0 * 2, x1 * 2 - 1, 1 - y0 * 2,
         )
         val pos = GLES20.glGetAttribLocation(program, "aPos")
         val uv = GLES20.glGetAttribLocation(program, "aUv")
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0) // vertices from the app's memory (FaceFx)
         GLES20.glEnableVertexAttribArray(pos)
         GLES20.glVertexAttribPointer(pos, 2, GLES20.GL_FLOAT, false, 0, quad)
         GLES20.glEnableVertexAttribArray(uv)
@@ -571,18 +631,29 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
         display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
         val version = IntArray(2)
         check(EGL14.eglInitialize(display, version, 0, version, 1)) { "no EGL" }
-        val attributes = intArrayOf(
-            EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8,
-            EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
-            EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT or EGL14.EGL_PBUFFER_BIT,
-            EGL_RECORDABLE_ANDROID, 1,
-            EGL14.EGL_NONE,
-        )
-        val configs = arrayOfNulls<EGLConfig>(1)
-        val count = IntArray(1)
-        check(EGL14.eglChooseConfig(display, attributes, 0, configs, 0, 1, count, 0) && count[0] > 0) { "no EGL config" }
-        config = configs[0]
-        context = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0)
+        // OpenGL ES 3 where the phone has it (the Face tab's shaders need it), else 2 as before
+        fun pick(renderable: Int): EGLConfig? {
+            val attributes = intArrayOf(
+                EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8,
+                EGL14.EGL_RENDERABLE_TYPE, renderable,
+                EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT or EGL14.EGL_PBUFFER_BIT,
+                EGL_RECORDABLE_ANDROID, 1,
+                EGL14.EGL_NONE,
+            )
+            val configs = arrayOfNulls<EGLConfig>(1)
+            val count = IntArray(1)
+            return if (EGL14.eglChooseConfig(display, attributes, 0, configs, 0, 1, count, 0) && count[0] > 0) configs[0] else null
+        }
+        val three = pick(EGL_OPENGL_ES3_BIT)
+        if (three != null) {
+            config = three
+            context = EGL14.eglCreateContext(display, three, EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE), 0)
+        }
+        FaceFx.es3 = context != EGL14.EGL_NO_CONTEXT
+        if (context == EGL14.EGL_NO_CONTEXT) {
+            config = checkNotNull(pick(EGL14.EGL_OPENGL_ES2_BIT)) { "no EGL config" }
+            context = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0)
+        }
         still = EGL14.eglCreatePbufferSurface(display, config, intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE), 0)
         EGL14.eglMakeCurrent(display, still, still, context)
         program = program(VERTEX, FRAGMENT)
@@ -646,6 +717,7 @@ class LiveGl(private val width: Int, private val height: Int, private val fps: I
     companion object {
         private const val TAG = "LiveGl"
         private const val EGL_RECORDABLE_ANDROID = 0x3142
+        private const val EGL_OPENGL_ES3_BIT = 0x40 // EGL_OPENGL_ES3_BIT_KHR
         private val UV = floats(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f)
         private val FULL = floats(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)
 

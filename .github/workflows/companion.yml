@@ -4,6 +4,11 @@ name: Companion app
 # compiles for Android and iPhone. Nothing is published here; release builds go through the release workflow later.
 on:
   workflow_dispatch:
+    inputs:
+      trial:
+        description: "Trial APK: test switches on (SPRIGCAST_TRIAL), never for Google Play"
+        type: boolean
+        default: false
   pull_request:
     paths: ["companion/**", ".github/workflows/companion.yml"]
 
@@ -47,7 +52,7 @@ jobs:
       # One APK per phone chip, so each is a fraction of the all-in-one size. arm64 fits nearly every phone from
       # 2017 on; armeabi-v7a is for older 32-bit phones.
       - name: Android release build
-        run: flutter build apk --release --split-per-abi --target-platform android-arm64,android-arm --build-number=${{ github.run_number }} --dart-define=BUILD_NUMBER=${{ github.run_number }} --dart-define=BUILD_SHA=${GITHUB_SHA::7}
+        run: flutter build apk --release --split-per-abi --target-platform android-arm64,android-arm --build-number=${{ github.run_number }} --dart-define=BUILD_NUMBER=${{ github.run_number }} --dart-define=BUILD_SHA=${GITHUB_SHA::7} ${{ inputs.trial && '--dart-define=SPRIGCAST_TRIAL=true' || '' }}
       - run: ls -la build/app/outputs/flutter-apk/
       # The Google Play copy: an app bundle (Play makes each phone's APK from it). STORE=play leaves out what Play's
       # payment rules don't allow (the Tip heart). Its version is 10000 + run, above every website APK (2000 + run).
@@ -82,6 +87,8 @@ jobs:
           channel: stable
           flutter-version: "3.50.2"
           cache: true
+      - name: Alerts from the PC open and say the right words
+        run: sh ios/tools/alert_check/run.sh
       - run: flutter pub get
       - name: iPhone compiles
         run: flutter build ios --debug --no-codesign --build-number=${{ github.run_number }} --dart-define=BUILD_NUMBER=${{ github.run_number }} --dart-define=BUILD_SHA=${GITHUB_SHA::7}

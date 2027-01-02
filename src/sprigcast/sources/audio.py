@@ -308,6 +308,7 @@ class _WasapiSource(Source):
     """Base for audio sources. Settings: device (name or "default"), volume_db, muted."""
 
     loopback = False
+    no_picture = True
 
     def __init__(self, source_id: str, settings: dict[str, Any]):
         super().__init__(source_id, settings)

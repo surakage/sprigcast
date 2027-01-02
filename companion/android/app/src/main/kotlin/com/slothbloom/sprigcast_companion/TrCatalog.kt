@@ -23,6 +23,7 @@ internal val trEs: Map<String, String> = mapOf(
     "Off" to "Desactivado",
     "On" to "Activado",
     "On · Muted" to "Activado · Silenciado",
+    "PC Alerts" to "Alertas del PC",
     "Privacy Lock" to "Bloqueo de privacidad",
     "Privacy Lock On · Open The App To Unlock" to "Bloqueo de privacidad activado · Abre la app para desbloquear",
     "Screen Sharing" to "Pantalla compartida",
@@ -53,6 +54,7 @@ internal val trEs: Map<String, String> = mapOf(
     "This phone can't run two cameras at once." to "Este teléfono no puede usar dos cámaras a la vez.",
     "This sprig isn't in SprigCast anymore. Link it again." to "Este sprig ya no está en SprigCast. Vincúlalo de nuevo.",
     "Unmute" to "Activar sonido",
+    "When something needs you while you're away from SprigCast." to "Cuando algo necesita tu atención y no estás en SprigCast.",
     "Wrong key? {0} turned the stream away." to "¿Clave incorrecta? {0} rechazó el directo.",
     "Your Account" to "Tu cuenta",
     "Your battery is low, so the stream is lighter to last longer." to "Te queda poca batería, así que el directo es más ligero para durar más.",
@@ -61,6 +63,7 @@ internal val trEs: Map<String, String> = mapOf(
     "Your phone left Wi-Fi, so sharing stopped. Join the same Wi-Fi as SprigCast and start again." to "Tu teléfono salió del Wi-Fi, así que se dejó de compartir. Conéctate al mismo Wi-Fi que SprigCast y vuelve a empezar.",
     "{0} Trying again" to "{0} Reintentando",
     "{0} Trying again ({1} of {2})" to "{0} Reintentando ({1} de {2})",
+    "{0} is letting go of the last connection. Back in about 30 s." to "{0} está cerrando la conexión anterior. Volverá en unos 30 s.",
     "{0} isn't answering." to "{0} no responde.",
 )
 
@@ -86,6 +89,7 @@ internal val trFr: Map<String, String> = mapOf(
     "Off" to "Désactivé",
     "On" to "Activé",
     "On · Muted" to "Activé · Coupé",
+    "PC Alerts" to "Alertes du PC",
     "Privacy Lock" to "Verrou privé",
     "Privacy Lock On · Open The App To Unlock" to "Verrou privé activé · Ouvrez l'appli pour déverrouiller",
     "Screen Sharing" to "Partage d'écran",
@@ -116,6 +120,7 @@ internal val trFr: Map<String, String> = mapOf(
     "This phone can't run two cameras at once." to "Ce téléphone ne peut pas utiliser deux caméras à la fois.",
     "This sprig isn't in SprigCast anymore. Link it again." to "Ce sprig n'est plus dans SprigCast. Reliez-le à nouveau.",
     "Unmute" to "Réactiver le son",
+    "When something needs you while you're away from SprigCast." to "Quand quelque chose demande votre attention et que vous n'êtes pas dans SprigCast.",
     "Wrong key? {0} turned the stream away." to "Mauvaise clé ? {0} a refusé le stream.",
     "Your Account" to "Votre compte",
     "Your battery is low, so the stream is lighter to last longer." to "Votre batterie est faible, le stream est donc allégé pour durer plus longtemps.",
@@ -124,5 +129,6 @@ internal val trFr: Map<String, String> = mapOf(
     "Your phone left Wi-Fi, so sharing stopped. Join the same Wi-Fi as SprigCast and start again." to "Votre téléphone a quitté le Wi-Fi, le partage s'est donc arrêté. Rejoignez le même Wi-Fi que SprigCast et recommencez.",
     "{0} Trying again" to "{0} Nouvel essai",
     "{0} Trying again ({1} of {2})" to "{0} Nouvel essai ({1} sur {2})",
+    "{0} is letting go of the last connection. Back in about 30 s." to "{0} libère l'ancienne connexion. De retour dans 30 s environ.",
     "{0} isn't answering." to "{0} ne répond pas.",
 )

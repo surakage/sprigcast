@@ -9,7 +9,8 @@ CREATE TABLE IF NOT EXISTS accounts (
   gen INTEGER NOT NULL DEFAULT 0, -- raised to end every session
   totp BLOB,                      -- sealed {secret, on, fails, locked_until}, or NULL
   totp_step INTEGER NOT NULL DEFAULT -1, -- the last two-step code step used (a code works once)
-  seen_day INTEGER NOT NULL DEFAULT 0    -- the last day the account was used; unused for 2 years = deleted
+  seen_day INTEGER NOT NULL DEFAULT 0,   -- the last day the account was used; unused for 2 years = deleted
+  delete_at INTEGER NOT NULL DEFAULT 0   -- a delete asked for from a device without a recent sign-in: runs then
 );
 CREATE INDEX IF NOT EXISTS accounts_seen ON accounts (seen_day);
 -- One row per linked sign-in. lookup = HMAC of "place:id"; who = sealed {sub}; shown = sealed {name, pic}, wiped
@@ -46,3 +47,44 @@ CREATE TABLE IF NOT EXISTS recovery (
   account TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS recovery_account ON recovery (account);
+-- Signed-in devices (the device list). One row per session; the session's sid names it. kind = sealed
+-- {kind}: android, iphone, ipad, windows, mac, linux or unknown (never a model or the name the owner gave it).
+-- ended = 1 when it was signed out from another device (the kind is emptied then), so that device can clear its own
+-- sign-ins; that bare row goes 30 days after it was last used.
+CREATE TABLE IF NOT EXISTS sessions (
+  id TEXT PRIMARY KEY,
+  account TEXT NOT NULL,
+  kind BLOB NOT NULL,
+  made INTEGER NOT NULL,
+  seen_day INTEGER NOT NULL,
+  ended INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS sessions_account ON sessions (account);
+-- the hourly job's lookups (Cypress, 2027-01-01): no full scans as accounts grow
+CREATE INDEX IF NOT EXISTS sessions_made ON sessions (made);
+CREATE INDEX IF NOT EXISTS sessions_ended ON sessions (ended, seen_day);
+CREATE INDEX IF NOT EXISTS accounts_delete_at ON accounts (delete_at) WHERE delete_at > 0;
+-- Sign In a Phone: a one-time code the signed-in PC shows, for 5 minutes. hash = HMAC of the code; claim = HMAC of
+-- the secret the phone got when it used the code. The PC answers Allow or Deny before the phone gets a session.
+-- kind is the device kind the phone said (shown on the PC's question). A row lives minutes, then goes.
+CREATE TABLE IF NOT EXISTS phone_codes (
+  hash TEXT PRIMARY KEY,
+  id TEXT NOT NULL UNIQUE,
+  account TEXT NOT NULL,
+  expires INTEGER NOT NULL,
+  state TEXT NOT NULL,             -- waiting, asking, allowed, denied
+  kind TEXT NOT NULL DEFAULT '',
+  claim TEXT NOT NULL DEFAULT '',
+  sid TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS phone_codes_account ON phone_codes (account);
+CREATE INDEX IF NOT EXISTS phone_codes_claim ON phone_codes (claim);
+CREATE INDEX IF NOT EXISTS phone_codes_expires ON phone_codes (expires);
+-- The phone app's own setup (one per account, at most 64 KB gzip), apart from the PC's three garden backups.
+CREATE TABLE IF NOT EXISTS phone_backups (
+  account TEXT PRIMARY KEY,
+  made INTEGER NOT NULL,
+  size INTEGER NOT NULL,
+  label BLOB NOT NULL,             -- sealed {label}: the device kind the app sent
+  data BLOB NOT NULL               -- sealed backup file
+);

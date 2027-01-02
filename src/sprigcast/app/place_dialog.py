@@ -129,6 +129,7 @@ class PlaceDialog(CardDialog):
                                        " padding: 9px 30px; border-radius: 19px; }" + theme.SAVE_COLORS)  # the mockup's big Save
         self.save_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.save_button.setDefault(True)
+        self.save_button.setProperty("enterPresses", True)  # (card.EnterRule: Enter presses it)
         self.save_button.clicked.connect(self._save)
         self.note = QLabel()
         self.note.setWordWrap(True)

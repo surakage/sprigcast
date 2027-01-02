@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import logging
 import math
 import os
@@ -33,6 +34,7 @@ from sprigcast.core.events import (
 )
 from sprigcast.core.filters import SOUND_LEVELS, AudioChain, video_effects, with_flips, with_item
 from sprigcast.core import drawn, pacing, retire, worn
+from sprigcast.core.showing import chat_only
 from sprigcast.core.painted import Clear as _Clear
 from sprigcast.core.mailbox import Mailbox
 from sprigcast.core.scene import (
@@ -88,6 +90,13 @@ SLOW_STEP_S = 0.008  # a step of a frame this long: note where the window's thre
 WINDOW_LOOK_S = 1.0  # ...at most this often (reading the stacks holds Python's lock)
 LATE_LOG_EVERY_S = 10.0  # late-frame log lines at most this often (the rest are counted in the next one)
 SOURCE_BUDGET_MS = 5.0  # a source averaging more than this per frame is drawn less often (see _charge)
+# ...and only while frames are short of time: this thread's share of a frame above which one is slowed, and what it
+# must come to, with that source drawn every frame again, before it goes back. Chat Walkers at 5.4 ms was slowed in
+# every fight on the 24/7 Mac (30 fps, 5 of a frame's 33 ms used): critters jerked for nothing (2026-12-31).
+ROOM_SHORT, ROOM_BACK = 0.5, 0.4
+# =1: slowed with room too, as before that. Read once: it was looked up twice for every source in every frame.
+SLOW_WITH_ROOM = bool(os.environ.get("SPRIGCAST_SLOW_WITH_ROOM"))
+ROOM_SAY_S = 1800.0  # "drawn every frame all the same" is said at most this often for one source
 BUDGET_LOG_S = 300.0  # after a source's slow-down and recovery lines, its next ones wait this long (_charge)
 
 CHARGE_CAP_MS = 4 * SOURCE_BUDGET_MS  # the most one frame adds to a source's average (_charge)
@@ -234,6 +243,9 @@ def _since(missed: int) -> str:
     return f" (changed {missed} more times since its last line)" if missed else ""
 
 class Engine:
+    _walks: dict = {}  # what each bloom shows, kept until the collection changes (see _walked)
+    _walks_of: SceneCollection | None = None
+
     def __init__(self, collection: SceneCollection):
         self.commands: queue.Queue = queue.Queue()  # UI -> engine
         self.events: queue.Queue = queue.Queue()  # engine -> UI
@@ -276,6 +288,8 @@ class Engine:
         self._worked_at = float("-inf")  # the last working tick
         self._next_preview = float("inf")  # when the next preview copy is due
         self._interval = 1.0 / 60  # seconds a tick (set by the loop)
+        self._tick_ms: float | None = None  # what a tick takes lately (the loop's; None: not known, see _charge)
+        self._engine_ms = 0.0  # ...and one of the native engine's own frames
         self.rested_ticks = 0  # ticks that had nothing to do and did nothing
         self._handed = False  # this tick took an output's frames from the native engine through Python
         self._rest_said = False
@@ -284,6 +298,8 @@ class Engine:
         self._source_ms: dict[str, float] = {}  # source id -> average ms per frame it was asked for
         self._source_every: dict[str, int] = {}  # source id -> asked every Nth tick (over its budget)
         self._budget_logged: set[str] = set()
+        self._slowed_at: dict[str, float] = {}  # when a source was last drawn less often (_pace_for_room)
+        self._room_said: dict[str, float] = {}
         self._wipe_maps: dict[str, np.ndarray] = {}  # wipe image path -> its small grey picture
         self._state_fades: dict[str, tuple] = {}
         # Leaves showing or hiding with their own Show/Hide Transition: (main sprig id, source id) ->
@@ -907,6 +923,7 @@ class Engine:
                         self.events.put(EngineError(f"A frame failed to render: {problem}"))
                 held_at = pacing.busy_end("render")
                 render_times.append(time.perf_counter() - started)
+                self._note_tick(render_times[-1])
                 ticks += 1
 
                 next_tick += interval
@@ -963,6 +980,7 @@ class Engine:
                         engine_fps, engine_ms = rate[0], rate[1]
                         dropped += rate[2]
                     pace_before = pace
+                    self._engine_ms = engine_ms or 0.0
                     if engine_fps is not None:  # the frames the stream gets: the engine's, not this thread's ticks
                         shown_fps, avg_ms = engine_fps, engine_ms
                     self.late_ticks = dropped  # for a recording's own count (RecordingSession.missed)
@@ -1003,6 +1021,7 @@ class Engine:
         if sprigcore.engine_choice() != "native":  # SPRIGCAST_ENGINE=python (tests): nothing draws
             return
         if not sprigcore.available():
+            sprigcore.note_engine_failed(sprigcore.MISSING)  # the window's lasting line says how to fix it
             self.events.put(EngineError(sprigcore.missing_message(), graphics=True))
             return
         from sprigcast.render.native_bridge import NativeCanvases
@@ -1147,7 +1166,7 @@ class Engine:
                 self._warm_stingers(self._collection)
                 for canvas in self._collection.canvases:
                     self.frames.setdefault(canvas.id, Mailbox())
-                self._sync_sources(pictures)
+                self._sync_sources(pictures, command.another_garden)
                 self._reload_on_air(went_on_air)
                 self._refresh_shown(eye_opened - went_on_air)
                 for settings in settings_after:
@@ -1193,6 +1212,7 @@ class Engine:
 
     def _update_settings(self, settings: dict[str, dict]) -> None:
         """UpdateSourceSettings: these sources' settings in the engine's copy of the collection, and to the sources."""
+        self._walks_of = None  # (a sprig's leaf shows and hides by its settings)
         configs = {s.id: s for s in self._collection.sources}
         for source_id, new in settings.items():
             config = configs.get(source_id)
@@ -1201,8 +1221,9 @@ class Engine:
             config.settings = dict(new)
             source = self._sources.get(source_id)
             wanted = self._collection.bloom_settings(config)
-            if source is not None and source.settings != wanted:
+            if source is not None and source.settings != wanted and getattr(source, "_given", None) != wanted:
                 self._safely(source_id, source, "update", source.update, wanted)
+                source._given = copy.deepcopy(wanted)
 
     @staticmethod
     def _on_air_sources(collection: SceneCollection, canvas_id: str | None = None) -> set[str]:
@@ -1652,8 +1673,9 @@ class Engine:
             del self._state_fades[main.id]
         return collection.hide_items(layout, collection.state_hidden(layout)), None
 
-    def _sync_sources(self, pictures) -> None:
-        """Create, update and remove source instances so they match the collection."""
+    def _sync_sources(self, pictures, another_garden: bool = False) -> None:
+        """Create, update and remove source instances so they match the collection (another_garden: it was just
+        switched to, for the log)."""
         from sprigcast import sprigcore
 
         sprigcore.sources_named_by = self._collection  # the engine's late-frame line names sources from here
@@ -1684,6 +1706,7 @@ class Engine:
             if existing is None:
                 try:
                     source = create_source(config.kind, config.id, settings)
+                    source._given = copy.deepcopy(settings)
                     if hasattr(source, "canvas_fps"):  # captures ask Windows for no more pictures than this
                         source.canvas_fps = drawing_fps(self._collection.canvases)
                     if getattr(source, "wants_engine", False):  # plugins that tap frames or sound (Instant replay)
@@ -1704,10 +1727,15 @@ class Engine:
                     self.events.put(EngineError(f"Source {config.name!r} failed to start: {exc}"))
                     continue
                 if _plugin_kind(source):  # (user 2026-12-25) every plugin in use shows in the log
-                    asleep = " (asleep: not on screen)" if getattr(source, "asleep", False) else ""
+                    # (user's live 2026-12-31) a game set to Hide, Chat Only read "asleep" while it was playing
+                    asleep = (" (chat only: it plays in chat, with no picture and no sound)" if chat_only(settings)
+                              else " (asleep: not on screen)" if getattr(source, "asleep", False) else "")
                     log.info(f"plugin {config.kind} {source_id}: on{asleep}")  # each its own message (Floods)
                 self._sources[source_id] = source
-            elif existing.settings != settings:
+            elif existing.settings != settings and getattr(existing, "_given", None) != settings:
+                # (the second test) what the garden says is what it was last given: the plugin keeps its settings
+                # its own way (Picture Peek drops an old key, Critter Bingo turns a word into a yes or no), and an
+                # update with the same settings came at every send, 6 times in 2.5 s (Maple, 24/7 Mac build 16)
                 if not existing.asleep and self._may_sleep(existing):
                     if shown is None:
                         shown = self._shown_sources()
@@ -1720,8 +1748,11 @@ class Engine:
                     changed = sorted(k for k in {*settings, *existing.settings}
                                      if settings.get(k) != existing.settings.get(k))
                     keys = ", ".join(changed[:8]) + (" ..." if len(changed) > 8 else "")
-                    log.info(f"plugin {existing.kind} {source_id}: settings changed ({keys})")  # own message each
+                    # (Dew, 12-31: 40 "settings changed" lines from garden switches, with nobody changing anything)
+                    said = "settings loaded with another garden" if another_garden else "settings changed"
+                    log.info(f"plugin {existing.kind} {source_id}: {said} ({keys})")  # own message each
                 self._safely(source_id, existing, "update", existing.update, settings)
+                existing._given = copy.deepcopy(settings)
         self._sync_filters(pictures, wanted)
         self._sync_detail()
         self._sync_parts()
@@ -1945,35 +1976,23 @@ class Engine:
         """Sources placed in anything drawn right now: on air, fading out, staged, the sprig being edited,
         and every sprig inside those. Hidden items count too, so showing one is instant."""
         collection = self._collection
-        stack = self._drawn_scenes(collection)
+        drawn = self._drawn_scenes(collection)
         if self.editing_part:
-            stack += [p for p in collection.part_scenes() if p.id == self.editing_part]
+            drawn += [p for p in collection.part_scenes() if p.id == self.editing_part]
         peek = self.peek
         if peek:  # pointed at in Live: woken (a page loads) before the click, not drawn
-            stack += [s for s in collection.scenes if s.id in peek and s not in stack]
-        seen = {scene.id for scene in stack}
-        shown: set[str] = set()
-        while stack:
-            scene = stack.pop()
-            shown.update(item.source for item in scene.items)
-            for inner in collection.inner_shapes(scene):
-                if inner.id not in seen:
-                    seen.add(inner.id)
-                    stack.append(inner)
-        return shown
+            drawn += [s for s in collection.scenes if s.id in peek and s not in drawn]
+        return set().union(*(self._walked("placed", scene) for scene in drawn))
 
     def _visible_sources(self, skip: frozenset = frozenset()) -> set[str]:
         """Sources actually showing in what's drawn: like _shown_sources, but items with their eye off (or
         hidden by a sprig's Live state or by one placement of it) don't count, nor anything inside them.
         skip: canvases whose blooms are left out (nobody takes their picture: _untaken_canvases)."""
         collection = self._collection
-        configs = {s.id: s for s in collection.sources}
-        visible: set[str] = set()
         drawn = self._drawn_scenes(collection, skip=skip)
         if self.editing_part:
             drawn += [p for p in collection.part_scenes() if p.id == self.editing_part]
-        for scene in drawn:
-            _walk_visible(collection, configs, visible, scene, set(), (scene.id,))
+        visible: set[str] = set().union(*(self._walked("seen", scene) for scene in drawn))
         visible.update(sid for (_pid, sid), (_t, showing, _how) in self._leaf_moves.items() if not showing)
         return visible
 
@@ -1981,7 +2000,6 @@ class Engine:
         """Like _visible_sources, for what's on air only (and a bloom fading out): no staged bloom, no sprig being
         edited."""
         collection = self._collection
-        configs = {s.id: s for s in collection.sources}
         visible: set[str] = set()
         for canvas in collection.canvases:
             if not canvas.enabled:
@@ -1992,8 +2010,42 @@ class Engine:
                 scenes.append(running.outgoing)
             for scene in scenes:
                 if scene is not None:
-                    _walk_visible(collection, configs, visible, scene, set(), (scene.id,))
+                    visible |= self._walked("seen", scene)
         return visible
+
+    def _walked(self, what: str, scene=None):
+        """What a bloom shows, worked out once and kept until the collection or a setting changes: "placed" (every
+        source in it and in its sprigs), "seen" (less what is hidden), and for the whole garden "anywhere" (every
+        source placed) and "picks" (a sound's own blooms). Worked out again for every frame, this took two thirds of
+        the render thread's Python on a garden like the user's Main (185 blooms and sprigs), and at a switch to it
+        the window and everything else waited for their turn (build 17: 472 to 748 ms). The engine's collection is
+        its own copy: it changes only by being replaced, or in _update_settings. SPRIGCAST_WALK_ALWAYS=1: each time."""
+        collection = self._collection
+        if self._walks_of is not collection or len(self._walks) > 200 or \
+                os.environ.get("SPRIGCAST_WALK_ALWAYS", "0") not in ("", "0"):
+            self._walks_of, self._walks = collection, {}
+        kept = self._walks.get((what, id(scene)))
+        if kept is not None and kept[0] is scene:
+            return kept[1]
+        found: set[str] | dict[str, frozenset]
+        if what == "anywhere":
+            found = {item.source for s in collection.scenes for item in s.items}
+        elif what == "picks":
+            found = {s.id: frozenset(collection.sound_blooms(s)) for s in collection.sources if s.settings.get("blooms")}
+        elif what == "seen":
+            found = set()
+            _walk_visible(collection, {s.id: s for s in collection.sources}, found, scene, set(), (scene.id,))
+        else:
+            found, stack, seen = set(), [scene], {scene.id}
+            while stack:
+                inside = stack.pop()
+                found.update(item.source for item in inside.items)
+                for inner in collection.inner_shapes(inside):
+                    if inner.id not in seen:
+                        seen.add(inner.id)
+                        stack.append(inner)
+        self._walks[what, id(scene)] = (scene, found)
+        return found
 
     def _on_air_blooms(self) -> set[str]:
         """The blooms on air on the canvases that are on (a twin as the bloom it's linked to, as Plays In keeps them),
@@ -2020,13 +2072,11 @@ class Engine:
                 # Starting Soon music never played, PC 2026-11-20); a staged bloom in Build stays quiet. One only
                 # in the Sound list isn't told at all: it plays when you press play.
                 if placed is None:
-                    on_air, placed = self._on_air_visible(), {i.source for sc in self._collection.scenes
-                                                              for i in sc.items}
+                    on_air, placed = self._on_air_visible(), self._walked("anywhere")
                 # (user 2026-12-19 "auto play on specific blooms", Starting Soon music pressed by hand) one with
                 # blooms picked (its Plays In, the same picks that keep it quiet elsewhere) plays while one of them is
                 # on air, placed or not
-                config = next((c for c in self._collection.sources if c.id == source_id), None)
-                picks = set(self._collection.sound_blooms(config)) if config is not None else set()
+                picks = self._walked("picks").get(source_id) or frozenset()
                 if not picks and source_id not in placed:
                     continue
                 if picks and air_blooms is None:
@@ -2084,8 +2134,8 @@ class Engine:
         untaken = self._untaken_canvases()
         if untaken != self._untaken_said:
             if untaken:
-                log.info("nothing shows or sends the %s canvas%s; %s sources rest after %.0f s (cameras keep their "
-                         "own wait)", " and ".join(sorted(untaken)), "es" if len(untaken) > 1 else "",
+                log.info("nothing shows or sends the %s canvas%s now; %s sources rest in %.0f s if that lasts "
+                         "(cameras keep their own wait)", " and ".join(sorted(untaken)), "es" if len(untaken) > 1 else "",
                          "their" if len(untaken) > 1 else "its", UNTAKEN_SLEEP_AFTER)
             else:
                 log.info("every canvas is shown or sent again; their sources are awake")
@@ -2607,10 +2657,52 @@ class Engine:
         every = self._source_every.get(source_id, 1)
         return every <= 1 or (self._ticks + hash(source_id)) % every == 0
 
+    def _note_tick(self, spent: float) -> None:
+        """What a tick takes lately, for _charge. One counts at most a whole frame: a single stall isn't a trend."""
+        ms = 1000 * min(spent, self._interval)
+        self._tick_ms = ms if self._tick_ms is None else self._tick_ms * 0.9 + ms * 0.1
+
+    def _frame_ms(self) -> float | None:
+        """What a frame takes lately (this thread's or the engine's, whichever is longer), or None if not known."""
+        if self._tick_ms is None or SLOW_WITH_ROOM:
+            return None
+        return max(self._tick_ms, self._engine_ms)
+
+    def _room_words(self) -> str:
+        took = self._frame_ms()
+        return "" if took is None else f" (frames take {took:.1f} of {1000 * self._interval:.1f} ms)"
+
+    def _pace_for_room(self, source_id: str, avg: float, before: int, every: int) -> int:
+        """The pace a source gets once the frame's own time is counted: every frame while there's room for it, and
+        once slowed one steady pace for at least BUDGET_BACK_S (see ROOM_SHORT)."""
+        took, whole = self._frame_ms(), 1000 * self._interval
+        if took is None:
+            return every
+        at = time.monotonic()
+        if before == 1:
+            if every == 1 or took > ROOM_SHORT * whole:
+                if every > 1:
+                    self._slowed_at[source_id] = at
+                return every
+            if at - self._room_said.get(source_id, float("-inf")) >= ROOM_SAY_S:
+                self._room_said[source_id] = at
+                log.info("source %s takes %.1f ms a frame: drawn every frame all the same, frames have room (%.1f of "
+                         "%.1f ms used)", source_id, avg, took, whole)
+            return 1
+        if every > before:
+            return every if took > ROOM_SHORT * whole else before
+        if at - self._slowed_at.get(source_id, float("-inf")) < BUDGET_BACK_S:
+            return before
+        if took + avg * (1 - 1 / before) < ROOM_BACK * whole:
+            return 1
+        # Still short of time: every frame again only once it costs next to nothing, not in a fight's quiet second.
+        return every if every > 1 or avg < SOURCE_BUDGET_MS / 2 else before
+
     def _charge(self, source_id: str, source, spent: float) -> None:
         """Keep each source's average time per frame. One averaging over SOURCE_BUDGET_MS (a plugin that
         paints every frame: Death count took 15-24 ms while animating) is drawn every 2nd-4th tick, so the
-        canvas, the encoders and the sound stay on time; its animation just moves in bigger steps."""
+        canvas, the encoders and the sound stay on time; its animation just moves in bigger steps. Only while
+        frames are short of time (_pace_for_room)."""
         # One frame counts at most CHARGE_CAP_MS: a single long one is a stall it waited out (Python's lock held
         # elsewhere, "everything waited"), not what the source costs. Charged in full, one 237 ms media frame on
         # the PC (2026-11-18) had it drawn every 4th frame for 0.8 s afterwards. A source steadily slow still
@@ -2627,6 +2719,7 @@ class Engine:
         if every < before and avg > (every * SOURCE_BUDGET_MS) * BUDGET_MARGIN:
             every = before  # only back to drawing more often once well under: Instant replay at 5.1-5.2 ms
             # switched 6 times in 6 s in the 2026-11-17 heavy run
+        every = self._pace_for_room(source_id, avg, before, every)
         if every != before:
             # Back too soon: Chat Walkers at 3.7 to 5.3 ms went back and forth 170 times in 15 minutes on Mikedog151's
             # E2-7110 (SC-UAMXJJ, 2026-12-29), uneven walking. One that needs slowing again right after it went back
@@ -2658,7 +2751,7 @@ class Engine:
             if every > 1 and source_id not in self._budget_logged:
                 self._budget_logged.add(source_id)
                 line = ("source %s (%s) takes %.1f ms a frame: drawing it every %d frames to keep the canvas on "
-                        "time%s", source_id, source.kind, avg, every)
+                        "time" + self._room_words() + "%s", source_id, source.kind, avg, every)
             elif every == 1 and source_id in self._budget_logged:
                 self._budget_logged.discard(source_id)
                 line = ("source %s (%s) back to every frame (%.1f ms a frame)%s", source_id, source.kind, avg)
@@ -2786,6 +2879,10 @@ class Engine:
         cards = self._stand_by
         for source_id, source in sources:
             freeze = frozen.get(source_id) if frozen else None
+            if freeze is None and getattr(type(source), "no_picture", False):
+                if not hasattr(source, "measured"):
+                    source.measured = False
+                continue
             if cards is not None and stand_by_frames.wanted(getattr(source, "settings", None)):
                 self._stand_by_tick(source_id, source, native, pictures)
                 continue

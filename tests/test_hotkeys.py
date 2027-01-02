@@ -34,7 +34,7 @@ def test_actions_list_every_scene_and_the_toggles():
     )
     ids = [a for a, _ in actions(col)]
     assert ids == ["toggle_stream", "toggle_record", "pause_record", "chapter_mark", "save_replay", "toggle_clips",
-                   "screenshot", "scene:a", "scene:b", "mute_all", "toggle_mode"]
+                   "screenshot", "scene:a", "scene:b", "mute_all", "toggle_mode", "away_toggle"]
 
 
 def test_a_vertical_twin_is_named_once():
@@ -325,3 +325,19 @@ def test_closing_while_the_listener_is_being_made_leaves_none_running(monkeypatc
     gate.set()
     making.join(5)
     assert made[0].stopped and hk._listener is None
+
+
+def test_a_combo_set_for_two_keys_is_named_in_the_log_once(caplog):
+    """(Dew, build 16) one combo on two keys: the listener fires only the last, and nothing said so."""
+    import logging
+
+    from sprigcast.app import hotkeys as hk
+
+    assert hk.clashes({"a": "F7", "b": "F7", "c": "F8", "d": ""}) == {"F7": ["a", "b"]}
+    caplog.set_level(logging.INFO)
+    keys = hk.Hotkeys(QWidget())
+    both = {"plugin:freeze:sprig:sv": "F7", "plugin:freeze:sprig:s1": "F7"}
+    bindings = {combo: action for action, combo in both.items()}
+    keys._log_clashes(both, bindings)
+    keys._log_clashes(both, bindings)
+    assert caplog.text.count("F7 is set for 2 keys; only plugin:freeze:sprig:s1 fires, not plugin:freeze:sprig:sv") == 1

@@ -84,7 +84,7 @@ def when_text(stamp: float, now: float | None = None) -> str:
         return tt("Today {time}", time=clock)
     if days == 1:
         return tt("Yesterday {time}", time=clock)
-    return f"{then.strftime('%b')} {then.day} {clock}"
+    return f"{lang.day_words(then)} {clock}"
 
 
 def detail_text(path: Path, length: float | None) -> str:
@@ -209,6 +209,9 @@ def fill(window, menu: V1Menu) -> dict:
     holder = QWidgetAction(menu)
     holder.setDefaultWidget(room)
     menu.addAction(holder)
+    # (Petal, build 16 row 27) the menu as wide as the card from the start: while it said "Looking…" the card made
+    # the menu 330 px wide, but the rows, their lines and the › kept their own 301
+    menu.least_wide = max(getattr(menu, "least_wide", 0), room.sizeHint().width())
     menu.addSeparator()
     parts["card"] = card
     play = menu.addAction(line_icon("play"), tt("Play"))

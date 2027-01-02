@@ -71,6 +71,7 @@ def test_only_sources_on_screen_work_and_the_rest_sleep_after_a_moment():
 
     col.active_scenes["h"] = "b"  # a cut: what's on air now wakes, what left sleeps as the cut lands
     col.scenes[1].items[0].visible = True
+    engine._walks_of = None  # (edited in place: the app sends a new collection)
     fake.uploaded.clear()
     engine._tick(fake, 101.0)
     assert engine._sources["soon"].log == ["sleep", "wake"] and "soon" in fake.uploaded
@@ -82,11 +83,13 @@ def test_an_eye_off_source_on_air_sleeps_after_a_moment():
     engine, col = _engine()
     fake = FakePictures()
     col.scenes[0].items[0].visible = False  # game's eye off, in the bloom on air
+    engine._walks_of = None  # (edited in place: the app sends a new collection)
     engine._tick(fake, 100.0)
     assert not engine._sources["game"].asleep  # a quick hide and show stays instant
     engine._tick(fake, 100.0 + SLEEP_AFTER + 0.1)
     assert engine._sources["game"].asleep  # then it lets everything go
     col.scenes[0].items[0].visible = True
+    engine._walks_of = None  # (edited in place: the app sends a new collection)
     engine._tick(fake, 110.0)
     assert engine._sources["game"].log == ["sleep", "wake"]
 
@@ -464,7 +467,7 @@ def test_a_plugins_settings_reach_the_engine_without_a_whole_garden(monkeypatch)
     # A whole garden queued before newer settings: the settings still win.
     older = engine._collection.model_copy(deep=True)
     next(s for s in older.sources if s.id == "game").settings = {"seconds": 1}
-    monkeypatch.setattr(engine, "_sync_sources", lambda pictures: None)
+    monkeypatch.setattr(engine, "_sync_sources", lambda pictures, *_: None)
     engine.send(ReplaceCollection(older))
     engine.send(UpdateSourceSettings({"game": {"seconds": 9}}))
     engine._drain_commands(FakePictures())
@@ -562,6 +565,49 @@ def test_a_source_near_its_limit_keeps_an_even_pace(monkeypatch):
     assert engine._source_every["game"] == 1
 
 
+def test_a_source_is_drawn_less_often_only_when_frames_are_short_of_time(monkeypatch, caplog):
+    """The 24/7 Mac (2026-12-31): Chat Walkers at 5.4 ms was slowed in every fight, on a canvas using 5 of 33 ms."""
+    import logging
+
+    from sprigcast.render import engine as module
+
+    now = [1000.0]
+    monkeypatch.setattr(module.time, "monotonic", lambda: now[0])
+    caplog.set_level(logging.INFO, logger=module.log.name)
+
+    def play(engine, seconds, cost, rest):
+        """The source costs cost(t) seconds when it's drawn, everything else in a tick rest."""
+        source, seen = engine._sources["game"], []
+        for frame in range(int(seconds * 30)):
+            spent = 0.0
+            if frame % engine._source_every.get("game", 1) == 0:
+                spent = cost(frame / 30)
+                engine._charge("game", source, spent)
+            engine._note_tick(rest + spent)
+            now[0] += 1 / 30
+            seen.append(engine._source_every.get("game", 1))
+        return seen
+
+    def fight(t):  # as in the log: over 5 ms for a while, under 4 a second later
+        return 0.0056 if t % 4 < 2 else 0.0035
+
+    def said(words):
+        return [m for m in (r.getMessage() for r in caplog.records) if words in m]
+
+    engine, _col = _engine()
+    engine._interval = 1 / 30
+    assert set(play(engine, 60, fight, 0.002)) == {1}  # room to spare: smooth all along
+    assert len(said("drawn every frame all the same")) == 1 and "of 33.3 ms used" in said("all the same")[0]
+    seen = play(engine, 60, fight, 0.018)  # short of time: slowed, at one steady pace
+    assert seen[-1] == 2 and sum(a != b for a, b in zip(seen, seen[1:])) <= 1
+    assert "of 33.3 ms)" in said("to keep the canvas on time")[0]
+    assert play(engine, 70, fight, 0.002)[-1] == 1  # room again, though it costs as much as before
+    monkeypatch.setattr("sprigcast.render.engine.SLOW_WITH_ROOM", True)
+    engine, _col = _engine()
+    engine._interval = 1 / 30
+    assert 2 in play(engine, 60, fight, 0.002)
+
+
 def test_a_camera_is_never_drawn_every_second_frame():
     """Mac build 36 (row 214): a 30 fps camera on a 60 fps canvas averaged 3.6-6.1 ms and flipped between every
     frame and every 2nd, skipping and doubling its pictures. It costs only when its next picture comes."""
@@ -615,6 +661,30 @@ def test_a_garden_switch_cuts_and_leaves_nothing_of_the_old_garden_drawn():
     engine.commands.put(ReplaceCollection(same))  # a switch in the same garden still fades
     engine._drain_commands(fake)
     assert "h" in engine._transitions
+
+
+def test_the_log_tells_a_garden_switch_from_a_settings_change(caplog, monkeypatch):
+    """(Dew's PC, 12-31) 40 "settings changed" lines with nobody changing anything: another garden's plugin with the
+    same id has settings of its own."""
+    from sprigcast.core.events import ReplaceCollection
+    from sprigcast.render import engine as module
+
+    monkeypatch.setattr(module, "_plugin_kind", lambda source: True)
+    caplog.set_level("INFO", logger="sprigcast.render.engine")
+    engine, col = _engine()
+    for source, config in zip(engine._sources.values(), col.sources, strict=True):
+        source.kind = config.kind
+    fake = FakePictures()
+    said = []
+    for another_garden, bubbles in ((True, 1), (False, 2)):
+        new = col.model_copy(deep=True)
+        new.sources[2].settings = {"bubbles": bubbles}
+        caplog.clear()
+        engine.commands.put(ReplaceCollection(new, another_garden=another_garden))
+        engine._drain_commands(fake)
+        said.append([r.getMessage() for r in caplog.records if "(bubbles" in r.getMessage()])
+    assert said == [["plugin color cam: settings loaded with another garden (bubbles)"],
+                    ["plugin color cam: settings changed (bubbles)"]]
 
 
 # ---- a canvas nobody takes a picture of (next-level item 2) --------------------------------------------------------
@@ -712,8 +782,44 @@ def test_a_web_page_with_its_eye_off_sleeps_at_once_and_opens_fresh_when_shown()
     engine._sources["game"].eye_off_sleeps_now = True
     engine._tick(fake, 100.0)
     col.scenes[0].items[0].visible = False
+    engine._walks_of = None  # (edited in place: the app sends a new collection)
     engine._tick(fake, 100.5)
     assert engine._sources["game"].asleep  # no 5 s wait
     col.scenes[0].items[0].visible = True
+    engine._walks_of = None  # (edited in place: the app sends a new collection)
     engine._tick(fake, 101.0)
     assert engine._sources["game"].log == ["sleep", "wake"]
+
+
+def test_a_garden_is_walked_once_until_it_changes(monkeypatch):
+    """Every frame walked the whole garden again to see what shows: two thirds of the render thread's Python on a garden
+    like the user's Main (185 blooms and sprigs), and a switch to it kept the window waiting (build 17, 2026-12-31)."""
+    import sprigcast.render.engine as module
+    from sprigcast.core.events import ReplaceCollection, UpdateSourceSettings
+
+    monkeypatch.delenv("SPRIGCAST_WALK_ALWAYS", raising=False)
+    engine, col = _engine()
+    walks = []
+    real = module._walk_visible
+    monkeypatch.setattr(module, "_walk_visible", lambda *a: walks.append(a[3].id) or real(*a))
+    for _ in range(5):
+        assert engine._visible_sources() == {"game", "cam"} and engine._shown_sources() == {"game", "cam"}
+    assert set(walks) == {"a"} and len(walks) == 1
+
+    monkeypatch.setattr(engine, "_sync_sources", lambda pictures, *_: None)
+    hidden = col.model_copy(deep=True)
+    hidden.scenes[0].items[0].visible = False
+    engine.send(ReplaceCollection(hidden))
+    engine._drain_commands(FakePictures())
+    assert engine._visible_sources() == {"cam"} and engine._shown_sources() == {"game", "cam"}
+    before = len(walks)
+    engine.send(UpdateSourceSettings({"game": {"seconds": 5}}))
+    engine._drain_commands(FakePictures())
+    engine._visible_sources()
+    assert len(walks) > before  # a setting can show or hide what's in a sprig
+
+    monkeypatch.setenv("SPRIGCAST_WALK_ALWAYS", "1")
+    before = len(walks)
+    engine._visible_sources()
+    engine._visible_sources()
+    assert len(walks) >= before + 2

@@ -52,11 +52,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sprigcast.app import theme
+from sprigcast.app import command_box, settings_parts, theme
 from sprigcast.app.menu_look import V1Menu
 from sprigcast.app.card import BOX_HEIGHT, CardDialog, combo, field_label, section_title, snug_combo
 from sprigcast.app.card import section as card_section
 from sprigcast.app.leaf_pops import NUMBER_STYLE, _number, crisp_pill
+from sprigcast.app.number_text import CountBox, DecimalBox
 from sprigcast.app.live_stage import Switch
 from sprigcast.app.media_dialog import Choice
 from sprigcast.app.segmented import segmented_style
@@ -421,10 +422,13 @@ FORM_STYLE = (  # (mockup 54) dark fields with a clear edge and crisp words
     f"QLineEdit:focus, QPlainTextEdit:focus {{ border-color: {theme.ACCENT}; }}"
     "#formTabs::pane { border: none; top: 0px; }"
 )
+# (Petal 12-31) "Live For" in Stream Timer's empty box looked typed in: a hint is clearly quieter, still easy to read
+HINT_INK = theme.reach(theme.mix(theme.FIELD, theme.MUTED, 0.7), theme.FIELD, 4.6)
 FIELD_STYLE = (  # on each box itself: the card's own style would win over the dialog's
     f"QLineEdit, QPlainTextEdit {{ background: {theme.FIELD}; color: {theme.TEXT_BRIGHT}; font-size: 14px;"
     " font-weight: 700;"
-    f" border: 1px solid {theme.FIELD_EDGE}; border-radius: {FIELD_RADIUS}px; }}"
+    f" border: 1px solid {theme.FIELD_EDGE}; border-radius: {FIELD_RADIUS}px;"
+    f" placeholder-text-color: {HINT_INK}; }}"
     "QLineEdit { padding: 6px 12px; min-height: 22px; } QPlainTextEdit { padding: 6px 8px; }"
     f"QLineEdit:focus, QPlainTextEdit:focus {{ border-color: {theme.ACCENT}; }}"
 )
@@ -507,12 +511,12 @@ class TimeBoxes(QWidget):
             box.setValue(part)
 
 
-class _TidyNumber(QDoubleSpinBox):
+class _TidyNumber(DecimalBox):
     """(Petal 2026-12-22) a decimal box shows only the decimals it needs: 3, 2.5, 0.25 (never 3.00)."""
 
     tidy = True  # False: every value with the box's decimals (a slider's box: 1.0 beside 0.5, Petal 2026-12-24)
 
-    def textFromValue(self, value: float) -> str:  # noqa: N802
+    def plain(self, value: float) -> str:
         text = f"{value:.{self.decimals()}f}"
         if not self.tidy:
             return text
@@ -575,6 +579,20 @@ TYPED_UNITS = ("s", "sec", "secs", "seconds", "min", "mins", "minutes", "ms", "h
                "leaves", "reps", "rounds", "emotes", "viewers", "times", "letters", "words", "lines", "messages")
 
 
+def takes_commas(most: float, unit: str = "") -> bool:
+    return most >= 10_000 and (unit or "").strip().lower() not in ("px", "s", "min", "ms", "h", "db", "%", "kbps")
+
+
+def with_commas(box: QAbstractSpinBox, unit: str = "") -> QAbstractSpinBox:
+    """(Petal 12-31) a count or a price that can reach 10,000 reads with its comma; times, sizes and dB stay plain."""
+    if isinstance(box, QSpinBox) and takes_commas(box.maximum(), unit):
+        box.setGroupSeparatorShown(True)
+        wide = box.fontMetrics().horizontalAdvance(box.textFromValue(max(box.value(), min(box.maximum(), 100_000)))) + 34
+        if box.minimumWidth() == box.maximumWidth() and box.width() < wide:
+            box.setFixedWidth(wide)
+    return box
+
+
 def wants_slider(cls, key: str, suffix: str = "") -> bool:
     """(Petal 12-27 rule) whether a plugin's number gets a slider beside its box (True) or is a typed box alone."""
     if key in (getattr(cls, "typed", None) or ()):
@@ -622,6 +640,15 @@ def _decimal_slider(default: float, value: Any, least: float, most: float, step:
     box.valueChanged.connect(typed)
     box.slider = slider  # kept alive with the box; tests reach it here
     return box, slider
+
+
+def _empty_pick(box: QComboBox, words: str) -> None:
+    """What a drop-down's empty pick does ("Stay on This Bloom"), in the ink of the other picks. (Petal 12-31) in a
+    hint's quiet ink the whole drop-down looked switched off."""
+    box.lineEdit().setPlaceholderText(words)
+    # (its text box alone, bare: with the form's own padding the words sat low in the drop-down)
+    box.lineEdit().setStyleSheet("QLineEdit { background: transparent; border: none; padding: 0px; min-height: 0px;"
+                                 f" color: {theme.TEXT_BRIGHT}; placeholder-text-color: {theme.TEXT_BRIGHT}; }}")
 
 
 def _snug_number(box: QAbstractSpinBox, *samples: str) -> QAbstractSpinBox:
@@ -1037,6 +1064,7 @@ class SettingsDialog(CardDialog):
         self.labels: dict[str, str] = dict(getattr(cls, "labels", None) or {})  # a plugin's own names (in a card)
         # `long_text`: a plugin's words that run long (a chat message): the same 3-line box as Text, never cut off
         self.long_text: tuple = tuple(getattr(cls, "long_text", None) or ())
+        self.short_text: tuple = tuple(getattr(cls, "short_text", None) or ())  # a word or two: one line, Text too
         self.camera_keys = set(getattr(cls, "camera_keys", None) or ())  # a garden camera leaf, saved by its id
         self.bloom_keys = set(getattr(cls, "bloom_keys", None) or ())  # bloom names: picked from the garden's
         if "every_bloom" in defaults:  # (Peony 12-27, Shows In) its list of blooms: none saved yet is none picked
@@ -1102,7 +1130,7 @@ class SettingsDialog(CardDialog):
             self.rows = _Lazy(self._build_card_of, self.rows)
             self._unbuilt, self._card_of_key, self._lazy_values = {}, {}, {}
             drivers = ({s for s, _ in self.follows.values()} | set(self.follows)
-                       | {w for w, _ in self.shows_when.values()}
+                       | {w for rule in self.shows_when.values() for w in settings_parts.rule_reads(rule)}
                        | {s for rules in (self.greys_when, self.notes) for sources, _ in rules.values() for s in sources})
             later = (plugin_steps.event_list.lazy_keys(cls) | plugin_steps.alerts_page.lazy_keys(cls)) - drivers - hidden
             beside = step_controls.joined_under(cls)
@@ -1272,12 +1300,16 @@ class SettingsDialog(CardDialog):
             if self.stepped:  # (Petal) the Preview fills its column, dark, and stays in view
                 plugin_steps.fit_preview(self, grab)
                 plugin_steps.place_test(self)  # (Petal plugins6) a sky Test under it, its play menu
+                from sprigcast.app import big_preview
+
+                big_preview.add_expand(self)  # (Petal, row 38) its expand mark: the Larger Preview
         if self.listed:
             alert_list.finish(self)
         if self.stepped and getattr(self, "preview", None) is None:
             plugin_steps.no_preview(self)  # (Lichen, 0.7-3) no Preview here: no empty column where it would be
         text = self.fields.get("text")
-        if isinstance(text, (QLineEdit, QPlainTextEdit)):  # a text source: type straight away
+        # a text source: type straight away. (Petal 12-31) not a plugin's words, selected on a step nobody opened yet
+        if isinstance(text, (QLineEdit, QPlainTextEdit)) and not self.stepped:
             text.selectAll()
             text.setFocus()
         # (Dew, PC 0.7-3) what the form shows as it opens: Save says (and writes) only what was really changed
@@ -1817,7 +1849,20 @@ class SettingsDialog(CardDialog):
             QTimer.singleShot(40, self, self._no_squeeze)  # once the pick's layout pass is done
         self._focus_preview()
 
+    def name_fields(self) -> int:
+        """(Dew, build 17 PC: "3 controls have no name for screen readers: CountBox x3", Clip Player) every number box
+        with no name of its own takes its setting's name, as on its row. Returns how many were named."""
+        from PySide6.QtWidgets import QAbstractSpinBox
+
+        named = 0
+        for key, field in getattr(self, "fields", {}).items():
+            if isinstance(field, QAbstractSpinBox) and not field.accessibleName():
+                field.setAccessibleName(tt(self.labels.get(key) or "") or _title_label(key))
+                named += 1
+        return named
+
     def showEvent(self, event) -> None:  # noqa: N802
+        self.name_fields()  # (before modal's check, a turn after it shows)
         super().showEvent(event)
         self._align_sliders()
         QTimer.singleShot(0, self, self._align_sliders)  # once the boxes are polished too
@@ -2253,7 +2298,8 @@ class SettingsDialog(CardDialog):
                    for sources, _ in rules.values() for s in sources}
         live = set(getattr(self._cls, "live_choices", None) or {})
         lively = {k for k in dict.keys(self.fields) if k not in live} if live else set()
-        for source in {s for s, _ in self.follows.values()} | {w for w, _ in self.shows_when.values()} | greyers | lively | (
+        for source in {s for s, _ in self.follows.values()} | {
+                w for rule in self.shows_when.values() for w in settings_parts.rule_reads(rule)} | greyers | lively | (
                 {"custom_look", "card_color"} if self._seasonal_card() else set()):
             widget = dict.get(self.fields, source)
             if widget is None or source in self._watched:
@@ -2457,7 +2503,7 @@ class SettingsDialog(CardDialog):
             if key in self.follows and isinstance(widget, QComboBox):
                 widget.setEditable(True)
                 if key in self.placeholders and widget.lineEdit() is not None:
-                    widget.lineEdit().setPlaceholderText(tr(self.placeholders[key]))
+                    _empty_pick(widget, tr(self.placeholders[key]))
             if isinstance(widget, QComboBox):
                 widget.setStyleSheet(widget.styleSheet() + BOLD_COMBO)
         else:
@@ -2500,6 +2546,10 @@ class SettingsDialog(CardDialog):
 
     def _name(self, key: str) -> str:
         """A field's name: the plugin's own for it (labels: "Words" in the Follow card), else the shared one."""
+        if key == "monthly_reset":  # (Petal 12-31) it had three names: one in every plugin
+            return _title_label(key)
+        if key in (getattr(self._cls, "size_picks", None) or {}):
+            return tt(self._cls.size_picks[key][1])
         return tt(self.labels[key]) if key in self.labels else _title_label(key)
 
     def _value_of(self, key: str) -> Any:
@@ -2555,8 +2605,7 @@ class SettingsDialog(CardDialog):
                 continue
             rule = self.shows_when.get(key)
             # a rule's values None: shown while that field has anything (a bloom picked to switch to)
-            got = values.get(rule[0]) if rule is not None else None
-            shown[key] = rule is None or (bool(got) if rule[1] is None else got in rule[1])
+            shown[key] = rule is None or settings_parts.rule_met(rule, values.get)
             if any(key in keys and self.linked_cards.get(title) for title, keys in
                    getattr(self, "card_link_fields", {}).items()):
                 shown[key] = False  # linked: its code is used up
@@ -2601,12 +2650,11 @@ class SettingsDialog(CardDialog):
             else:
                 frame.setVisible(want)
         if getattr(self, "stepped", False):
-            from sprigcast.app import step_cards
+            from sprigcast.app import plugin_steps, step_cards
 
             step_cards.sync(self)
+            plugin_steps.sync_steps(self, shown)
             if getattr(self, "step_page", None) is not None:
-                from sprigcast.app import plugin_steps
-
                 plugin_steps.fit_units(self.step_page, tuple(
                     row for key, row in dict.items(self.rows) if row is not None and not shown.get(key, True)))
         self._sync_tabs()
@@ -2623,14 +2671,29 @@ class SettingsDialog(CardDialog):
         button that calls it, placed by its key in `steps` (Aster's Tier Board, "Open Board"). Nothing is saved."""
         rows = []
         for key, (name, words, fn) in dict(getattr(self._cls, "row_buttons", None) or {}).items():
-            button = QPushButton(tt(words))
-            button.setStyleSheet(theme.button_style(14, "6px 14px"))
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.setFixedHeight(30)  # (after the style: 30 tall, so the 14 px radius stays round)
-            button.setAutoDefault(False)  # Enter means Save
-            button.clicked.connect(lambda _=False, call=fn: call(self.values(), self))
+            # words and fn may be tuples: several buttons on the one row (Discord's Test and Connect)
+            pairs = list(zip(words, fn, strict=True)) if isinstance(words, tuple) else [(words, fn)]
+            buttons = []
+            for one, call in pairs:
+                button = QPushButton(tt(one))
+                # (user 2026-12-06 "connect should be green") a row's Connect too (Discord's channels)
+                button.setStyleSheet(theme.button_style(14, "6px 14px") + (theme.SAVE_COLORS if one in CONNECT_WORDS else ""))
+                button.setCursor(Qt.CursorShape.PointingHandCursor)
+                button.setFixedHeight(30)  # (after the style: 30 tall, so the 14 px radius stays round)
+                button.setAutoDefault(False)  # Enter means Save
+                button.clicked.connect(lambda _=False, c=call: c(self.values(), self))
+                buttons.append(button)
+            if len(buttons) == 1:
+                control = buttons[0]
+            else:
+                control = QWidget()
+                line = QHBoxLayout(control)
+                line.setContentsMargins(0, 0, 0, 0)
+                line.setSpacing(8)
+                for button in buttons:
+                    line.addWidget(button)
             self.labels.setdefault(key, name)
-            rows.append((key, button))
+            rows.append((key, control))
         return rows
 
     def _live_refill(self) -> None:
@@ -2714,7 +2777,7 @@ class SettingsDialog(CardDialog):
             else:  # a bloom renamed or gone since: its name stays
                 box.setEditText(str(value or ""))
             if key in self.placeholders and box.lineEdit() is not None:
-                box.lineEdit().setPlaceholderText(tr(self.placeholders[key]))
+                _empty_pick(box, tr(self.placeholders[key]))
             self.fields[key] = box
             return box
         if key == "seconds" and isinstance(default, float) and self.kind in COUNTDOWN_KINDS:  # (mockup 54) H : M : S
@@ -2821,6 +2884,8 @@ class SettingsDialog(CardDialog):
                 box.addItem(tt("A Reward Not Listed") if key in self.reward_picks
                             else tt(kept[value]) if value in kept else str(value), value)
                 index = box.count() - 1
+                if value in kept:  # (never a device's or a reward's name)
+                    log.info("settings: %s is %s, not one of its choices now: kept", key, value)
             box.setCurrentIndex(max(0, index))
             if key in self.reward_picks:  # what to do while none is picked, else its whole name
                 def tip(_=0, b=box) -> None:
@@ -2869,10 +2934,14 @@ class SettingsDialog(CardDialog):
                 layout.addStretch(1)  # (user 12-27) a number you'd type: the box alone, still in the boxes' line
                 slider.setParent(row)
                 slider.hide()
+                if isinstance(box, _TidyNumber):  # (Petal 12-31) typed alone it's 30, not 30.0
+                    box.tidy = True
+                    box.setDecimals(box.decimals())  # (Qt writes its number again)
             else:
                 layout.addWidget(slider, 1)
             box_w, unit_w = self._slider_widths()
             box.setFixedWidth(max(box.width(), box_w))  # (Dew's sweep 48) every slider's box one width, in line
+            with_commas(box, suffix)
             self._slider_boxes.append(box)  # (and again once shown: the app may give a box more room as it polishes)
             layout.addWidget(box)
             unit = QLabel(tr(suffix.strip()) if suffix.strip() else "")  # an empty one keeps the boxes in line
@@ -2883,7 +2952,7 @@ class SettingsDialog(CardDialog):
                 unit.hide()
             return row
         if isinstance(default, int):
-            box = QSpinBox()
+            box = CountBox()
             typed = (getattr(self._cls, "typed", None) or {}).get(key)
             box.setRange(*(typed[:2] if typed else (-100000, 100000)))
             if typed:  # (user 2026-12-27 "they can type them in manually") a number box with its own limits, no slider
@@ -2891,6 +2960,7 @@ class SettingsDialog(CardDialog):
             box.setValue(int(value))
             # (a typed box's 4th part: its widest likely number, so a big one fits as it's typed in)
             _snug_number(box, str(box.value()), *(str(typed[3]) for _ in typed[3:4]) if typed else ())
+            with_commas(box, (getattr(self._cls, "units", None) or {}).get(key) or _label_unit(key))
             self.fields[key] = box
             return box
         if isinstance(default, float):
@@ -2901,7 +2971,8 @@ class SettingsDialog(CardDialog):
             _snug_number(box, box.textFromValue(box.value()))
             self.fields[key] = box
             return box
-        if key in ("text", "css", "custom_look", "messages", "effects", "exercises") or key in self.long_text:
+        if key not in self.short_text and (key in self.long_text or key in (
+                "text", "css", "custom_look", "messages", "effects", "exercises")):
             edit = QPlainTextEdit(str(value))
             edit.setStyleSheet(FIELD_STYLE)
             edit.setFixedHeight(136 if key == "custom_look" else 110 if key in ("messages", "effects", "exercises") else 80)
@@ -2913,7 +2984,10 @@ class SettingsDialog(CardDialog):
                                            "glow: 10 pink\nhide: date"))
             self.fields[key] = edit
             return edit
-        edit = QLineEdit(str(value))
+        if key in command_box.KEYS and isinstance(default, str):
+            edit = command_box.CommandBox(str(value), default)
+        else:
+            edit = QLineEdit(str(value))
         edit.setStyleSheet(FIELD_STYLE)  # (user 2026-12-03) the mockup's dark field, bright bold words
         most = getattr(self, "longest", {}).get(key)
         if most:  # `longest`: {key: letters} a box takes no more than (words that must fit on a card)

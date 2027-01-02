@@ -788,7 +788,8 @@ def strip(name: str, glimmer: bool, side: int, right: bool, action: str, brief: 
     if made is None and action == "dust":
         made = _dusted(name, glimmer, side, right)
     elif made is None:
-        made = _modelled(r, glimmer, side, right, action) or _painted(r, glimmer, side, right, action)
+        made = (_mirrored(key) or _modelled(r, glimmer, side, right, action)
+                or _painted(r, glimmer, side, right, action))
     gone = []
     room = max(min(LEAST_BYTES, MOST_BYTES), MOST_BYTES - critter_stage.held())
     with _LOCK:
@@ -877,6 +878,29 @@ def _unzipped(key: tuple) -> Strip | None:
     without, (wide, high, line), data = kept
     raw = zlib.decompress(data)
     return replace(without, image=QImage(raw, wide, high, line, QImage.Format.Format_ARGB32_Premultiplied).copy())
+
+
+def _mirrored(key: tuple) -> Strip | None:
+    """A film's move from the one already kept facing the other way, or None. The films face one way, so each walker
+    that turned round had its film read again from the start, on a PC with no time to spare (Mike's build 17 log: the
+    reader was at work in a fifth of the window's pauses). Drawings aren't: their light and eyes differ by side."""
+    from PySide6.QtGui import QImage
+
+    name, glimmer, side, right, action = key
+    if critter_models.info(name) is None:
+        return None
+    other = (name, glimmer, side, not right, action)
+    with _LOCK:
+        kept = _STRIPS.get(other)
+    kept = kept or _unzipped(other)
+    if kept is None:
+        return None
+    wide, high = kept.image.width(), kept.image.height()
+    cells = np.frombuffer(kept.image.constBits(), np.uint8).reshape(high, wide // kept.w, kept.w, 4)
+    turned = np.ascontiguousarray(cells[:, :, ::-1])
+    image = QImage(turned.data, wide, high, wide * 4, QImage.Format.Format_ARGB32_Premultiplied).copy()
+    return replace(kept, key=f"critter:{name}:{int(glimmer)}:{side}:{int(right)}:{action}", image=image,
+                   ax=kept.w - kept.ax, heads=[(-x, y) for x, y in kept.heads])
 
 
 def half(name: str) -> float:

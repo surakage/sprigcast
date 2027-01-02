@@ -66,6 +66,7 @@ from sprigcast.app import card as card_look
 from sprigcast.app import icon_pack, icons, settings_parts, theme
 from sprigcast.core.lang import tr, tt
 
+PAIR_PICK_W = 104  # each of two picks on one row
 SWITCH_H, PLACE_H, WIDE_H, TILE_H = 84, 48, 60, 38
 GAP = 10
 
@@ -214,11 +215,11 @@ def switch_card(switch: QCheckBox, name: str, icon: str, note: str = "", tip: st
     return card
 
 
-def place_card(switch: QCheckBox, name: str, place: str, tip: str = "") -> Card:
-    """Where chat plays: the place's logo, its name, its switch."""
+def place_card(switch: QCheckBox, name: str, place: str, tip: str = "", noted: bool = False) -> Card:
+    """Where chat plays: the place's logo, its name, its switch. noted: with a second line (`place_notes`)."""
     from sprigcast.app import platform_logos
 
-    card = Card(name, tip, PLACE_H, tab=False)
+    card = Card(name, tip, WIDE_H if noted else PLACE_H, tab=False)
     row = QHBoxLayout(card)
     row.setContentsMargins(10, 0, 10, 0)
     row.setSpacing(8)
@@ -228,7 +229,18 @@ def place_card(switch: QCheckBox, name: str, place: str, tip: str = "") -> Card:
         logo.setPixmap(platform_logos.tile(place, 20))
         logo.setStyleSheet("background: transparent; border: none;")
         row.addWidget(logo)
-    row.addWidget(_name(name), 1)
+    if noted:
+        words = QVBoxLayout()
+        words.setContentsMargins(0, 0, 0, 0)
+        words.setSpacing(1)
+        words.addStretch(1)
+        card.note = _note(" ")
+        words.addWidget(_name(name))
+        words.addWidget(card.note)
+        words.addStretch(1)
+        row.addLayout(words, 1)
+    else:
+        row.addWidget(_name(name), 1)
     row.addWidget(switch)
     switch.setAccessibleName(name)
     card.pressed.connect(lambda: switch.isEnabled() and switch.toggle())
@@ -552,7 +564,11 @@ class Step:
             from sprigcast.app.settings_dialog import _platform_of
 
             place = _platform_of(key) or _spec(dialog._cls, "row_places").get(key, "")
-            self._deal(inner, "place", key, place_card(made[key], dialog._name(key), place, tip))
+            say = _spec(dialog._cls, "place_notes").get(key)
+            card = place_card(made[key], dialog._name(key), place, tip, noted=say is not None)
+            if say is not None:
+                self._follow_place(card, say)
+            self._deal(inner, "place", key, card)
         elif key in self.picks and isinstance(dialog.fields.get(key), QComboBox):
             grid = self._picks(key)
             dialog.rows[key] = grid
@@ -672,6 +688,10 @@ class Step:
         line.setSpacing(8)
         look = f"color: {theme.LABEL}; font-weight: 700; background: transparent;"
         for k in (key, second):
+            if isinstance(dialog.fields[k], QComboBox):  # (Petal 12-31, Pond Cast's hours) two short picks: "6 AM to 7 PM"
+                dialog.fields[k].setMinimumContentsLength(4)
+                dialog.fields[k].setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+                dialog.fields[k].setFixedWidth(PAIR_PICK_W)
             line.addWidget(dialog.fields[k])
             dialog.fields[k].setAccessibleName(dialog._name(k))
             if k == key:
@@ -756,6 +776,18 @@ class Step:
     def _hides_with(self, opener: QWidget, keys: tuple) -> None:
         """What opens a page goes while every row on it is hidden (`shows_when`)."""
         self.dialog.__dict__.setdefault("card_openers", []).append((opener, keys))
+
+    def _follow_place(self, card: Card, note) -> None:
+        """A place's second line, by the settings as they stand: how its viewers play ("By Rewards")."""
+        dialog = self.dialog
+
+        def say(*_args) -> None:
+            card.note.say(tt(note({**dialog._kept, **dialog.values()})))
+        for box in dialog.fields.values():
+            if isinstance(box, (QCheckBox, QComboBox)):
+                changes(box).connect(say)
+        dialog.__dict__.setdefault("card_syncs", []).append(say)
+        say()
 
     def _follow_note(self, card: Card, keys: tuple, blank: str) -> None:
         """A card's second line: what's picked in the first of its rows that has something."""

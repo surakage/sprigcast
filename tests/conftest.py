@@ -86,6 +86,14 @@ def _no_link_watch():
 _no_link_watch()
 
 
+@pytest.fixture
+def qapp():
+    """The app, for a test that makes widgets (pytest-qt has one too, but the check machines don't have pytest-qt)."""
+    from PySide6.QtWidgets import QApplication
+
+    return QApplication.instance() or QApplication([])
+
+
 @pytest.fixture(autouse=True)
 def _rewards_on_any_account(monkeypatch, request):
     """Plugin rewards are per Twitch account (community.on_this_account, user 2026-12-16); tests that aren't about
@@ -96,6 +104,14 @@ def _rewards_on_any_account(monkeypatch, request):
 
     monkeypatch.setattr(community, "_this_accounts", lambda key, picked: picked)
     monkeypatch.setattr(community, "on_this_account", lambda reward_id: bool(reward_id))
+
+
+@pytest.fixture(autouse=True)
+def _linux_sound_tools_looked_up_afresh():
+    """Which sound tools a Linux has is kept a few seconds (sources/pulse.py): one test's pretend ones aren't the next's."""
+    pulse = sys.modules.get("sprigcast.sources.pulse")
+    if pulse is not None:
+        pulse._tools = None
 
 
 @pytest.fixture(autouse=True)

@@ -47,6 +47,7 @@ def cc(tmp_path, monkeypatch):
     plugin = next(p for p in plugin_store.catalog() if p.id == "critter_catch")
     assert plugin_store.install(tmp_path / "plugins", plugin) is None
     module = sys.modules["sprigcast_plugin_critter_catch"]
+    module._TIMER.stop()  # its own look each second would meet the tests' stand-ins, in this file and the next ones
     module.JOURNAL = module.Journal(tmp_path / "cc.json")
     from sprigcast import partners  # partners of its own: theirs are put in the Field Journal (join_partners)
 
@@ -321,6 +322,76 @@ def test_the_stage_paints_the_critter_and_its_name_plate(cc, monkeypatch):
     assert not np.asarray(frame)[:, : cc.W - int(cc.FIELD_W), 3].any()  # no card anywhere
     assert source.video_frame() is None  # unchanged: nothing painted again
     assert source.status == "Moplet is here"
+
+
+def test_a_chat_whose_stream_has_ended_is_not_told_of_critters(cc, monkeypatch):
+    """(the user's New Year live, build 17) Kick's stream ended at 22:24 and Twitch's went on: Kick's chat was still
+    told at 22:41 and 22:42 that a critter came and left."""
+    from sprigcast import chat_bot, chat_extras
+
+    told = []
+    monkeypatch.setattr(cc, "_places", lambda settings: ["twitch", "youtube", "kick", "tiktok"])
+    monkeypatch.setattr(cc, "_say", lambda settings, text, place="twitch": told.append(place))
+    monkeypatch.setattr(chat_bot, "_tiktok_live", lambda: False)
+    on = {"twitch", "kick"}
+    monkeypatch.setattr(chat_extras, "live_places", lambda: on)
+    s = dict(cc._SETTINGS)
+
+    def come_and_go() -> list[str]:
+        told.clear()
+        cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+        came = list(told)
+        told.clear()
+        cc.end(s, 1.0)
+        assert told == came  # its leaving is told where its coming was
+        return came
+
+    cc.live(True, s, 0.0)
+    cc.live(True, s, 0.0)
+    assert come_and_go() == ["twitch", "kick"]
+    on = {"twitch"}
+    assert come_and_go() == ["twitch"]
+    monkeypatch.setattr(chat_bot, "_tiktok_live", lambda: True)  # live there from TikTok LIVE Studio
+    assert come_and_go() == ["twitch", "tiktok"]
+    for unknown in (None, {"custom"}):  # can't tell (a custom place may pass the stream on): all of them, as before
+        on = unknown
+        assert come_and_go() == ["twitch", "youtube", "kick", "tiktok"]
+    on = {"twitch"}
+    cc.live(True, s, 2.0)
+    cc.STATE.session["caught"] = ["Moplet"]
+    on = set()  # the stream's end: the recap goes where it was on last
+    told.clear()
+    cc.live(False, s, 3.0)
+    assert told == ["twitch"]
+
+
+def test_nothing_about_the_critter_is_told_once_the_whole_stream_has_stopped(cc, monkeypatch):
+    """(the same live, its end) only the recap goes out then: news held for a move's end is dropped, and a viewer's
+    own answer is still given."""
+    from sprigcast import chat_bot, chat_extras
+
+    told = []
+    monkeypatch.setattr(cc, "_places", lambda settings: ["twitch", "kick"])
+    monkeypatch.setattr(cc, "_say", lambda settings, text, place="twitch": told.append((place, text)))
+    monkeypatch.setattr(chat_bot, "_tiktok_live", lambda: False)
+    on = {"twitch", "kick"}
+    monkeypatch.setattr(chat_extras, "live_places", lambda: on)
+    s = dict(cc._SETTINGS)
+    cc.live(True, s, 0.0)
+    cc.live(True, s, 0.0)
+    cc.spawn(s, 0.0, cc.find("Moplet"), rng=Rolls())
+    cc.STATE.session["caught"] = ["Moplet"]
+    told.clear()
+    for where in ("twitch", "kick"):
+        cc._say_later(s, 2.0, "the critter is worn out", where, news=True)
+    cc._say_later(s, 2.0, "your Basket missed", "kick")
+    on = set()
+    cc.live(False, s, 1.0)
+    assert told == [("twitch", cc.recap_line()), ("kick", cc.recap_line())]
+    told.clear()
+    cc.say_due(s, 3.0)
+    cc.live(False, s, 4.0)
+    assert told == [("kick", "your Basket missed")]
 
 
 def test_chat_message_only_keeps_the_stage_and_its_sounds_off(cc, monkeypatch):
@@ -2140,6 +2211,9 @@ def test_tiktok_chat_can_catch_with_few_lines(cc, monkeypatch):
     s["tiktok_typed"] = False
     monkeypatch.setattr(cc, "shop_open", lambda settings, key: key.startswith("tiktok:"))  # Points count on TikTok
     assert cc.tiktok_typed(s)
+    assert cc._plays("tiktok_typed", s) == "!catch"  # and the settings card says so (Violet 12-31: it said "Off")
+    monkeypatch.setattr(cc, "_tiktok_chat", lambda: False)
+    assert cc._plays("tiktok_typed", {**s, "tiktok_typed": True}) == "Off"  # its chat isn't connected
 
 
 def test_a_picked_reward_keeps_its_own_name_and_cost(cc, monkeypatch):

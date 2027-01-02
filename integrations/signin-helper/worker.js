@@ -351,6 +351,13 @@ export default {
     const out = ok
       ? { access_token: body.access_token, token_type: body.token_type, expires_in: body.expires_in, scope: body.scope }
       : { error: body.error || "sign_in_failed", error_description: body.error_description || "" };
+    // (Discord plugin, 2027-01-01) a Discord sign-in with the webhook.incoming scope: Discord's own server and
+    // channel picker made a webhook, handed back here. Only its address goes on (the plugin posts with it).
+    const hook = fields.service === "discord" && ok ? body.webhook : null;
+    if (hook && typeof hook.url === "string" && /^https:\/\/discord\.com\/api\/webhooks\/\d+\/[\w-]+$/.test(hook.url)) {
+      out.webhook = { url: hook.url, name: String(hook.name || ""), channel_id: String(hook.channel_id || ""),
+                      guild_id: String(hook.guild_id || "") };
+    }
     // Only a sign-in that asked to stay signed in (or a refresh, when the service hands out a new one) gets it.
     if (ok && body.refresh_token && (refresh || fields.keep === "1")) out.refresh_token = body.refresh_token;
     // An account sign-in (identity=1): this token was just made with SprigCast's own secret, so it is ours.

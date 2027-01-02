@@ -16,6 +16,7 @@ beside the stage (app/panels.py). The header widgets (header_box) and the bar un
 from __future__ import annotations
 
 import html
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -38,6 +39,8 @@ from PySide6.QtWidgets import (
 from sprigcast.app import icons, platform_logos, theme
 from sprigcast.app.style_calls import remember as _remember
 from sprigcast.core.lang import tr, tt
+
+log = logging.getLogger(__name__)
 
 SIDE_WIDTH = 380  # Chat: the whole right side of Live, top to bottom (0.8 flat layout)
 STAGE_PAD = 4  # the room round the pictures (the slim row over them: BAR_HEIGHT, below)
@@ -898,8 +901,15 @@ class FitScroll(QScrollArea):
         self._bar()
 
     def _bar(self) -> None:
-        # The bar only when the rows really don't fit, so it never sits over them for a moment.
-        fits = self.height() >= self._content.sizeHint().height()
+        # The bar only when the rows really don't fit, so it never sits over them for a moment. Content that takes
+        # all the room (Sound's tiles: more columns, or "+N more") fits whenever it gets its smallest height: a bar
+        # by its larger wish showed with room to spare, and ran up beside the card's title (Petal, build 16).
+        need = (self._content.minimumSizeHint() if self.fills else self._content.sizeHint()).height()
+        fits = self.height() >= need
+        if not fits and self.fills and not getattr(self, "_bar_said", False):  # (log rule, user 12-31)
+            self._bar_said = True
+            log.info("live: %s scrolls: %d px for %d it needs at the least", type(self._content).__name__,
+                     self.height(), need)
         if self.viewportMargins().bottom():
             self.setViewportMargins(0, 0, 0, 0)  # (an older build hid a part row behind a blank band)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff if fits

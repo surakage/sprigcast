@@ -1618,6 +1618,21 @@ def fit_widgets() -> None:
         aligned(self, *args, **kwargs)
         wheel_guard.number_room(self)  # centred: room on both sides
     QAbstractSpinBox.setAlignment = set_alignment
+    symbols = QAbstractSpinBox.setButtonSymbols
+
+    def set_button_symbols(self, which, *args, **kwargs):
+        # (Petal, build 16: Subscriber Perks' boxes looked empty) with the app's style sheet NoButtons leaves the
+        # number 1 px wide: the arrows are taken away by the sheet instead, so every such box shows its number
+        if which == QAbstractSpinBox.ButtonSymbols.NoButtons:
+            kind = type(self).__name__ if type(self).__name__ in ("QSpinBox", "QDoubleSpinBox") else "QAbstractSpinBox"
+            rule = (f"{kind}::up-button, {kind}::down-button {{ subcontrol-origin: margin; width: 0px; height: 0px;"
+                    " border: none; }")
+            if rule not in self.styleSheet():
+                self.setStyleSheet(self.styleSheet() + rule)
+            log.debug("number box %r: no arrows, taken away by the sheet", self.objectName() or self.accessibleName())
+            return None
+        return symbols(self, which, *args, **kwargs)
+    QAbstractSpinBox.setButtonSymbols = set_button_symbols
 
     def before(cls, name: str, menu_at) -> None:
         call = getattr(cls, name)
@@ -1694,7 +1709,7 @@ def rounded_menus(menu) -> None:
 # lasts at most BURST_MAX_S. Started by any restyle, a label recoloured every second on the Live screen kept
 # it on for good: every thread then swapped the lock every 0.1 ms, and the 2026-11-17 heavy run on build
 # 44094725157 fell from ~55 to 14-41 fps with SprigCast's CPU doubled (10 to 22%).
-BURST_SWITCH_S = quick_switch_s()  # 1 ms on a Windows PC with few cores
+BURST_SWITCH_S = quick_switch_s()  # 1 ms on Windows, where a shorter wait is none at all
 BURST_HOLD_S = 0.4
 BURST_MAX_S = 3.0
 _burst_until = 0.0
