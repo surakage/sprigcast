@@ -1469,6 +1469,26 @@ def test_a_sources_picture_is_drawn_by_the_engine():
     assert not any(name.startswith("~grab") for name in native.views) and not engine._shot_views
 
 
+def test_pictures_asked_for_again_and_again_start_no_new_thread_each():
+    """The face filters' gallery asks 5 times a second, and each picture started a thread, which the window waited for
+    (374 ms in there on the user's PC, build 18): two are kept for all of them, and go when the engine stops."""
+    import threading
+    import time
+
+    engine = _build_engine()
+    seen = []
+    engine.native_shot = lambda canvas_id: seen.append(threading.current_thread().name)
+    got = []
+    for _ in range(12):
+        engine.grab_source(None, got.append)
+    deadline = time.monotonic() + 5
+    while len(got) < 12 and time.monotonic() < deadline:
+        time.sleep(0.005)
+    assert got == [None] * 12 and len(set(seen)) <= 2
+    engine._finish(0.1)
+    assert engine._grab_lane is None
+
+
 @pytest.mark.parametrize("more", [{"raw": True}, {"filters": []}, {"filters": [Filter(id="b", kind="blur", name="Blur", settings={"size": 9})]}])
 def test_a_picture_with_other_looks_is_drawn_by_the_engine_too(more):
     """Leftovers (user 2026-12-30, one engine): a picture without the source's looks, or with looks not applied yet,
