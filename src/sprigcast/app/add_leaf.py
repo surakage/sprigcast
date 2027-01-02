@@ -44,7 +44,7 @@ class Kind:
     key: str  # + Add's kind (main_window.BLANK_KINDS)
     name: str  # the tile's name
     small: str  # what it is, on the line beside Cancel
-    label: str  # the new leaf's name, as + Add has always named it
+    label: str  # the new leaf's name: (Petal row 38) the tile's own word where the old name differed
     icon: str  # the Leaves list's chip for it
     picks: bool = True  # opens its settings (picker) next
 
@@ -52,15 +52,15 @@ class Kind:
 SHOW_ME = (
     Kind("camera:camera", "Camera", "Your webcam or any camera plugged in", "Camera", "camera"),
     Kind("camera:card", "Capture Card", "A console or second PC through a capture card", "Capture Card", "capture_card"),
-    Kind("game_capture", "Game", "The game in front, with its own sound", "Game Capture", "game_capture"),
+    Kind("game_capture", "Game", "The game in front, with its own sound", "Game", "game_capture"),
     Kind("display_capture", "Screen", "A whole screen", "Display Capture", "display_capture"),
     Kind("window_capture", "Window", "One app's window", "Window Capture", "window_capture"),
     Kind("browser:phone", "Phone", "Your phone's camera or screen", "Phone Camera", "phone"),
 )
 DECORATE = (
     Kind("text", "Text", "Words on screen: titles, names, notes", "Text", "text"),
-    Kind("image", "Picture", "A logo, a frame or any picture", "Image", "image"),
-    Kind("media:video", "Video", "A video file, with its own sound", "Video File", "media"),
+    Kind("image", "Picture", "A logo, a frame or any picture", "Picture", "image"),
+    Kind("media:video", "Video", "A video file, with its own sound", "Video", "media"),
     Kind("browser", "Web Page", "Alerts, widgets and overlays", "Web Pages", "browser"),
     Kind("chat", "Chat", "Your Twitch, YouTube and Kick chat", "Chat", "chat", picks=False),
     Kind("color", "Color", "A solid color or a gradient", "Color", "color"),

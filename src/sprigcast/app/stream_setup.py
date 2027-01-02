@@ -47,7 +47,7 @@ from sprigcast.output.stream import SERVICES, SHOW_ALL, TOP_SERVICES
 
 log = logging.getLogger(__name__)
 
-STEPS = ("Channels", "Your Stream", "Picture", "Ready")
+STEPS = ("Destinations", "Your Stream", "Picture", "Ready")  # (Petal B5 18) one word for where a stream goes
 CHANNELS, STREAM, PICTURE, READY = range(4)
 FIRST = ("twitch", "youtube", "kick", "tiktok")  # always listed, set up or not
 WIDE, TALL, RAIL = 880, 402, 184
@@ -457,7 +457,7 @@ class StreamSetup(CardDialog):
 
     def _channels_page(self) -> None:
         box = self.boxes[CHANNELS]
-        self.channels = Card("Channels")
+        self.channels = Card("Destinations")
         self.channels.body.setContentsMargins(0, 0, 0, 0)
         box.addWidget(self.channels)
         links = QHBoxLayout()
@@ -650,7 +650,7 @@ class StreamSetup(CardDialog):
         line = QHBoxLayout(self.nobody)
         line.setContentsMargins(0, 13, 0, 9)
         line.addWidget(words(tr("Sign In on Channels First"), 14, 700, theme.TEXT_BRIGHT), 1)
-        to = button("Channels")
+        to = button("Destinations")
         to.setAutoDefault(False)
         to.clicked.connect(lambda _=False: self.go(CHANNELS))
         line.addWidget(to)
@@ -1042,7 +1042,7 @@ class StreamSetup(CardDialog):
             out.append((tr("Signed In to {places}", places=places), True, "", None))
         listed = [row for row in self._listed() if row[1] is not None]
         if not any(o.enabled for _, o, _ in listed):
-            out.append((tr("No Channel to Go Live On"), False, "Channels", lambda: self.go(CHANNELS)))
+            out.append((tr("No Destination to Go Live On"), False, "Destinations", lambda: self.go(CHANNELS)))
         for service, output, label in listed:
             if not output.enabled:
                 continue

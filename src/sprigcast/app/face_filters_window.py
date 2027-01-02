@@ -168,7 +168,7 @@ class FilterTile(QAbstractButton):
         self._tip(False)
 
     def _tip(self, on: bool) -> None:
-        self.setToolTip(tr("Tap to take it off") if on else tr("Tap to put it on"))
+        self.setToolTip(tr("Click to take it off") if on else tr("Click to put it on"))
 
     def sizeHint(self) -> QSize:  # noqa: N802
         return QSize(TILE_W, TILE_H)

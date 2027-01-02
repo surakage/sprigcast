@@ -89,8 +89,8 @@ GAME = Layout("game", (WEBCAM_CORNER, ALERTS_GAME))
 # Layouts by bloom (the starter's own names: "Just Chatting" is the camera bloom, "Gaming" the screen one),
 # with a show's own take where it has one.
 LAYOUTS: dict[str, Layout] = {
-    "Starting soon": TITLE,
-    "Be right back": TITLE,
+    "Starting Soon": TITLE,
+    "Be Right Back": TITLE,
     "Ending": TITLE_END,
     "Just Chatting": TALK,
     "Gaming": GAME,

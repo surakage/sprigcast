@@ -796,9 +796,9 @@ def _stops() -> list[Stop]:
              # (C1 + 0.8, PR 2307) Trim and Export and Record My Screen are in Record's own menu now, not File
              + " " + tr("The arrow beside it has your last recording, Record My Screen, and Trim and Export for clips."),
              _attr("live_side", "record"), mode="live"),
-        Stop(tr("Live"), tr("Garden check"), tr("How your PC and streams are doing. Green is good. Tap it for the details."),
+        Stop(tr("Live"), tr("Garden check"), tr("How your PC and streams are doing. Green is good. Click it for the details."),
              _attr("live_side", "garden"), mode="live", pip="pip-garden-check"),
-        Stop(tr("Live"), tr("Blooms"), tr("Tap one to put it on air. Only Live puts a bloom on air, so you can "
+        Stop(tr("Live"), tr("Blooms"), tr("Click one to put it on air. Only Live puts a bloom on air, so you can "
              "change things in Build without viewers seeing a jump.") + " " + tr(
              # (PR 2818) one list of blooms: each bloom's own Show on Live in place of Live folders
              "Only blooms with Show on Live ticked are here. It's in each bloom's right-click menu in Build, so if one "
@@ -816,7 +816,7 @@ def _stops() -> list[Stop]:
              # (tour 0.6.x) YouTube Latency in Stream Details, PR 2146
              "Details sets your title and category on each place, and YouTube's privacy and latency.") + " " + tr(
              # (Stream Setup) + and Add a Destination open it; the old add menu is gone
-             "The + opens Stream Setup, which adds a place in four steps: Channels, Your Stream, Picture and Ready."),
+             "The + opens Stream Setup, which adds a place in four steps: Destinations, Your Stream, Picture and Ready."),
              _attr("live_side", "where_card"), mode="live"),
         Stop(tr("Live"), tr("Chat and Activity"), tr("Chat from all your places in one list, and you can answer on one place or "
              "all of them. Activity, the tab beside it, shows follows, subs, gifts and raids.") + " " + tr(
@@ -934,7 +934,7 @@ def _stops() -> list[Stop]:
         Stop(tr("Build"), tr("Search"), tr("Find any command, bloom or setting here, or press {key}.", key=_key("Ctrl+K")),
              _attr("palette_button"), mode="build"),
         # (user 2026-12-20 "show how it looks on air and off air")
-        Stop(tr("Live"), tr("On air and off air"), tr("Try it: you're on Live now. Tap the bloom you made to put it on "
+        Stop(tr("Live"), tr("On air and off air"), tr("Try it: you're on Live now. Click the bloom you made to put it on "
              "air. The canvas at the top is what viewers see; your sprig and what's in it are there now. In Build you "
              "change a bloom off air, and viewers only see it once Live puts it on air. Next lights up once it's on."),
              _attr("live_stage", "blooms_card"), mode="live", done=_newest_bloom_on_air,

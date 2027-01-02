@@ -283,7 +283,7 @@ class GoLiveSheet(CardDialog):
     # Where ------------------------------------------------------------------------------------------------------
 
     def _where(self) -> QFrame:
-        frame, box = flat_section("Where", 0, (0, 0, 0, 0))
+        frame, box = flat_section("Destinations", 0, (0, 0, 0, 0))  # (Petal B5 18) was "Where"
         grid = QGridLayout()
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setSpacing(0)

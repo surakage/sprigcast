@@ -926,6 +926,10 @@ class MediaDialog(CardDialog):
         line.addWidget(label)
         line.addWidget(self._slider_for(box), 1)
         line.addWidget(box)
+        from sprigcast.app.card import unit_after
+
+        line.addSpacing(-8)
+        line.addWidget(unit_after("s"))  # (Petal B5 21) seconds beside the box, not in it
         return line
 
     def _slider_for(self, box):
@@ -955,7 +959,6 @@ class MediaDialog(CardDialog):
         box.setRange(0.0, most)
         box.setDecimals(1)
         box.setSingleStep(0.1)
-        box.setSuffix(tr(" s"))
         box.setValue(round(seconds, 1))
         box.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
         box.setAccessibleName(tt(name))

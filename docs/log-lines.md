@@ -653,3 +653,56 @@ number: SprigCast with its helpers, as Task Manager's Memory column counts it (i
 the main program's own, its `private` is memory set aside, always more. The full Python cleanup after a garden switch
 held a menu 288 ms: it waits until nobody is at the window (`at rest N min after a garden switch: looked through
 everything in N ms`; a `late tick ... python cleanup` over 100 ms with a menu or pop-up open is this fault again).
+
+**Lights past their own range; Filters' empty page (overnight 01-02, Dew F7 + Petal B4 16).** A light that reports a
+temperature outside its own warm-cool range (one said 8300 K) now shows the slider's number, inside the range, and
+says so once: `lights: <light> reported <K> K, outside its <warm>-<cool> K; shown as <K> K`. The Filters window's
+"No filters yet" has a green + Add under it that opens the same picker as the small + in its head.
+The Filters window's two head bands are one height (44 px with no picture), and "Changes show here first." is gone;
+the foot's "Nothing changes on stream until you press Save." says it once. "Copied 3 sprigs." goes through tr (was
+"Copied 3 leaves.", English only).
+Dew's overnight sound and rest lists (2027-01-02, D6, D7, F1, F4, F6 to F8): `add sound: Plays In starts on Only <bloom>`
+only while the sound strip looks at that bloom (it started there from any page). `sprouts: <id> is on but has no When |
+Do | When or Do yet` with the amber "Does nothing yet" line. `brand kit: Pick Colors From My Logo is on | off (a logo is
+in | no logo yet)`. `chat: Chat Settings opened from the chat panel's menu` (now first there). `lights: opened from
+Tools › Lights`. `moderation: <mode> turned on | off from Quick Modes` and `moderation: Undo put <mode> back on | off`.
+`sound pop: Ducking Settings pressed, so the Sound window opens on Ducking`. The mic filter that lowers a sound while
+another plays is named "Lower This Sound" (kind `ducking` is unchanged, so saved gardens keep theirs).
+Quick Modes say "<mode> On" only once Twitch answers; a refusal logs `moderation: Twitch didn't change <mode> (<why>);
+its button is put back` and says "Twitch Didn't Change It". The sprout line names only what's missing (When, Do, or both).
+Tools gets its own Seeds line under Sprouts (`seeds: opened from Tools › Seeds`); Brand Kit is one line. Voices' green
+button says "Use on My Mic". The example seeds ask for a "Text Sprig".
+
+**Late overnight rows (01-02: Dew G8, G9, G14; Petal row 41).** The chat panel's ⋯ is 32 px and "Hide From Chat…"
+says it opens a window. My Reports with none says "No Reports Yet" once; the list takes the page:
+`feedback: my reports is empty; the list takes the page`. A plugin pop-up's pick pill wider than its row (French
+Blocked Words at 1024) goes on in a second line instead of picks lying over each other: `pick: <n> picks in <lines>
+lines to fit <px> px`. An empty Sound card gives its extra height to the empty words, so "Sound" and its + sit in
+the head band at 1024: `sound: no sounds yet, head at <px> px, the empty words fill <px> px under it` (head at 5 px
+is right; a larger number is the old fault).
+Petal's window check B2 and B4 (2027-01-02): My Setup and the top pill said Ready from a guess that the stream key was
+saved (keys.probably_has_key) while Live and Garden Check read "Needs a Stream Key" from the store. Both now say
+Checking… until the store answers (`my setup: asking the store about N stream key(s) before saying Ready`, `header:
+asking the store about N stream key(s) before saying Ready`); a store that can't answer is asked once, then the guess
+stands (`keys: couldn't ask the store about <place> (<error type>)`). The pill reads "Ready to Go Live". Go Live sheet:
+`go live sheet: Sign In pressed, so Settings opens on Destinations`, `go live sheet: Fix pressed for place <id>, so it
+opens`; one place says "Go Live". `critter window: Get Critter Catch pressed, so the Plugin Store opens on it`;
+`video requests: + Add pressed, so its sprig is made in Plugins`.
+Empty Commands and Timed Messages get a green + Add where the rows go; Rewards signed out of Twitch gets a Sign In
+button (`rewards: Sign In pressed, so Settings opens on Destinations`).
+
+**Petal's B5 rows and Dew's C11/C14/C15 (overnight 01-02).** Words only, no log line: "Click" for "Tap" on the PC
+(Sap, Face Filters, the tour, the wizard); window heads say Camera, Microphone and Desktop Sound as + Add does;
+Destinations everywhere for where a stream goes (Stream Setup's first step, the Go Live sheet, Garden Check); units
+beside their boxes ("ms", "s", "kbps", a seed's own unit), never inside; a pop-up head's mark is its plain line icon;
+new gardens' starter blooms are "Starting Soon" and "Be Right Back"; Add to Blooms has a switch per bloom; a picture
+effect's tip says effects run in a set order. Chat Bot fills its screen and scrolls once: `pop-up: ChatBotWindow
+wants <px> px, its screen has <px>; its parts fill what there is`; its pages' stack is as tall as the page showing
+(Quotes no longer scrolls for Games' height). Not seen off the PC, so logged for next time: `blooms list: Group
+starts with <n> ticked, from <n> picked rows (<n> sprigs, <n> groups)` (C15: only one stays ticked) and, after Undo
+or Redo, `undo|redo: the open bloom is a <kind> with <n> sprigs (<n> groups); text sprigs at <x>,<y> x<scale> bounds
+<b>` (C14: the bloom became a group; C6/G19: a Text box at the centre, full canvas).
+Rows 10, 11, 38, 39: a camera's settings with none plugged in say "No Camera Found" (or "No Capture Card Found") in
+the list and log `camera settings: no camera found to list`; More's summary shows whole names, then "…", never
+"Pause When Hid…"; new sprigs are named as + Add's tiles say (Game, Picture, Video, Web Page); Stream Details with one
+place has no bar holding only its logo.

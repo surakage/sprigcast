@@ -203,7 +203,7 @@ def units_outside(root: QWidget) -> None:
 
 
 class _Elided(QLabel):
-    """More's list of what it holds, ending in … when the card is too narrow for all of it."""
+    """More's list of what it holds; when the card is too narrow for all of it, the names that fit whole, then …"""
 
     def __init__(self, text: str):
         super().__init__(text)
@@ -212,7 +212,18 @@ class _Elided(QLabel):
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
-        shown = self.fontMetrics().elidedText(self.full, Qt.TextElideMode.ElideRight, max(0, self.width() - 2))
+        # (Petal row 10: "Pause When Hid…") whole names only: as many as fit, then "…"; none when not even one fits
+        room = max(0, self.width() - 2)
+        metrics = self.fontMetrics()
+        parts = self.full.split(" · ")
+        shown = self.full
+        if metrics.horizontalAdvance(shown) > room:
+            shown = ""
+            for n in range(len(parts) - 1, 0, -1):
+                trial = " · ".join(parts[:n]) + " …"
+                if metrics.horizontalAdvance(trial) <= room:
+                    shown = trial
+                    break
         if shown != self.text():
             self.setText(shown)
 
