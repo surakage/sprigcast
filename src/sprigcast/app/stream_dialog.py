@@ -269,6 +269,10 @@ PAGE_STYLE = (
 log = logging.getLogger(__name__)
 
 PASTE_BOTH = ("tiktok",)  # places whose server changes from stream to stream, with the key copied beside it
+# (user 2027-01-02, "Get Key, then fill on copy") TikTok's own page with the Server URL and Stream Key, opened in the
+# browser; only TikTok's page as TikTok made it, nothing read from it or pressed on it by SprigCast
+GET_KEY_URLS = {"tiktok": "https://livecenter.tiktok.com/producer"}
+WATCH_S = 300  # after Get Key: how long a copy of the Server URL or Stream Key fills its box by itself
 
 
 def split_paste(text: str) -> tuple[str, str]:
@@ -542,6 +546,18 @@ class StreamPage(QWidget):
         self.paste_button.clicked.connect(self._paste_clicked)
         self.paste_button.hide()
         key_row.addWidget(self.paste_button)
+        # (user 2027-01-02) Get Key opens TikTok's page; for a few minutes after, copying the Server URL or Stream
+        # Key there fills its box here, so no Paste press is needed
+        self.get_key_button = _pill("Get Key")
+        self.get_key_button.setToolTip(tr("Open TikTok's page with your Server URL and Stream Key"))
+        self.get_key_button.setAccessibleName(tr("Get Key"))
+        self.get_key_button.clicked.connect(self._get_key_clicked)
+        self.get_key_button.hide()
+        key_row.addWidget(self.get_key_button)
+        self._watch: dict | None = None  # {"id": place, "left": {"server", "key"}} while copies fill the boxes
+        self._watch_timer = QTimer(self)
+        self._watch_timer.setSingleShot(True)
+        self._watch_timer.timeout.connect(lambda: self._stop_watching("5 minutes went by"))
         key_row.addStretch(1)
         # YouTube and Kick: sign in to fetch the key; the place then says who it's signed in as.
         self.signin_row = QWidget()
@@ -1195,6 +1211,9 @@ class StreamPage(QWidget):
         self.key_row.setVisible(not hide_key)
         self.key_label.setVisible(not hide_key)
         self.paste_button.setVisible((output.service or "") in PASTE_BOTH)
+        self.get_key_button.setVisible((output.service or "") in GET_KEY_URLS)
+        if self._watch is not None and self._watch["id"] != output.id:
+            self._stop_watching("another place was picked")
         can_sign_in = service_signin.available(output.service or "")
         self.signin_row.setVisible(can_sign_in)
         self.signin_label.setVisible(can_sign_in)
@@ -1506,21 +1525,93 @@ class StreamPage(QWidget):
         server, key = split_paste(QApplication.clipboard().text())
         if not server and not key:
             log.info("place %s: Paste found no server or key to put in", output.id)
-            if self.help.property("tip") is None:
-                self.help.setProperty("tip", self.help.text())
-            self.help.setText(tr("Copy the Server URL or Stream Key first."))
+            self._say_instead(tr("Copy the Server URL or Stream Key first."))
             return
+        what = self._put_in(server, key)
+        log.info("place %s: Paste put in the %s", output.id, what)
+        self._say_instead(None)
+
+    def _put_in(self, server: str, key: str) -> str:
+        """Fill the boxes from a copy; says which were filled: "server", "key" or "server and key"."""
         if server and not self.server.isReadOnly():
             self.server.setText(server)
             self.server.setCursorPosition(0)
+        else:
+            server = ""
         if key:
             self.key.setText(key)
         self._edited()
-        what = "server and key" if server and key else "server" if server else "key"
-        log.info("place %s: Paste put in the %s", output.id, what)
-        if self.help.property("tip") is not None:  # its help line back, in place of the "copy first" note
+        return "server and key" if server and key else "server" if server else "key"
+
+    def _say_instead(self, words: str | None) -> None:
+        """words in place of the help line (kept in its "tip" property), or None: its help line back."""
+        if words is not None:
+            if self.help.property("tip") is None:
+                self.help.setProperty("tip", self.help.text())
+            self.help.setText(words)
+        elif self.help.property("tip") is not None:
             self.help.setText(self.help.property("tip"))
             self.help.setProperty("tip", None)
+
+    def _get_key_clicked(self) -> None:
+        """TikTok's page opens in the browser; then, for WATCH_S, each copy of the Server URL or Stream Key fills
+        its box. The clipboard is read only while this waits, and only what's copied then; never logged."""
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        from PySide6.QtWidgets import QApplication
+
+        output = self._current()
+        url = GET_KEY_URLS.get((output.service or "") if output is not None else "")
+        if output is None or not url:
+            return
+        opened = QDesktopServices.openUrl(QUrl(url))
+        log.info("place %s: Get Key opened TikTok's page%s; copies fill the boxes for %d minutes", output.id,
+                 "" if opened else " (the browser didn't say it opened)", WATCH_S // 60)
+        if self._watch is None:
+            QApplication.clipboard().dataChanged.connect(self._copied)
+        self._watch = {"id": output.id, "left": {"key"} | (set() if self.server.isReadOnly() else {"server"})}
+        self._watch_timer.start(WATCH_S * 1000)
+        self._say_instead(tr("Press Go LIVE on TikTok's page, then copy the Server URL and Stream Key."))
+
+    def _copied(self) -> None:
+        from PySide6.QtWidgets import QApplication
+
+        watch = self._watch
+        output = self._current()
+        if watch is None:
+            return
+        if not self.key.isVisible() or output is None or output.id != watch["id"]:  # (a place pop-up shows the page's boxes, not the page)
+            self._stop_watching("the place closed" if not self.key.isVisible() else "another place was picked")
+            return
+        server, key = split_paste(QApplication.clipboard().text())
+        if not server and not key:
+            return  # something else was copied: nothing to say
+        what = self._put_in(server, key)
+        log.info("place %s: a copy put in the %s", output.id, what)
+        watch["left"] -= {"server"} if what == "server" else {"key"} if what == "key" else {"server", "key"}
+        if not watch["left"]:
+            self._stop_watching("both are in")
+            return
+        self._say_instead(tr("Now copy the Stream Key.") if "key" in watch["left"]
+                          else tr("Now copy the Server URL."))
+
+    def _stop_watching(self, why: str) -> None:
+        from PySide6.QtWidgets import QApplication
+
+        if self._watch is None:
+            return
+        log.info("place %s: copies stopped filling the boxes (%s)", self._watch["id"], why)
+        self._watch = None
+        self._watch_timer.stop()
+        try:
+            QApplication.clipboard().dataChanged.disconnect(self._copied)
+        except (RuntimeError, TypeError):
+            pass
+        self._say_instead(None)
+
+    def hideEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        self._stop_watching("the place closed")
+        super().hideEvent(event)
 
     def _current_service(self) -> str:
         output = self._current()
@@ -1602,6 +1693,10 @@ class StreamPage(QWidget):
             for key_ref, key in self.keys.items():
                 if key != self._saved_keys.get(key_ref, ""):
                     set_key(key_ref, key)
+                    for output in self.outputs:  # a new key hasn't gone out on a live yet
+                        if output.key_ref == key_ref and output.key_live_at:
+                            output.key_live_at = 0.0
+                            log.info("place %s: a new stream key, not used for a live yet", output.id)
         except Exception as exc:
             msgbox.critical(self, tr("SprigCast"), tr("Could not save the stream key:\n{exc}", exc=exc))
             return False

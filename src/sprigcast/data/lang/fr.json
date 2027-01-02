@@ -11808,5 +11808,11 @@
  "{device} asks to control SprigCast when it's away from your home network. Turn it on only for your own phone.": "{device} demande à contrôler SprigCast quand il est hors de votre réseau domestique. Ne l'activez que pour votre propre téléphone.",
  "Closes by itself in {n} s": "Se ferme tout seul dans {n} s",
  "Paste the Server URL or Stream Key": "Coller l'URL du serveur ou la clé de stream",
- "Copy the Server URL or Stream Key first.": "Copiez d'abord l'URL du serveur ou la clé de stream."
+ "Copy the Server URL or Stream Key first.": "Copiez d'abord l'URL du serveur ou la clé de stream.",
+ "Get Key": "Obtenir la clé",
+ "Open TikTok's page with your Server URL and Stream Key": "Ouvrir la page TikTok avec votre URL du serveur et votre clé de stream",
+ "Press Go LIVE on TikTok's page, then copy the Server URL and Stream Key.": "Appuyez sur Go LIVE sur la page TikTok, puis copiez l'URL du serveur et la clé de stream.",
+ "Now copy the Stream Key.": "Copiez maintenant la clé de stream.",
+ "Now copy the Server URL.": "Copiez maintenant l'URL du serveur.",
+ "TikTok's Stream Key was used for a live already, and TikTok gives a new one for each live. Get a fresh one with Get Key in Settings › Going Live › Destinations.": "La clé de stream TikTok a déjà servi pour un direct, et TikTok en donne une nouvelle à chaque direct. Obtenez-en une nouvelle avec Obtenir la clé dans Réglages › Passer en direct › Destinations."
 }

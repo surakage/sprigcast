@@ -413,3 +413,11 @@ Build 18, the user's "paste route" for TikTok (2027-01-02): a TikTok place has P
 the clipboard once and puts an rtmp(s):// address in Server and a key in Stream Key (both when copied together). The
 log never holds what was copied: `place <id>: Paste put in the server` / `key` / `server and key`, or
 `place <id>: Paste found no server or key to put in`.
+Then the user's "Get Key, then fill on copy" (2027-01-02): Get Key beside Paste opens TikTok LIVE Producer in the
+browser, `place <id>: Get Key opened TikTok's page; copies fill the boxes for 5 minutes` (with "the browser didn't say
+it opened" when it didn't). For those 5 minutes each copy of a server or key fills its box, `place <id>: a copy put in
+the server` / `key`, until `place <id>: copies stopped filling the boxes (<why>)`: both are in, 5 minutes went by,
+the place closed, another place was picked. Nothing else copied is read after that, and nothing copied is logged.
+TikTok gives a new key each live: the first live on a key marks it used (`Output.key_live_at`), and the next Go Live
+logs `going live: <n> place(s) on a stream key a live already used (a fresh one is needed)` and asks first in the
+Stream doctor card. A new key saved logs `place <id>: a new stream key, not used for a live yet`.

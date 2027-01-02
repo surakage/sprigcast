@@ -481,6 +481,9 @@ class Output(BaseModel):
     bitrate_kbps: int = 6000
     key_ref: str | None = None  # name of the secret in the OS keyring, never the key itself
     server: str = ""  # ingest URL for services without a fixed one (TikTok, Kick, custom)
+    # TikTok gives a new Stream Key for each live: when a live first went out on this place's key (0 = not yet);
+    # a new key puts it back to 0. Going live again on a used key says to get a fresh one (never the key itself)
+    key_live_at: float = 0.0
     enabled: bool = False  # included when you press Go live
     size: tuple[int, int] | None = None  # encoded size, e.g. (1280, 720); None = the canvas size
     fps: int | None = None  # None = the canvas fps

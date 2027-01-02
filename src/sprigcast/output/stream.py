@@ -377,6 +377,18 @@ def same_key_warnings(targets) -> list[str]:
             for names in by.values() if len(names) > 1]
 
 
+FRESH_KEY_SERVICES = ("tiktok",)  # a new stream key for every live
+
+
+def used_key_warnings(outputs) -> list[str]:
+    """Before going live: places whose key a live already went out on, where the platform gives a new key each
+    live (TikTok). Names only, never the key."""
+    names = [SERVICES[o.service].label for o in outputs
+             if (o.service or "") in FRESH_KEY_SERVICES and getattr(o, "key_live_at", 0)]
+    return [f"{name}'s Stream Key was used for a live already, and {name} gives a new one for each live. "
+            f"Get a fresh one with Get Key in Settings › Going Live › Destinations." for name in dict.fromkeys(names)]
+
+
 def _and(names: list[str]) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 

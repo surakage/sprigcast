@@ -14989,10 +14989,13 @@ class MainWindow(QMainWindow):
             if not remote:
                 msgbox.warning(self, tr("SprigCast"), "Not ready to go live:\n\n" + "\n".join(problems))
             return {"problem": "Not ready to go live: " + " ".join(problems)}
-        from sprigcast.output.stream import same_key_warnings
+        from sprigcast.output.stream import same_key_warnings, used_key_warnings
 
         warnings: list[str] = []
-        same_key = same_key_warnings(targets) + self._places_unreachable(targets)
+        used = used_key_warnings(outputs)
+        if used:
+            log.info("going live: %d place(s) on a stream key a live already used (a fresh one is needed)", len(used))
+        same_key = same_key_warnings(targets) + [tr(line) for line in used] + self._places_unreachable(targets)
         if remote:
             warnings = same_key + self._doctor_warnings()
             if warnings and not force:
@@ -15054,7 +15057,18 @@ class MainWindow(QMainWindow):
         self._record_with_stream()
         self._replay_with_stream()
         self._remind_pending_video("stream")
+        self._note_keys_used(outputs)
         return {"started": True, "warnings": warnings}
+
+    def _note_keys_used(self, outputs) -> None:
+        """TikTok: the key this live went out on is used now; the next Go Live says to get a fresh one."""
+        from sprigcast.output.stream import FRESH_KEY_SERVICES
+
+        used = [o for o in outputs if (o.service or "") in FRESH_KEY_SERVICES and not o.key_live_at]
+        for output in used:
+            output.key_live_at = time.time()
+        if used:
+            self.collection.save_later(self.scenes_path)
 
     def _replay_with_stream(self) -> None:
         """Settings › App → "Start Instant replay when I go live"."""

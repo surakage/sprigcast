@@ -493,3 +493,71 @@ def test_tiktok_paste_fills_each_box_from_what_was_copied_and_never_logs_it(fake
     d.service.setCurrentIndex(d.service.findData("twitch"))
     assert not d.paste_button.isVisibleTo(d)  # TikTok's alone
     clip.clear()
+
+
+def test_tiktok_get_key_opens_its_page_and_copies_fill_both_boxes(fake_keyring, caplog, monkeypatch):
+    import logging
+
+    from PySide6.QtGui import QDesktopServices
+
+    app = QApplication.instance() or QApplication([])
+    from sprigcast.app import stream_dialog
+    from sprigcast.app.stream_dialog import StreamPage
+
+    opened = []
+    monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: opened.append(url.toString()) or True)
+    col = SceneCollection(
+        canvases=[Canvas(id="horizontal", width=1920, height=1080), Canvas(id="vertical", width=1080, height=1920)],
+    )
+    d = StreamPage(col)
+    d.show()
+    d._add()
+    d.service.setCurrentIndex(d.service.findData("tiktok"))
+    assert d.get_key_button.isVisibleTo(d)
+    clip = app.clipboard()
+    tip = d.help.text()
+    with caplog.at_level(logging.INFO):
+        clip.setText("before Get Key")  # nothing is read before the press
+        d.get_key_button.click()
+        assert opened == [stream_dialog.GET_KEY_URLS["tiktok"]] and d.help.text() != tip
+        clip.setText("a note about something else")
+        app.processEvents()
+        assert d.server.text() == "" and d.key.text() == ""
+        clip.setText("rtmp://push.tiktok.example/game/")
+        app.processEvents()
+        assert d.server.text() == "rtmp://push.tiktok.example/game/" and d._watch is not None
+        clip.setText("stream-secret-789")
+        app.processEvents()
+        assert d.key.text() == "stream-secret-789"
+        assert d._watch is None and d.help.text() == tip  # both in: it stops by itself
+        clip.setText("stream-other-000")
+        app.processEvents()
+        assert d.key.text() == "stream-secret-789"  # not watching any more
+    assert "secret" not in caplog.text and "copies stopped filling the boxes (both are in)" in caplog.text
+    d.get_key_button.click()
+    d.hide()
+    assert d._watch is None  # closing stops it
+    d.service.setCurrentIndex(d.service.findData("twitch"))
+    assert not d.get_key_button.isVisibleTo(d)
+    clip.clear()
+
+
+def test_a_used_tiktok_key_says_to_get_a_fresh_one(fake_keyring):
+    from sprigcast.core.scene import Output
+    from sprigcast.output.stream import used_key_warnings
+
+    fresh = Output(id="t1", type="stream", service="tiktok", canvas="vertical", key_ref="sprigcast/t1")
+    used = fresh.model_copy(update={"key_live_at": 1.0})
+    twitch = Output(id="w1", type="stream", service="twitch", canvas="horizontal", key_live_at=1.0)
+    assert used_key_warnings([fresh, twitch]) == []
+    (line,) = used_key_warnings([used])
+    assert line.startswith("TikTok's Stream Key was used for a live already") and "Get Key" in line
+    from sprigcast.app.stream_dialog import StreamPage
+
+    QApplication.instance() or QApplication([])
+    col = SceneCollection(canvases=[Canvas(id="vertical", width=1080, height=1920)], outputs=[used])
+    d = StreamPage(col)
+    d.list.setCurrentRow(0)
+    d.key.setText("stream-new-key")
+    d._edited()
+    assert d.apply_to(col) and col.outputs[0].key_live_at == 0.0  # a new key: not used yet
