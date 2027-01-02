@@ -431,3 +431,8 @@ Get Key on place <id>`, or `going live: on the used stream key anyway`). During 
 by itself only when it is shaped like TikTok's key (`stream-…`), so a copied password never lands there. Another one-word
 copy while the key is still wanted only changes the help line to "Press Paste to use what you copied." (nothing logged). A new key
 saved logs `place <id>: a new stream key, not used for a live yet`.
+The user's 8-core PC paused up to 1.1 s as pop-ups opened live (SC-CCX7DN, 2027-01-01). Two causes. Waiting threads
+asked for Python's lock without a pause while a window was made (a wait under 1 ms is none on Windows): it shows as
+`Python was shared by many: ... used N ms of CPU (most of N in the system itself)` right after `the window didn't answer
+for ...`, with the window's own thread among them. And each second the window walked the whole garden
+(`fit_boxes`, `fit_tickers`, `shown_all` in the hold's line).
