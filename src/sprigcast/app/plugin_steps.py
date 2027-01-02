@@ -378,12 +378,21 @@ def _board_bottom(dialog, board, made: dict) -> QWidget:
         row = QFrame()  # (Petal) a row like the card's others: the bold name, the hairline above it
         row.setObjectName("setRow")
         row.setStyleSheet("QFrame#setRow { border: none; background: transparent; }")
-        row.setFixedHeight(EVEN_ROW_H)  # (Petal) as tall as the card's other rows, its name on their left edge
+        row.setMinimumHeight(EVEN_ROW_H)  # (Petal) as tall as the card's other rows, its name on their left edge
         line = QHBoxLayout(row)
-        line.setContentsMargins(2, 0, 2, 0)
+        line.setContentsMargins(2, 7, 2, 7)
+        words = QVBoxLayout()
+        words.setSpacing(3)
         name = QLabel(tt("Start This Month Over"))
         name.setStyleSheet(NAME_CSS)
-        line.addWidget(name, 1)
+        words.addWidget(name)
+        # (Dew, build 18) a garden made for testing cleared the real month, and nothing said what goes
+        what = QLabel(tr("Clears everyone's counts for this month, in every garden."))
+        what.setObjectName("resetNote")
+        what.setWordWrap(True)
+        what.setStyleSheet(f"color: {theme.MUTED}; background: transparent;")
+        words.addWidget(what)
+        line.addLayout(words, 1)
         button = QPushButton(tt("Reset Now"))
         button.setAutoDefault(False)
         button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -2236,7 +2245,7 @@ def _next_panel(dialog, column: QVBoxLayout, frame: QWidget, title: str, key: st
     return inner
 
 
-PAIR_W = 190  # each box of a pair, both the same
+PAIR_W = 236  # each box of a pair, both the same: a reward's whole name, in most (Dew, build 18)
 
 
 def _two(left: QWidget, right: QWidget) -> QWidget:

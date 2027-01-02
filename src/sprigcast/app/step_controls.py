@@ -47,11 +47,15 @@ DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sun
 
 
 def _pill_style() -> str:
+    from PySide6.QtGui import QColor
+
+    ink = "#0c2b1a" if QColor(theme.ACCENT).lightness() > 120 else "#ffffff"  # (readable on either look's green)
     return (f"QCheckBox {{ background: transparent; color: {theme.LABEL}; border: 1px solid {theme.FIELD_EDGE};"
             f" border-radius: 14px; padding: 5px 11px; font-weight: 700; spacing: 0px; }}"
-            f"QCheckBox:checked {{ background: {theme.RAISED}; color: {theme.TEXT_BRIGHT};"
+            # (Dew, build 18: on and off looked the same) filled green while it's on, as a switch is
+            f"QCheckBox:checked {{ background: {theme.ACCENT}; color: {ink};"
             f" border: 1px solid {theme.ACCENT}; }}"
-            f"QCheckBox:hover {{ color: {theme.TEXT_BRIGHT}; }}"
+            f"QCheckBox:hover:!checked {{ color: {theme.TEXT_BRIGHT}; }}"
             "QCheckBox::indicator { width: 0px; height: 0px; border: none; image: none; }")
 
 
