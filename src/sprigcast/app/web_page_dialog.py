@@ -312,7 +312,15 @@ class WebPageDialog(CardDialog):
             tabs.addWidget(tab, 1)
         box.addWidget(pill)
         self.url = self.line_edit("Paste the page's link, like an alert box or chat widget")
-        self.url.addAction(icons.icon("globe", theme.LABEL, 14), self.url.ActionPosition.LeadingPosition)
+        globe = self.url.addAction(icons.icon("globe", theme.LABEL, 14), self.url.ActionPosition.LeadingPosition)
+        from PySide6.QtWidgets import QToolButton
+
+        from sprigcast.app import a11y
+
+        a11y.name_field(self.url, tr("Link"))  # (Dew, build 18) the box and its globe had no name for screen readers
+        for button in self.url.findChildren(QToolButton):
+            if button.defaultAction() is globe:
+                button.setAccessibleName(tr("Link"))
         url = str(s.get("url", "") or "")
         self.url.setText("" if url in ("https://", "http://") else url)
         box.addWidget(self.url)
