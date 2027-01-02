@@ -529,6 +529,7 @@ const es = <String, String>{
   'Go Live From This Tablet': 'Transmitir desde esta tableta',
   'Go Live From This iPad': 'Transmitir desde este iPad',
   'Go Live Here': 'Emitir aquí',
+  'Go Live Or Share': 'Emitir o enviar',
   'Go Live On': 'Emitir en',
   'Go Live On {0}?': '¿Emitir en {0}?',
   'Go Live?': '¿Iniciar directo?',
@@ -1069,6 +1070,7 @@ const es = <String, String>{
   'Optimized': 'Optimizado',
   'Optional': 'Opcional',
   'Optional. Everything works without it.': 'Opcional. Todo funciona sin ella.',
+  'Options': 'Opciones',
   'Or open the {0} key page and copy it': 'O abre la página de la clave de {0} y cópiala',
   'Or type it': 'O escríbelo',
   'Orange': 'Naranja',
@@ -1255,7 +1257,8 @@ const es = <String, String>{
   'Rename Page': 'Renombrar página',
   'Replace {0}\'s Own Title?': '¿Reemplazar el título propio de {0}?',
   'Replay The Tour': 'Repetir la visita',
-  'Replay the tour any time from Me, then App Settings and Help And Logs. My Critters As A Viewer is in App Settings too, for when you watch.': 'Repite la visita cuando quieras en Yo, luego Ajustes de la app y Ayuda y registros. Mis critters como espectador también está en Ajustes de la app, para cuando miras.',
+  'Replay the tour any time from Help And Logs. Look, Language and Updates are here too.':
+      'Repite la visita cuando quieras desde Ayuda y registros. Aspecto, Idioma y Actualizar también están aquí.',
   'Reply': 'Responder',
   'Report A Problem': 'Informar de un problema',
   'Reset Countdown': 'Reiniciar cuenta atrás',
@@ -1348,8 +1351,8 @@ const es = <String, String>{
   'Send this phone\'s camera to SprigCast': 'Envía la cámara de este teléfono a SprigCast',
   'Send this tablet\'s camera to SprigCast': 'Envía la cámara de esta tableta a SprigCast',
   'Send to {0}': 'Enviar a {0}',
-  'Send your camera or screen to your PC. Tap Goes To to pick the bloom.':
-      'Envía tu cámara o pantalla a tu PC. Toca Va a para elegir el bloom.',
+  'Pick your places and go live, Record, or send your camera to your PC with Share To My PC.':
+      'Elige tus sitios y sal en directo, graba o envía tu cámara a tu PC con Enviar a mi PC.',
   'Send {0}': 'Enviar {0}',
   'Send {0} In': 'Enviar a {0}',
   'Sending': 'Enviando',
@@ -1645,8 +1648,8 @@ const es = <String, String>{
       'Toca Bloquear (o Bloqueo de privacidad en la notificación) para ocultarlo todo de golpe',
   'Tap Lock to hide it all at once': 'Toca Bloquear para ocultarlo todo de golpe',
   'Tap Start Broadcast when your iPhone asks.': 'Toca Iniciar emisión cuando tu iPhone pregunte.',
-  'Tap Stream From, then My PC, to link SprigCast. This phone becomes its remote.':
-      'Toca Emitir desde y luego Mi PC para conectar SprigCast. Este teléfono será su control remoto.',
+  'Tap My PC to link SprigCast. This phone becomes its remote.':
+      'Toca Mi PC para conectar SprigCast. Este teléfono será su control remoto.',
   'Tap To Send To Your PC': 'Toca para enviar a tu PC',
   'Tap a place for its own key or to sign out.': 'Toca un sitio para su propia clave o cerrar sesión.',
   'Tap any you caught to make it your partner.': 'Toca cualquiera que hayas atrapado para hacerlo tu compañero.',
@@ -2039,7 +2042,8 @@ const es = <String, String>{
       'Te faltan {0} puntos para {1}. Chatea para ganar más o compra menos.',
   'You need {0} more points. Chat to earn more.': 'Te faltan {0} puntos. Chatea para ganar más.',
   'You saw nothing. Good job.': 'No viste nada. Buen trabajo.',
-  'You set your title first. While live, Mute, Stand By, Privacy and Effects, with face looks, voices and sounds, are one tap away.': 'Primero pones tu título. En directo, Silenciar, En Espera, Privacidad y Efectos, con filtros de cara, voces y sonidos, están a un toque.',
+  'A line above it warns you about your upload, battery or heat. While live, Mute, Stand By, Privacy and Effects, with face looks, voices and sounds, are one tap away.':
+      'Una línea encima te avisa sobre la subida, la batería o el calor. En directo, Silenciar, En Espera, Privacidad y Efectos, con filtros de cara, voces y sonidos, están a un toque.',
   'You were live.': 'Estabas en directo.',
   'You will need its code to pair again. Your places and cards stay on this phone.':
       'Necesitarás su código para emparejar otra vez. Tus sitios y tarjetas se quedan en este teléfono.',
@@ -2162,21 +2166,23 @@ const es = <String, String>{
   'Your phone screen': 'La pantalla de tu teléfono',
   'Your phone setup is back.': 'Tu configuración del teléfono ha vuelto.',
   'Your phone shows up as a sprig in this bloom.': 'Tu teléfono aparece como un sprig en este bloom.',
-  'Your places and friends to stream with.': 'Tus sitios y amigos con quienes transmitir.',
+  'The gear has Chat Look.':
+      'El engranaje tiene Aspecto del chat.',
   'Your places show here when SprigCast is open.': 'Tus sitios aparecen aquí cuando SprigCast está abierto.',
-  'Your places, Critter Catch, and friends to stream with.':
-      'Tus sitios, Critter Catch y amigos con quienes transmitir.',
+  'The gear has Chat Look and Critter Catch.':
+      'El engranaje tiene Aspecto del chat y Critter Catch.',
   'Your places, channel sign-ins and PC stay on this iPad.':
       'Tus sitios, las sesiones de canales y tu PC se quedan en este iPad.',
   'Your places, channel sign-ins and PC stay on this phone.':
       'Tus sitios, las sesiones de canales y tu PC se quedan en este teléfono.',
   'Your places, channel sign-ins and PC stay on this tablet.':
       'Tus sitios, las sesiones de canales y tu PC se quedan en esta tableta.',
-  'Your places, your own stream and cards, Critter Catch, and friends to stream with.':
-      'Tus sitios, tu propio directo y tus tarjetas, Critter Catch y amigos con quienes transmitir.',
-  'Your places, your own stream and cards, and friends to stream with.':
-      'Tus sitios, tu propio directo y tus tarjetas, y amigos con quienes transmitir.',
-  'Your places, your own stream and cards, streaming with friends, and App Settings, where Help And Logs replays this tour.': 'Tus sitios, tu propio directo y tus tarjetas, transmitir con amigos, y Ajustes de la app, donde Ayuda y registros te deja repetir esta visita.',
+  'The gear has Chat Look, Read Chat Aloud and Critter Catch.':
+      'El engranaje tiene Aspecto del chat, Leer el chat en voz alta y Critter Catch.',
+  'The gear has Chat Look and Read Chat Aloud.':
+      'El engranaje tiene Aspecto del chat y Leer el chat en voz alta.',
+  'Your PC link, Look, Language, Updates, and Help And Logs to replay this tour.':
+      'Tu conexión con el PC, Aspecto, Idioma, Actualizar, y Ayuda y registros para repetir esta visita.',
   'Your recording is losing frames.': 'Tu grabación pierde fotogramas.',
   'Your screen is going to SprigCast': 'Tu pantalla va a SprigCast',
   'Your screen share sends at the size you pick (720p or 1080p).':
@@ -2184,8 +2190,8 @@ const es = <String, String>{
   'Your screen with your face in a bubble': 'Tu pantalla con tu cara en una burbuja',
   'Your sign-in ran out. Sign in again.': 'Tu sesión caducó. Vuelve a iniciarla.',
   'Your stream keeps the same shape the whole time.': 'Tu directo mantiene el mismo formato todo el tiempo.',
-  'Your upload, battery and heat, so nothing surprises you while live.':
-      'Tu subida, batería y calor, para que nada te sorprenda en directo.',
+  "Mode, Cards and While Live each show what they're set to. Tap one to change it.":
+      'Modo, Tarjetas y Durante el directo muestran cómo están. Toca uno para cambiarlo.',
   'Your {0} name': 'Tu nombre en {0}',
   'Zest Bloom': 'Flor vital',
   'Zest Seed': 'Semilla vital',

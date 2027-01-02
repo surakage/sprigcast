@@ -268,6 +268,24 @@ PAGE_STYLE = (
 
 log = logging.getLogger(__name__)
 
+PASTE_BOTH = ("tiktok",)  # places whose server changes from stream to stream, with the key copied beside it
+
+
+def split_paste(text: str) -> tuple[str, str]:
+    """What was copied, as (server, key): an rtmp(s):// address is the server, a word without spaces the key, and
+    the two copied together (either order, on lines or with spaces between) fill both. ("", "") for anything else:
+    a sentence, a web address, nothing."""
+    words = (text or "").split()
+    if not words or len(words) > 6:
+        return "", ""
+    servers = [w for w in words if w.lower().startswith(("rtmp://", "rtmps://"))]
+    rest = [w for w in words if w not in servers and "://" not in w and not w.endswith(":")]
+    # (a label copied with them, "Server URL:" / "Stream Key:", is left out above)
+    rest = [w for w in rest if w.lower() not in ("server", "url", "stream", "key")]
+    if len(servers) > 1 or len(rest) > 1:
+        return "", ""
+    return (servers[0] if servers else ""), (rest[0] if rest else "")
+
 NEW_PLACE = "New place"
 PICK_SERVICE = "Pick a service"
 ALL_PLACES = "__all__"  # the Service box's last line: opens the list of every place
@@ -514,6 +532,16 @@ class StreamPage(QWidget):
         )
         self.show_key = eye
         key_row.addWidget(self.key)
+        # (user 2027-01-02) TikTok gives its Server URL and Stream Key to copy for each stream: one Paste puts what
+        # was copied in the right box, so a second press after copying the other fills that one too
+        from sprigcast.app.settings_pages import _pill
+
+        self.paste_button = _pill("Paste")  # (Petal) the small raised neutral button, as Away Mode's Settings
+        self.paste_button.setToolTip(tr("Paste the Server URL or Stream Key"))
+        self.paste_button.setAccessibleName(tr("Paste the Server URL or Stream Key"))
+        self.paste_button.clicked.connect(self._paste_clicked)
+        self.paste_button.hide()
+        key_row.addWidget(self.paste_button)
         key_row.addStretch(1)
         # YouTube and Kick: sign in to fetch the key; the place then says who it's signed in as.
         self.signin_row = QWidget()
@@ -1134,6 +1162,7 @@ class StreamPage(QWidget):
             tip += (f"  {service.label} accepts up to {service.max_kbps} kbps"
                     + (", so SprigCast sends that much." if not output.ignore_recommendations else "."))
         self.help.setText(tr(tip))
+        self.help.setProperty("tip", None)
         self.limits.setText(tr("Maximum video bitrate: {max_kbps} kbps\nMaximum audio bitrate: 320 kbps", max_kbps=service.max_kbps))
         self.limits.setVisible(not output.ignore_recommendations)
         self.bandwidth_test.setVisible(service.bandwidth_test)
@@ -1165,6 +1194,7 @@ class StreamPage(QWidget):
         hide_key = is_twitch and account is not None and output.twitch_account
         self.key_row.setVisible(not hide_key)
         self.key_label.setVisible(not hide_key)
+        self.paste_button.setVisible((output.service or "") in PASTE_BOTH)
         can_sign_in = service_signin.available(output.service or "")
         self.signin_row.setVisible(can_sign_in)
         self.signin_label.setVisible(can_sign_in)
@@ -1465,6 +1495,32 @@ class StreamPage(QWidget):
                 self.signin_error.show()
             return
         self._use_fetched(output, fetched)
+
+    def _paste_clicked(self) -> None:
+        """The clipboard is read here only, when Paste is pressed; what it held is never logged."""
+        from PySide6.QtWidgets import QApplication
+
+        output = self._current()
+        if output is None or self.server.isReadOnly() and self.key.isReadOnly():
+            return
+        server, key = split_paste(QApplication.clipboard().text())
+        if not server and not key:
+            log.info("place %s: Paste found no server or key to put in", output.id)
+            if self.help.property("tip") is None:
+                self.help.setProperty("tip", self.help.text())
+            self.help.setText(tr("Copy the Server URL or Stream Key first."))
+            return
+        if server and not self.server.isReadOnly():
+            self.server.setText(server)
+            self.server.setCursorPosition(0)
+        if key:
+            self.key.setText(key)
+        self._edited()
+        what = "server and key" if server and key else "server" if server else "key"
+        log.info("place %s: Paste put in the %s", output.id, what)
+        if self.help.property("tip") is not None:  # its help line back, in place of the "copy first" note
+            self.help.setText(self.help.property("tip"))
+            self.help.setProperty("tip", None)
 
     def _current_service(self) -> str:
         output = self._current()

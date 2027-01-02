@@ -443,3 +443,53 @@ def test_a_place_picks_everything_or_vod_safe_sound(fake_keyring):
     d.list.setCurrentRow(1)
     assert not d._picture_form.isRowVisible(d._audio_row)  # Enhanced always sends everything
     assert col.outputs[1].audio == "stream"
+
+
+def test_split_paste_knows_a_server_from_a_key():
+    from sprigcast.app.stream_dialog import split_paste
+
+    server = "rtmp://push-rtmp-l11-va01.tiktokcdn.com/game/"
+    assert split_paste(server) == (server, "")
+    assert split_paste("  stream-123?expire=1&sign=ab  \n") == ("", "stream-123?expire=1&sign=ab")
+    assert split_paste(f"{server}\nstream-123") == (server, "stream-123")
+    assert split_paste(f"Stream Key: stream-123\nServer URL: {server}") == (server, "stream-123")
+    for nothing in ("", "   ", "https://www.tiktok.com/live", "copy this then that and the other thing now",
+                    f"{server} {server}", "one two"):
+        assert split_paste(nothing) == ("", ""), nothing
+
+
+def test_tiktok_paste_fills_each_box_from_what_was_copied_and_never_logs_it(fake_keyring, caplog):
+    import logging
+
+    app = QApplication.instance() or QApplication([])
+    from sprigcast.app.stream_dialog import StreamPage
+
+    col = SceneCollection(
+        canvases=[Canvas(id="horizontal", width=1920, height=1080), Canvas(id="vertical", width=1080, height=1920)],
+    )
+    d = StreamPage(col)
+    d._add()
+    d.service.setCurrentIndex(d.service.findData("tiktok"))
+    assert d.paste_button.isVisibleTo(d)
+    clip = app.clipboard()
+    with caplog.at_level(logging.INFO):
+        clip.setText("rtmp://push.tiktok.example/game/")
+        d.paste_button.click()
+        assert d.server.text() == "rtmp://push.tiktok.example/game/" and d.key.text() == ""
+        clip.setText("stream-secret-123")
+        d.paste_button.click()  # the key copied next: the server stays
+        assert d.server.text() == "rtmp://push.tiktok.example/game/" and d.key.text() == "stream-secret-123"
+        tip = d.help.text()
+        clip.setText("hello there friend")
+        d.paste_button.click()
+        assert d.key.text() == "stream-secret-123" and d.help.text() != tip  # nothing changed; says to copy first
+        clip.setText("stream-secret-456")
+        d.paste_button.click()
+        assert d.help.text() == tip
+    assert d.apply_to(col)
+    assert col.outputs[0].server == "rtmp://push.tiktok.example/game/"
+    assert fake_keyring[("SprigCast", col.outputs[0].key_ref)] == "stream-secret-456"
+    assert "secret" not in caplog.text and "Paste put in the key" in caplog.text
+    d.service.setCurrentIndex(d.service.findData("twitch"))
+    assert not d.paste_button.isVisibleTo(d)  # TikTok's alone
+    clip.clear()

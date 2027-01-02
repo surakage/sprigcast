@@ -12,13 +12,12 @@ import pytest
 
 from sprigcast.app import account_link as account
 
+# An hour ago is yesterday in the first hour of a day, and "Backed Up Yesterday, 11:36 PM" widens the menu
+_MIDNIGHT = datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
 SIGNED_IN = {"name": "Suraruisuh", "picture": None, "picture_from": "twitch",
              "linked": [{"service": "twitch", "name": "suraruisuh", "picture": None},
                         {"service": "discord", "name": "suraruisuh", "picture": None}],
-             # an hour ago, but never before midnight: "Yesterday, 11:45 PM" is wider and the menu width test failed
-             # on CI runs just after midnight (PR 3251, 00:45)
-             "last_backup": max(time.time() - 3600, datetime.datetime.combine(datetime.date.today(),
-                                                                            datetime.time()).timestamp() + 1), "auto_backup": True, "trouble": None,
+             "last_backup": max(time.time() - 3600, _MIDNIGHT), "auto_backup": True, "trouble": None,
              "two_step": False, "recovery_codes_left": None}
 
 
