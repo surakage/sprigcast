@@ -6301,6 +6301,7 @@ class MainWindow(QMainWindow):
             frame = mailbox.take()
             if frame is None:
                 continue
+            self.engine.preview_rate.shown(canvas_id)
             view = self.engine.staged if self.mode == "build" else {}
             for projector in self.projectors:
                 if projector.view is None and projector.canvas_id == canvas_id:
@@ -6311,6 +6312,8 @@ class MainWindow(QMainWindow):
             elif canvas_id.startswith("next:") and canvas_id[5:] in view:
                 self.previews[canvas_id[5:]].set_frame(frame.data, frame.width, frame.height, frame.canvas_size)
         part_frame = self.engine.part_frames.take()
+        if part_frame is not None:
+            self.engine.preview_rate.shown("part")
         if part_frame is not None and part_frame.canvas_id == self.part_preview.canvas_id:
             self.part_preview.set_frame(part_frame.data, part_frame.width, part_frame.height)
         elif part_frame is not None and self.in_place is not None and part_frame.canvas_id == f"part:{self.in_place[3]}":
@@ -15761,8 +15764,7 @@ class MainWindow(QMainWindow):
             from sprigcast.core.scene import drawing_fps
 
             share = late / max(1.0, seconds * max(1, drawing_fps(self.collection.canvases)))
-            lines.append(f"{late:,} frames drawn late ({share:.1%}): this {systems.MACHINE} couldn't draw"
-                         " them on time, so the picture before stayed a moment longer")
+            lines.append(late_line(late, share))
         doctor.save_last_streams(QSettings(), session.streamers)
         from sprigcast.app import optimize
 
@@ -18429,3 +18431,14 @@ class _RowsNeed(QObject):
     def _tell(self) -> None:
         self._queued = False
         self._changed()
+
+
+def late_line(late: int, share: float) -> str:
+    """The stream summary's late frames: how many and their real share, with no guess at why. "41 frames drawn late
+    (0.0%): this PC couldn't draw them on time" read as a weak PC on a Ryzen 7 with the graphics card 26% used and
+    the CPU 29% busy, and 0.0% read as none (user's PC, build 18, 2027-01-01; user 2027-01-02: "dont need
+    misleading information"). The status word's line in the log says each time's cause."""
+    pct = f"{share:.1%}" if share >= 0.001 else f"{share:.2%}" if share >= 0.0001 else "under 0.01%"
+    return (f"{late:,} frame{'' if late == 1 else 's'} drawn late ({pct}): each time the picture before stayed a "
+            "moment longer")
+

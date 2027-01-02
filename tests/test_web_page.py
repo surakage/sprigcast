@@ -257,3 +257,43 @@ def test_interact_stays_open_when_its_settings_card_goes(qapp, caplog):
     assert "interact: browser-3 kept open after its settings card closed" in caplog.text
     window.close()
     main.close()
+
+
+def test_text_that_isnt_a_link_loads_nothing_and_says_so(caplog):
+    """Dew, 0.7 build 18 overnight (C18): "not a link at all" was tried again every 3 s for ever (40 warnings in
+    2 min) and then said "Reloaded itself". Now nothing loads and the status says it isn't a link, once."""
+    import logging
+
+    from sprigcast.sources import browser
+
+    assert browser.page_url({"url": "not a link at all"}) == ""
+    assert browser.not_a_link({"url": "not a link at all"})
+    for good in ("streamelements.com/overlay/abc", "http://localhost:8080/x", "https://127.0.0.1:5000/",
+                 "https://[::1]:8080/", "about:blank", "data:text/html,hi"):
+        assert browser.page_url({"url": good}), good
+    for bad in ("hello", "https://not a link", "https://host:abc/", "ftp://example.com/"):
+        assert browser.page_url({"url": bad}) == "", bad
+    assert not browser.not_a_link({"url": ""}) and not browser.not_a_link({"url": "https://"})
+
+    class Host:
+        opened = 0
+
+        def open(self, *a):
+            Host.opened += 1
+
+        def close(self, *a):
+            pass
+
+    was = browser._host
+    browser._host = Host()
+    try:
+        src = browser.BrowserSource("browser-9", {"url": "not a link at all"})
+        with caplog.at_level(logging.WARNING, logger="sprigcast.sources.browser"):
+            src._start_page()
+            src._start_page()
+        assert src.status == browser.NOT_A_LINK and Host.opened == 0
+        assert caplog.text.count("browser source browser-9: its address isn't a link") == 1
+        src.update({"url": "https://example.com/alerts"})
+        assert Host.opened == 1 and src.status == "ok"
+    finally:
+        browser._host = was
