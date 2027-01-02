@@ -437,3 +437,9 @@ asked for Python's lock without a pause while a window was made (a wait under 1 
 `Python was shared by many: ... used N ms of CPU (most of N in the system itself)` right after `the window didn't answer
 for ...`, with the window's own thread among them. And each second the window walked the whole garden
 (`fit_boxes`, `fit_tickers`, `shown_all` in the hold's line).
+
+- **Critter Faces from the camera** (user 2027-01-02: "need a way when i set it to a sprig that i can access easily"):
+  a camera that Critter Faces is worn on (the plugin's "cameras", none picked = every camera) shows a "Critter Faces"
+  row under Camera Settings on its card, and a line in its right-click menu. Each opening logs
+  `critter faces: the filter gallery opened from the camera's card` (or `menu`). No line while a camera's card is
+  filled, so a missing row shows as no such line after the user says they pressed it.
