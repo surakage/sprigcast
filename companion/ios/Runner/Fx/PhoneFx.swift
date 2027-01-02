@@ -312,14 +312,17 @@ final class PhoneFace {
   /// Another camera, or the phone turned: what was kept from before isn't shown.
   func fresh() { sc_faces_fresh(faces) }
 
+  /// Nothing taken before now is shown (the stream gets the camera again after Stand By or a Privacy Lock).
+  func forget() { sc_faces_forget(faces) }
+
   /// The picture to show now and when the camera took it: the one from a moment before with the look on it, or this one
   /// as it came. nil: show nothing new (the first few pictures after a look goes on are still being kept).
-  func run(_ picture: CVPixelBuffer, time: Double) -> (picture: CVPixelBuffer, time: Double)? {
+  func run(_ picture: CVPixelBuffer, time: Double) -> (picture: CVPixelBuffer, time: Double, face: Bool)? {
     var made: CVPixelBuffer?
     var at = time
     let did = sc_faces_frame(faces, picture, time, &made, &at)
     if did == Int32(SC_FACES_WAIT) { return nil }
-    if let made { return (made, at) }
-    return (picture, time)
+    if let made { return (made, at, true) }
+    return (picture, time, false)
   }
 }

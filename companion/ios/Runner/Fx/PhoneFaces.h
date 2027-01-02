@@ -51,8 +51,11 @@ void sc_faces_on_seen(sc_faces *f, void (*seen)(void *with, int found), void *wi
 
 void sc_faces_rest(sc_faces *f, int on);
 
-/// Another camera, or the phone turned: none of the pictures kept so far is shown.
+/// Another camera, or the phone turned: none of the pictures kept so far is shown, and the face is looked for again.
 void sc_faces_fresh(sc_faces *f);
+
+/// None of the pictures kept so far is shown (the stream gets the camera again after Stand By or a Privacy Lock).
+void sc_faces_forget(sc_faces *f);
 
 /// What sc_faces_frame did.
 enum {

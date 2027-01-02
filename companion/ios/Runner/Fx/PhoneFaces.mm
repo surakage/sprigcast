@@ -162,6 +162,7 @@ struct sc_faces {
     std::deque<Kept> kept;  // oldest first
     double gap = 1.0 / 30;  // the camera's usual seconds between pictures
     double shown_at = -1e300;  // the last finished picture's time: only later ones are handed back
+    bool again = false;        // another view from the next picture on: what was known of the face is forgotten
     int back = 0, back_new = 0;  // how many pictures back is shown, and another number that's waiting to be followed
     double back_since = 0;
 
@@ -458,6 +459,8 @@ struct sc_faces {
             if (waited <= 0 || waited > BREAK_S) drop();
             else gap += (waited - gap) * 0.05;
         }
+        if (again) fx->start_again(time);
+        again = false;
         how_far_back(time);
         bury();
         if (!keep(camera, time)) return -1;
@@ -594,6 +597,12 @@ void sc_faces_rest(sc_faces *f, int on) {
 }
 
 void sc_faces_fresh(sc_faces *f) {
+    std::lock_guard<std::mutex> hold(f->lock);
+    f->drop();
+    f->again = true;
+}
+
+void sc_faces_forget(sc_faces *f) {
     std::lock_guard<std::mutex> hold(f->lock);
     f->drop();
 }

@@ -9,7 +9,6 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
-#include <deque>
 #include <string>
 #include <thread>
 #include <vector>
@@ -184,56 +183,68 @@ static double drawn_at(CVPixelBufferRef plain, CVPixelBufferRef done) {
     return count > 50 ? sum / count : -1;
 }
 
-// A head moving from side to side, 30 pictures a second: how far what's drawn slips from it, in shares of the
-// picture's width, the middle one and the worst of twenty. Each is checked against the very picture it says it is.
+// The stand-in's head, ear to ear, in shares of the picture's width.
+constexpr double HEAD = 0.19;
+
+// A head moving from side to side, 30 pictures a second (one that comes too late is left out, as a camera does): how far
+// what's drawn slips from it, in shares of the head's width. Each is checked against the very picture it says it is.
 static void moving(sc_faces *f, CVPixelBufferRef cam, NSString *save_at) {
-    const double wide = CVPixelBufferGetWidth(cam), reach = wide * 0.08, turn_s = 1.6;
-    struct Sent { CVPixelBufferRef picture; double at; int by; };
-    std::deque<Sent> sent;
-    std::vector<double> off;
-    std::vector<double> x;  // where it's drawn, less the move
+    constexpr int ROUND = 48, PICTURES = 150;  // pictures from side to side and back, and in all
+    const double wide = CVPixelBufferGetWidth(cam), reach = wide * 0.08;
+    struct Way { CVPixelBufferRef picture; int by; };
+    std::vector<Way> way;
+    for (int i = 0; i < ROUND; ++i) {
+        const int by = (int)std::lround(reach * std::sin(2 * M_PI * i / ROUND));
+        way.push_back({moved(cam, by), by});
+    }
+    struct Back { CVPixelBufferRef picture; double at; };
+    std::vector<Back> back;
     const double from = camera_time();
-    int waits = 0, wrong = 0, made = 0, late = 0;
+    int waits = 0, sent = 0;
     double spent = 0;
-    for (int i = 0; i < 150; ++i) {
-        const double due = from + i / 30.0;
-        const double wait = due - camera_time();
+    for (int i = 0; i < PICTURES; ++i) {
+        const double due = from + i / 30.0, wait = due - camera_time();
+        if (wait < -1 / 30.0) continue;
         if (wait > 0) std::this_thread::sleep_for(std::chrono::duration<double>(wait));
-        else if (wait < -0.03) ++late;
-        const int by = (int)std::lround(reach * std::sin(2 * M_PI * i / 30.0 / turn_s));
-        sent.push_back({moved(cam, by), due, by});
-        while (sent.size() > 8) CVPixelBufferRelease(sent.front().picture), sent.pop_front();
         double at = 0;
         int did = 0;
         const double began = camera_time();
-        CVPixelBufferRef out = frame(f, sent.back().picture, due, &at, &did);
+        CVPixelBufferRef out = frame(f, way[i % ROUND].picture, due, &at, &did);
         spent += camera_time() - began;
+        ++sent;
         waits += did == SC_FACES_WAIT;
-        if (!out) continue;
-        ++made;
-        const auto mine = std::find_if(sent.begin(), sent.end(), [&](const Sent &s) { return s.at == at; });
-        if (mine == sent.end() || apart(mine->picture, out, CGRectMake(0, 0, 0.1, 0.1)) > 0) {
+        if (out) back.push_back({out, at});
+    }
+    std::vector<double> x;  // where it's drawn, less the move
+    int wrong = 0, later = 0;
+    for (const Back &b : back) {
+        const int i = (int)std::lround((b.at - from) * 30);
+        if (i < 0 || apart(way[i % ROUND].picture, b.picture, CGRectMake(0, 0, 0.1, 0.1)) > 0) {
             ++wrong;
         } else if (i >= 30) {
-            const double spot = drawn_at(mine->picture, out);
-            if (spot >= 0) x.push_back(spot - mine->by);
-            if (i == 70) save(out, save_at);
+            ++later;
+            const double spot = drawn_at(way[i % ROUND].picture, b.picture);
+            if (spot >= 0) x.push_back(spot - way[i % ROUND].by);
+            if (later == 20) save(b.picture, save_at);
         }
-        CVPixelBufferRelease(out);
     }
-    for (Sent &s : sent) CVPixelBufferRelease(s.picture);
+    for (const Back &b : back) CVPixelBufferRelease(b.picture);
+    for (const Way &w : way) CVPixelBufferRelease(w.picture);
+    sc_faces_fresh(f);
     check(wrong == 0, "     each picture comes back with its own time");
     check(waits >= 1 && waits <= 4, "     only the first few are kept back");
-    check(x.size() > 60, "     a moving face stays found");
+    check(later > 30 && (int)x.size() >= later * 9 / 10, "     a moving face stays found");
     if (x.empty()) return;
     std::sort(x.begin(), x.end());
     const double middle = x[x.size() / 2];
-    for (double v : x) off.push_back(std::abs(v - middle) / wide);
+    std::vector<double> off;
+    for (double v : x) off.push_back(std::abs(v - middle) / wide / HEAD);
     std::sort(off.begin(), off.end());
-    printf("     moving: slips %.2f%% of the picture's width (middle), %.2f%% (one in twenty is worse), %.1f ms a picture, "
-           "%d of %d drawn on, %d late\n",
-           off[off.size() / 2] * 100, off[off.size() * 95 / 100] * 100, spent / 150 * 1000, (int)x.size(), made, late);
-    check(off[off.size() * 95 / 100] < 0.02, "     it stays on the head");
+    printf("     moving: slips %.1f%% of the head's width (middle), %.1f%% (one in twenty is worse), %.1f ms a picture, "
+           "drawn on %d of %d, %d of %d pictures came in time\n",
+           off[off.size() / 2] * 100, off[off.size() * 95 / 100] * 100, spent / sent * 1000, (int)x.size(), later, sent,
+           PICTURES);
+    check(off[off.size() / 2] < 0.03 && off[off.size() * 95 / 100] < 0.1, "     it stays on the head");
 }
 
 int main(int argc, char **argv) {
