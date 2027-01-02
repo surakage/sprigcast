@@ -78,7 +78,8 @@ SAMPLES = {
     "emotes": ("emote_fan", "twitch", "😂😂😂😂😂😂😂😂😂😂😂😂😂"),
     "symbols": ("symbolic", "kick", "$$$ !!! ### @@@ %%% ^^^"),
 }
-DONE_SHOWN = {"observe": "Hidden", "warn": "Warned", "delete": "Deleted", "timeout": "Timeout", "ban": "Banned"}
+DONE_SHOWN = {"observe": "Hidden||one message", "warn": "Warned", "delete": "Deleted||one message",
+              "timeout": "Timeout", "ban": "Banned"}
 
 
 def settings() -> dict[str, Any]:
@@ -475,7 +476,7 @@ def two_lines(rule: str, values: dict[str, Any]) -> QImage:
         p.setPen(QColor(theme.TEXT_BRIGHT))
         p.drawText(QRectF(32, top - 2, w - 44, 16), Qt.AlignmentFlag.AlignVCenter, who)
         font.setWeight(QFont.Weight.Medium)
-        font.setStrikeOut(done in ("Deleted", "Hidden"))
+        font.setStrikeOut(done in (DONE_SHOWN["delete"], DONE_SHOWN["observe"]))
         p.setFont(font)
         p.setPen(QColor(theme.MUTED if font.strikeOut() else theme.TEXT))
         shown = p.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, w - 28)
@@ -497,6 +498,6 @@ def two_lines(rule: str, values: dict[str, Any]) -> QImage:
     if rule == "bot":
         action = "ban" if values.get("bot_ban") else "delete"
     on = bool(values.get("on", True))
-    line(62, who, place, text, DONE_SHOWN.get(action, "Deleted") if on else "", theme.PANE_FILL)
+    line(62, who, place, text, DONE_SHOWN.get(action, DONE_SHOWN["delete"]) if on else "", theme.PANE_FILL)
     p.end()
     return image

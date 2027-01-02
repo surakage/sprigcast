@@ -34,6 +34,8 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from sprigcast.core.lang import tr
+
 log = logging.getLogger(__name__)
 
 SERVER = "https://guest.slothbloom.com"
@@ -395,7 +397,7 @@ def tidy(collection) -> list[str]:
 
 
 def words(state: str, guest: str = "") -> str:
-    return WORDS.get(state, WORDS["unknown"]).format(name=guest or "Your guest")
+    return tr(WORDS.get(state, WORDS["unknown"]), name=guest or tr("Your guest"))
 
 
 def state(session: Session, opener: Opener = urllib.request.urlopen, server: str = SERVER) -> dict[str, Any]:
