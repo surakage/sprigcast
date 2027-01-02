@@ -515,3 +515,48 @@ def test_make_a_sprig_keeps_the_one_made_for_fill_and_put_it_in(window):
     assert t.stops[t.at].done is not None
     assert window.selected_scene_id == part.id
     t.end()
+
+
+def test_dews_build18_finds_esc_leaves_end_goes_back_and_enter_never_goes_live(window, monkeypatch):
+    """(Dew, build 18) started in Build, End Tour left you on Live; Esc did nothing; a stray Enter on the Go live
+    step is risky; Record's card was about 90 words; Blooms said "Your scenes"."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    from sprigcast.app import tour
+
+    stops = tour.stops()
+    titles = [s.title for s in stops]
+    record = stops[titles.index("Record")].text
+    assert len(record.split()) <= 35 and "Trim and Export" in record
+    assert not stops[titles.index("Blooms")].text.startswith("Your scenes")
+
+    window._set_mode("build")
+    t = tour.Tour(window, stops)
+    t.start()
+    _settle()
+    assert window.mode == "live"
+    t.end()
+    _settle()
+    assert window.mode == "build"
+
+    window._set_mode("build")
+    t = tour.Tour(window, tour.stops())
+    t.start()
+    _settle()
+    QTest.keyClick(window, Qt.Key.Key_Escape)
+    _settle()
+    assert t.at == -1 and window.mode == "build"
+
+    t = tour.Tour(window, tour.stops())
+    t.start()
+    t._go(titles.index("Go live"))
+    _settle()
+    pressed = []
+    monkeypatch.setattr(window.live_side.live, "click", lambda *a: pressed.append(1))
+    window.live_side.live.clicked.connect(lambda *a: pressed.append(1))
+    window.live_side.live.setFocus()
+    QTest.keyClick(window.live_side.live, Qt.Key.Key_Return)
+    _settle()
+    assert not pressed and t.at == titles.index("Go live") + 1
+    t.end()
