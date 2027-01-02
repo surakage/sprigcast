@@ -352,6 +352,16 @@ SC_API int sc_engine_canvas_take(sc_engine *engine, int index, uint8_t *out, int
     });
 }
 
+SC_API int sc_engine_canvas_missed(sc_engine *engine, int index, uint64_t *missed) {
+    return engine_call(engine, "sc_engine_canvas_missed", [&]() -> int {
+        if (!missed || index < 0 || index >= SC_ENGINE_CANVASES)
+            return fail(SC_ERR_ARGUMENT, "sc_engine_canvas_missed: bad slot or output");
+        std::lock_guard<std::mutex> lock(engine->state);
+        *missed = engine->watches[index].missed;
+        return SC_OK;
+    });
+}
+
 SC_API int sc_engine_debug_fault(sc_engine *engine, int kind) {
     return engine_call(engine, "sc_engine_debug_fault", [&]() -> int {
         if (kind < 1 || kind > 5) return fail(SC_ERR_ARGUMENT, "sc_engine_debug_fault: kind 1 to 5");

@@ -817,6 +817,12 @@ class NativeCanvases:
             return None
         return self._guard("take_into", self.engine.take_into, slot, buffer, w, h)
 
+    def missed(self, canvas_id: str) -> int:
+        """Frames this canvas was due a picture and the card was too busy for one (core/picture_rate.py)."""
+        slot = self._slots.get(canvas_id)
+        ask = getattr(self.engine, "missed", None)
+        return 0 if slot is None or self.failed or ask is None else self._guard("missed", ask, slot) or 0
+
     def watched_size(self, canvas_id: str) -> tuple[int, int] | None:
         """The size this canvas is copied back at (watch), or None when it isn't watched."""
         slot = self._slots.get(canvas_id)

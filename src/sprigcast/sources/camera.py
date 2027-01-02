@@ -26,6 +26,7 @@ from sprigcast import sprigcore
 from sprigcast.core.frames import picture_array, reformat
 from sprigcast.core.hdr_follow import hdr_of_trc
 from sprigcast.core.mailbox import Mailbox
+from sprigcast.core.picture_rate import CameraRate
 from sprigcast.core.source import Source, register
 
 log = logging.getLogger(__name__)
@@ -932,6 +933,7 @@ class _Feed:
         log.info("%s: the engine reads %r", self.id, device.name)
         log.info("%s: asked for %dx%d at %d fps; the camera offers %s", self.id, w, h, fps, modes_line(self.modes_seen))
         self.player = player
+        rate = CameraRate(f"{self.id}: {device.name!r}", _asked_rate(choices, fps))
         watch = self._signal_watch()
         lost = None  # what the engine said when the camera went (the log says when it comes back)
         lost_at = 0.0
@@ -956,6 +958,7 @@ class _Feed:
                     # whatever the own one can't open). Shown in reports and memcheck.
                     self.backend = "Engine (SprigCast reader)" if getattr(info, "reader", 0) == 2 else "Engine (FFmpeg)"
                     _note_capture(self, device.name)
+                    rate.look(time.monotonic(), int(getattr(info, "decoded", 0)))
                     if getattr(self, "asked_first", None):
                         if not_given(device.name, (w, h), self.given):
                             log.info("%s: asked the camera for %dx%d though its list doesn't show it: it sends %dx%d. "
@@ -1409,6 +1412,14 @@ _PER_SOURCE = ("pause_off_screen", "width", "height", "fps", "delay_ms",
 
 MAX_DELAY_MS = 1000
 LOST_LOOK_AGAIN_S = 10  # a camera gone this long is looked up again (a new device path, new modes)
+
+
+def _asked_rate(choices: list[tuple[str, dict]], fps: int) -> float:
+    """Pictures a second the camera was asked for: the mode tried first may be slower than what was wanted."""
+    try:
+        return min(float(fps), float(choices[0][1].get("framerate", fps)))
+    except (IndexError, ValueError, AttributeError):  # no modes, or one without a rate
+        return float(fps)
 
 
 def delay_of(settings: dict[str, Any]) -> float:

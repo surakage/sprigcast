@@ -367,7 +367,7 @@ _UNIX_ONLY = frozenset({"sc_engine_source_shared_frame"})
 # Functions an older library may lack: only what they are for is missing then (core/drawn.py FACES).
 _MAY_LACK = frozenset({"sc_source_draws_faces", "sc_engine_source_draws_faces", "sc_face_draw_kinds",
                        "sc_mixer_source_filters_latency", "sc_debug_frame", "sc_preview_keep", "sc_engines_left_behind",
-                       "sc_capture_pause"})
+                       "sc_capture_pause", "sc_engine_canvas_missed"})
 
 
 def shader_cache_folder() -> Path | None:
@@ -506,6 +506,7 @@ def _lib():
         "sc_engine_canvas_watch": (c_int, [vp, c_int, c_int, c_int, c_int]),
         "sc_engine_canvas_take": (c_int, [vp, c_int, vp, c_int, c_int, ctypes.POINTER(ctypes.c_uint64),
                                           ctypes.POINTER(c_int), ctypes.POINTER(ctypes.c_double)]),
+        "sc_engine_canvas_missed": (c_int, [vp, c_int, ctypes.POINTER(ctypes.c_uint64)]),
         "sc_engine_debug_fault": (c_int, [vp, c_int]),
         "sc_canvas_read_nv12": (c_int, [vp, vp, c_int, c_int, c_int]),
         "sc_speed_test_run": (c_int, [c_int, c_int, ctypes.POINTER(SpeedTest)]),
@@ -1554,6 +1555,14 @@ class Engine:
         """Have the engine copy canvas ``index`` back shrunk to width x height (premultiplied RGBA, as previews
         take it) at most ``max_fps`` times a second, without waiting on the card. 0 x 0 stops."""
         _check(_need().sc_engine_canvas_watch(self.handle, index, int(width), int(height), int(max_fps)))
+
+    def missed(self, index: int) -> int:
+        """How many frames so far canvas ``index`` was due a watched picture and got none, the card being behind."""
+        if not hasattr(_need(), "sc_engine_canvas_missed"):
+            return 0
+        out = ctypes.c_uint64(0)
+        _check(_need().sc_engine_canvas_missed(self.handle, index, ctypes.byref(out)))
+        return int(out.value)
 
     def take(self, index: int, width: int, height: int) -> tuple[bytes, float] | None:
         """The newest watched picture of canvas ``index`` at width x height and the engine time it was drawn,
