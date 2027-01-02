@@ -148,11 +148,13 @@ constexpr double MANE_Z = 1;  // how far back a mane goes round that head (its e
 
 // Where ears grow on that head's skull, from a faces.json ear's spread and lift: the PC's ear_spot. Set into the head, not
 // on its outline, so a tilted or turned head shows no gap under them (user 2027-01-02: "the ears on mobile is not close").
-void ear_spot(double side, double spread, double lift, double wide, double &x, double &y, double &z) {
-    constexpr double TALL = 17.3, MIDDLE = -3.5, ACROSS = 7.8, UP = 7.0, INWARD = 0.7, SINK = 0.47;
-    const double lean = std::atan2(spread * TALL, MIDDLE - HEAD_TOP[1] + lift * TALL) * INWARD;
+void ear_spot(double side, double spread, double lift, double size, double broad, double &x, double &y, double &z) {
+    constexpr double TALL = 17.3, MIDDLE = -3.5, ACROSS = 7.8, UP = 7.0, SINK = 0.42;
+    const double lean = std::atan2(spread * TALL, MIDDLE - HEAD_TOP[1] + lift * TALL) * (broad > 0.85 ? 0.97 : 0.8);
+    // (broad: its width to its height. A round ear sits out at the side of the head, a tall one nearer the top)
     // (a wide ear's foot is hollow, more the further down the side it grows: lower, so its corners touch the head too)
-    x = side * ACROSS * std::sin(lean), y = MIDDLE - UP * std::cos(lean) + wide * TALL * SINK * std::pow(std::sin(lean), 2), z = 1.5;
+    x = side * ACROSS * std::sin(lean), z = 1.5;
+    y = MIDDLE - UP * std::cos(lean) + size * broad * TALL * SINK * std::pow(std::sin(lean), 2);
 }
 
 bool head_fit(const float *mesh, double &tilt, double &mid_x, double &mid_y, Pose &pose) {
@@ -913,7 +915,7 @@ int Fx::draw(unsigned camera, int width, int height, const Look &look, double ti
             const auto root = [&](const Critter::Ear &e, double &x, double &y) {
                 if (pose.size > 0) {
                     double sx, sy, sz;
-                    ear_spot(e.side, e.spread, e.lift, e.size * e.w / std::max(1.0f, e.box_h), sx, sy, sz);
+                    ear_spot(e.side, e.spread, e.lift, e.size, e.w / std::max(1.0f, e.box_h), sx, sy, sz);
                     pose.at(sx, sy, sz, x, y);
                     return;
                 }
