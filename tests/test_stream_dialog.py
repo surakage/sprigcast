@@ -550,8 +550,8 @@ def test_a_used_tiktok_key_says_to_get_a_fresh_one(fake_keyring):
     from sprigcast.output.stream import used_key_warnings
 
     fresh = Output(id="t1", type="stream", service="tiktok", canvas="vertical", key_ref="sprigcast/t1")
-    used = fresh.model_copy(update={"key_live_at": 1.0})
-    twitch = Output(id="w1", type="stream", service="twitch", canvas="horizontal", key_live_at=1.0)
+    used = fresh.model_copy(update={"key_used_at": 1.0})
+    twitch = Output(id="w1", type="stream", service="twitch", canvas="horizontal", key_used_at=1.0)
     assert used_key_warnings([fresh, twitch]) == []
     assert used_key_warnings([used], now=1.0 + 10 * 60) == []  # the same live going on: a move back, a restart
     (line,) = used_key_warnings([used])
@@ -564,4 +564,4 @@ def test_a_used_tiktok_key_says_to_get_a_fresh_one(fake_keyring):
     d.list.setCurrentRow(0)
     d.key.setText("stream-new-key")
     d._edited()
-    assert d.apply_to(col) and col.outputs[0].key_live_at == 0.0  # a new key: not used yet
+    assert d.apply_to(col) and col.outputs[0].key_used_at == 0.0  # a new key: not used yet

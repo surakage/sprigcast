@@ -389,8 +389,8 @@ def used_key_places(outputs, now: float | None = None) -> list:
     import time
 
     now = time.time() if now is None else now
-    return [o for o in outputs if (o.service or "") in FRESH_KEY_SERVICES and getattr(o, "key_live_at", 0)
-            and now - o.key_live_at > FRESH_AFTER_S]
+    return [o for o in outputs if (o.service or "") in FRESH_KEY_SERVICES and getattr(o, "key_used_at", 0)
+            and now - o.key_used_at > FRESH_AFTER_S]
 
 
 def used_key_warnings(outputs, now: float | None = None) -> list[str]:

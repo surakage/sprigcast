@@ -15075,7 +15075,7 @@ class MainWindow(QMainWindow):
 
         used = [o for o in outputs if (o.service or "") in FRESH_KEY_SERVICES]
         for output in used:
-            output.key_live_at = time.time()
+            output.key_used_at = time.time()
         if used:
             self.collection.save_later(self.scenes_path)
 

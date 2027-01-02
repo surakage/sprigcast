@@ -1617,7 +1617,7 @@ class StreamPage(QWidget):
     def _stop_watching(self, why: str) -> None:
         from PySide6.QtWidgets import QApplication
 
-        if self._watch is None:
+        if getattr(self, "_watch", None) is None:  # (also a hide while the page is still being made)
             return
         log.info("place %s: copies stopped filling the boxes (%s)", self._watch["id"], why)
         self._watch = None
@@ -1714,8 +1714,8 @@ class StreamPage(QWidget):
                 if key != self._saved_keys.get(key_ref, ""):
                     set_key(key_ref, key)
                     for output in self.outputs:  # a new key hasn't gone out on a live yet
-                        if output.key_ref == key_ref and output.key_live_at:
-                            output.key_live_at = 0.0
+                        if output.key_ref == key_ref and output.key_used_at:
+                            output.key_used_at = 0.0
                             log.info("place %s: a new stream key, not used for a live yet", output.id)
         except Exception as exc:
             msgbox.critical(self, tr("SprigCast"), tr("Could not save the stream key:\n{exc}", exc=exc))
