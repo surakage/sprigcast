@@ -11293,7 +11293,7 @@
  "Twitch Didn't Answer. Check Your Internet": "Twitch no respondió. Revisa tu internet",
  "Twitch Got It": "Twitch lo recibió",
  "{place} Needs a Server URL": "{place} necesita una URL de servidor",
- "{place} Needs a Stream Key": "{place} necesita una clave de transmisión",
+ "{place} Needs a Stream Key": "{place} necesita una clave de directo",
  "{place} Needs the Landscape Shape": "{place} necesita formato horizontal",
  "{place} Needs the Portrait Shape": "{place} necesita formato vertical",
  "{place} has no category called {name}.": "{place} no tiene ninguna categoría llamada {name}.",

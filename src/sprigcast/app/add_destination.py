@@ -90,22 +90,20 @@ class PlaceRow(QFrame):
             self.said.setText(f"<span style='color:{theme.LABEL}; font-size:14px; font-weight:700'>"
                               f"{_escape(tt('Waiting for Your Browser'))}</span>")
             self.said.setToolTip("")
-            does, kind = "Cancel", "slate"
+            does, kind = "", ""  # (Petal) no button: the sign-in's own card, over this window, has the Cancel
         else:
             self.said.setText("")
             self.said.setToolTip("")
             does, kind = ("Get Key", "sky") if self.service == "tiktok" else ("Sign In", "good")
         self.said.setVisible(bool(self.said.text()))
-        styled = button(does, "plain" if kind == "slate" else kind, 32)
+        self.press.setVisible(bool(does))
+        if not does:
+            return
+        styled = button(does, kind, 32)
         self.press.setText(styled.text())
-        sheet = styled.styleSheet()
-        if kind == "slate":
-            sheet = theme.button_style(16, "0px 14px") + theme.CANCEL_COLORS + \
-                "QPushButton { min-height: 30px; max-height: 30px; }"
+        self.press.setStyleSheet(styled.styleSheet())
         styled.deleteLater()
-        self.press.setStyleSheet(sheet)
         self.press.setFixedHeight(32)
-        self.press.setEnabled(state != WAITING)  # (the sign-in's own card has its Cancel, over this window)
         self.press.setAccessibleName(f"{self.press.text()}: {label}")
 
     def _pressed(self) -> None:
@@ -171,8 +169,8 @@ class AddDestination(CardDialog):
 
         every = QWidget()
         box = QVBoxLayout(every)
-        box.setContentsMargins(24, 12, 20, 12)
-        box.setSpacing(10)
+        box.setContentsMargins(24, 10, 20, 12)
+        box.setSpacing(8)
         back = QPushButton(tt("Back"))
         back.setIcon(icons.icon("chevron-left", theme.TEXT, 14))
         back.setAutoDefault(False)
@@ -186,7 +184,11 @@ class AddDestination(CardDialog):
         self.places.chosen.connect(lambda key: QTimer.singleShot(0, self, lambda: self.add_from_list(key)))
         self.places.ready.connect(lambda ok: self.foot_button.setEnabled(ok or self.pages.currentIndex() == 0))
         box.addWidget(self.places, 1)
-        every.setFixedHeight(top.sizeHint().height())  # the list takes the rows' room: the window doesn't jump
+        # the list takes the rows' room and runs down to the foot's line: the window doesn't jump (a stack sizes
+        # itself by the pages that don't ignore their height, so the rows' page alone sets it)
+        from PySide6.QtWidgets import QSizePolicy
+
+        every.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Ignored)
         self.pages.addWidget(every)
         self.foot_button = self.add_buttons("Done", None)
         self.foot_button.clicked.disconnect()

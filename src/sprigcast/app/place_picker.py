@@ -7,6 +7,7 @@ are found. One column that never scrolls sideways; type to narrow it, Enter or a
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QSize, Qt, Signal
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QAbstractItemView, QLineEdit, QListWidget, QListWidgetItem, QVBoxLayout, QWidget
 
 from sprigcast.app import a11y
@@ -55,7 +56,10 @@ class PlaceList(QWidget):
         self.list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.list.setIconSize(QSize(24, 24))
         for key, label in all_services():
-            item = QListWidgetItem(platform_logos.icon(key, 24, label[:2]), tr(label))
+            logo = platform_logos.icon(key, 24, label[:2])
+            for size in logo.availableSizes() or [QSize(24, 24)]:  # (Petal) picked, a logo keeps its colour
+                logo.addPixmap(logo.pixmap(size), QIcon.Mode.Selected)
+            item = QListWidgetItem(logo, tr(label))
             item.setData(Qt.ItemDataRole.UserRole, key)
             self.list.addItem(item)
         self.list.itemDoubleClicked.connect(lambda _item: self.take())

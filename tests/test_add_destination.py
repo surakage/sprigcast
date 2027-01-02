@@ -98,7 +98,7 @@ def test_sign_in_waits_then_keeps_the_window_open(window):
     QApplication.processEvents()
     QApplication.processEvents()
     assert host.chat_panel.asked == [("youtube", "waiting")]  # no check before the platform answers
-    assert w.rows["youtube"].state == "signed in" and w.isVisible() and w.changed
+    assert w.rows["youtube"].state == "signed in" and w.isVisible() and w.changed and w.rows["youtube"].press.isVisible()
     assert [o.service for o in host.collection.outputs] == ["youtube"]
 
 
@@ -145,3 +145,25 @@ def test_every_add_opens_it(monkeypatch):
             assert "open_add_destination(" in f.read(), name
     with open(os.path.join(src, "live_stage.py"), encoding="utf-8") as f:
         assert 'on_destination("add")' in f.read()
+
+
+def test_waiting_shows_words_only(window):
+    """(Petal) a Cancel that can't be pressed looks broken: the sign-in's own card has the working one."""
+    from sprigcast.app.add_destination import WAITING
+
+    w = window(Host())
+    w.rows["kick"].show_state(WAITING)
+    assert w.rows["kick"].press.isHidden() and "Waiting for Your Browser" in w.rows["kick"].said.text()
+
+
+def test_a_picked_place_keeps_its_logo_in_colour():
+    QApplication.instance() or QApplication([])
+    from PySide6.QtGui import QIcon
+
+    from sprigcast.app.place_picker import PlaceList
+
+    places = PlaceList()
+    icon = places.list.item(0).icon()
+    normal = icon.pixmap(24, 24, QIcon.Mode.Normal).toImage()
+    picked = icon.pixmap(24, 24, QIcon.Mode.Selected).toImage()
+    assert normal == picked

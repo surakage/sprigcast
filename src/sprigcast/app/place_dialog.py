@@ -29,7 +29,7 @@ LABEL_W, FIELD_W, CANVAS_W, EXTRA_W = 96, 120, 232, 206  # the mockup's label co
 
 
 # (0.8 flat) whose account it is: a quiet outline chip, its words green (amber when Twitch turned down renewing it)
-QUIET_CHIP = ("QLabel {{ background: transparent; color: {ink}; border: 1px solid {ink};"
+QUIET_CHIP = ("QLabel#placeChip {{ background: transparent; color: {ink}; border: 1px solid {ink};"
               " border-radius: 15px; padding: 4px 13px; font-weight: 800; }}")
 
 
@@ -88,6 +88,7 @@ class PlaceDialog(CardDialog):
         page.enabled_label.setText(tt("Active"))  # (v1-plan: the pop-up's Go live here is "Active")
         page.enabled_label.setWordWrap(False)
         self.account = QLabel()  # whose channel this is, on both pages
+        self.account.setObjectName("placeChip")  # (Petal) its own rule, so the card's square labels don't win
         self.account.hide()
         hero.insertWidget(hero.indexOf(self.switch) + 1, self.account)
         hero.addStretch(1)
@@ -310,7 +311,7 @@ class PlaceDialog(CardDialog):
         page._key_form.setContentsMargins(24, 17, 20, 0)
         # (Petal 410) every row in a group the same height: a switch row as tall as a field row
         tall = page.server.sizeHint().height()
-        for row in (page.use_account_row, page.twitch_row, page.signin_row):
+        for row in (page.use_account_row, page.twitch_row, page.signin_row, page.key_fold):
             row.setMinimumHeight(tall)
         # the key's dots at the text's size (U+2022, not the big U+25CF)
         page.key.setStyleSheet(page.key.styleSheet() + " QLineEdit { lineedit-password-character: 8226; }")
