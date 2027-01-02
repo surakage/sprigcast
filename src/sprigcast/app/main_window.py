@@ -8667,7 +8667,15 @@ class MainWindow(QMainWindow):
         if timer is not None:
             timer.stop()  # this refresh covers any that were waiting
         use_types(self.collection.audio.sound_types)  # the garden's sound types, before each sound is put in one
-        sounds = [s for s in self.collection.sources if self._has_sound(s)]
+        # (user 2027-01-02 "there is a rogue capture somewhere") a capture in a sprig no bloom holds plays nowhere and
+        # can't be found in Build: no strip for it (nor for its own sound). Sounds of the Sound area (mics, desktop)
+        # always have one.
+        in_use = self.collection.sources_in_blooms()
+        sounds = [s for s in self.collection.sources if self._has_sound(s) and s.id in in_use]
+        unused = sum(1 for s in self.collection.sources if self._has_sound(s)) - len(sounds)
+        if unused != getattr(self, "_sounds_unused", 0):
+            self._sounds_unused = unused
+            log.info("sound: %d sound(s) of things in no bloom left out of the strips", unused)
         items = [self._sound_item(s) for s in sounds]
         ordered = sorted(sounds, key=lambda s: s.name.lower())  # A to Z, like the Sound list on the left
         kinds = {s.id: s.kind for s in ordered}
@@ -10751,8 +10759,31 @@ class MainWindow(QMainWindow):
                 for source in self.collection.sources:
                     if self.collection.part_of(source) is main:
                         source.name = tall.get(source.name, scene.name)
+                self._inner_follows(main, old_part)
             self._changed()
             self._refresh_all()
+
+    def _inner_follows(self, main: Scene, old: str) -> None:
+        """(user 2027-01-02 "even renaming the window capture the sound stays window capture 2") a sprig that holds
+        one thing shows as that thing: the thing carrying the sprig's old name takes the new one too, so its Sound
+        strip and its own sound say it. A thing you named yourself keeps its name."""
+        from sprigcast.core.capture_sound import follow_capture
+
+        by_id = {c.id: c for c in self.collection.sources}
+        for shape in self.collection.shapes(main):
+            if len(shape.items) != 1:
+                continue
+            thing = by_id.get(shape.items[0].source)
+            if thing is None or thing.kind == PART_KIND:
+                continue
+            tall = self._tall_name(old, shape.canvas)
+            if thing.name.casefold() not in {old.casefold(), tall.casefold()}:
+                continue
+            was = thing.name
+            wanted = main.name if was.casefold() == old.casefold() else self._tall_name(main.name, shape.canvas)
+            thing.name = self.collection.free_name(wanted, "leaf", thing)
+            follow_capture(self.collection, thing)
+            log.info("rename: the one thing in sprig %s follows its new name (%s)", main.id, thing.kind)
 
     def _delete_key(self) -> None:
         """Build's Delete: in the Blooms / Sprigs list it's the list's (a bloom or sprig), elsewhere the leaf's."""

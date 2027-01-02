@@ -3644,9 +3644,14 @@ class SceneCollection(BaseModel):
             taken = [s.name for s in self.scenes if s.kind == "show" and s.id not in mine]
         elif what == "sprig":
             main = self.main_part(me) if isinstance(me, Scene) else None
-            taken = [s.name for s in self.scenes if s.kind == "part" and s.shape_of is None and s is not main]
+            # (user 2027-01-02 "there is a rogue capture somewhere") a sprig no bloom holds any more can't be found
+            # in Build, so it doesn't keep its name from a new one: only sprigs in a bloom count
+            used = self.parts_in_use()
+            taken = [s.name for s in self.scenes if s.kind == "part" and s.shape_of is None and s is not main
+                     and s.id in used]
         else:
-            taken = [c.name for c in self.sources if c.kind != PART_KIND and c is not me]
+            held = self.sources_in_blooms()
+            taken = [c.name for c in self.sources if c.kind != PART_KIND and c is not me and c.id in held]
         used = {t.casefold() for t in taken}
         if name.casefold() not in used:
             return name
@@ -3654,6 +3659,30 @@ class SceneCollection(BaseModel):
         while f"{name} {n}".casefold() in used:
             n += 1
         return f"{name} {n}"
+
+    def parts_in_use(self) -> set[str]:
+        """Ids of the sprigs (main and other shapes) some bloom holds, there or inside another sprig it holds."""
+        by_source = {c.id: c for c in self.sources}
+        used: set[str] = set()
+        todo = [s for s in self.scenes if s.kind == "show"]
+        while todo:
+            scene = todo.pop()
+            for placed in scene.items:
+                part = self.part_of(by_source[placed.source]) if placed.source in by_source else None
+                if part is not None and part.id not in used:
+                    shapes = self.shapes(part)
+                    used.update(shape.id for shape in shapes)
+                    todo.extend(shapes)
+        return used
+
+    def sources_in_blooms(self) -> set[str]:
+        """Ids of the sources a bloom shows, directly or in a sprig it holds, and their own sounds; sounds of the
+        Sound area (mics, desktop) too, which live in no sprig."""
+        used = self.parts_in_use()
+        held = {placed.source for scene in self.scenes if scene.kind == "show" or scene.id in used
+                for placed in scene.items}
+        return held | {c.id for c in self.sources if c.settings.get("capture_of") in held
+                       or c.kind in SOUND_KINDS and not c.settings.get("capture_of")}
 
     def linked_with(self, scene_id: str) -> list[Scene]:
         """The scene and the scenes on other canvases that switch together with it."""
