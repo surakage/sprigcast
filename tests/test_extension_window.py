@@ -145,3 +145,64 @@ def test_fishing_book_row_and_memes_only_with_pictures(monkeypatch):
     parts = extension_window.shown_parts(_main(("pond_cast", "critter_memes")).collection)
     assert [p[2] for p in parts] == ["Home › Boards", "Shop › Pond Cast", "Critters › Fishing Book",
                                      "Shop › Critter Memes"]
+
+
+def test_viewer_requests_are_cards_over_the_same_typed_list(monkeypatch):
+    """(Petal's picks 2027-01-02, user "Yes to all") each request is a card; the same "name, price" list is saved."""
+    from sprigcast import viewer_requests
+    from sprigcast.app import extension_card as cards
+
+    _app()
+    _bot(monkeypatch, points=True)
+    typed = "Sing a song, 1,000\nSing, dance, and twirl, 250\nRead chat aloud\nTop 10, 0\nHydrate now 50"
+    data = {"enabled": True, "say": False, "list": typed, "waiting": [], "shop": []}
+    saved = []
+    monkeypatch.setattr(viewer_requests, "load", lambda: data)
+    monkeypatch.setattr(viewer_requests, "set_settings", lambda on, text, say: saved.append((on, text, say)))
+    # old lists open as cards with nothing lost: a comma in a name stays, a line with no price keeps its card
+    assert cards.request_cards(typed) == [("Sing a song", "1000"), ("Sing, dance, and twirl", "250"),
+                                          ("Read chat aloud", ""), ("Top 10", "0"), ("Hydrate now", "50")]
+    assert viewer_requests.parse(cards.request_lines(cards.request_cards(typed))) == viewer_requests.parse(typed)
+    assert cards.request_lines([("Top 10", "")]) == "Top 10, 0"  # not read back as "Top" for 10
+    card = cards.RequestsCard()
+    assert [t.value() for t in card.tiles][2] == ("Read chat aloud", "")
+    # (Petal) no price is free, as the typed list always was: a quiet "Free", no red
+    assert card.tiles[2].price.placeholderText() and "border" not in card.tiles[2].price.styleSheet()
+    assert viewer_requests.parse("Sing a song, 1,000")[0] == {"id": "sing-a-song", "name": "Sing a song", "cost": 1000}
+    assert card.tiles[0].price.text() == "1,000" and not card.save_button.isEnabled()
+    card._remove(card.tiles[0])  # gone at once, Undo until Save
+    assert len(card.tiles) == 4 and card.undo_button.isVisibleTo(card) and card.save_button.isEnabled()
+    card._undo()
+    assert card.tiles[0].value() == ("Sing a song", "1000") and not card.save_button.isEnabled()
+    card._add()  # a card with no name holds Save back, its name box in red
+    card.tiles[-1].price.setText("10")
+    assert "border" in card.tiles[-1].name.styleSheet() and not card.save_button.isEnabled()
+    card._remove(card.tiles[-1])
+    card.tiles[2].price.setText("75")
+    assert card.save_button.isEnabled()
+    card._save()
+    assert saved[-1] == (True, "Sing a song, 1000\nSing, dance, and twirl, 250\nRead chat aloud, 75\nTop 10, 0\n"
+                               "Hydrate now, 50", False)
+
+
+def test_viewer_requests_stop_at_thirty_and_say_when_the_points_shop_is_used(monkeypatch):
+    from sprigcast import viewer_requests
+    from sprigcast.app import extension_card as cards
+
+    _app()
+    _bot(monkeypatch, points=True)
+    data = {"enabled": True, "say": True, "list": "\n".join(f"Thing {n}, {n}" for n in range(1, 31)), "waiting": [],
+            "shop": []}
+    monkeypatch.setattr(viewer_requests, "load", lambda: data)
+    card = cards.RequestsCard()
+    assert len(card.tiles) == viewer_requests.LIST_MOST and not card.add_button.isEnabled()
+    card._add()
+    assert len(card.tiles) == viewer_requests.LIST_MOST
+    data["list"] = ""
+    card.refresh()
+    assert not card.tiles and card.empty_add.isVisibleTo(card) and not card.add_button.isVisibleTo(card)
+    assert card.badge.text() == ""  # on but empty: not "Off"
+    data["shop"] = [viewer_requests.tidy_item({"name": "Hat"})]
+    data["list"] = "Sing a song, 1000"
+    card.refresh()
+    assert card.shop_note.isVisibleTo(card) and not card.cards.isEnabled() and not card.add_button.isVisibleTo(card)

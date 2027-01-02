@@ -10,6 +10,7 @@ each request and Critter Memes' meme, with Yes and No (No gives the points back)
 
 from __future__ import annotations
 
+import logging
 import time
 
 from PySide6.QtCore import QSettings, Qt, QTimer
@@ -21,6 +22,8 @@ from sprigcast.app import theme
 from sprigcast.app.badged import BadgedGroup
 from sprigcast.app.card import SAVE_PILL, CardDialog
 from sprigcast.core.lang import tr, tt
+
+log = logging.getLogger(__name__)
 
 WAIT_MS = 300  # Connect takes a moment: the card looks again this often
 WAIT_S = 15.0  # and gives up looking after this long (the link says why on its own)
@@ -136,59 +139,298 @@ class ExtensionCard(ExtensionLink, BadgedGroup):
         self.line.setVisible(bool(line))
 
 
+def request_lines(cards: list[tuple[str, str]]) -> str:
+    """The typed list written back from the cards ("name, price" a line), in the file as before (user 2027-01-02:
+    "Yes to all", Petal's picks part 4). No price keeps the line as it was (a name alone); a name that ends in a
+    number gets ", 0" so it isn't read back as its own price."""
+    out = []
+    for name, price in cards:
+        name = " ".join(str(name).split())
+        if not name:
+            continue
+        digits = "".join(ch for ch in str(price) if ch.isdigit())
+        if digits:
+            out.append(f"{name}, {int(digits)}")
+        elif viewer_requests.parse(name)[0]["name"] != name[:60]:
+            out.append(f"{name}, 0")
+        else:
+            out.append(name)
+    return "\n".join(out)
+
+
+def request_cards(text: str) -> list[tuple[str, str]]:
+    """The typed list as cards: (name, price as typed, or "" for a line with no price, which is free). Nothing is
+    dropped, not even a line the old list would have read twice."""
+    out = []
+    for line in str(text or "").splitlines():
+        if not line.strip():
+            continue
+        name, cost = viewer_requests.split_line(line)
+        out.append((name[:60], "" if cost is None else str(cost)))
+    return out[:viewer_requests.LIST_MOST]
+
+
+def _green_add() -> QPushButton:
+    """The green "+ Add" of Petal's list pages (as Commands' empty page has it)."""
+    add = QPushButton(tt("+ Add"))
+    add.setStyleSheet(theme.button_style(15, "0px 16px") + theme.SAVE_COLORS
+                      + "QPushButton { min-height: 30px; max-height: 30px; font-weight: 800; }")
+    add.setFixedHeight(32)
+    add.setAccessibleName(tt("Add a Request"))
+    add.setCursor(Qt.CursorShape.PointingHandCursor)
+    add.setAutoDefault(False)
+    return add
+
+
+class RequestTile(QFrame):
+    """One request: its name, its price (typed) with your points' name after it, and a bin."""
+
+    def __init__(self, name: str, price: str, unit: str, changed, remove, parent: QWidget | None = None):
+        from PySide6.QtGui import QIntValidator
+
+        from sprigcast.app.step_controls import bin_button
+
+        super().__init__(parent)
+        self.setObjectName("requestTile")
+        self.setStyleSheet(f"#requestTile {{ background: {theme.CARD}; border: 1px solid {theme.PANE_LINE};"
+                           " border-radius: 12px; }")
+        box = QVBoxLayout(self)
+        box.setContentsMargins(12, 10, 10, 10)
+        box.setSpacing(8)
+        top = QHBoxLayout()
+        top.setSpacing(6)
+        self.name = QLineEdit(name)
+        self.name.setMaxLength(60)
+        self.name.setAccessibleName(tr("Request"))
+        self.name.setPlaceholderText(tr("Sing a song"))
+        self.name.setCursorPosition(0)  # a long name shows its start, not its end
+        self.name.textChanged.connect(self._mark)
+        self.name.textChanged.connect(changed)
+        top.addWidget(self.name, 1)
+        self.bin = bin_button()
+        self.bin.clicked.connect(lambda: remove(self))
+        top.addWidget(self.bin, 0, Qt.AlignmentFlag.AlignVCenter)
+        box.addLayout(top)
+        line = QHBoxLayout()
+        line.setSpacing(8)
+        line.addWidget(QLabel(tt("Price")), 1)
+        self.price = QLineEdit(f"{int(price):,}" if price else "")
+        self.price.setValidator(QIntValidator(0, 10_000_000, self.price))
+        self.price.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.price.setFixedWidth(84)
+        self.price.setAccessibleName(tr("Price"))
+        self.price.setPlaceholderText(tt("Free"))  # (the placeholder's quiet colour)
+        self.price.textChanged.connect(changed)
+        self.price.editingFinished.connect(self._tidy)
+        line.addWidget(self.price)
+        self.unit = QLabel(unit)
+        self.unit.setStyleSheet(f"color: {theme.LABEL};")
+        line.addWidget(self.unit)
+        box.addLayout(line)
+        self._mark()
+
+    def _tidy(self) -> None:
+        digits = self.price_digits()
+        if digits:
+            self.price.blockSignals(True)
+            self.price.setText(f"{int(digits):,}")
+            self.price.blockSignals(False)
+
+    def price_digits(self) -> str:
+        return "".join(ch for ch in self.price.text() if ch.isdigit())
+
+    def _mark(self) -> None:
+        """(Petal) no price is free, as the typed list always was; a card with no name can't be saved, so its name box
+        is outlined in red until it has one (or the card is removed)."""
+        self.name.setStyleSheet(f"QLineEdit {{ border: 2px solid {theme.BAD}; }}" if self.nameless() else "")
+
+    def nameless(self) -> bool:
+        return not self.name.text().strip()
+
+    def value(self) -> tuple[str, str]:
+        return self.name.text(), self.price_digits()
+
+
 class RequestsCard(BadgedGroup):
-    """Viewer Requests: on or off, the list ("Name, cost" a line) and Say In Chat; saved with Save."""
+    """Viewer Requests: the two switches, then each request as a card (name, typed price, bin), three across; the
+    same "name, price" list is saved underneath (Petal's picks 2027-01-02, part 4). Saved with Save; a removed one
+    can come back with Undo until then."""
 
     def __init__(self, parent: QWidget | None = None):
-        super().__init__(tt("Viewer Requests"), "", theme.SELECT_TEXT, parent)
-        box = QVBoxLayout(self)
-        box.setSpacing(10)
-        m = box.contentsMargins()  # (Petal 416) the words share the title's left edge, as on the other pages
-        box.setContentsMargins(2, m.top(), 2, m.bottom())
-        about = QLabel(tr("Viewers spend Chat Bot points on something from your list in the SprigCast extension."
-                          " You say yes or no below; a no gives their points back."))
-        about.setWordWrap(True)
-        about.setStyleSheet(f"color: {theme.TEXT}")
-        box.addWidget(about)
+        from PySide6.QtWidgets import QGridLayout
+
         from sprigcast.app.live_stage import Switch
 
+        super().__init__(tt("Viewer Requests"), "", theme.SELECT_TEXT, parent)
+        box = QVBoxLayout(self)
+        box.setSpacing(12)
+        m = box.contentsMargins()  # (Petal 416) the words share the title's left edge, as on the other pages
+        box.setContentsMargins(2, m.top(), 2, m.bottom())
+        rows = QFrame()
+        rows.setObjectName("requestRows")
+        rows.setStyleSheet(f"#requestRows {{ background: {theme.CARD}; border: 1px solid {theme.PANE_LINE};"
+                           " border-radius: 12px; }")
+        inside = QVBoxLayout(rows)
+        inside.setContentsMargins(12, 4, 12, 4)
+        inside.setSpacing(0)
+
         def switch_line(label: str) -> Switch:  # (Petal) as on Subscriber Perks: the words, the switch at the right
+            if inside.count():
+                rule = QFrame()
+                rule.setFixedHeight(1)
+                rule.setStyleSheet(f"background: {theme.PANE_LINE}; border: none;")
+                inside.addWidget(rule)
             line = QHBoxLayout()
+            line.setContentsMargins(0, 8, 0, 8)
             words = QLabel(tt(label))
-            words.setStyleSheet(f"color: {theme.TEXT}")
+            words.setStyleSheet(f"color: {theme.TEXT}; background: transparent;")
             line.addWidget(words, 1)
             switch = Switch()
             switch.setAccessibleName(tt(label))
             line.addWidget(switch)
-            box.addLayout(line)
+            inside.addLayout(line)
             return switch
 
         self.on = switch_line("Viewers Can Send Requests")
-        self.list = QPlainTextEdit()
-        self.list.setAccessibleName(tr("Requests, one a line: name, cost"))
-        self.list.setPlaceholderText(tr("One a line: Sing a song, 1000"))
-        self.list.setFixedHeight(110)
-        self.list.setStyleSheet(f"QPlainTextEdit {{ color: {theme.TEXT}; }}" + theme.SCROLL_BARS)  # readable in Dark
-        box.addWidget(self.list)
         self.say = switch_line("Say Yes and No in Chat")
-        row = QHBoxLayout()
-        row.addStretch(1)
+        box.addWidget(rows)
+        # (Petal's picks) with items in the Points Shop, viewers buy from the shop and this list isn't used
+        self.shop_note = QFrame()
+        note = QHBoxLayout(self.shop_note)
+        note.setContentsMargins(0, 0, 0, 0)
+        words = QLabel(tr("Your Points Shop has items, so viewers buy from it and this list isn't used."))
+        words.setWordWrap(True)
+        words.setStyleSheet(f"color: {theme.TEXT}; font-weight: 600;")
+        note.addWidget(words, 1)
+        shop = _pill("Points Shop")
+        shop.clicked.connect(self._open_shop)
+        note.addWidget(shop, 0, Qt.AlignmentFlag.AlignVCenter)
+        box.addWidget(self.shop_note)
+        self.cards = QWidget()
+        self.grid = QGridLayout(self.cards)
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setSpacing(10)
+        box.addWidget(self.cards)
+        self.empty_add = _green_add()  # (Petal) an empty page carries + Add in the middle
+        self.empty_add.clicked.connect(self._add)
+        box.addSpacing(8)
+        box.addWidget(self.empty_add, 0, Qt.AlignmentFlag.AlignHCenter)
+        box.addStretch(1)
+        self.add_button = _green_add()  # in the page's head bar (extension_window), as the drawing has it
+        self.add_button.clicked.connect(self._add)
+        self.undo_button = _pill("Undo")  # in the foot beside Save, until Save
+        self.undo_button.clicked.connect(self._undo)
         self.save_button = _pill("Save", SAVE_PILL)
         self.save_button.clicked.connect(self._save)
-        row.addWidget(self.save_button)
-        box.addLayout(row)
+        self.tiles: list[RequestTile] = []
+        self.removed: list[tuple[int, tuple[str, str]]] = []
+        self._across = 3
+        self.on.toggled.connect(self._changed)
+        self.say.toggled.connect(self._changed)
         self.refresh()
+
+    def _unit(self) -> str:
+        from sprigcast.app.view_run import points_name
+
+        return points_name()
 
     def refresh(self) -> None:
         data = viewer_requests.load()
-        self.on.setChecked(bool(data.get("enabled")))
-        self.list.setPlainText(str(data.get("list", "")))
-        self.say.setChecked(bool(data.get("say", True)))
+        for switch, value in ((self.on, bool(data.get("enabled"))), (self.say, bool(data.get("say", True)))):
+            switch.blockSignals(True)
+            switch.setChecked(value)
+            switch.blockSignals(False)
+        shop = bool(data.get("shop"))
+        self.shop_note.setVisible(shop)
+        self.cards.setEnabled(not shop)
+        self._fill(request_cards(str(data.get("list", ""))))
+        self.removed.clear()
         count = len(viewer_requests.items())
-        self.set_badge(f"{count} on the list" if count else "Off")
+        self.set_badge(tt("Points Shop") if shop else tr("{n} on the list", n=count) if count else
+                       "" if data.get("enabled") else tt("Off"))
+        self._saved = self._state()
+        self._changed()
+
+    def _fill(self, cards: list[tuple[str, str]]) -> None:
+        for tile in self.tiles:
+            tile.setParent(None)
+            tile.deleteLater()
+        unit = self._unit()
+        self.tiles = [RequestTile(name, price, unit, self._changed, self._remove) for name, price in cards]
+        self._lay()
+
+    def _lay(self) -> None:
+        while self.grid.count():
+            self.grid.takeAt(0)
+        for n, tile in enumerate(self.tiles):
+            self.grid.addWidget(tile, n // self._across, n % self._across)
+        for column in range(3):
+            self.grid.setColumnStretch(column, 1 if column < self._across else 0)
+        shop = self.shop_note.isVisibleTo(self)
+        self.empty_add.setVisible(not self.tiles and not shop)
+        self.add_button.setVisible(bool(self.tiles) and not shop)  # (an empty page has its + Add in the middle)
+        self.add_button.setEnabled(len(self.tiles) < viewer_requests.LIST_MOST)  # (Petal) quiet at 30
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 (Qt) three across, two on a small screen
+        across = 3 if self.width() >= 860 else 2
+        if across != self._across:
+            self._across = across
+            self._lay()
+        super().resizeEvent(event)
+
+    def _add(self) -> None:
+        if len(self.tiles) >= viewer_requests.LIST_MOST:
+            return
+        tile = RequestTile("", "", self._unit(), self._changed, self._remove)
+        self.tiles.append(tile)
+        self._lay()
+        tile.name.setFocus()
+        self._changed()
+
+    def _remove(self, tile: RequestTile) -> None:
+        """(Petal) gone at once, with Undo in the foot until Save."""
+        n = self.tiles.index(tile)
+        self.removed.append((n, tile.value()))
+        self.tiles.pop(n)
+        tile.setParent(None)
+        tile.deleteLater()
+        self._lay()
+        self._changed()
+
+    def _undo(self) -> None:
+        if not self.removed:
+            return
+        n, (name, price) = self.removed.pop()
+        tile = RequestTile(name, price, self._unit(), self._changed, self._remove)
+        self.tiles.insert(min(n, len(self.tiles)), tile)
+        self._lay()
+        self._changed()
+
+    def _state(self) -> tuple:
+        return (self.on.isChecked(), self.say.isChecked(), request_lines([t.value() for t in self.tiles]))
+
+    def _changed(self, *_args) -> None:
+        self.undo_button.setVisible(bool(self.removed))
+        # (Petal) a card with no name would be dropped on Save: Save waits until it has one or is removed
+        self.save_button.setEnabled(self._state() != getattr(self, "_saved", None)
+                                    and not any(tile.nameless() for tile in self.tiles))
+
+    def _open_shop(self) -> None:
+        from sprigcast.app import view_rewards
+        from sprigcast.app.chat_window import open_chat
+
+        QSettings().setValue(view_rewards.SUB, "shop")
+        top = self.window()
+        open_chat(getattr(top, "window_", top), "rewards")
 
     def _save(self) -> None:
-        viewer_requests.set_settings(self.on.isChecked(), self.list.toPlainText(), self.say.isChecked())
+        if any(tile.nameless() for tile in self.tiles):
+            return
+        on, say, text = self._state()
+        viewer_requests.set_settings(on, text, say)
+        rows = viewer_requests.parse(text)
+        log.info("viewer requests: saved %d (%d free), %s, shop %s", len(rows), sum(1 for r in rows if not r["cost"]),
+                 "on" if on else "off", "in use" if viewer_requests.load().get("shop") else "not in use")
         self.refresh()
 
 

@@ -113,6 +113,18 @@ def slug(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", str(name).lower()).strip("-")[:40] or "request"
 
 
+PRICED = re.compile(r"(.*?)[,;:\s]\s*(\d{1,3}(?:,\d{3})+|\d[\d_ ]*)\s*$")  # "1,000" is one price, not ", 000"
+
+
+def split_line(line: str) -> tuple[str, int | None]:
+    """One typed line: (name, price), price None when the line has none (it's free)."""
+    line = str(line).strip()
+    m = PRICED.match(line)
+    if m and m[1].strip():
+        return m[1].strip(" ,;:"), int(re.sub(r"\D", "", m[2]) or 0)
+    return line, None
+
+
 def parse(text: str) -> list[dict[str, Any]]:
     """The list as typed, one a line: "Sing a song, 1000" (no number: free). [{"id", "name", "cost"}]."""
     out: list[dict[str, Any]] = []
@@ -121,10 +133,8 @@ def parse(text: str) -> list[dict[str, Any]]:
         line = line.strip()
         if not line:
             continue
-        name, cost = line, 0
-        m = re.match(r"(.*?)[,;:\s]\s*(\d[\d_ ]*)\s*$", line)
-        if m and m[1].strip():
-            name, cost = m[1].strip(" ,;:"), int(re.sub(r"\D", "", m[2]) or 0)
+        name, cost = split_line(line)
+        cost = cost or 0
         name = name[:60]
         made = slug(name)
         if made in seen:
