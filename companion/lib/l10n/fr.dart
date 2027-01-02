@@ -1062,6 +1062,7 @@ const fr = <String, String>{
   'Open': 'Ouvrir',
   'Open Settings': 'Ouvrir Réglages',
   'Open SprigCast On Your PC': 'Ouvrez SprigCast sur votre PC',
+  'Open SprigCast on your PC to bring the key over.': 'Ouvrez SprigCast sur votre PC pour récupérer la clé.',
   'Open SprigCast on your PC to send this camera.': 'Ouvrez SprigCast sur votre PC pour envoyer cette caméra.',
   'Open SprigCast on your PC. This phone reconnects by itself.':
       'Ouvrez SprigCast sur votre PC. Ce téléphone se reconnecte tout seul.',
@@ -1073,7 +1074,6 @@ const fr = <String, String>{
   'Optimized': 'Optimisé',
   'Optional': 'Facultatif',
   'Optional. Everything works without it.': 'Facultatif. Tout marche sans.',
-  'Options': 'Options',
   'Or open the {0} key page and copy it': 'Ou ouvrez la page de clé {0} et copiez-la',
   'Or type it': 'Ou saisissez-le',
   'Orange': 'Orange',
@@ -1399,7 +1399,6 @@ const fr = <String, String>{
   'Show On Chat': 'Afficher dans Chat',
   'Show The Key': 'Afficher la clé',
   'Show This Screen In SprigCast': 'Afficher cet écran dans SprigCast',
-  'Show Viewers': 'Montrer aux spectateurs',
   'Show a Bloom': 'Afficher un bloom',
   'Show it on': 'L\'afficher sur',
   'Showing Now': 'Affiché maintenant',

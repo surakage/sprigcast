@@ -94,7 +94,7 @@ class _TikTokSheetState extends State<TikTokSheet> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: s,
+    listenable: Listenable.merge([s, widget.model]), // the PC can come back while this is open
     builder: (context, _) {
       final saved = s.keys.containsKey(tiktokPlace.id);
       final refused = s.refused.contains(tiktokPlace.id);
@@ -188,7 +188,8 @@ class _TikTokSheetState extends State<TikTokSheet> {
                 onTap: _get,
               ),
               _note(t('Brings the link and key you saved in SprigCast.')),
-            ],
+            ] else if (widget.model != null && widget.model!.link != Link.connected)
+              _note(t('Open SprigCast on your PC to bring the key over.')),
             ListCard(
               children: [
                 KitRow(

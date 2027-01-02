@@ -368,6 +368,16 @@ void main() {
         showTikTokSheet(c, goSetup, m);
       },
     ),
+    (
+      'tiktok-pcoff',
+      tab: 2,
+      live: false,
+      phone: true,
+      open: (c, m, _) {
+        m.link = Link.reconnecting;
+        showTikTokSheet(c, goSetup, m);
+      },
+    ),
     ('stream-newkey', tab: 2, live: false, phone: true, open: (c, m, _) => savedTikTok(refused: true)),
     ('stream-tiktokpc', tab: 2, live: true, phone: true, open: null),
     (
@@ -771,7 +781,15 @@ void main() {
         addTearDown(() => appLang.value = 'en');
         for (final lang in ['en', 'es', 'fr']) {
           appLang.value = lang;
+          // every word on the page in this language now, not at its next change (the pictures were one behind)
+          void again(Element e) {
+            e.markNeedsBuild();
+            e.visitChildren(again);
+          }
+
+          tester.element(find.byType(Home)).visitChildren(again);
           await settle(tester);
+          expect(find.textContaining(t('Slow Upload'), findRichText: true), findsOneWidget, reason: lang);
           if (shots != null) {
             await shot(tester, '$shots/readings-${size.width.round()}x${size.height.round()}-$lang.png');
           }

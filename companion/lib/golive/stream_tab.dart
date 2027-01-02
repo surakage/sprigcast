@@ -351,7 +351,11 @@ class StreamTabState extends State<StreamTab> with WidgetsBindingObserver {
     return Semantics(
       button: true,
       toggled: has ? on : null,
-      label: has ? name : t('{0}, Sign In', [name]),
+      label: dim
+          ? '$name, ${t('Live On Your PC')}'
+          : has
+          ? name
+          : t('{0}, Sign In', [name]),
       excludeSemantics: true,
       child: GestureDetector(
         key: key,
@@ -391,7 +395,7 @@ class StreamTabState extends State<StreamTab> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
-                  if ((on || !has) && !dim)
+                  if (on || !has || dim)
                     Positioned(
                       right: 0,
                       top: 0,
@@ -399,13 +403,18 @@ class StreamTabState extends State<StreamTab> with WidgetsBindingObserver {
                         width: 20,
                         height: 20,
                         decoration: BoxDecoration(
-                          color: on ? Canopy.save.fill : Canopy.add,
+                          color: dim ? Canopy.details : (on ? Canopy.save.fill : Canopy.add),
                           shape: BoxShape.circle,
                           border: Border.all(color: Canopy.panel, width: 2),
                         ),
                         child: Icon(
-                          on ? Icons.check_rounded : Icons.add_rounded,
-                          size: 13,
+                          // dimmed: the PC is live on it
+                          dim
+                              ? Icons.desktop_windows_rounded
+                              : on
+                              ? Icons.check_rounded
+                              : Icons.add_rounded,
+                          size: dim ? 11 : 13,
                           color: on ? Canopy.save.ink : Colors.white,
                         ),
                       ),
@@ -416,8 +425,8 @@ class StreamTabState extends State<StreamTab> with WidgetsBindingObserver {
             const SizedBox(height: 3),
             FitName(
               name,
-              lines: dim ? 2 : 1, // "Live On Your PC" takes two, at a size that reads
-              least: dim ? 0.9 : 0.75,
+              lines: 1,
+              least: 0.75,
               align: TextAlign.center,
               style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: on ? Canopy.bright : Canopy.muted),
             ),
@@ -474,8 +483,7 @@ class StreamTabState extends State<StreamTab> with WidgetsBindingObserver {
               _tile(
                 key: const Key('go-tiktok'),
                 place: 'tiktok',
-                // shorter phones: one line, so nothing under it moves
-                name: fit.tight || fit.slim ? t('My PC') : t('Live On Your PC'),
+                name: tiktokPlace.name,
                 has: true,
                 on: false,
                 dim: true,
