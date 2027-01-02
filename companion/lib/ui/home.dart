@@ -23,14 +23,14 @@ import 'chat_tab.dart';
 import 'deck_chat.dart' show DeckChatSize, deckChat;
 import 'deck_tab.dart';
 import 'home_tab.dart';
-import 'kit.dart' show headHigh, SmallButton, small;
+import 'kit.dart' show headHigh, noteWithButton, SmallButton, small;
 import 'me_tab.dart';
 import 'panes.dart';
 import 'tab_bar.dart';
 import 'tour.dart';
 import 'updates_page.dart' show showWhatsNew;
 import '../whats_new.dart';
-import '../golive/phone_live.dart' show GoSetup, goSetup;
+import '../golive/phone_live.dart' show GoSetup, goSetup, phoneLive;
 import '../golive/places_page.dart' show pcRuns;
 import '../golive/stream_tab.dart';
 import 'share_page.dart';
@@ -103,28 +103,38 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final kind = '${exit['kind']}';
     await Future.delayed(const Duration(seconds: 3)); // connected by then, so Send Log knows if the PC takes logs
     if (!mounted) return;
-    PhoneLog.add('last time the app closed by itself: $kind ${PhoneLog.clean('${exit['detail'] ?? ''}')}');
+    PhoneLog.add('last exit: telling the user ($kind)'); // (its time and memory: Android's LastExit lines)
     final words = switch (kind) {
       'freeze' => t('The app stopped answering last time and Android closed it.'),
       'memory' => t('Android closed the app last time to free memory.'),
       _ => t('The app closed unexpectedly last time.'),
     };
+    // never over a live: its controls sit where the note shows (user's S26, 2027-01-02: it covered Smooth Skin)
+    if (phoneLive.live || phoneLive.starting) return;
     final model = widget.model;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        duration: const Duration(seconds: 10),
-        content: Text(words),
-        action: model.features.contains('phone.log')
-            ? SnackBarAction(
-                label: t('Send Log'),
-                onPressed: () async {
-                  final said = await model.logs.sendNow();
-                  if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(said.words)));
-                },
-              )
-            : null,
-      ),
+    const time = Duration(seconds: 10);
+    final note = ScaffoldMessenger.of(context).showSnackBar(
+      model.features.contains('phone.log')
+          ? noteWithButton(
+              ScaffoldMessenger.of(context),
+              words,
+              label: t('Send Log'),
+              time: time,
+              onTap: () async {
+                final said = await model.logs.sendNow();
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(said.words)));
+              },
+            )
+          : SnackBar(duration: time, content: Text(words)),
     );
+    void live() {
+      if (!mounted) return phoneLive.removeListener(live);
+      if (phoneLive.live || phoneLive.starting) note.close();
+    }
+
+    phoneLive.addListener(live);
+    await note.closed;
+    phoneLive.removeListener(live);
   }
 
   /// The Bot tab comes and goes with the PC's Chat Bot (chatbot.phone), so the tab bar is built again then.

@@ -104,7 +104,7 @@ def test_take_into_fills_the_buffer_in_place_and_only_with_a_newer_picture():
 def test_the_engine_takes_previews_into_reused_memory():
     """E2-7110 PC in Build: a new block for each preview picture. The engine's preview takes go into a ring now,
     and a buffer still held by whoever shows it is never filled again."""
-    from sprigcast.render.engine import Engine
+    from sprigcast.render.engine import Engine, PreviewRate
 
     class Native:
         n = 0
@@ -121,7 +121,7 @@ def test_the_engine_takes_previews_into_reused_memory():
             raise AssertionError("take_into is there")
 
     engine = Engine.__new__(Engine)
-    engine.readbacks = 0
+    engine.readbacks, engine.preview_rate = 0, PreviewRate()
     data, w, h = engine._take_preview(Native(), "horizontal")
     assert (w, h, len(data), data[0]) == (4, 2, 32, 1)
     again, _w, _h = engine._take_preview(Native(), "horizontal")
