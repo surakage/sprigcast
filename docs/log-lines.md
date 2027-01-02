@@ -487,3 +487,8 @@ gets the taskbar's own overlay on the main window's button (ITaskbarList3.SetOve
 HRESULT>)`. The waits for a pop-up say they are by design: `preview: sprig sizes waited for a menu (open <s> s), read
 as it closed`, `blooms list: a bloom's rows waited for a pop-up (open <s> s), made as it closed`. The TikTok place's
 Stream Key and Bitrate boxes and the Web Page card's link, globe, width, height and FPS boxes have names for screen readers; a control in a leaf card's row (the webcam's Mirror switch) takes the row's name unless it has its own.
+Memory numbers (Dew, build 18 overnight): Garden Check, All the Numbers, the status line and a stream's peak are one
+number: SprigCast with its helpers, as Task Manager's Memory column counts it (in use now). The log's `memory now` says
+the main program's own, its `private` is memory set aside, always more. The full Python cleanup after a garden switch
+held a menu 288 ms: it waits until nobody is at the window (`at rest N min after a garden switch: looked through
+everything in N ms`; a `late tick ... python cleanup` over 100 ms with a menu or pop-up open is this fault again).
