@@ -188,6 +188,9 @@ def test_inside(store, monkeypatch, qapp):
     from sprigcast.core.source import create_source, source_class
 
     plugin, out, count = os.environ[INSIDE].split("|")
+    from sprigcast.core import workers
+
+    workers.warm_qt_enums()  # as the app does at its start: a worker painting first (Snap) met this thread in them
     ahead, real, found = [0.0], time.monotonic, {}
     monkeypatch.setattr(time, "monotonic", lambda: real() + ahead[0])
     monkeypatch.setattr(drawn, "ENGINE", True)
