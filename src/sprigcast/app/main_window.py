@@ -2993,11 +2993,14 @@ class MainWindow(QMainWindow):
                     for other in choices[:25]:
                         swap.addAction(literal(other.name)).triggered.connect(
                             lambda _=False, sid=other.id: self._swap_leaf(sid))
-            if item is not None and self.collection.source(item.source).kind == "browser" and self.browser_host:
+            # A web page, or a sprig holding only a web page (it shows as that page): Refresh and Interact (user
+            # 2027-01-01: a game page in its own sprig had neither, so it couldn't be played with the keyboard)
+            page = self._page_of(item) if item is not None else None
+            if page is not None and self.browser_host:
                 menu.addAction(tt("Refresh page")).triggered.connect(
-                    lambda _=False, sid=item.source: self.browser_host.reload(sid))
+                    lambda _=False, sid=page.id: self.browser_host.reload(sid))
                 menu.addAction(tt("Interact…")).triggered.connect(
-                    lambda _=False, sid=item.source: self._interact(sid))
+                    lambda _=False, sid=page.id: self._interact(sid))
             if item is not None and self.collection.source(item.source).kind == "media":
                 self._fill_media_menu(menu, item.source)
             if item is not None:  # (user 2026-12-11) the joke "Please Stand By" card in place of a camera
@@ -8509,6 +8512,13 @@ class MainWindow(QMainWindow):
             return None
         return next((c for c in self.collection.sources if c.id == layout.items[0].source), None)
 
+    def _page_of(self, item):
+        """The web page leaf an item shows: the item's own source, or the one thing in its sprig; else None."""
+        config = self.collection.source(item.source)
+        if config is not None and config.kind != "browser":
+            config = self._only_thing(config)
+        return config if config is not None and config.kind == "browser" else None
+
     def _open_item_settings(self) -> None:
         """The card's Settings row: a one-thing sprig opens its thing's own settings."""
         item = self._item()
@@ -11467,7 +11477,27 @@ class MainWindow(QMainWindow):
         source = next((s for s in self.collection.sources if s.id == source_id), None)
         if source is None or self.browser_host is None:
             return None
-        return self.browser_host.interact(source_id, source.settings, source.name, parent or self)
+        window = self.browser_host.interact(source_id, source.settings, source.name, parent or self)
+        if window is not None and parent is not None and parent is not self and hasattr(parent, "finished"):
+            # Opened from the page's settings card: it stays open after the card goes, until it's closed itself
+            # (user 2027-01-01: a keyboard game closed with the card when they clicked outside it)
+            parent.finished.connect(lambda *_: self._keep_interact(window))
+        return window
+
+    def _keep_interact(self, window) -> None:
+        """An Interact window whose settings card has gone: moved under SprigCast's window, still open."""
+        try:
+            if not window.isVisible():
+                return
+            where = window.geometry()
+            log.info("interact: %s kept open after its settings card closed", getattr(window, "source_id", "?"))
+            window.setParent(self, window.windowFlags() | Qt.WindowType.Window)
+            window.setGeometry(where)
+            window.show()
+            window.raise_()
+            window.activateWindow()
+        except RuntimeError:  # already gone
+            pass
 
 
     def _guest_for_pngtuber(self, guest_id: str | None = None):
